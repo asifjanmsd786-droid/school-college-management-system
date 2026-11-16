@@ -21,5 +21,6 @@ server/models_bak_phase3/
 data/uploads/
 uploads/
 data/*.tmp
+data/db.json
 bun.lock
 bun.lockb
