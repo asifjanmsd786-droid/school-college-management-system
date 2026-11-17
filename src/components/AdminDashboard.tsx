@@ -60,6 +60,7 @@ import { FinanceReports } from './FinanceReports';
 import { AdminLibraryManagement } from './AdminLibraryManagement';
 import { AdminTransportManagement } from './AdminTransportManagement';
 import { StudentQrCode } from './StudentQrCode';
+import { AdminExamAdmitCards } from './AdminExamAdmitCards';
 import {
   Student,
   Teacher,
@@ -6068,6 +6069,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               </div>
             )}
+
+            <div className="border-t border-neutral-200 pt-6">
+              <AdminExamAdmitCards exams={exams} students={students} />
+            </div>
           </div>
         )}
 
