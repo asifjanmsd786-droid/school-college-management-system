@@ -35,6 +35,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { AiResponseRenderer } from './ui/AiResponseRenderer';
+import { TeacherQrAttendance } from './TeacherQrAttendance';
 import { Teacher, Student, AttendanceRecord, TimetableEntry, Exam, ResultRecord, Announcement, TeacherTask, HomeworkItem } from '../types';
 
 interface TeacherPortalProps {
