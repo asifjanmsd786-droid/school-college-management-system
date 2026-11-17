@@ -1,10 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BookOpen, Plus, Search, RefreshCw, RotateCcw, Archive, Library, Users, AlertCircle } from 'lucide-react';
+import { Plus, Search, RefreshCw, RotateCcw, Archive, Library, AlertCircle } from 'lucide-react';
 import { api } from '../services/api';
 import type { LibraryBook, LibraryLoan, Student } from '../types';
 
 const today = () => new Date().toISOString().slice(0, 10);
-const money = (value: number) => new Intl.NumberFormat('en-PK').format(value);
 
 export const AdminLibraryManagement: React.FC = () => {
   const [tab, setTab] = useState<'catalogue' | 'issues'>('catalogue');
