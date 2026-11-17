@@ -683,3 +683,12 @@ export interface AttendanceCorrectionRequest {
   status: 'Pending'|'Approved'|'Rejected'|'Withdrawn'; review_note: string;
   reviewed_by_user_id: string; reviewed_by_name: string; reviewed_at?: string; created_at?: string;
 }
+
+export interface ExamResultRecheckRequest {
+  request_id: string; result_id: string; exam_id: string; exam_title: string; student_id: string;
+  student_name: string; class_name: string; section: string; subject_name: string;
+  original_marks: number; total_marks: number; reason: string;
+  requested_by_user_id: string; requested_by_name: string; requested_by_role: 'student'|'parent';
+  status: 'Pending'|'Reviewed'|'Corrected'|'Rejected'|'Withdrawn'; corrected_marks?: number;
+  review_note: string; reviewed_by_user_id: string; reviewed_by_name: string; reviewed_at?: string; created_at?: string;
+}
