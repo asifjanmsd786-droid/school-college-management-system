@@ -55,6 +55,8 @@ before(async () => {
 
   await mongoose.connect(mongoUri);
   await mongoose.connection.db!.dropDatabase();
+  // Build the sparse unique transaction_id index before concurrent duplicate-slip tests start.
+  await FeePaymentModel.createIndexes();
 
   const app = express();
   app.use(express.json());
