@@ -1959,3 +1959,89 @@ test('real MongoDB: class cover requires approved leave and assigned replacement
   const adminList = await request('/admin/substitutions', adminToken);
   assert.ok(adminList.body.substitutions.some((row: any) => row.substitution_id === substitutionId && row.status === 'Completed'));
 });
+
+
+test('real MongoDB: student exit requests require all clearances before approval', async () => {
+  const parent = await UserModel.create({
+    record_id: 'EXIT-PARENT-1', email: 'exit.parent@example.test',
+    password_hash: 'integration-only-hash', name: 'Exit Parent', role: 'parent',
+    status: 'active', linked_id: 'EXIT-STUDENT-1', linked_student_ids: ['EXIT-STUDENT-1'],
+  });
+  const studentUser = await UserModel.create({
+    record_id: 'EXIT-STUDENT-USER-1', email: 'exit.student@example.test',
+    password_hash: 'integration-only-hash', name: 'Exit Student', role: 'student',
+    status: 'active', linked_id: 'EXIT-STUDENT-1',
+  });
+  const admin = await UserModel.create({
+    record_id: 'EXIT-ADMIN-1', email: 'exit.admin@example.test',
+    password_hash: 'integration-only-hash', name: 'Exit Admin', role: 'super_admin', status: 'active',
+  });
+  const otherParent = await UserModel.create({
+    record_id: 'EXIT-PARENT-OTHER', email: 'exit.other@example.test',
+    password_hash: 'integration-only-hash', name: 'Other Exit Parent', role: 'parent', status: 'active',
+  });
+  await StudentModel.create({
+    record_id: 'EXIT-STUDENT-1', admission_no: 'EXIT-ADM-1',
+    roll_no: '51', full_name: 'Exit Test Student', father_name: 'Exit Parent',
+    gender: 'Female', class_name: 'Class 10', section: 'A', user_id: studentUser.record_id,
+    parent_user_id: parent.record_id, academic_status: 'Active',
+  });
+  const parentToken = authToken({ id: parent.record_id!, email: parent.email, role: 'parent', name: parent.name, linked_id: 'EXIT-STUDENT-1', linked_student_ids: ['EXIT-STUDENT-1'] });
+  const studentToken = authToken({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'EXIT-STUDENT-1' });
+  const adminToken = authToken({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
+  const otherToken = authToken({ id: otherParent.record_id!, email: otherParent.email, role: 'parent', name: otherParent.name });
+  const effectiveDate = (() => { const d = new Date(); d.setUTCDate(d.getUTCDate()+7); return d.toISOString().slice(0,10); })();
+  const payload = {
+    student_id: 'EXIT-STUDENT-1', exit_type: 'Transfer', effective_date: effectiveDate,
+    destination_school: 'New Test School', reason: 'Family is relocating to another city next month.',
+  };
+  const created = await request('/student/exit-requests', parentToken, { method: 'POST', body: payload });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const requestId = created.body.request.request_id as string;
+  const duplicate = await request('/student/exit-requests', parentToken, { method: 'POST', body: payload });
+  assert.equal(duplicate.status, 409);
+  const unrelated = await request('/student/exit-requests', otherToken, { method: 'POST', body: payload });
+  assert.equal(unrelated.status, 403);
+
+  const earlyApproval = await request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/decision', adminToken, {
+    method: 'PATCH', body: { status: 'Approved' },
+  });
+  assert.equal(earlyApproval.status, 409);
+
+  const finance = await request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/clearance', adminToken, {
+    method: 'PATCH', body: { department: 'finance', status: 'Cleared', note: 'No outstanding balance.' },
+  });
+  assert.equal(finance.status, 200);
+  const library = await request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/clearance', adminToken, {
+    method: 'PATCH', body: { department: 'library', status: 'Cleared', note: 'No active library items.' },
+  });
+  assert.equal(library.status, 200);
+  const waiveWithoutReason = await request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/clearance', adminToken, {
+    method: 'PATCH', body: { department: 'transport', status: 'Waived' },
+  });
+  assert.equal(waiveWithoutReason.status, 400);
+  const transport = await request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/clearance', adminToken, {
+    method: 'PATCH', body: { department: 'transport', status: 'Waived', note: 'No transport assignment on record.' },
+  });
+  assert.equal(transport.status, 200);
+  assert.equal(transport.body.request.status, 'PendingClearance');
+  const academic = await request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/clearance', adminToken, {
+    method: 'PATCH', body: { department: 'academic', status: 'Cleared', note: 'Academic file checked.' },
+  });
+  assert.equal(academic.status, 200);
+  assert.equal(academic.body.request.status, 'ReadyForApproval');
+
+  const finalApproval = await request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/decision', adminToken, {
+    method: 'PATCH', body: { status: 'Approved', decision_note: 'All departments have completed clearance.' },
+  });
+  assert.equal(finalApproval.status, 200, JSON.stringify(finalApproval.body));
+  assert.equal(finalApproval.body.request.status, 'Approved');
+
+  const parentHistory = await request('/student/exit-requests', parentToken);
+  assert.ok(parentHistory.body.requests.some((row: any) => row.request_id === requestId));
+  const studentHistory = await request('/student/exit-requests', studentToken);
+  assert.ok(studentHistory.body.requests.some((row: any) => row.request_id === requestId));
+  const adminHistory = await request('/admin/student-exit-requests', adminToken);
+  assert.ok(adminHistory.body.requests.some((row: any) => row.request_id === requestId));
+  assert.equal((await StudentModel.findOne({ record_id: 'EXIT-STUDENT-1' }).lean())?.academic_status, 'Active');
+});
