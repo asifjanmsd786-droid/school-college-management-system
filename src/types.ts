@@ -269,6 +269,7 @@ export interface SchoolEvent {
   location: string;
   cover_image: string;
   status: 'Upcoming' | 'Ongoing' | 'Completed';
+  category?: string;
 }
 
 export interface GalleryItem {
