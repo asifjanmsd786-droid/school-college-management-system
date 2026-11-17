@@ -692,3 +692,10 @@ export interface ExamResultRecheckRequest {
   status: 'Pending'|'Reviewed'|'Corrected'|'Rejected'|'Withdrawn'; corrected_marks?: number;
   review_note: string; reviewed_by_user_id: string; reviewed_by_name: string; reviewed_at?: string; created_at?: string;
 }
+
+export interface EventRSVP {
+  rsvp_id: string; event_id: string; event_title: string; event_date: string; event_location: string;
+  student_id: string; student_name: string; class_name: string; section: string;
+  response: 'Attending'|'NotAttending'; note: string; responded_by_user_id: string;
+  responded_by_name: string; responded_by_role: 'student'|'parent'; created_at?: string; updated_at?: string;
+}
