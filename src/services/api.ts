@@ -113,6 +113,11 @@ export const getStoredToken = (): string | null => {
     // Ignore storage access restrictions
   }
   return null;
+  // Student gate pass management (administrator-only)
+  getAdminGatePasses: () => request<{ passes: StudentGatePass[] }>('/admin/gate-passes'),
+  createAdminGatePass: (data: { student_id:string; student_name:string; class_name:string; section?:string; reason:string; destination:string; guardian_phone?:string; departure_at:string; expected_return_at?:string }) => request<{ success:boolean; pass:StudentGatePass }>('/admin/gate-passes',{method:'POST',body:JSON.stringify(data)}),
+  returnAdminGatePass: (id:string, return_note?:string) => request<{success:boolean;pass:StudentGatePass}>('/admin/gate-passes/'+encodeURIComponent(id)+'/return',{method:'PATCH',body:JSON.stringify({return_note})}),
+  cancelAdminGatePass: (id:string, reason?:string) => request<{success:boolean;pass:StudentGatePass}>('/admin/gate-passes/'+encodeURIComponent(id)+'/cancel',{method:'PATCH',body:JSON.stringify({reason})}),
 };
 
 export const setStoredToken = (token: string): void => {
