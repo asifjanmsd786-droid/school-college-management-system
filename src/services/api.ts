@@ -36,6 +36,7 @@ import {
   LeaveRequest,
   InventoryItem,
   InventoryMovement,
+  LessonPlan,
 } from '../types';
 
 const LEGACY_LOCALSTORAGE_TOKEN_KEY = 'shawan_auth_token';
@@ -1126,6 +1127,13 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(data),
     }),
+
+  // Teacher Lesson Planner
+  getTeacherLessonPlans: () => request<{ plans: LessonPlan[] }>('/teacher/lesson-plans'),
+  createTeacherLessonPlan: (data: { class_name: string; section: string; subject: string; lesson_date: string; topic: string; learning_objectives?: string; teaching_materials?: string; activities?: string; homework?: string; duration_minutes: number }) =>
+    request<{ success: boolean; plan: LessonPlan }>('/teacher/lesson-plans', { method: 'POST', body: JSON.stringify(data) }),
+  updateTeacherLessonPlan: (id: string, status: LessonPlan['status']) =>
+    request<{ success: boolean; plan: LessonPlan }>('/teacher/lesson-plans/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify({ status }) }),
 
   // Teacher Homework Management
   getTeacherHomework: (params?: { class_name?: string; section?: string }) => {
