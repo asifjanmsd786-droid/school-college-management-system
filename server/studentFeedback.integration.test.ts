@@ -58,6 +58,7 @@ test('real MongoDB: feedback submission enforces linked-student ownership and ad
   const studentUser = await UserModel.create({ record_id: 'FEEDBACK-STUDENT-USER', email: 'feedback.student@example.test', password_hash: 'test-only', name: 'Feedback Student', role: 'student', status: 'active', linked_id: 'FEEDBACK-STUDENT-A' });
   const admin = await UserModel.create({ record_id: 'FEEDBACK-ADMIN', email: 'feedback.admin@example.test', password_hash: 'test-only', name: 'Feedback Admin', role: 'super_admin', status: 'active' });
   const outsider = await UserModel.create({ record_id: 'FEEDBACK-OUTSIDER', email: 'feedback.outsider@example.test', password_hash: 'test-only', name: 'Unrelated Parent', role: 'parent', status: 'active' });
+  const teacher = await UserModel.create({ record_id: 'FEEDBACK-TEACHER', email: 'feedback.teacher@example.test', password_hash: 'test-only', name: 'Feedback Teacher', role: 'teacher', status: 'active' });
 
   await StudentModel.create([
     { record_id: 'FEEDBACK-STUDENT-A', admission_no: 'ADM-FEEDBACK-A', roll_no: '01', full_name: 'Feedback Student A', father_name: 'Feedback Parent', gender: 'Male', class_name: 'Class 5', section: 'A', user_id: studentUser.record_id, parent_user_id: parent.record_id, academic_status: 'Active' },
@@ -68,7 +69,7 @@ test('real MongoDB: feedback submission enforces linked-student ownership and ad
   const studentToken = token({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name });
   const adminToken = token({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
   const outsiderToken = token({ id: outsider.record_id!, email: outsider.email, role: 'parent', name: outsider.name });
-  const teacherToken = token({ id: 'FEEDBACK-TEACHER', email: 'feedback.teacher@example.test', role: 'teacher', name: 'Teacher' });
+  const teacherToken = token({ id: teacher.record_id!, email: teacher.email, role: 'teacher', name: teacher.name });
 
   const invalid = await request('/student/feedback', studentToken, { method: 'POST', body: { student_id: 'FEEDBACK-STUDENT-A', category: 'Invalid', subject: 'Concern', message: 'This is a sufficiently long message.' } });
   assert.equal(invalid.status, 400);
