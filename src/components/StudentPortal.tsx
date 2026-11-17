@@ -46,6 +46,7 @@ import { StudentQrCode } from './StudentQrCode';
 import { LeaveRequestsPanel } from './LeaveRequestsPanel';
 import { MeetingScheduler } from './MeetingScheduler';
 import { DocumentRequestsPanel } from './DocumentRequestsPanel';
+import { PermissionConsentsPanel } from './PermissionConsentsPanel';
 import {
   Student,
   AttendanceRecord,
@@ -66,7 +67,7 @@ interface StudentPortalProps {
 export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite }) => {
   const { user, studentProfile, refreshUser, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'meetings' | 'documents' | 'library' | 'transport' | 'idcard' | 'exampass' | 'homework' | 'ai'
+    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'meetings' | 'documents' | 'permissions' | 'library' | 'transport' | 'idcard' | 'exampass' | 'homework' | 'ai'
   >('overview');
 
   const [student, setStudent] = useState<Student | null>(studentProfile);
@@ -2934,6 +2935,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         {/* ==================================================== */}
         {activeTab === 'meetings' && user?.role === 'parent' && <MeetingScheduler role="parent" students={linkedStudents} />}
         {activeTab === 'documents' && (user?.role === 'parent' || user?.role === 'student') && <DocumentRequestsPanel students={user.role === 'parent' ? linkedStudents : (student ? [student] : [])} />}
+        {activeTab === 'permissions' && (user?.role === 'parent' || user?.role === 'student') && <PermissionConsentsPanel role={user.role} students={user.role === 'parent' ? linkedStudents : (student ? [student] : [])} />}
 
         {activeTab === 'inquiries' && (
           <div className="space-y-6">
