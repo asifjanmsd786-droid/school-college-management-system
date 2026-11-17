@@ -39,6 +39,7 @@ import {
   LessonPlan,
   ParentTeacherMeeting,
   StudentDocumentRequest,
+  StudentConsent,
 } from '../types';
 
 const LEGACY_LOCALSTORAGE_TOKEN_KEY = 'shawan_auth_token';
@@ -1150,6 +1151,12 @@ export const api = {
   createDocumentRequest: (data: { student_id: string; document_type: StudentDocumentRequest['document_type']; purpose: string; copies: number }) => request<{ success: boolean; request: StudentDocumentRequest }>('/student/document-requests', { method: 'POST', body: JSON.stringify(data) }),
   getAdminDocumentRequests: () => request<{ requests: StudentDocumentRequest[] }>('/admin/document-requests'),
   updateAdminDocumentRequest: (id: string, status: StudentDocumentRequest['status'], admin_note?: string) => request<{ success: boolean; request: StudentDocumentRequest }>('/admin/document-requests/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify({ status, admin_note }) }),
+
+  // Student & Parent Permission / Consent Management
+  getMyConsents: () => request<{ consents: StudentConsent[] }>('/student/consents'),
+  createConsent: (data: { student_id: string; activity_title: string; activity_date?: string; details: string; guardian_name: string; guardian_relationship: string; consent_given: boolean }) => request<{ success: boolean; consent: StudentConsent }>('/student/consents', { method: 'POST', body: JSON.stringify(data) }),
+  getAdminConsents: () => request<{ consents: StudentConsent[] }>('/admin/consents'),
+  reviewConsent: (id: string, status: 'Approved' | 'Rejected', admin_note?: string) => request<{ success: boolean; consent: StudentConsent }>('/admin/consents/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify({ status, admin_note }) }),
 
   // Teacher Homework Management
   getTeacherHomework: (params?: { class_name?: string; section?: string }) => {
