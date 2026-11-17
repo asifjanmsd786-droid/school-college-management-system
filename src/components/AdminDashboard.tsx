@@ -3,6 +3,7 @@ import {
   Users,
   GraduationCap,
   BookOpen,
+  Bus,
   Calendar,
   CreditCard,
   Clock,
