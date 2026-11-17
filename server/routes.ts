@@ -136,6 +136,7 @@ import { transportRouter } from './transportRoutes.ts';
 import { studentResourcesRouter } from './studentResourcesRoutes.ts';
 import { inventoryRouter } from './inventoryRoutes.ts';
 import { teacherLessonPlannerRouter } from './teacherLessonPlannerRoutes.ts';
+import { parentTeacherMeetingsRouter } from './parentTeacherMeetingsRoutes.ts';
 
 export const router = express.Router();
 router.use('/finance', financeRouter);
