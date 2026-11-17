@@ -1327,5 +1327,11 @@ export const api = {
     const query = new URLSearchParams(params as any).toString();
     return request<{ homework: HomeworkItem[] }>(`/homework${query ? `?${query}` : ''}`);
   },
+  // Student and Parent Feedback / Complaints
+  getMyStudentFeedback: () => request<{ feedback: StudentFeedback[] }>('/student/feedback'),
+  submitStudentFeedback: (data: { student_id: string; category: StudentFeedback['category']; subject: string; message: string }) => request<{ success: boolean; feedback: StudentFeedback }>('/student/feedback', { method: 'POST', body: JSON.stringify(data) }),
+  getAdminStudentFeedback: () => request<{ feedback: StudentFeedback[] }>('/admin/feedback'),
+  reviewStudentFeedback: (id: string, status: 'UnderReview'|'Resolved'|'Dismissed', admin_response?: string) => request<{ success: boolean; feedback: StudentFeedback }>('/admin/feedback/' + encodeURIComponent(id) + '/review', { method: 'PATCH', body: JSON.stringify({ status, admin_response }) }),
+
 };
 
