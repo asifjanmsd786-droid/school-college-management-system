@@ -37,6 +37,7 @@ import { api } from '../services/api';
 import { AiResponseRenderer } from './ui/AiResponseRenderer';
 import { TeacherQrAttendance } from './TeacherQrAttendance';
 import { LeaveRequestsPanel } from './LeaveRequestsPanel';
+import { TeacherLessonPlanner } from './TeacherLessonPlanner';
 import { Teacher, Student, AttendanceRecord, TimetableEntry, Exam, ResultRecord, Announcement, TeacherTask, HomeworkItem, HomeworkSubmission } from '../types';
 
 interface TeacherPortalProps {
@@ -46,7 +47,7 @@ interface TeacherPortalProps {
 export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite }) => {
   const { user, teacherProfile, refreshUser, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'tasks' | 'homework' | 'profile' | 'classes' | 'students' | 'attendance' | 'marks' | 'timetable' | 'notices' | 'notifications' | 'ai'
+    'overview' | 'tasks' | 'homework' | 'lesson-planner' | 'profile' | 'classes' | 'students' | 'attendance' | 'marks' | 'timetable' | 'notices' | 'notifications' | 'ai'
   >('overview');
 
   // Teacher State
@@ -674,6 +675,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
     { id: 'overview', label: 'Dashboard', icon: UserIcon },
     { id: 'tasks', label: 'My Responsibilities', icon: ClipboardList, badge: pendingTasksCount },
     { id: 'homework', label: 'Homework', icon: Briefcase },
+    { id: 'lesson-planner', label: 'Lesson Planner', icon: BookOpen },
     { id: 'classes', label: 'Assigned Classes', icon: BookOpen },
     { id: 'students', label: 'Student Roster', icon: Users },
     { id: 'attendance', label: 'Attendance', icon: Calendar },
@@ -2118,6 +2120,15 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
                 </div>
               </div>
             )}
+          </div>
+        )}
+
+        {/* ==================================================== */}
+        {/* TAB: TEACHER LESSON PLANNER                          */}
+        {/* ==================================================== */}
+        {activeTab === 'lesson-planner' && (
+          <div className="space-y-6">
+            <TeacherLessonPlanner classes={teacher?.classes || []} subject={teacher?.subject || ''} />
           </div>
         )}
 
