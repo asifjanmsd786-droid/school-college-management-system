@@ -25,6 +25,8 @@ import {
   OutstandingFeeSummary,
   ExpenseRecord,
   PayrollRecord,
+  LibraryBook,
+  LibraryLoan,
   VerifiedFeeCollectionRecord,
 } from '../types';
 
@@ -1133,6 +1135,22 @@ export const api = {
     request<{ success: boolean; message: string }>(`/teacher/homework/${id}`, {
       method: 'DELETE',
     }),
+
+
+  // Library management (administrator-only API)
+  getLibraryBooks: () => request<LibraryBook[]>('/library/books'),
+  createLibraryBook: (data: { title: string; author: string; category: string; isbn?: string; publisher?: string; shelf_location?: string; total_copies: number }) =>
+    request<LibraryBook>('/library/books', { method: 'POST', body: JSON.stringify(data) }),
+  updateLibraryBook: (id: string, data: Record<string, any>) =>
+    request<LibraryBook>(`/library/books/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  archiveLibraryBook: (id: string) =>
+    request<{ success: boolean; message: string }>(`/library/books/${id}`, { method: 'DELETE' }),
+  getLibraryLoans: (status?: 'Issued' | 'Returned') =>
+    request<LibraryLoan[]>(`/library/loans${status ? `?status=${status}` : ''}`),
+  issueLibraryBook: (data: { book_id: string; student_id: string; due_date: string }) =>
+    request<LibraryLoan>('/library/loans', { method: 'POST', body: JSON.stringify(data) }),
+  returnLibraryBook: (id: string) =>
+    request<{ success: boolean; message: string }>(`/library/loans/${id}/return`, { method: 'POST' }),
 
   // Finance operations (admin-only API)
   getFinanceCollections: (params?: { month?: string; class_name?: string }) => {
