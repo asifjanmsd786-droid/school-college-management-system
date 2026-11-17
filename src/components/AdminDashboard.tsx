@@ -659,18 +659,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
-  const refreshTeacherData = async () => {
+  const refreshTeacherData = async (includeTeachers = false) => {
     try {
-      const [tchs, reqs, tsks] = await Promise.allSettled([
-        api.getTeachers(),
+      const [reqs, tsks] = await Promise.allSettled([
         api.getTeacherRequests(),
         api.getAdminTeacherTasks(),
       ]);
-      if (tchs.status === 'fulfilled') setTeachers(tchs.value);
       if (reqs.status === 'fulfilled') setTeacherRequests(reqs.value.requests || []);
       if (tsks.status === 'fulfilled') setTeacherTasks(tsks.value.tasks || []);
+
+      // The initial dashboard load already fetches teachers. Reload this list only
+      // after an operation that actually changes teacher records.
+      if (includeTeachers) {
+        const updatedTeachers = await api.getTeachers().catch(() => null);
+        if (updatedTeachers) setTeachers(updatedTeachers);
+      }
     } catch {
-      // safe fallback
+      // Keep the last successfully loaded dashboard state.
     }
   };
 
@@ -699,7 +704,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       });
       showNotification(`Teacher ${selectedReqForApproval.name} approved and activated successfully.`);
       setSelectedReqForApproval(null);
-      await refreshTeacherData();
+      await refreshTeacherData(true);
     } catch (err: any) {
       showError(err.message || 'Failed to approve teacher application.');
     } finally {
@@ -717,7 +722,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       showNotification(`Teacher application for ${showRejectModal.name} rejected.`);
       setShowRejectModal(null);
       setRejectReason('');
-      await refreshTeacherData();
+      await refreshTeacherData(true);
     } catch (err: any) {
       showError(err.message || 'Failed to reject teacher application.');
     } finally {
