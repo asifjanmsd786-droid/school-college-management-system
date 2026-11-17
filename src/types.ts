@@ -600,3 +600,7 @@ export interface StudentDocumentRequest {
   admin_note: string; reviewed_by_user_id: string; reviewed_by_name: string; reviewed_at?: string; issued_at?: string;
   created_at?: string; updated_at?: string;
 }
+
+export interface StudentConsent {
+ consent_id:string; student_id:string; student_name:string; class_name:string; section:string; activity_title:string; activity_date?:string; details:string; consent_given:boolean; submitted_by_user_id:string; submitted_by_name:string; submitted_by_role:'student'|'parent'; guardian_name:string; guardian_relationship:string; status:'Pending'|'Approved'|'Rejected'; admin_note:string; reviewed_by_user_id:string; reviewed_by_name:string; reviewed_at?:string; created_at:string; updated_at:string;
+}
