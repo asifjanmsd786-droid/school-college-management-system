@@ -48,7 +48,7 @@ const LibraryBookSchema = new Schema<ILibraryBook>({
 }, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
 
 LibraryBookSchema.index({ title: 1, author: 1 });
-LibraryBookSchema.index({ isbn: 1 }, { sparse: true });
+LibraryBookSchema.index({ isbn: 1 }, { unique: true, partialFilterExpression: { isbn: { $type: 'string', $gt: '' } } });
 
 const LibraryLoanSchema = new Schema<ILibraryLoan>({
   loan_id: { type: String, required: true, unique: true, trim: true, index: true },
@@ -69,6 +69,7 @@ const LibraryLoanSchema = new Schema<ILibraryLoan>({
 
 LibraryLoanSchema.index({ student_id: 1, status: 1, due_date: 1 });
 LibraryLoanSchema.index({ book_id: 1, status: 1 });
+LibraryLoanSchema.index({ book_id: 1, student_id: 1, status: 1 }, { unique: true, partialFilterExpression: { status: 'Issued' } });
 
 export const LibraryBookModel = mongoose.models.LibraryBook || mongoose.model<ILibraryBook>('LibraryBook', LibraryBookSchema);
 export const LibraryLoanModel = mongoose.models.LibraryLoan || mongoose.model<ILibraryLoan>('LibraryLoan', LibraryLoanSchema);
