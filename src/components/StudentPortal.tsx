@@ -2949,7 +2949,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         {activeTab === 'documents' && (user?.role === 'parent' || user?.role === 'student') && <DocumentRequestsPanel students={user.role === 'parent' ? linkedStudents : (student ? [student] : [])} />}
         {activeTab === 'permissions' && (user?.role === 'parent' || user?.role === 'student') && <PermissionConsentsPanel role={user.role} students={user.role === 'parent' ? linkedStudents : (student ? [student] : [])} />}
         {activeTab === 'behavior' && (user?.role === 'parent' || user?.role === 'student') && <StudentBehaviorPanel />}
-        {activeTab === 'support' && (user?.role === 'parent' || user?.role === 'student') && <SupportRequestsPanel students={user.role === 'parent' ? linkedStudents : (student ? [student] : []) />}
+        {activeTab === 'support' && (user?.role === 'parent' || user?.role === 'student') && <SupportRequestsPanel students={user.role === 'parent' ? linkedStudents : (student ? [student] : [])} />}
         {activeTab === 'exit-requests' && (user?.role === 'parent' || user?.role === 'student') && <StudentExitRequestsPanel students={user.role === 'parent' ? linkedStudents : (student ? [student] : [])} />}
 
         {activeTab === 'inquiries' && (
