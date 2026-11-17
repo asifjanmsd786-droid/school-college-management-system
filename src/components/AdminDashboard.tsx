@@ -69,6 +69,7 @@ import { TeacherLeaveManagement } from './TeacherLeaveManagement';
 import { TeacherSubstitutionManagement } from './TeacherSubstitutionManagement';
 import { AdminStudentExitRequests } from './AdminStudentExitRequests';
 import { AdminPickupContacts } from './AdminPickupContacts';
+import { AdminAttendanceCorrections } from './AdminAttendanceCorrections';
 import { StudentQrCode } from './StudentQrCode';
 import {
   Student,
@@ -1539,6 +1540,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'teacher-substitutions', label: 'Class Coverage', icon: Calendar, teacherAllowed: true },
     { id: 'student-exit', label: 'Transfer / Withdrawal Clearance', icon: FileText, teacherAllowed: false },
     { id: 'pickup-contacts', label: 'Authorized Pickup Contacts', icon: Phone, teacherAllowed: false },
+    { id: 'attendance-corrections', label: 'Attendance Corrections', icon: Calendar, teacherAllowed: false },
     { id: 'messages', label: 'Inquiries', icon: Mail, badge: stats?.unreadMessages, teacherAllowed: false },
     { id: 'settings', label: 'Website CMS & Settings', icon: SettingsIcon, teacherAllowed: false },
   ];
@@ -1737,6 +1739,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {activeSection === 'teacher-substitutions' && <TeacherSubstitutionManagement teachers={teachers} />}
           {activeSection === 'student-exit' && <AdminStudentExitRequests />}
           {activeSection === 'pickup-contacts' && <AdminPickupContacts />}
+          {activeSection === 'attendance-corrections' && <AdminAttendanceCorrections />}
 
         {activeSection === 'ai-assistant' && (
           <div className="space-y-4">
