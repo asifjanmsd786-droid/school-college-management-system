@@ -43,6 +43,7 @@ import { api } from '../services/api';
 import { AiResponseRenderer } from './ui/AiResponseRenderer';
 import { PaymentReceiptModal } from './ui/PaymentReceiptModal';
 import { StudentQrCode } from './StudentQrCode';
+import { LeaveRequestsPanel } from './LeaveRequestsPanel';
 import {
   Student,
   AttendanceRecord,
@@ -2258,6 +2259,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         {/* ==================================================== */}
         {activeTab === 'attendance' && (
           <div className="bg-white rounded-2xl border border-neutral-200 p-6 sm:p-8 shadow-xs space-y-6">
+            {user?.role === 'student' && <LeaveRequestsPanel mode="student" />}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-neutral-200">
               <div>
                 <h3 className="text-base font-bold text-neutral-900 font-display">Official Attendance Register</h3>
