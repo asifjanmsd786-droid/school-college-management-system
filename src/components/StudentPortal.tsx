@@ -65,7 +65,7 @@ interface StudentPortalProps {
 export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite }) => {
   const { user, studentProfile, refreshUser, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'library' | 'transport' | 'idcard' | 'exampass' | 'homework' | 'ai'
+    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'meetings' | 'library' | 'transport' | 'idcard' | 'exampass' | 'homework' | 'ai'
   >('overview');
 
   const [student, setStudent] = useState<Student | null>(studentProfile);
