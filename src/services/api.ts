@@ -508,6 +508,10 @@ export const api = {
     request<{ message: string; application: AdmissionApplication }>(`/admissions/${id}`, { method: 'DELETE' }),
 
   // Attendance
+  teacherQrAttendance: (data: { qr_value:string; date:string; class_name:string; section:string }) =>
+    request<{ success:boolean; message:string; record:AttendanceRecord }>('/teacher/attendance/qr-checkin', {
+      method:'POST', body:JSON.stringify(data),
+    }),
   getAttendance: (params?: { date?: string; class_name?: string; section?: string; student_id?: string }) => {
     const query = new URLSearchParams(params as Record<string, string>).toString();
     return request<AttendanceRecord[]>(`/attendance${query ? `?${query}` : ''}`);
