@@ -1136,6 +1136,14 @@ export const api = {
   updateTeacherLessonPlan: (id: string, status: LessonPlan['status']) =>
     request<{ success: boolean; plan: LessonPlan }>('/teacher/lesson-plans/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify({ status }) }),
 
+  // Parent-Teacher Meeting Scheduler
+  getMeetingTeachers: (studentId: string) => request<{ teachers: Array<{ id: string; name: string; subject: string }> }>('/parent/teachers?student_id=' + encodeURIComponent(studentId)),
+  getParentMeetings: () => request<{ meetings: ParentTeacherMeeting[] }>('/parent/meetings'),
+  createParentMeeting: (data: { student_id: string; teacher_id: string; subject: string; meeting_date: string; meeting_time: string; topic: string; parent_message?: string }) => request<{ success: boolean; meeting: ParentTeacherMeeting }>('/parent/meetings', { method: 'POST', body: JSON.stringify(data) }),
+  cancelParentMeeting: (id: string) => request<{ success: boolean; meeting: ParentTeacherMeeting }>('/parent/meetings/' + encodeURIComponent(id) + '/cancel', { method: 'PATCH' }),
+  getTeacherMeetings: () => request<{ meetings: ParentTeacherMeeting[] }>('/teacher/meetings'),
+  updateTeacherMeeting: (id: string, status: 'Approved' | 'Rejected' | 'Completed', teacher_response?: string) => request<{ success: boolean; meeting: ParentTeacherMeeting }>('/teacher/meetings/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify({ status, teacher_response }) }),
+
   // Teacher Homework Management
   getTeacherHomework: (params?: { class_name?: string; section?: string }) => {
     const query = new URLSearchParams(params as any).toString();
