@@ -48,6 +48,7 @@ import {
   StudentPickupContact,
   AttendanceCorrectionRequest,
   StudentFeedback,
+  SchoolVisitor,
 } from '../types';
 
 const LEGACY_LOCALSTORAGE_TOKEN_KEY = 'shawan_auth_token';
@@ -1153,6 +1154,11 @@ export const api = {
   cancelParentMeeting: (id: string) => request<{ success: boolean; meeting: ParentTeacherMeeting }>('/parent/meetings/' + encodeURIComponent(id) + '/cancel', { method: 'PATCH' }),
   getTeacherMeetings: () => request<{ meetings: ParentTeacherMeeting[] }>('/teacher/meetings'),
   updateTeacherMeeting: (id: string, status: 'Approved' | 'Rejected' | 'Completed', teacher_response?: string) => request<{ success: boolean; meeting: ParentTeacherMeeting }>('/teacher/meetings/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify({ status, teacher_response }) }),
+
+  // School Visitor Check-in & Check-out
+  getSchoolVisitors: (status?: SchoolVisitor['status']) => request<{ visitors: SchoolVisitor[] }>('/admin/visitors' + (status ? '?status=' + encodeURIComponent(status) : '')),
+  checkInSchoolVisitor: (data: { visitor_name: string; phone: string; purpose: string; person_to_visit: string; student_name?: string; vehicle_number?: string; remarks?: string }) => request<{ success: boolean; visitor: SchoolVisitor }>('/admin/visitors', { method: 'POST', body: JSON.stringify(data) }),
+  checkOutSchoolVisitor: (id: string) => request<{ success: boolean; visitor: SchoolVisitor }>('/admin/visitors/' + encodeURIComponent(id) + '/checkout', { method: 'PATCH' }),
 
   // Student Document Requests
   getMyDocumentRequests: () => request<{ requests: StudentDocumentRequest[] }>('/student/document-requests'),
