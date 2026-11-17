@@ -15,6 +15,7 @@ import { TeacherAssignmentModel } from './models/TeacherAssignment.ts';
 import { AttendanceModel } from './models/Attendance.ts';
 import { ExamModel } from './models/Exam.ts';
 import { ResultModel } from './models/Result.ts';
+import { SchoolEventModel } from './models/Event.ts';
 import { ExpenseModel } from './models/Expense.ts';
 import { PayrollModel } from './models/Payroll.ts';
 
@@ -2286,4 +2287,76 @@ test('real MongoDB: exam result rechecks enforce parent ownership and recalculat
   assert.ok(studentHistory.body.requests.some((row: any) => row.request_id === requestId));
   const adminQueue = await request('/admin/result-rechecks', adminToken);
   assert.ok(adminQueue.body.requests.some((row: any) => row.request_id === correctionId && row.status === 'Corrected'));
+});
+
+
+test('real MongoDB: event RSVPs enforce linked-student ownership and update in place', async () => {
+  const parent = await UserModel.create({
+    record_id: 'RSVP-PARENT-1', email: 'rsvp.parent@example.test',
+    password_hash: 'integration-only-hash', name: 'RSVP Parent', role: 'parent',
+    status: 'active', linked_id: 'RSVP-STUDENT-1', linked_student_ids: ['RSVP-STUDENT-1'],
+  });
+  const studentUser = await UserModel.create({
+    record_id: 'RSVP-STUDENT-USER-1', email: 'rsvp.student@example.test',
+    password_hash: 'integration-only-hash', name: 'RSVP Student', role: 'student',
+    status: 'active', linked_id: 'RSVP-STUDENT-1',
+  });
+  const admin = await UserModel.create({
+    record_id: 'RSVP-ADMIN-1', email: 'rsvp.admin@example.test',
+    password_hash: 'integration-only-hash', name: 'RSVP Admin', role: 'super_admin', status: 'active',
+  });
+  const otherParent = await UserModel.create({
+    record_id: 'RSVP-PARENT-OTHER', email: 'rsvp.other@example.test',
+    password_hash: 'integration-only-hash', name: 'Other RSVP Parent', role: 'parent', status: 'active',
+  });
+  await StudentModel.create({
+    record_id: 'RSVP-STUDENT-1', admission_no: 'RSVP-ADM-1',
+    roll_no: '91', full_name: 'RSVP Test Student', father_name: 'RSVP Parent',
+    gender: 'Female', class_name: 'Class 3', section: 'B', user_id: studentUser.record_id,
+    parent_user_id: parent.record_id, academic_status: 'Active',
+  });
+  const eventDate = (() => { const d = new Date(); d.setUTCDate(d.getUTCDate()+5); return d.toISOString().slice(0,10); })();
+  const event = await SchoolEventModel.create({
+    record_id: 'RSVP-EVENT-1', title: 'Annual Sports Day', description: 'School sports day.',
+    date: eventDate, time: '09:00 AM', location: 'School Ground', status: 'Upcoming',
+  });
+  const completedEvent = await SchoolEventModel.create({
+    record_id: 'RSVP-EVENT-COMPLETED', title: 'Completed Event', description: '',
+    date: eventDate, time: '09:00 AM', location: 'School Ground', status: 'Completed',
+  });
+  const parentToken = authToken({ id: parent.record_id!, email: parent.email, role: 'parent', name: parent.name, linked_id: 'RSVP-STUDENT-1', linked_student_ids: ['RSVP-STUDENT-1'] });
+  const studentToken = authToken({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'RSVP-STUDENT-1' });
+  const adminToken = authToken({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
+  const otherToken = authToken({ id: otherParent.record_id!, email: otherParent.email, role: 'parent', name: otherParent.name });
+  const payload = { student_id: 'RSVP-STUDENT-1', event_id: event.record_id!, response: 'Attending', note: 'Will arrive with family.' };
+  const created = await request('/student/event-rsvps', parentToken, { method: 'POST', body: payload });
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  const rsvpId = created.body.rsvp.rsvp_id as string;
+  assert.equal(created.body.rsvp.response, 'Attending');
+
+  const updated = await request('/student/event-rsvps', studentToken, {
+    method: 'POST', body: { ...payload, response: 'NotAttending', note: 'Unable to attend.' },
+  });
+  assert.equal(updated.status, 200);
+  assert.equal(updated.body.rsvp.rsvp_id, rsvpId);
+  assert.equal(updated.body.rsvp.response, 'NotAttending');
+
+  const unrelated = await request('/student/event-rsvps', otherToken, { method: 'POST', body: payload });
+  assert.equal(unrelated.status, 403);
+  const completed = await request('/student/event-rsvps', parentToken, {
+    method: 'POST', body: { ...payload, event_id: completedEvent.record_id },
+  });
+  assert.equal(completed.status, 409);
+
+  const parentHistory = await request('/student/event-rsvps', parentToken);
+  assert.ok(parentHistory.body.rsvps.some((row: any) => row.rsvp_id === rsvpId));
+  const studentHistory = await request('/student/event-rsvps', studentToken);
+  assert.ok(studentHistory.body.rsvps.some((row: any) => row.rsvp_id === rsvpId));
+
+  const report = await request('/admin/event-rsvps?event_id=' + encodeURIComponent(event.record_id!), adminToken);
+  assert.equal(report.status, 200);
+  assert.equal(report.body.counts.Attending, 0);
+  assert.equal(report.body.counts.NotAttending, 1);
+  assert.equal(report.body.rsvps.length, 1);
+  assert.equal(report.body.rsvps[0].student_name, 'RSVP Test Student');
 });
