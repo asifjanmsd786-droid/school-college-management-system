@@ -2198,3 +2198,92 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
   const adminQueue = await request('/admin/attendance-corrections', adminToken);
   assert.ok(adminQueue.body.requests.some((row: any) => row.request_id === requestId && row.status === 'Approved'));
 });
+
+
+test('real MongoDB: exam result rechecks enforce parent ownership and recalculate marks', async () => {
+  const parent = await UserModel.create({
+    record_id: 'RECHECK-PARENT-1', email: 'recheck.parent@example.test',
+    password_hash: 'integration-only-hash', name: 'Recheck Parent', role: 'parent',
+    status: 'active', linked_id: 'RECHECK-STUDENT-1', linked_student_ids: ['RECHECK-STUDENT-1'],
+  });
+  const studentUser = await UserModel.create({
+    record_id: 'RECHECK-STUDENT-USER-1', email: 'recheck.student@example.test',
+    password_hash: 'integration-only-hash', name: 'Recheck Student', role: 'student',
+    status: 'active', linked_id: 'RECHECK-STUDENT-1',
+  });
+  const admin = await UserModel.create({
+    record_id: 'RECHECK-ADMIN-1', email: 'recheck.admin@example.test',
+    password_hash: 'integration-only-hash', name: 'Recheck Admin', role: 'super_admin', status: 'active',
+  });
+  const otherParent = await UserModel.create({
+    record_id: 'RECHECK-PARENT-OTHER', email: 'recheck.other@example.test',
+    password_hash: 'integration-only-hash', name: 'Other Recheck Parent', role: 'parent', status: 'active',
+  });
+  await StudentModel.create({
+    record_id: 'RECHECK-STUDENT-1', admission_no: 'RECHECK-ADM-1',
+    roll_no: '81', full_name: 'Recheck Test Student', father_name: 'Recheck Parent',
+    gender: 'Male', class_name: 'Class 9', section: 'A', user_id: studentUser.record_id,
+    parent_user_id: parent.record_id, academic_status: 'Active',
+  });
+  const result = await ResultModel.create({
+    record_id: 'RECHECK-RESULT-1', exam_id: 'RECHECK-EXAM-1', exam_title: 'Midterm Assessment',
+    student_id: 'RECHECK-STUDENT-1', student_name: 'Recheck Test Student',
+    class_name: 'Class 9', section: 'A',
+    subjects: [
+      { subject_name: 'Mathematics', total_marks: 50, obtained_marks: 40, grade: 'A' },
+      { subject_name: 'English', total_marks: 50, obtained_marks: 35, grade: 'B' },
+    ],
+    total_marks: 100, obtained_marks: 75, percentage: 75, overall_grade: 'A (Excellent)', published: true,
+  });
+  const parentToken = authToken({ id: parent.record_id!, email: parent.email, role: 'parent', name: parent.name, linked_id: 'RECHECK-STUDENT-1', linked_student_ids: ['RECHECK-STUDENT-1'] });
+  const studentToken = authToken({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'RECHECK-STUDENT-1' });
+  const adminToken = authToken({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
+  const otherToken = authToken({ id: otherParent.record_id!, email: otherParent.email, role: 'parent', name: otherParent.name });
+
+  const payload = { student_id: 'RECHECK-STUDENT-1', result_id: result.record_id!, subject_name: 'Mathematics', reason: 'Please recheck the calculation of question four in my answer sheet.' };
+  const created = await request('/student/result-rechecks', parentToken, { method: 'POST', body: payload });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const requestId = created.body.request.request_id as string;
+  const duplicate = await request('/student/result-rechecks', parentToken, { method: 'POST', body: payload });
+  assert.equal(duplicate.status, 409);
+  const unrelated = await request('/student/result-rechecks', otherToken, { method: 'POST', body: payload });
+  assert.equal(unrelated.status, 403);
+
+  const reviewed = await request('/admin/result-rechecks/' + encodeURIComponent(requestId) + '/review', adminToken, {
+    method: 'PATCH', body: { status: 'Reviewed', review_note: 'Rechecked the answer sheet; original marks are correct.' },
+  });
+  assert.equal(reviewed.status, 200);
+  assert.equal((await ResultModel.findOne({ record_id: 'RECHECK-RESULT-1' }).lean())?.subjects[0].obtained_marks, 40);
+
+  const correctionRequest = await request('/student/result-rechecks', parentToken, { method: 'POST', body: payload });
+  assert.equal(correctionRequest.status, 201);
+  const correctionId = correctionRequest.body.request.request_id as string;
+  const corrected = await request('/admin/result-rechecks/' + encodeURIComponent(correctionId) + '/review', adminToken, {
+    method: 'PATCH', body: { status: 'Corrected', corrected_marks: 45, review_note: 'Question four was under-marked; marks corrected after verification.' },
+  });
+  assert.equal(corrected.status, 200, JSON.stringify(corrected.body));
+  assert.equal(corrected.body.request.corrected_marks, 45);
+  const updatedResult = await ResultModel.findOne({ record_id: 'RECHECK-RESULT-1' }).lean();
+  assert.equal(updatedResult?.subjects[0].obtained_marks, 45);
+  assert.equal(updatedResult?.obtained_marks, 80);
+  assert.equal(updatedResult?.percentage, 80);
+  assert.equal(updatedResult?.overall_grade, 'A1 (Distinction)');
+
+  const staleRequest = await request('/student/result-rechecks', parentToken, {
+    method: 'POST', body: { ...payload, subject_name: 'English', reason: 'Please verify the marking of the English writing question.' },
+  });
+  assert.equal(staleRequest.status, 201);
+  await ResultModel.updateOne({ record_id: 'RECHECK-RESULT-1', 'subjects.subject_name': 'English' }, { $set: { 'subjects.$.obtained_marks': 37 } });
+  const staleReview = await request('/admin/result-rechecks/' + encodeURIComponent(staleRequest.body.request.request_id) + '/review', adminToken, {
+    method: 'PATCH', body: { status: 'Corrected', corrected_marks: 40, review_note: 'Attempt to correct after original marks changed.' },
+  });
+  assert.equal(staleReview.status, 409);
+  assert.equal((await ResultModel.findOne({ record_id: 'RECHECK-RESULT-1' }).lean())?.subjects[1].obtained_marks, 37);
+
+  const parentHistory = await request('/student/result-rechecks', parentToken);
+  assert.ok(parentHistory.body.requests.some((row: any) => row.request_id === requestId));
+  const studentHistory = await request('/student/result-rechecks', studentToken);
+  assert.ok(studentHistory.body.requests.some((row: any) => row.request_id === requestId));
+  const adminQueue = await request('/admin/result-rechecks', adminToken);
+  assert.ok(adminQueue.body.requests.some((row: any) => row.request_id === correctionId && row.status === 'Corrected'));
+});
