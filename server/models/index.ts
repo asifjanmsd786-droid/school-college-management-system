@@ -56,3 +56,5 @@ export * from './StudentExitRequest.ts';
 export * from './StudentPickupContact.ts';
 
 export * from './AttendanceCorrectionRequest.ts';
+
+export * from './ExamResultRecheckRequest.ts';
