@@ -63,7 +63,7 @@ attendanceCorrectionRouter.post('/student/attendance-corrections',authenticateTo
     if(pending)return res.status(409).json({error:'A pending correction request already exists for this student and date.'});
     const row=await AttendanceCorrectionRequestModel.create({
       request_id:'attcorr_'+crypto.randomUUID(),student_id:canonicalId,student_name:String(student.full_name||''),
-      class_name:String(student.class_name||''),section:String(student.section||''),date,current_status,
+      class_name:String(student.class_name||''),section:String(student.section||''),date,current_status:currentStatus,
       requested_status:requested,reason,requested_by_user_id:req.user!.id,
       requested_by_name:req.user!.name||'Student/Parent',requested_by_role:req.user!.role as 'student'|'parent',status:'Pending',
     });
