@@ -43,6 +43,7 @@ import {
   StudentBehaviorRecord,
   StudentSupportRequest,
   TeacherLeaveRequest,
+  TeacherSubstitution,
 } from '../types';
 
 const LEGACY_LOCALSTORAGE_TOKEN_KEY = 'shawan_auth_token';
@@ -1182,6 +1183,13 @@ export const api = {
   cancelTeacherLeaveRequest: (id: string) => request<{ success: boolean; request: TeacherLeaveRequest }>('/teacher/leave-requests/' + encodeURIComponent(id) + '/cancel', { method: 'PATCH' }),
   getAdminTeacherLeaveRequests: () => request<{ requests: TeacherLeaveRequest[] }>('/admin/teacher-leave-requests'),
   reviewTeacherLeaveRequest: (id: string, status: 'Approved' | 'Rejected', review_note?: string) => request<{ success: boolean; request: TeacherLeaveRequest }>('/admin/teacher-leave-requests/' + encodeURIComponent(id) + '/review', { method: 'PATCH', body: JSON.stringify({ status, review_note }) }),
+
+  // Teacher Substitution & Class Coverage
+  getMySubstitutions: () => request<{ substitutions: TeacherSubstitution[] }>('/teacher/substitutions'),
+  updateMySubstitution: (id: string, status: 'Acknowledged' | 'Completed', teacher_note?: string) => request<{ success: boolean; substitution: TeacherSubstitution }>('/teacher/substitutions/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify({ status, teacher_note }) }),
+  getAdminSubstitutions: () => request<{ substitutions: TeacherSubstitution[] }>('/admin/substitutions'),
+  createTeacherSubstitution: (data: { leave_request_id: string; absent_teacher_id: string; substitute_teacher_id: string; date: string; start_time: string; end_time: string; period_label: string; class_name: string; section: string; subject: string; reason?: string }) => request<{ success: boolean; substitution: TeacherSubstitution }>('/admin/substitutions', { method: 'POST', body: JSON.stringify(data) }),
+  cancelTeacherSubstitution: (id: string) => request<{ success: boolean; substitution: TeacherSubstitution }>('/admin/substitutions/' + encodeURIComponent(id) + '/cancel', { method: 'PATCH' }),
 
   // Teacher Homework Management
   getTeacherHomework: (params?: { class_name?: string; section?: string }) => {
