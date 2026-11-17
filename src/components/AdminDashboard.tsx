@@ -71,6 +71,7 @@ import { AdminStudentExitRequests } from './AdminStudentExitRequests';
 import { AdminPickupContacts } from './AdminPickupContacts';
 import { AdminAttendanceCorrections } from './AdminAttendanceCorrections';
 import { AdminStudentFeedback } from './AdminStudentFeedback';
+import { AdminSchoolVisitors } from './AdminSchoolVisitors';
 import { StudentQrCode } from './StudentQrCode';
 import {
   Student,
@@ -1543,6 +1544,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'pickup-contacts', label: 'Authorized Pickup Contacts', icon: Phone, teacherAllowed: false },
     { id: 'attendance-corrections', label: 'Attendance Corrections', icon: Calendar, teacherAllowed: false },
     { id: 'student-feedback', label: 'Student Feedback', icon: MessageSquare, teacherAllowed: false },
+    { id: 'school-visitors', label: 'Visitor Management', icon: ClipboardList, teacherAllowed: false },
     { id: 'messages', label: 'Inquiries', icon: Mail, badge: stats?.unreadMessages, teacherAllowed: false },
     { id: 'settings', label: 'Website CMS & Settings', icon: SettingsIcon, teacherAllowed: false },
   ];
@@ -1743,6 +1745,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {activeSection === 'pickup-contacts' && <AdminPickupContacts />}
           {activeSection === 'attendance-corrections' && <AdminAttendanceCorrections />}
           {activeSection === 'student-feedback' && <AdminStudentFeedback />}
+          {activeSection === 'school-visitors' && <AdminSchoolVisitors />}
 
         {activeSection === 'ai-assistant' && (
           <div className="space-y-4">
