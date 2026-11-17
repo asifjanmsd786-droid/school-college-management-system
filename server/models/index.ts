@@ -31,3 +31,5 @@ export * from './Homework.ts';
 export * from './Expense.ts';
 export * from './Payroll.ts';
 export * from './Library.ts';
+
+export * from './Transport.ts';
