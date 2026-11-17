@@ -39,7 +39,7 @@ import {
   Receipt,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { api } from '../services/api';
+import { api, buildApiUrl } from '../services/api';
 import { AiResponseRenderer } from './ui/AiResponseRenderer';
 import { PaymentReceiptModal } from './ui/PaymentReceiptModal';
 import {
@@ -334,6 +334,77 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
       loadPortalData(targetId);
     }
   }, [user]);
+
+  // Live notification delivery for student, parent, and staff portal sessions.
+  useEffect(() => {
+    if (!user) return;
+
+    let active = true;
+    let streamConnected = false;
+    let refreshInFlight = false;
+    let lastRefreshAt = 0;
+
+    const refreshLiveNotifications = async () => {
+      if (
+        !active ||
+        refreshInFlight ||
+        (typeof document !== 'undefined' && document.visibilityState === 'hidden')
+      ) {
+        return;
+      }
+
+      refreshInFlight = true;
+      try {
+        const [notifs, unread] = await Promise.all([
+          api.getNotifications(),
+          api.getUnreadNotificationCount(),
+        ]);
+        if (!active) return;
+        setNotifications(Array.isArray(notifs) ? notifs : []);
+        setUnreadCount(typeof unread?.unreadCount === 'number' ? unread.unreadCount : 0);
+        lastRefreshAt = Date.now();
+      } catch {
+        // Retain the last successful state and retry on reconnect or fallback polling.
+      } finally {
+        refreshInFlight = false;
+      }
+    };
+
+    const stream = new EventSource(buildApiUrl('/notifications/stream'), {
+      withCredentials: true,
+    });
+    stream.onopen = () => {
+      streamConnected = true;
+      void refreshLiveNotifications();
+    };
+    stream.onerror = () => {
+      streamConnected = false;
+    };
+    stream.addEventListener('notification', () => {
+      void refreshLiveNotifications();
+    });
+
+    const fallbackTimer = window.setInterval(() => {
+      if (!streamConnected || Date.now() - lastRefreshAt >= 60000) {
+        void refreshLiveNotifications();
+      }
+    }, 15000);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshLiveNotifications();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    void refreshLiveNotifications();
+
+    return () => {
+      active = false;
+      stream.close();
+      window.clearInterval(fallbackTimer);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [user?.id, user?.role]);
 
   const loadParentInquiries = async () => {
     if (!user) return;
