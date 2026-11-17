@@ -113,10 +113,7 @@ export const getStoredToken = (): string | null => {
     // Ignore storage access restrictions
   }
   return null;
-  // Alumni directory — admin-only records; contact details are never publicly exposed.
-  getAdminAlumni: (search = '') => request<{ alumni: AlumniRecord[] }>('/admin/alumni' + (search ? '?search=' + encodeURIComponent(search) : '')),
-  createAlumni: (data: Partial<AlumniRecord>) => request<{ success: boolean; alumni: AlumniRecord }>('/admin/alumni', { method: 'POST', body: JSON.stringify(data) }),
-  updateAlumni: (id: string, data: Partial<AlumniRecord>) => request<{ success: boolean; alumni: AlumniRecord }>('/admin/alumni/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify(data) }),
+
 };
 
 export const setStoredToken = (token: string): void => {
@@ -1351,5 +1348,9 @@ export const api = {
   getAdminStudentFeedback: () => request<{ feedback: StudentFeedback[] }>('/admin/feedback'),
   reviewStudentFeedback: (id: string, status: 'UnderReview'|'Resolved'|'Dismissed', admin_response?: string) => request<{ success: boolean; feedback: StudentFeedback }>('/admin/feedback/' + encodeURIComponent(id) + '/review', { method: 'PATCH', body: JSON.stringify({ status, admin_response }) }),
 
+  // Alumni directory — admin-only records; contact details are never publicly exposed.
+  getAdminAlumni: (search = '') => request<{ alumni: AlumniRecord[] }>('/admin/alumni' + (search ? '?search=' + encodeURIComponent(search) : '')),
+  createAlumni: (data: Partial<AlumniRecord>) => request<{ success: boolean; alumni: AlumniRecord }>('/admin/alumni', { method: 'POST', body: JSON.stringify(data) }),
+  updateAlumni: (id: string, data: Partial<AlumniRecord>) => request<{ success: boolean; alumni: AlumniRecord }>('/admin/alumni/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify(data) }),
 };
 
