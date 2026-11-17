@@ -675,3 +675,11 @@ export interface StudentPickupContact {
   created_by_user_id: string; created_by_name: string; reviewed_by_user_id: string; reviewed_by_name: string;
   review_note: string; reviewed_at?: string; revoked_at?: string; created_at?: string;
 }
+
+export interface AttendanceCorrectionRequest {
+  request_id: string; student_id: string; student_name: string; class_name: string; section: string;
+  date: string; current_status: string; requested_status: 'Present'|'Absent'|'Late'|'Leave';
+  reason: string; requested_by_user_id: string; requested_by_name: string; requested_by_role: 'student'|'parent';
+  status: 'Pending'|'Approved'|'Rejected'|'Withdrawn'; review_note: string;
+  reviewed_by_user_id: string; reviewed_by_name: string; reviewed_at?: string; created_at?: string;
+}
