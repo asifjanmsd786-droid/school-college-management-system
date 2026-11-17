@@ -41,7 +41,7 @@ parentTeacherMeetingsRouter.get('/parent/teachers', authenticateToken, requireEx
     if (!student) return res.status(404).json({error:'Linked student not found.'});
     const assignments = await TeacherAssignmentModel.find({class_name:student.class_name,section:student.section}).select('teacher_id subject').lean();
     const ids = Array.from(new Set(assignments.map(a=>String(a.teacher_id)).filter(Boolean)));
-    const teachers = await TeacherModel.find({status:'Active', $or: ids.flatMap(id=>[{record_id:id},{_id:mongoose.Types.ObjectId.isValid(id)?new mongoose.Types.ObjectId(id):undefined}]).filter(q=>Object.values(q)[0]!==undefined)}).select('record_id name subject user_id _id').limit(100).lean();
+    const teachers = await TeacherModel.find({status:'Active', $or: ids.flatMap(id=>[{record_id:id},{user_id:id},{_id:mongoose.Types.ObjectId.isValid(id)?new mongoose.Types.ObjectId(id):undefined}]).filter(q=>Object.values(q)[0]!==undefined)}).select('record_id name subject user_id _id').limit(100).lean();
     const result = teachers.flatMap(t => {
       const id=String(t.record_id || t._id);
       const subjects=Array.from(new Set(assignments.filter(a=>String(a.teacher_id)===id).map(a=>String(a.subject||t.subject||'')).filter(Boolean)));
@@ -74,7 +74,7 @@ parentTeacherMeetingsRouter.post('/parent/meetings', authenticateToken, requireE
     const teacherDoc=await TeacherModel.findOne({$or:[{record_id:teacherId},...(mongoose.Types.ObjectId.isValid(teacherId)?[{_id:teacherId}]:[])],status:'Active'}).lean();
     if (!teacherDoc) return res.status(404).json({error:'Assigned teacher not found.'});
     const resolvedId=String(teacherDoc.record_id || teacherDoc._id);
-    const allowed=await canAssignTeacherHomework({id:resolvedId,subject:String(teacherDoc.subject||''),classes:Array.isArray(teacherDoc.classes)?teacherDoc.classes.map(String):[]},[resolvedId],String(student.class_name),String(student.section),subject);
+    const allowed=await canAssignTeacherHomework({id:resolvedId,subject:String(teacherDoc.subject||''),classes:Array.isArray(teacherDoc.classes)?teacherDoc.classes.map(String):[]},Array.from(new Set([resolvedId,String(teacherDoc.user_id||'')])),String(student.class_name),String(student.section),subject);
     if (!allowed) return res.status(403).json({error:'Selected teacher is not assigned to this child and subject.'});
     const conflict=await ParentTeacherMeetingModel.findOne({teacher_id:resolvedId,meeting_date:date,meeting_time:time,status:'Approved'}).lean();
     if (conflict) return res.status(409).json({error:'This teacher already has an approved meeting at that time. Please choose another slot.'});
