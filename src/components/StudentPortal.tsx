@@ -53,6 +53,7 @@ import {
   PaymentTransaction,
   PaymentSettings,
   OutstandingFeeSummary,
+  Exam,
 } from '../types';
 
 interface StudentPortalProps {
@@ -62,7 +63,7 @@ interface StudentPortalProps {
 export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite }) => {
   const { user, studentProfile, refreshUser, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'library' | 'transport' | 'idcard' | 'ai'
+    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'library' | 'transport' | 'idcard' | 'exampass' | 'ai'
   >('overview');
 
   const [student, setStudent] = useState<Student | null>(studentProfile);
@@ -170,6 +171,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const [myResources, setMyResources] = useState<{students:Array<{id:string;full_name:string;admission_no:string;class_name:string;section:string;academic_status:string}>;loans:Array<{loan_id:string;book_title:string;issued_at:string;due_date:string;returned_at?:string;status:'Issued'|'Returned'}>;transport:Array<{assignment_id:string;route_name:string;pickup_point:string;status:string}>} | null>(null);
   const [resourcesLoading, setResourcesLoading] = useState(false);
   const [resourcesError, setResourcesError] = useState<string | null>(null);
+  const [examPasses, setExamPasses] = useState<Exam[]>([]);
+  const [examPassesLoading, setExamPassesLoading] = useState(false);
+  const [examPassesError, setExamPassesError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [portalError, setPortalError] = useState<string | null>(null);
 
@@ -259,6 +263,22 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
       .finally(() => { if (!cancelled) setResourcesLoading(false); });
     return () => { cancelled = true; };
   }, [activeTab]);
+
+  useEffect(() => {
+    if (activeTab !== 'exampass' || !student?.class_name) return;
+    let cancelled = false;
+    setExamPassesLoading(true);
+    setExamPassesError(null);
+    api.getExams({ class_name: student.class_name })
+      .then(items => {
+        if (!cancelled) setExamPasses((Array.isArray(items) ? items : []).filter(exam => exam.status === 'Scheduled' || exam.status === 'Ongoing'));
+      })
+      .catch((error: any) => {
+        if (!cancelled) setExamPassesError(error?.message || 'Unable to load exam admit cards.');
+      })
+      .finally(() => { if (!cancelled) setExamPassesLoading(false); });
+    return () => { cancelled = true; };
+  }, [activeTab, student?.class_name]);
 
   const loadPortalData = async (targetStudentId: string) => {
     if (!targetStudentId) {
@@ -961,6 +981,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     { id: 'fees', label: 'Fees', icon: CreditCard },
     { id: 'library', label: 'My Library', icon: BookOpen },
     { id: 'transport', label: 'My Transport', icon: MapPin },
+    { id: 'exampass', label: 'Exam Admit Cards', icon: FileText },
     { id: 'timetable', label: 'Timetable', icon: Clock },
     { id: 'notices', label: 'Announcements', icon: FileText },
     { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadCount },
@@ -1033,6 +1054,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
               {id:'results',label:'Examination Results',icon:Award},
               {id:'fees',label:'Fees & Payments',icon:CreditCard},
               {id:'idcard',label:'My ID Card',icon:Printer},
+              {id:'exampass',label:'Exam Admit Cards',icon:FileText},
               {id:'notices',label:'Announcements',icon:Bell},
               {id:'notifications',label:'Notifications',icon:CheckCheck},
               {id:'inquiries',label:'Help & Inquiries',icon:MessageSquareText},
@@ -2005,6 +2027,71 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         )}
 
         {/* ==================================================== */}
+        {/* STUDENT / PARENT EXAM ADMIT CARDS */}
+        {activeTab === 'exampass' && (
+          <section className="space-y-5">
+            <div className="bg-white rounded-2xl border border-neutral-200 p-5 sm:p-7 shadow-xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+                <div>
+                  <h3 className="text-lg font-bold text-neutral-900">Exam Admit Cards</h3>
+                  <p className="text-sm text-neutral-500">Print an entry pass for each scheduled or ongoing exam assigned to your class.</p>
+                </div>
+                {student?.academic_status === 'Active' && examPasses.length > 0 && (
+                  <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-2 rounded-xl bg-emerald-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 cursor-pointer">
+                    <Printer className="h-4 w-4" /> Print Admit Card
+                  </button>
+                )}
+              </div>
+              {!student ? (
+                <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">{user?.role === 'parent' ? 'Please select a linked child first.' : 'Your student profile is not available.'}</p>
+              ) : student.academic_status !== 'Active' ? (
+                <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">Admit cards are available only for active students. Contact the school office if this is incorrect.</p>
+              ) : examPassesLoading ? (
+                <p className="text-sm text-neutral-500">Loading exams for {student.class_name}...</p>
+              ) : examPassesError ? (
+                <p role="alert" className="text-sm text-rose-700">{examPassesError}</p>
+              ) : examPasses.length === 0 ? (
+                <p className="rounded-xl bg-neutral-50 p-4 text-sm text-neutral-600">No scheduled or ongoing exams are currently assigned to {student.class_name}.</p>
+              ) : (
+                <div className="space-y-5">
+                  {examPasses.map(exam => (
+                    <article key={exam.id} id={`portal-exam-pass-${exam.id}`} className="portal-exam-pass mx-auto w-full max-w-2xl border-2 border-double border-emerald-900 rounded-xl p-5 sm:p-7 bg-white text-neutral-900">
+                      <div className="flex items-start justify-between gap-3 border-b border-neutral-200 pb-4">
+                        <div><h4 className="text-base font-extrabold tracking-wide">SHAWAN SCHOOL & COLLEGE</h4><p className="text-[10px] text-neutral-500 mt-1">Paharpur, Dera Ismail Khan, KP, Pakistan</p></div>
+                        <span className="rounded bg-emerald-900 px-3 py-1.5 text-[10px] font-bold text-white">EXAM ENTRY PASS</span>
+                      </div>
+                      <h5 className="text-center text-lg font-extrabold uppercase text-emerald-950 mt-5">{exam.title}</h5>
+                      <p className="text-center text-xs text-neutral-600">{exam.term} · Academic Year {exam.academic_year}</p>
+                      <div className="grid grid-cols-2 gap-4 mt-6 text-xs">
+                        <div><span className="block text-neutral-500">Candidate Name</span><strong className="text-sm">{student.full_name}</strong></div>
+                        <div><span className="block text-neutral-500">Father / Guardian</span><strong>{student.father_name || '—'}</strong></div>
+                        <div><span className="block text-neutral-500">Class / Section</span><strong>{student.class_name} / {student.section || '—'}</strong></div>
+                        <div><span className="block text-neutral-500">Roll Number</span><strong className="font-mono">{student.roll_no || '—'}</strong></div>
+                        <div><span className="block text-neutral-500">Admission Number</span><strong className="font-mono">{student.admission_no}</strong></div>
+                        <div><span className="block text-neutral-500">Exam Window</span><strong>{exam.start_date}{exam.end_date && exam.end_date !== exam.start_date ? ` to ${exam.end_date}` : ''}</strong></div>
+                      </div>
+                      <div className="mt-5 flex items-end justify-between gap-4 border-t border-neutral-200 pt-4">
+                        <div className="text-[10px] text-neutral-600 space-y-1"><p>Status: <strong>{exam.status}</strong></p><p>Please bring this pass and your student ID card.</p><p>Follow the school examination rules and instructions.</p></div>
+                        <StudentQrCode admissionNo={student.admission_no} size={76} />
+                      </div>
+                      <div className="mt-8 grid grid-cols-2 gap-8 text-center text-[10px]"><div className="border-t border-neutral-400 pt-2">Class Teacher Signature</div><div className="border-t border-neutral-400 pt-2">Principal / Exam In-charge</div></div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </div>
+            <style>{`
+              @media print {
+                @page { size: A4 portrait; margin: 12mm; }
+                body * { visibility: hidden !important; }
+                .portal-exam-pass, .portal-exam-pass * { visibility: visible !important; }
+                .portal-exam-pass { position: relative !important; break-after: page; page-break-after: always; width: 100% !important; max-width: none !important; margin: 0 auto 10mm !important; box-shadow: none !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+                .portal-exam-pass:last-child { break-after: auto; page-break-after: auto; }
+              }
+            `}</style>
+          </section>
+        )}
+
         {/* STUDENT / PARENT QR ID CARD                          */}
         {/* ==================================================== */}
         {activeTab === 'idcard' && (
