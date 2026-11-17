@@ -683,3 +683,12 @@ export interface AttendanceCorrectionRequest {
   status: 'Pending'|'Approved'|'Rejected'|'Withdrawn'; review_note: string;
   reviewed_by_user_id: string; reviewed_by_name: string; reviewed_at?: string; created_at?: string;
 }
+
+
+export interface StudentFeedback {
+  feedback_id: string; student_id: string; student_name: string; class_name: string; section: string;
+  submitted_by_user_id: string; submitted_by_name: string; submitted_by_role: 'student'|'parent';
+  category: 'Academic'|'Facilities'|'Transport'|'Safety'|'Staff'|'Other'; subject: string; message: string;
+  status: 'Submitted'|'UnderReview'|'Resolved'|'Dismissed'; admin_response: string;
+  reviewed_by_user_id: string; reviewed_by_name: string; reviewed_at?: string; created_at?: string;
+}
