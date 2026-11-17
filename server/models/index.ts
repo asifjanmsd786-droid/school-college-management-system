@@ -50,3 +50,5 @@ export * from './StudentSupportRequest.ts';
 export * from './TeacherLeaveRequest.ts';
 
 export * from './TeacherSubstitution.ts';
+
+export * from './StudentExitRequest.ts';
