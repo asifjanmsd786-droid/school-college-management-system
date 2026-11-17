@@ -95,6 +95,24 @@ export interface HomeworkItem {
   created_at: string;
 }
 
+export interface HomeworkSubmission {
+  id?: string;
+  submission_id: string;
+  homework_id: string;
+  student_id: string;
+  student_name: string;
+  admission_no: string;
+  class_name: string;
+  section: string;
+  answer_text: string;
+  submitted_at: string;
+  is_late: boolean;
+  status: 'Submitted' | 'Reviewed';
+  marks_awarded?: number;
+  teacher_feedback?: string;
+  reviewed_at?: string;
+}
+
 export interface TeacherSignupRequest {
   id: string;
   user_id: string;
