@@ -130,5 +130,5 @@ parentTeacherMeetingsRouter.patch('/teacher/meetings/:id', authenticateToken, re
     row.status=status as any; row.teacher_response=response; await row.save();
     await audit(req,'Updated parent-teacher meeting',row.meeting_id,status+(response?' · '+response:''));
     return res.json({success:true,meeting:row});
-  } catch { return res.status(500).json({error:'Unable to update meeting request.'}); }
+  } catch (error: any) { if (error?.code === 11000) return res.status(409).json({error:'Another meeting was approved for this teacher and time.'}); return res.status(500).json({error:'Unable to update meeting request.'}); }
 });
