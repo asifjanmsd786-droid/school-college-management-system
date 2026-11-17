@@ -61,6 +61,7 @@ import { AdminLibraryManagement } from './AdminLibraryManagement';
 import { AdminTransportManagement } from './AdminTransportManagement';
 import { AdminInventoryManagement } from './AdminInventoryManagement';
 import { AdminDocumentRequests } from './AdminDocumentRequests';
+import { AdminStudentConsents } from './AdminStudentConsents';
 import { StudentQrCode } from './StudentQrCode';
 import {
   Student,
@@ -1524,6 +1525,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'transport', label: 'Transport Management', icon: Bus, teacherAllowed: false },
     { id: 'inventory', label: 'Inventory & Stock', icon: ClipboardList, teacherAllowed: false },
     { id: 'document-requests', label: 'Document Requests', icon: FileText, teacherAllowed: false },
+    { id: 'student-consents', label: 'Permission & Consents', icon: Shield, teacherAllowed: false },
     { id: 'messages', label: 'Inquiries', icon: Mail, badge: stats?.unreadMessages, teacherAllowed: false },
     { id: 'settings', label: 'Website CMS & Settings', icon: SettingsIcon, teacherAllowed: false },
   ];
@@ -1715,6 +1717,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {activeSection === 'transport' && <AdminTransportManagement />}
           {activeSection === 'inventory' && <AdminInventoryManagement />}
           {activeSection === 'document-requests' && <AdminDocumentRequests />}
+          {activeSection === 'student-consents' && <AdminStudentConsents />}
 
         {activeSection === 'ai-assistant' && (
           <div className="space-y-4">
