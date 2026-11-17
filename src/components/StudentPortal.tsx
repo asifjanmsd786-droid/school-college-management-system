@@ -1122,7 +1122,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
               {id:'homework',label:'Homework',icon:BookOpen},
               {id:'notices',label:'Announcements',icon:Bell},
               {id:'notifications',label:'Notifications',icon:CheckCheck},
-              {id:'inquiries',label:'Help & Inquiries',icon:MessageSquareText},
+              ...(user?.role === 'parent' ? [{id:'inquiries',label:'Help & Inquiries',icon:MessageSquareText},{id:'meetings',label:'Meetings',icon:Calendar}] : []),
               {id:'ai',label:'AI Study Assistant',icon:Sparkles},
             ].map(item => {
               const Icon = item.icon;
