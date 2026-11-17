@@ -48,3 +48,5 @@ export * from './StudentBehaviorRecord.ts';
 export * from './StudentSupportRequest.ts';
 
 export * from './TeacherLeaveRequest.ts';
+
+export * from './TeacherSubstitution.ts';
