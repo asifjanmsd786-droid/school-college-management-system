@@ -100,8 +100,14 @@ attendanceCorrectionRouter.patch('/admin/attendance-corrections/:id/review',auth
     if(!row)return res.status(404).json({error:'Correction request not found.'});
     if(row.status!=='Pending')return res.status(409).json({error:'Only pending correction requests can be reviewed.'});
     if(status==='Approved'){
-      const student=await StudentModel.findOne({record_id:row.student_id}).select('record_id full_name class_name section').lean();
+      const studentClauses:Record<string,unknown>[]=[{record_id:row.student_id}];
+      if(mongoose.Types.ObjectId.isValid(row.student_id))studentClauses.push({_id:row.student_id});
+      const student=await StudentModel.findOne({$or:studentClauses}).select('record_id full_name class_name section').lean();
       if(!student)return res.status(409).json({error:'Student record no longer exists; correction cannot be applied.'});
+      const latestAttendance=await AttendanceModel.findOne({student_id:row.student_id,date:row.date}).lean();
+      const latestStatus=String(latestAttendance?.status||'Missing');
+      if(latestStatus!==row.current_status)return res.status(409).json({error:'The attendance record changed after this request was submitted. Refresh and submit a new request if correction is still needed.'});
+      if(latestStatus===row.requested_status)return res.status(409).json({error:'Attendance already has the requested status.'});
       await AttendanceModel.findOneAndUpdate(
         {student_id:row.student_id,date:row.date},
         {$set:{student_id:row.student_id,student_name:String(student.full_name||row.student_name),class_name:String(student.class_name||row.class_name),section:String(student.section||row.section),date:row.date,status:row.requested_status,remarks:'Approved attendance correction: '+row.reason,marked_by:'Admin Correction · '+(req.user!.name||'School Admin')}},
