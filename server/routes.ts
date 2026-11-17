@@ -143,6 +143,7 @@ import { studentBehaviorRouter } from './studentBehaviorRoutes.ts';
 import { studentSupportRequestsRouter } from './studentSupportRequestsRoutes.ts';
 import { teacherLeaveRouter } from './teacherLeaveRoutes.ts';
 import { teacherSubstitutionRouter } from './teacherSubstitutionRoutes.ts';
+import { studentExitRouter } from './studentExitRoutes.ts';
 
 export const router = express.Router();
 router.use('/finance', financeRouter);
@@ -158,6 +159,7 @@ router.use(studentBehaviorRouter);
 router.use(studentSupportRequestsRouter);
 router.use(teacherLeaveRouter);
 router.use(teacherSubstitutionRouter);
+router.use(studentExitRouter);
 
 // Concurrency lock for in-flight fee payment operations per voucher ID (single-process fast guard, paired with DB atomic filter)
 const activePaymentLocks = new Set<string>();
