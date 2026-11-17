@@ -2,7 +2,7 @@ name: Verify application
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, "feature/attendance-correction-requests"]
   push:
     branches: [main, "fix/**", "integration/**", "feature/**"]
 
@@ -44,4 +44,3 @@ jobs:
         run: npm run lint
       - name: Build frontend
         run: npm run build
-
