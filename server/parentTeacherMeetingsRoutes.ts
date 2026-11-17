@@ -74,7 +74,7 @@ parentTeacherMeetingsRouter.post('/parent/meetings', authenticateToken, requireE
     const teacherDoc=await TeacherModel.findOne({$or:[{record_id:teacherId},...(mongoose.Types.ObjectId.isValid(teacherId)?[{_id:teacherId}]:[])],status:'Active'}).lean();
     if (!teacherDoc) return res.status(404).json({error:'Assigned teacher not found.'});
     const resolvedId=String(teacherDoc.record_id || teacherDoc._id);
-    const allowed=await canAssignTeacherHomework({id:resolvedId,name:String(teacherDoc.name||''),subject:String(teacherDoc.subject||''),classes:Array.isArray(teacherDoc.classes)?teacherDoc.classes.map(String):[]},[resolvedId],String(student.class_name),String(student.section),subject);
+    const allowed=await canAssignTeacherHomework({id:resolvedId,subject:String(teacherDoc.subject||''),classes:Array.isArray(teacherDoc.classes)?teacherDoc.classes.map(String):[]},[resolvedId],String(student.class_name),String(student.section),subject);
     if (!allowed) return res.status(403).json({error:'Selected teacher is not assigned to this child and subject.'});
     const conflict=await ParentTeacherMeetingModel.findOne({teacher_id:resolvedId,meeting_date:date,meeting_time:time,status:'Approved'}).lean();
     if (conflict) return res.status(409).json({error:'This teacher already has an approved meeting at that time. Please choose another slot.'});
