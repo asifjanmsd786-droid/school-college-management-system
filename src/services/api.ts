@@ -38,6 +38,7 @@ import {
   InventoryMovement,
   LessonPlan,
   ParentTeacherMeeting,
+  StudentDocumentRequest,
 } from '../types';
 
 const LEGACY_LOCALSTORAGE_TOKEN_KEY = 'shawan_auth_token';
@@ -1143,6 +1144,12 @@ export const api = {
   cancelParentMeeting: (id: string) => request<{ success: boolean; meeting: ParentTeacherMeeting }>('/parent/meetings/' + encodeURIComponent(id) + '/cancel', { method: 'PATCH' }),
   getTeacherMeetings: () => request<{ meetings: ParentTeacherMeeting[] }>('/teacher/meetings'),
   updateTeacherMeeting: (id: string, status: 'Approved' | 'Rejected' | 'Completed', teacher_response?: string) => request<{ success: boolean; meeting: ParentTeacherMeeting }>('/teacher/meetings/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify({ status, teacher_response }) }),
+
+  // Student Document Requests
+  getMyDocumentRequests: () => request<{ requests: StudentDocumentRequest[] }>('/student/document-requests'),
+  createDocumentRequest: (data: { student_id: string; document_type: StudentDocumentRequest['document_type']; purpose: string; copies: number }) => request<{ success: boolean; request: StudentDocumentRequest }>('/student/document-requests', { method: 'POST', body: JSON.stringify(data) }),
+  getAdminDocumentRequests: () => request<{ requests: StudentDocumentRequest[] }>('/admin/document-requests'),
+  updateAdminDocumentRequest: (id: string, status: StudentDocumentRequest['status'], admin_note?: string) => request<{ success: boolean; request: StudentDocumentRequest }>('/admin/document-requests/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify({ status, admin_note }) }),
 
   // Teacher Homework Management
   getTeacherHomework: (params?: { class_name?: string; section?: string }) => {
