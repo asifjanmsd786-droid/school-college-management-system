@@ -164,7 +164,13 @@ libraryRouter.post('/loans', async (req: AuthenticatedRequest, res: Response) =>
       reservedBookId = '';
       return res.status(404).json({ error: 'Student record not found. Refresh the student list and try again.' });
     }
-    const activeLoan = await LibraryLoanModel.exists({ book_id: bookId, student_id: studentId, status: 'Issued' });
+    if (student.academic_status !== 'Active') {
+      await LibraryBookModel.updateOne({ book_id: bookId }, { $inc: { available_copies: 1 } });
+      reservedBookId = '';
+      return res.status(400).json({ error: 'Books can only be issued to currently active students.' });
+    }
+    const canonicalStudentId = String(student.record_id || student._id || studentId);
+    const activeLoan = await LibraryLoanModel.exists({ book_id: bookId, student_id: canonicalStudentId, status: 'Issued' });
     if (activeLoan) {
       await LibraryBookModel.updateOne({ book_id: bookId }, { $inc: { available_copies: 1 } });
       reservedBookId = '';
@@ -174,7 +180,7 @@ libraryRouter.post('/loans', async (req: AuthenticatedRequest, res: Response) =>
     const issuedAt = today;
     const loan = await LibraryLoanModel.create({
       loan_id: loanId, book_id: bookId, book_title: book.title,
-      student_id: student.record_id || studentId,
+      student_id: canonicalStudentId,
       student_name: student.full_name || student.name || 'Student',
       admission_no: student.admission_no || '',
       class_name: student.class_name || '',
