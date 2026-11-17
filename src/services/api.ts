@@ -41,6 +41,7 @@ import {
   StudentDocumentRequest,
   PermissionConsent,
   StudentBehaviorRecord,
+  StudentSupportRequest,
 } from '../types';
 
 const LEGACY_LOCALSTORAGE_TOKEN_KEY = 'shawan_auth_token';
@@ -1166,6 +1167,13 @@ export const api = {
   getAdminBehaviorRecords: () => request<{ records: StudentBehaviorRecord[] }>('/admin/behavior-records'),
   reviewBehaviorRecord: (id: string, status: 'Approved' | 'Dismissed', reviewer_note?: string) => request<{ success: boolean; record: StudentBehaviorRecord }>('/admin/behavior-records/' + encodeURIComponent(id) + '/review', { method: 'PATCH', body: JSON.stringify({ status, reviewer_note }) }),
   getMyBehaviorRecords: () => request<{ records: StudentBehaviorRecord[] }>('/student/behavior-records'),
+
+  // Scholarship and Fee Concession Requests
+  getMySupportRequests: () => request<{ requests: StudentSupportRequest[] }>('/student/support-requests'),
+  createSupportRequest: (data: { student_id: string; request_type: StudentSupportRequest['request_type']; academic_year: string; reason: string; requested_support?: string }) => request<{ success: boolean; request: StudentSupportRequest }>('/student/support-requests', { method: 'POST', body: JSON.stringify(data) }),
+  withdrawSupportRequest: (id: string) => request<{ success: boolean; request: StudentSupportRequest }>('/student/support-requests/' + encodeURIComponent(id) + '/withdraw', { method: 'PATCH' }),
+  getAdminSupportRequests: () => request<{ requests: StudentSupportRequest[] }>('/admin/support-requests'),
+  reviewSupportRequest: (id: string, status: 'Approved' | 'Rejected', review_note?: string) => request<{ success: boolean; request: StudentSupportRequest }>('/admin/support-requests/' + encodeURIComponent(id) + '/review', { method: 'PATCH', body: JSON.stringify({ status, review_note }) }),
 
   // Teacher Homework Management
   getTeacherHomework: (params?: { class_name?: string; section?: string }) => {
