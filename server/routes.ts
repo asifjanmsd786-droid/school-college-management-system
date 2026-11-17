@@ -9232,6 +9232,7 @@ router.post(
         location: req.body.location ? sanitizePlainText(req.body.location, 250) : 'Campus Grounds, Paharpur',
         cover_image: coverImage,
         status: status as any,
+        category: req.body.category ? sanitizePlainText(req.body.category, 80) : 'General',
       });
 
       const dto = toSchoolEventDto(created);
@@ -9314,6 +9315,9 @@ router.put(
         }
         const trimmedImg = String(req.body.cover_image).trim();
         if (trimmedImg) existing.cover_image = trimmedImg;
+      }
+      if (req.body.category !== undefined) {
+        existing.category = sanitizePlainText(req.body.category, 80) || 'General';
       }
       if (req.body.status !== undefined) {
         const st = String(req.body.status).trim();
