@@ -1,0 +1,17 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Award, ShieldAlert, RefreshCw } from 'lucide-react';
+import { api } from '../services/api';
+import type { StudentBehaviorRecord } from '../types';
+
+export const StudentBehaviorPanel: React.FC = () => {
+  const [rows,setRows]=useState<StudentBehaviorRecord[]>([]);
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState('');
+  const load=useCallback(async()=>{setLoading(true);setError('');try{const result=await api.getMyBehaviorRecords();setRows(result.records||[]);}catch(e:any){setError(e.message||'Unable to load student records.');}finally{setLoading(false);}},[]);
+  useEffect(()=>{void load();},[load]);
+  return <section className="space-y-5">
+    <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="flex items-center gap-2 text-xl font-bold text-neutral-900"><Award className="h-5 w-5"/> Merit &amp; Conduct Record</h2><p className="mt-1 text-sm text-neutral-500">Only records reviewed and approved by school administration are shown here.</p></div><button type="button" onClick={()=>void load()} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm font-semibold"><RefreshCw className={'h-4 w-4 '+(loading?'animate-spin':'')}/>Refresh</button></div>
+    {error&&<p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+    {loading?<p className="py-8 text-center text-sm text-neutral-500">Loading approved records...</p>:rows.length===0?<p className="rounded-xl border border-dashed bg-white p-8 text-center text-sm text-neutral-500">No approved merit or conduct records are available.</p>:<div className="space-y-3">{rows.map(row=><article key={row.record_id} className="rounded-xl border bg-white p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wide text-neutral-500">{row.category} · {row.record_type}</p><h3 className="mt-1 font-bold text-neutral-900">{row.title}</h3><p className="text-xs text-neutral-500">{row.class_name} {row.section} · {row.record_date} · Recorded by {row.teacher_name||row.created_by_name}</p></div><span className={'rounded-full px-3 py-1 text-xs font-bold '+(row.category==='Merit'?'bg-emerald-50 text-emerald-800':'bg-amber-50 text-amber-800')}>{row.category}</span></div><p className="mt-3 whitespace-pre-wrap text-sm text-neutral-700">{row.description}</p>{row.reviewer_note&&<p className="mt-3 rounded-lg bg-neutral-50 p-3 text-sm text-neutral-600">School review note: {row.reviewer_note}</p>}</article>)}</div>}
+  </section>;
+};
