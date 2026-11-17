@@ -667,3 +667,11 @@ export interface StudentExitRequest {
   clearances: { finance: StudentExitClearanceItem; library: StudentExitClearanceItem; transport: StudentExitClearanceItem; academic: StudentExitClearanceItem };
   decision_note: string; decided_by_user_id: string; decided_by_name: string; decided_at?: string; created_at?: string;
 }
+
+export interface StudentPickupContact {
+  contact_id: string; student_id: string; student_name: string; class_name: string; section: string;
+  contact_name: string; relationship: string; phone: string; note: string;
+  status: 'Pending' | 'Approved' | 'Rejected' | 'Revoked';
+  created_by_user_id: string; created_by_name: string; reviewed_by_user_id: string; reviewed_by_name: string;
+  review_note: string; reviewed_at?: string; revoked_at?: string; created_at?: string;
+}
