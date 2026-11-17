@@ -46,3 +46,5 @@ export * from './PermissionConsent.ts';
 export * from './StudentBehaviorRecord.ts';
 
 export * from './StudentSupportRequest.ts';
+
+export * from './TeacherLeaveRequest.ts';
