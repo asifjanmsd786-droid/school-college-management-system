@@ -101,7 +101,12 @@ parentTeacherMeetingsRouter.get('/teacher/meetings', authenticateToken, requireE
   try {
     const teacher=await resolveTeacher(req);
     if (!teacher) return res.status(403).json({error:'An active linked teacher profile is required.'});
-    const rows=await ParentTeacherMeetingModel.find({teacher_id:teacher.id}).sort({meeting_date:1,meeting_time:1}).limit(300).lean();
+    const candidates=await ParentTeacherMeetingModel.find({teacher_id:teacher.id}).sort({meeting_date:1,meeting_time:1}).limit(300).lean();
+    const teacherIds=Array.from(new Set([teacher.id,req.user?.id,req.user?.linked_id].filter((v):v is string=>Boolean(v))));
+    const rows=[];
+    for (const row of candidates) {
+      if (await canAssignTeacherHomework(teacher,teacherIds,row.class_name,row.section,row.subject)) rows.push(row);
+    }
     return res.json({meetings:rows});
   } catch { return res.status(500).json({error:'Unable to load meeting requests.'}); }
 });
