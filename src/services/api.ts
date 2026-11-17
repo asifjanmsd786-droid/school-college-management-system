@@ -623,7 +623,10 @@ export const api = {
     request<{ message: string; item: TimetableEntry }>(`/timetable/${id}`, { method: 'DELETE' }),
 
   // Exams & Results
-  getExams: () => request<Exam[]>('/exams'),
+  getExams: (params?: { class_name?: string }) => {
+    const query = new URLSearchParams(params as Record<string, string>).toString();
+    return request<Exam[]>(`/exams${query ? `?${query}` : ''}`);
+  },
   createExam: (exam: Partial<Exam>) =>
     request<Exam>('/exams', { method: 'POST', body: JSON.stringify(exam) }),
   updateExam: (id: string, exam: Partial<Exam>) =>
