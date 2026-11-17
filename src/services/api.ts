@@ -50,6 +50,7 @@ import {
   StudentFeedback,
   SchoolVisitor,
   FacilityMaintenanceRequest,
+  AlumniRecord,
 } from '../types';
 
 const LEGACY_LOCALSTORAGE_TOKEN_KEY = 'shawan_auth_token';
@@ -112,6 +113,10 @@ export const getStoredToken = (): string | null => {
     // Ignore storage access restrictions
   }
   return null;
+  // Alumni directory — admin-only records; contact details are never publicly exposed.
+  getAdminAlumni: (search = '') => request<{ alumni: AlumniRecord[] }>('/admin/alumni' + (search ? '?search=' + encodeURIComponent(search) : '')),
+  createAlumni: (data: Partial<AlumniRecord>) => request<{ success: boolean; alumni: AlumniRecord }>('/admin/alumni', { method: 'POST', body: JSON.stringify(data) }),
+  updateAlumni: (id: string, data: Partial<AlumniRecord>) => request<{ success: boolean; alumni: AlumniRecord }>('/admin/alumni/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify(data) }),
 };
 
 export const setStoredToken = (token: string): void => {
