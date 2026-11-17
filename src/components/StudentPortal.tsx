@@ -1052,6 +1052,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     { id: 'notices', label: 'Announcements', icon: FileText },
     { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadCount },
     { id: 'documents', label: 'Document Requests', icon: FileText },
+    { id: 'permissions', label: 'Permission & Consent', icon: ShieldCheck },
     ...(user?.role === 'parent' ? [{ id: 'inquiries', label: 'My Inquiries', icon: MessageSquareText }, { id: 'meetings', label: 'Parent-Teacher Meetings', icon: Calendar }] : []),
     { id: 'ai', label: 'AI Assistant', icon: Sparkles },
   ];
@@ -1126,6 +1127,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
               {id:'notices',label:'Announcements',icon:Bell},
               {id:'notifications',label:'Notifications',icon:CheckCheck},
               {id:'documents',label:'Documents',icon:FileText},
+              {id:'permissions',label:'Permission & Consent',icon:ShieldCheck},
               ...(user?.role === 'parent' ? [{id:'inquiries',label:'Help & Inquiries',icon:MessageSquareText},{id:'meetings',label:'Meetings',icon:Calendar}] : []),
               {id:'ai',label:'AI Study Assistant',icon:Sparkles},
             ].map(item => {
