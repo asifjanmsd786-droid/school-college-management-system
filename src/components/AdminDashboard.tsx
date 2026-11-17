@@ -59,6 +59,7 @@ import { PaymentReceiptModal } from './ui/PaymentReceiptModal';
 import { FinanceReports } from './FinanceReports';
 import { AdminLibraryManagement } from './AdminLibraryManagement';
 import { AdminTransportManagement } from './AdminTransportManagement';
+import { StudentQrCode } from './StudentQrCode';
 import {
   Student,
   Teacher,
@@ -7433,6 +7434,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
       )}
 
+      <style>{`
+        @media print {
+          @page { size: 105mm 70mm; margin: 0; }
+          body * { visibility: hidden !important; }
+          #student-id-card-print, #student-id-card-print * { visibility: visible !important; }
+          #student-id-card-print {
+            position: fixed !important; left: 0 !important; top: 0 !important;
+            width: 105mm !important; min-height: 70mm !important; margin: 0 !important;
+            border-radius: 0 !important; box-shadow: none !important;
+            -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;
+          }
+        }
+      `}</style>
       {/* Printable Student ID Card & Academic Dossier */}
       {showPrintIdCard && selectedStudentForModal && (
         <div className="fixed inset-0 z-60 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
@@ -7452,7 +7466,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
 
             {/* ID Card Front Card Container */}
-            <div className="bg-linear-to-br from-emerald-950 via-emerald-900 to-neutral-900 text-white p-6 rounded-2xl shadow-lg border border-emerald-700/40 relative overflow-hidden">
+            <div id="student-id-card-print" className="student-id-card-print bg-linear-to-br from-emerald-950 via-emerald-900 to-neutral-900 text-white p-6 rounded-2xl shadow-lg border border-emerald-700/40 relative overflow-hidden">
               <div className="absolute top-0 right-0 w-32 h-32 bg-white/5 rounded-full -translate-y-8 translate-x-8 blur-lg pointer-events-none" />
               
               <div className="flex items-start justify-between border-b border-white/20 pb-3 mb-4">
@@ -7466,14 +7480,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               <div className="flex gap-4 items-center">
-                <div className="w-20 h-24 rounded-xl bg-white/10 border-2 border-white/30 flex flex-col items-center justify-center shadow-inner">
+                <div className="w-16 h-20 rounded-xl bg-white/10 border-2 border-white/30 flex flex-col items-center justify-center shadow-inner shrink-0">
                   <span className="text-2xl font-bold font-display text-white">
                     {selectedStudentForModal.full_name.slice(0, 2).toUpperCase()}
                   </span>
                   <span className="text-[8px] text-emerald-200 uppercase mt-1">PHOTO</span>
                 </div>
 
-                <div className="space-y-1.5 flex-1 text-xs">
+                <div className="space-y-1.5 flex-1 min-w-0 text-xs">
                   <div>
                     <span className="text-[10px] text-emerald-300 block">Student Name:</span>
                     <span className="font-bold text-sm text-white">{selectedStudentForModal.full_name}</span>
@@ -7501,9 +7515,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               </div>
 
-              <div className="mt-4 pt-3 border-t border-white/20 flex items-center justify-between text-[10px] text-emerald-200">
-                <span>Emergency: {selectedStudentForModal.contact_no}</span>
-                <span className="font-mono tracking-widest bg-white/15 px-2 py-0.5 rounded text-white">|||| | ||||| ||| |||</span>
+              <div className="mt-3 pt-3 border-t border-white/20 flex items-end justify-between gap-3 text-[10px] text-emerald-200">
+                <div className="min-w-0 space-y-1">
+                  <span className="block">Emergency: {selectedStudentForModal.contact_no || 'School office'}</span>
+                  <span className="block text-[8px] text-emerald-300">If found, please return to Shawan School & College</span>
+                </div>
+                <div className="shrink-0">
+                  <StudentQrCode admissionNo={selectedStudentForModal.admission_no} size={76} />
+                </div>
               </div>
             </div>
 
