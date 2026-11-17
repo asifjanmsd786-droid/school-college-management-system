@@ -577,6 +577,14 @@ export interface LeaveRequest { request_id: string; student_id: string; student_
 export interface InventoryItem { id?: string; item_id: string; name: string; category: string; unit: string; description?: string; location?: string; quantity_on_hand: number; reorder_level: number; active: boolean; low_stock?: boolean; created_at?: string; updated_at?: string; }
 export interface InventoryMovement { movement_id: string; item_id: string; item_name: string; movement_type: 'Stock In' | 'Stock Out'; quantity: number; balance_after: number; reason: string; reference?: string; performed_by: string; performed_by_name: string; created_at: string; }
 
+export interface ParentTeacherMeeting {
+  meeting_id: string; student_id: string; student_name: string; class_name: string; section: string;
+  parent_user_id: string; parent_name: string; teacher_id: string; teacher_name: string; subject: string;
+  meeting_date: string; meeting_time: string; topic: string; parent_message: string;
+  status: 'Requested' | 'Approved' | 'Rejected' | 'Completed' | 'Cancelled'; teacher_response: string;
+  created_at?: string; updated_at?: string;
+}
+
 export interface LessonPlan {
   plan_id: string; teacher_id: string; teacher_name: string; class_name: string; section: string; subject: string;
   lesson_date: string; topic: string; learning_objectives: string; teaching_materials: string; activities: string;
