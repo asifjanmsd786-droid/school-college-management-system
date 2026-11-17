@@ -1,5 +1,5 @@
 import React,{useCallback,useEffect,useState}from'react';
-import{Calendar,RefreshCw,Send,X,CheckCircle2}from'lucide-react';
+import{Calendar,RefreshCw,Send,X}from'lucide-react';
 import{api}from'../services/api';
 import type{Student,StudentExitRequest}from'../types';
 
