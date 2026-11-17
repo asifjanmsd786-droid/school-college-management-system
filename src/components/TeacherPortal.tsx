@@ -38,6 +38,7 @@ import { AiResponseRenderer } from './ui/AiResponseRenderer';
 import { TeacherQrAttendance } from './TeacherQrAttendance';
 import { LeaveRequestsPanel } from './LeaveRequestsPanel';
 import { TeacherLessonPlanner } from './TeacherLessonPlanner';
+import { MeetingScheduler } from './MeetingScheduler';
 import { Teacher, Student, AttendanceRecord, TimetableEntry, Exam, ResultRecord, Announcement, TeacherTask, HomeworkItem, HomeworkSubmission } from '../types';
 
 interface TeacherPortalProps {
