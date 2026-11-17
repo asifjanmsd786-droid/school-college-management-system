@@ -1149,6 +1149,21 @@ export const api = {
       method: 'DELETE',
     }),
 
+  submitStudentHomework: (id: string, answer_text: string) =>
+    request<{ success: boolean; message: string; submission: HomeworkSubmission }>(`/student/homework/${id}/submit`, {
+      method: 'POST',
+      body: JSON.stringify({ answer_text }),
+    }),
+
+  getHomeworkSubmissions: (id: string) =>
+    request<{ submissions: HomeworkSubmission[] }>(`/teacher/homework/${id}/submissions`),
+
+  reviewHomeworkSubmission: (id: string, data: { marks_awarded: number; teacher_feedback: string }) =>
+    request<{ success: boolean; submission: HomeworkSubmission }>(`/teacher/homework-submissions/${id}/review`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+
 
   // Library management (administrator-only API)
   getLibraryBooks: () => request<LibraryBook[]>('/library/books'),
