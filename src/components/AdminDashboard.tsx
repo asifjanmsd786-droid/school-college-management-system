@@ -738,7 +738,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
     setTeacherActionLoading(true);
     try {
-      await api.createAdminTeacherTask({
+      const assignmentResult = await api.createAdminTeacherTask({
         title: taskForm.title.trim(),
         description: taskForm.description.trim(),
         teacher_id: taskForm.teacher_id,
@@ -747,7 +747,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         priority: taskForm.priority,
         due_date: taskForm.due_date,
       });
-      showNotification('Academic responsibility / task assigned successfully.');
+      showNotification(
+        assignmentResult.notificationSent
+          ? 'Task assigned and teacher notification queued successfully.'
+          : assignmentResult.message
+      );
       setShowAssignTaskModal(false);
       setTaskForm({
         title: '',
