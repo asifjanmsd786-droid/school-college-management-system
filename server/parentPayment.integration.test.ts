@@ -1668,3 +1668,88 @@ test('real MongoDB: permission consents are scoped to linked parents and student
   assert.equal(stored.status, 'Granted');
   assert.equal(stored.parent_user_id, parent.record_id);
 });
+
+
+test('real MongoDB: behavior records require assigned teachers and admin approval', async () => {
+  const parent = await UserModel.create({
+    record_id: 'BEHAVIOR-PARENT-1', email: 'behavior.parent@example.test',
+    password_hash: 'integration-only-hash', name: 'Behavior Parent', role: 'parent',
+    status: 'active', linked_id: 'BEHAVIOR-STUDENT-1', linked_student_ids: ['BEHAVIOR-STUDENT-1'],
+  });
+  const teacherUser = await UserModel.create({
+    record_id: 'BEHAVIOR-TEACHER-USER-1', email: 'behavior.teacher@example.test',
+    password_hash: 'integration-only-hash', name: 'Behavior Teacher', role: 'teacher', status: 'active',
+    linked_id: 'BEHAVIOR-TEACHER-1',
+  });
+  const admin = await UserModel.create({
+    record_id: 'BEHAVIOR-ADMIN-1', email: 'behavior.admin@example.test',
+    password_hash: 'integration-only-hash', name: 'Behavior Admin', role: 'super_admin', status: 'active',
+  });
+  const studentUser = await UserModel.create({
+    record_id: 'BEHAVIOR-STUDENT-USER-1', email: 'behavior.student@example.test',
+    password_hash: 'integration-only-hash', name: 'Behavior Student', role: 'student',
+    status: 'active', linked_id: 'BEHAVIOR-STUDENT-1',
+  });
+  const unrelatedParent = await UserModel.create({
+    record_id: 'BEHAVIOR-PARENT-OTHER', email: 'behavior.other@example.test',
+    password_hash: 'integration-only-hash', name: 'Other Parent', role: 'parent', status: 'active',
+  });
+  await TeacherModel.create({
+    record_id: 'BEHAVIOR-TEACHER-1', user_id: teacherUser.record_id,
+    name: 'Behavior Teacher', subject: 'Mathematics', classes: ['Class 6'], status: 'Active',
+  });
+  await StudentModel.create([
+    {
+      record_id: 'BEHAVIOR-STUDENT-1', admission_no: 'BEHAVIOR-ADM-1',
+      roll_no: '31', full_name: 'Behavior Test Student', father_name: 'Behavior Parent',
+      gender: 'Female', class_name: 'Class 6', section: 'B', user_id: studentUser.record_id,
+      parent_user_id: parent.record_id, academic_status: 'Active',
+    },
+    {
+      record_id: 'BEHAVIOR-STUDENT-OUTSIDE', admission_no: 'BEHAVIOR-ADM-OUTSIDE',
+      roll_no: '32', full_name: 'Outside Class Student', father_name: 'Other Parent',
+      gender: 'Male', class_name: 'Class 7', section: 'A', academic_status: 'Active',
+    },
+  ]);
+  const parentToken = authToken({ id: parent.record_id!, email: parent.email, role: 'parent', name: parent.name, linked_id: 'BEHAVIOR-STUDENT-1', linked_student_ids: ['BEHAVIOR-STUDENT-1'] });
+  const teacherToken = authToken({ id: teacherUser.record_id!, email: teacherUser.email, role: 'teacher', name: teacherUser.name, linked_id: 'BEHAVIOR-TEACHER-1' });
+  const adminToken = authToken({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
+  const studentToken = authToken({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'BEHAVIOR-STUDENT-1' });
+  const otherParentToken = authToken({ id: unrelatedParent.record_id!, email: unrelatedParent.email, role: 'parent', name: unrelatedParent.name });
+
+  const payload = {
+    student_id: 'BEHAVIOR-STUDENT-1', category: 'Merit', record_type: 'Achievement',
+    severity: 'Low', title: 'Excellent Class Participation',
+    description: 'Consistently contributed thoughtful answers during lessons.',
+    record_date: new Date().toISOString().slice(0, 10),
+  };
+  const created = await request('/teacher/behavior-records', teacherToken, { method: 'POST', body: payload });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const recordId = created.body.record.record_id as string;
+  assert.equal(created.body.record.status, 'PendingReview');
+
+  const outsideClass = await request('/teacher/behavior-records', teacherToken, {
+    method: 'POST', body: { ...payload, student_id: 'BEHAVIOR-STUDENT-OUTSIDE', title: 'Out of class access test' },
+  });
+  assert.equal(outsideClass.status, 403);
+
+  const pendingFamilyList = await request('/student/behavior-records', parentToken);
+  assert.equal(pendingFamilyList.status, 200);
+  assert.equal(pendingFamilyList.body.records.some((row: any) => row.record_id === recordId), false);
+
+  const adminReview = await request('/admin/behavior-records/' + encodeURIComponent(recordId) + '/review', adminToken, {
+    method: 'PATCH', body: { status: 'Approved', reviewer_note: 'Verified by school administration.' },
+  });
+  assert.equal(adminReview.status, 200, JSON.stringify(adminReview.body));
+  assert.equal(adminReview.body.record.status, 'Approved');
+
+  const parentRecords = await request('/student/behavior-records', parentToken);
+  assert.ok(parentRecords.body.records.some((row: any) => row.record_id === recordId));
+  const studentRecords = await request('/student/behavior-records', studentToken);
+  assert.ok(studentRecords.body.records.some((row: any) => row.record_id === recordId));
+  const unrelatedRecords = await request('/student/behavior-records', otherParentToken);
+  assert.equal(unrelatedRecords.body.records.some((row: any) => row.record_id === recordId), false);
+
+  const teacherRecords = await request('/teacher/behavior-records', teacherToken);
+  assert.ok(teacherRecords.body.records.some((row: any) => row.record_id === recordId));
+});
