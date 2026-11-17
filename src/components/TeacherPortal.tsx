@@ -677,6 +677,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
     { id: 'tasks', label: 'My Responsibilities', icon: ClipboardList, badge: pendingTasksCount },
     { id: 'homework', label: 'Homework', icon: Briefcase },
     { id: 'lesson-planner', label: 'Lesson Planner', icon: BookOpen },
+    { id: 'meetings', label: 'Parent Meetings', icon: CalendarClock },
     { id: 'classes', label: 'Assigned Classes', icon: BookOpen },
     { id: 'students', label: 'Student Roster', icon: Users },
     { id: 'attendance', label: 'Attendance', icon: Calendar },
