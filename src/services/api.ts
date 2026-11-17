@@ -44,6 +44,7 @@ import {
   StudentSupportRequest,
   TeacherLeaveRequest,
   TeacherSubstitution,
+  StudentExitRequest,
 } from '../types';
 
 const LEGACY_LOCALSTORAGE_TOKEN_KEY = 'shawan_auth_token';
@@ -1190,6 +1191,14 @@ export const api = {
   getAdminSubstitutions: () => request<{ substitutions: TeacherSubstitution[] }>('/admin/substitutions'),
   createTeacherSubstitution: (data: { leave_request_id: string; absent_teacher_id: string; substitute_teacher_id: string; date: string; start_time: string; end_time: string; period_label: string; class_name: string; section: string; subject: string; reason?: string }) => request<{ success: boolean; substitution: TeacherSubstitution }>('/admin/substitutions', { method: 'POST', body: JSON.stringify(data) }),
   cancelTeacherSubstitution: (id: string) => request<{ success: boolean; substitution: TeacherSubstitution }>('/admin/substitutions/' + encodeURIComponent(id) + '/cancel', { method: 'PATCH' }),
+
+  // Student Transfer / Withdrawal Clearance
+  getMyExitRequests: () => request<{ requests: StudentExitRequest[] }>('/student/exit-requests'),
+  createExitRequest: (data: { student_id: string; exit_type: StudentExitRequest['exit_type']; effective_date: string; destination_school?: string; reason: string }) => request<{ success: boolean; request: StudentExitRequest }>('/student/exit-requests', { method: 'POST', body: JSON.stringify(data) }),
+  cancelExitRequest: (id: string) => request<{ success: boolean; request: StudentExitRequest }>('/student/exit-requests/' + encodeURIComponent(id) + '/cancel', { method: 'PATCH' }),
+  getAdminExitRequests: () => request<{ requests: StudentExitRequest[] }>('/admin/student-exit-requests'),
+  updateExitClearance: (id: string, department: 'finance'|'library'|'transport'|'academic', status: 'Cleared'|'Waived', note?: string) => request<{ success: boolean; request: StudentExitRequest }>('/admin/student-exit-requests/' + encodeURIComponent(id) + '/clearance', { method: 'PATCH', body: JSON.stringify({ department, status, note }) }),
+  decideExitRequest: (id: string, status: 'Approved'|'Rejected', decision_note?: string) => request<{ success: boolean; request: StudentExitRequest }>('/admin/student-exit-requests/' + encodeURIComponent(id) + '/decision', { method: 'PATCH', body: JSON.stringify({ status, decision_note }) }),
 
   // Teacher Homework Management
   getTeacherHomework: (params?: { class_name?: string; section?: string }) => {
