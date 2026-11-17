@@ -121,7 +121,7 @@ examResultRecheckRouter.patch('/admin/result-rechecks/:id/review',authenticateTo
       if(corrected===row.original_marks)return res.status(400).json({error:'Corrected marks must differ from the original marks. Choose Reviewed if no change is needed.'});
       const result=await findPublishedResult(row.result_id,row.student_id);
       if(!result)return res.status(409).json({error:'The published result is no longer available.'});
-      const subject=result.subjects.find(s=>String(s.subject_name).toLowerCase()===row.subject_name.toLowerCase());
+      const subject=result.subjects.find((s: { subject_name: string; total_marks: number; obtained_marks: number; grade: string })=>String(s.subject_name).toLowerCase()===row.subject_name.toLowerCase());
       if(!subject)return res.status(409).json({error:'The requested subject no longer exists in this result.'});
       if(Number(subject.obtained_marks)!==row.original_marks)return res.status(409).json({error:'Marks changed after this recheck request was submitted. A fresh request is required.'});
       subject.obtained_marks=corrected;subject.grade=subjectGrade(corrected,Number(subject.total_marks));
