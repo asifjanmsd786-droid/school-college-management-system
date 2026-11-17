@@ -2128,6 +2128,8 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
         {/* ==================================================== */}
         {/* TAB: TEACHER LESSON PLANNER                          */}
         {/* ==================================================== */}
+        {activeTab === 'meetings' && <MeetingScheduler role="teacher" />}
+
         {activeTab === 'lesson-planner' && (
           <div className="space-y-6">
             <TeacherLessonPlanner classes={teacher?.classes || []} subject={teacher?.subject || ''} />
