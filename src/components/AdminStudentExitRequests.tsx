@@ -3,7 +3,7 @@ import{Check,RefreshCw,ShieldCheck,X}from'lucide-react';
 import{api}from'../services/api';
 import type{StudentExitRequest}from'../types';
 
-const departments:[keyof StudentExitRequest['clearances'],string][]=[['finance','Finance'],['library','Library'],['transport,'Transport'],['academic','Academic']];
+const departments:[keyof StudentExitRequest['clearances'],string][]=[['finance','Finance'],['library','Library'],['transport','Transport'],['academic','Academic']];
 const tone:Record<StudentExitRequest['status'],string>={PendingClearance:'bg-amber-50 text-amber-800',ReadyForApproval:'bg-blue-50 text-blue-800',Approved:'bg-emerald-50 text-emerald-800',Rejected:'bg-rose-50 text-rose-800',Cancelled:'bg-neutral-100 text-neutral-600'};
 export const AdminStudentExitRequests:React.FC=()=>{
  const[rows,setRows]=useState<StudentExitRequest[]>([]),[filter,setFilter]=useState<'All'|StudentExitRequest['status']>('PendingClearance');
