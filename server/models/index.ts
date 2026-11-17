@@ -60,3 +60,5 @@ export * from './AttendanceCorrectionRequest.ts';
 export * from './ExamResultRecheckRequest.ts';
 
 export * from './EventRSVP.ts';
+
+export * from './EventAttendance.ts';
