@@ -78,6 +78,13 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   // Timetable day filter
   const [timetableDayFilter, setTimetableDayFilter] = useState<string>('all');
 
+  useEffect(() => {
+    if (user?.role !== 'student' && user?.role !== 'parent') return;
+    api.getMyNoticeAcknowledgements()
+      .then(rows => setAcknowledgedNoticeIds(new Set(rows.map(row => row.announcement_id))))
+      .catch(error => console.warn('Notice acknowledgement history unavailable:', error));
+  }, [user?.id, user?.role]);
+
   // Real MongoDB Notifications state
   const [notifications, setNotifications] = useState<any[]>([]);
   const [unreadCount, setUnreadCount] = useState<number>(0);
@@ -168,6 +175,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const [results, setResults] = useState<ResultRecord[]>([]);
   const [timetable, setTimetable] = useState<TimetableEntry[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [acknowledgedNoticeIds, setAcknowledgedNoticeIds] = useState<Set<string>>(new Set());
+  const [acknowledgingNoticeId, setAcknowledgingNoticeId] = useState<string | null>(null);
   const [myResources, setMyResources] = useState<{students:Array<{id:string;full_name:string;admission_no:string;class_name:string;section:string;academic_status:string}>;loans:Array<{loan_id:string;book_title:string;issued_at:string;due_date:string;returned_at?:string;status:'Issued'|'Returned'}>;transport:Array<{assignment_id:string;route_name:string;pickup_point:string;status:string}>} | null>(null);
   const [resourcesLoading, setResourcesLoading] = useState(false);
   const [resourcesError, setResourcesError] = useState<string | null>(null);
@@ -230,6 +239,20 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
       console.warn('Could not load notifications:', err);
     } finally {
       setNotifLoading(false);
+    }
+  };
+
+  const handleAcknowledgeNotice = async (id: string) => {
+    if (!id || acknowledgingNoticeId) return;
+    setAcknowledgingNoticeId(id);
+    try {
+      await api.acknowledgeNotice(id);
+      setAcknowledgedNoticeIds(previous => new Set([...previous, id]));
+    } catch (error: any) {
+      console.warn('Failed to acknowledge notice:', error);
+      window.alert(error?.message || 'Could not save notice acknowledgement. Please try again.');
+    } finally {
+      setAcknowledgingNoticeId(null);
     }
   };
 
@@ -2751,6 +2774,15 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                     </div>
                     <h4 className="text-sm font-bold text-neutral-900">{ann.title}</h4>
                     <p className="text-xs text-neutral-600 leading-relaxed">{ann.content}</p>
+                    <div className="pt-2 flex items-center justify-between gap-3">
+                      {acknowledgedNoticeIds.has(ann.id) ? (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700"><CheckCheck size={14} /> Acknowledged</span>
+                      ) : (
+                        <button type="button" onClick={() => handleAcknowledgeNotice(ann.id)} disabled={acknowledgingNoticeId !== null} className="rounded-lg bg-emerald-900 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">
+                          {acknowledgingNoticeId === ann.id ? 'Saving…' : 'I have read this notice'}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))
               ) : (
