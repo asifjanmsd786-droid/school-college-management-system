@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { publishNotificationEvent } from '../services/realtimeNotificationService.ts';
 
 export interface INotification extends Document {
   user_id?: string;
@@ -45,5 +46,14 @@ const NotificationSchema = new Schema<INotification>(
     timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
   }
 );
+
+NotificationSchema.post('save', (doc: INotification) => {
+  publishNotificationEvent({
+    _id: doc._id,
+    user_id: doc.user_id,
+    role: doc.role,
+    created_at: doc.created_at,
+  });
+});
 
 export const NotificationModel = mongoose.models.Notification || mongoose.model<INotification>('Notification', NotificationSchema);
