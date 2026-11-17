@@ -1514,6 +1514,16 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
                 </div>
               </div>
 
+              <TeacherQrAttendance
+                className={selectedClass}
+                section={selectedSection || 'A'}
+                date={attendanceDate}
+                onMarked={() => {
+                  void loadAttendance(selectedClass);
+                  api.getTeacherDashboard().then(dash => setDashboardData(dash)).catch(() => {});
+                }}
+              />
+
               {/* Attendance Controls Bar */}
               <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl bg-neutral-50 border border-neutral-200 text-xs">
                 <div className="flex items-center gap-2">
