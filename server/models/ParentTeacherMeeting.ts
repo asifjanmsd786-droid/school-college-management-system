@@ -20,4 +20,5 @@ const SchemaDef = new Schema<IParentTeacherMeeting>({
   teacher_response: { type: String, default: '', maxlength: 1000 },
 }, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
 SchemaDef.index({ teacher_id: 1, meeting_date: 1, meeting_time: 1, status: 1 });
+SchemaDef.index({ teacher_id: 1, meeting_date: 1, meeting_time: 1 }, { unique: true, partialFilterExpression: { status: 'Approved' } });
 export const ParentTeacherMeetingModel = mongoose.models.ParentTeacherMeeting || mongoose.model<IParentTeacherMeeting>('ParentTeacherMeeting', SchemaDef);
