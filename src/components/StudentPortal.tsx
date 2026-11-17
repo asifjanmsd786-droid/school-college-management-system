@@ -51,6 +51,7 @@ import { PermissionConsentsPanel } from './PermissionConsentsPanel';
 import { StudentBehaviorPanel } from './StudentBehaviorPanel';
 import { SupportRequestsPanel } from './SupportRequestsPanel';
 import { StudentExitRequestsPanel } from './StudentExitRequestsPanel';
+import { PickupContactsPanel } from './PickupContactsPanel';
 import {
   Student,
   AttendanceRecord,
@@ -71,7 +72,7 @@ interface StudentPortalProps {
 export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite }) => {
   const { user, studentProfile, refreshUser, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'meetings' | 'documents' | 'permissions' | 'behavior' | 'support' | 'exit-requests' | 'library' | 'transport' | 'idcard' | 'exampass' | 'homework' | 'ai'
+    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'meetings' | 'documents' | 'permissions' | 'behavior' | 'support' | 'exit-requests' | 'pickup-contacts' | 'library' | 'transport' | 'idcard' | 'exampass' | 'homework' | 'ai'
   >('overview');
 
   const [student, setStudent] = useState<Student | null>(studentProfile);
@@ -1060,6 +1061,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     { id: 'behavior', label: 'Merit & Conduct', icon: Award },
     { id: 'support', label: 'Scholarships & Concessions', icon: Wallet },
     { id: 'exit-requests', label: 'Transfer / Withdrawal', icon: Calendar },
+    { id: 'pickup-contacts', label: 'Authorized Pickup', icon: Phone },
     ...(user?.role === 'parent' ? [{ id: 'inquiries', label: 'My Inquiries', icon: MessageSquareText }, { id: 'meetings', label: 'Parent-Teacher Meetings', icon: Calendar }] : []),
     { id: 'ai', label: 'AI Assistant', icon: Sparkles },
   ];
@@ -1138,6 +1140,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
               {id:'behavior',label:'Merit & Conduct',icon:Award},
               {id:'support',label:'Scholarships & Concessions',icon:Wallet},
               {id:'exit-requests',label:'Transfer / Withdrawal',icon:Calendar},
+              {id:'pickup-contacts',label:'Authorized Pickup',icon:Phone},
               ...(user?.role === 'parent' ? [{id:'inquiries',label:'Help & Inquiries',icon:MessageSquareText},{id:'meetings',label:'Meetings',icon:Calendar}] : []),
               {id:'ai',label:'AI Study Assistant',icon:Sparkles},
             ].map(item => {
@@ -2950,7 +2953,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         {activeTab === 'permissions' && (user?.role === 'parent' || user?.role === 'student') && <PermissionConsentsPanel role={user.role} students={user.role === 'parent' ? linkedStudents : (student ? [student] : [])} />}
         {activeTab === 'behavior' && (user?.role === 'parent' || user?.role === 'student') && <StudentBehaviorPanel />}
         {activeTab === 'support' && (user?.role === 'parent' || user?.role === 'student') && <SupportRequestsPanel students={user.role === 'parent' ? linkedStudents : (student ? [student] : [])} />}
-        {activeTab === 'exit-requests' && (user?.role === 'parent' || user?.role === 'student') && <StudentExitRequestsPanel students={user.role === 'parent' ? linkedStudents : (student ? [student] : [])} />}
+        {activeTab === 'exit-requests' && (user?.role === 'parent' || user?.role === 'student') && <StudentExitRequestsPanel students={user.role === 'parent' ? linkedStudents : (student ? [student] : []) />}
+        {activeTab === 'pickup-contacts' && (user?.role === 'parent' || user?.role === 'student') && <PickupContactsPanel role={user.role} students={user.role === 'parent' ? linkedStudents : (student ? [student] : [])} />}
 
         {activeTab === 'inquiries' && (
           <div className="space-y-6">
