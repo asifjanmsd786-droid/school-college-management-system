@@ -1753,3 +1753,79 @@ test('real MongoDB: behavior records require assigned teachers and admin approva
   const teacherRecords = await request('/teacher/behavior-records', teacherToken);
   assert.ok(teacherRecords.body.records.some((row: any) => row.record_id === recordId));
 });
+
+
+test('real MongoDB: scholarship and fee concession requests enforce ownership and review', async () => {
+  const parent = await UserModel.create({
+    record_id: 'SUPPORT-PARENT-1', email: 'support.parent@example.test',
+    password_hash: 'integration-only-hash', name: 'Support Parent', role: 'parent',
+    status: 'active', linked_id: 'SUPPORT-STUDENT-1', linked_student_ids: ['SUPPORT-STUDENT-1'],
+  });
+  const studentUser = await UserModel.create({
+    record_id: 'SUPPORT-STUDENT-USER-1', email: 'support.student@example.test',
+    password_hash: 'integration-only-hash', name: 'Support Student', role: 'student',
+    status: 'active', linked_id: 'SUPPORT-STUDENT-1',
+  });
+  const admin = await UserModel.create({
+    record_id: 'SUPPORT-ADMIN-1', email: 'support.admin@example.test',
+    password_hash: 'integration-only-hash', name: 'Support Admin', role: 'super_admin', status: 'active',
+  });
+  const unrelatedParent = await UserModel.create({
+    record_id: 'SUPPORT-PARENT-OTHER', email: 'support.other@example.test',
+    password_hash: 'integration-only-hash', name: 'Other Support Parent', role: 'parent', status: 'active',
+  });
+  await StudentModel.create({
+    record_id: 'SUPPORT-STUDENT-1', admission_no: 'SUPPORT-ADM-1',
+    roll_no: '41', full_name: 'Support Test Student', father_name: 'Support Parent',
+    gender: 'Male', class_name: 'Class 8', section: 'A', user_id: studentUser.record_id,
+    parent_user_id: parent.record_id, academic_status: 'Active',
+  });
+  const parentToken = authToken({ id: parent.record_id!, email: parent.email, role: 'parent', name: parent.name, linked_id: 'SUPPORT-STUDENT-1', linked_student_ids: ['SUPPORT-STUDENT-1'] });
+  const studentToken = authToken({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'SUPPORT-STUDENT-1' });
+  const adminToken = authToken({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
+  const unrelatedToken = authToken({ id: unrelatedParent.record_id!, email: unrelatedParent.email, role: 'parent', name: unrelatedParent.name });
+
+  const payload = {
+    student_id: 'SUPPORT-STUDENT-1', request_type: 'FeeConcession',
+    academic_year: '2026-2027', reason: 'Our family needs temporary fee assistance due to a recent income change.',
+    requested_support: 'Please consider a partial concession.',
+  };
+  const created = await request('/student/support-requests', parentToken, { method: 'POST', body: payload });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const requestId = created.body.request.request_id as string;
+  const duplicate = await request('/student/support-requests', parentToken, { method: 'POST', body: payload });
+  assert.equal(duplicate.status, 409);
+
+  const unrelatedAttempt = await request('/student/support-requests', unrelatedToken, { method: 'POST', body: payload });
+  assert.equal(unrelatedAttempt.status, 403);
+  const unrelatedList = await request('/student/support-requests', unrelatedToken);
+  assert.equal(unrelatedList.status, 200);
+  assert.equal(unrelatedList.body.requests.some((row: any) => row.request_id === requestId), false);
+
+  const withdrawn = await request('/student/support-requests/' + encodeURIComponent(requestId) + '/withdraw', parentToken, { method: 'PATCH' });
+  assert.equal(withdrawn.status, 200);
+  assert.equal(withdrawn.body.request.status, 'Withdrawn');
+
+  const resubmitted = await request('/student/support-requests', parentToken, { method: 'POST', body: payload });
+  assert.equal(resubmitted.status, 201, JSON.stringify(resubmitted.body));
+  const approvedId = resubmitted.body.request.request_id as string;
+  const adminReview = await request('/admin/support-requests/' + encodeURIComponent(approvedId) + '/review', adminToken, {
+    method: 'PATCH', body: { status: 'Approved', review_note: 'Approved for school support review.' },
+  });
+  assert.equal(adminReview.status, 200, JSON.stringify(adminReview.body));
+  assert.equal(adminReview.body.request.status, 'Approved');
+
+  const parentHistory = await request('/student/support-requests', parentToken);
+  assert.ok(parentHistory.body.requests.some((row: any) => row.request_id === approvedId));
+  const adminList = await request('/admin/support-requests', adminToken);
+  assert.ok(adminList.body.requests.some((row: any) => row.request_id === approvedId));
+  assert.equal(await FeeModel.countDocuments({ student_id: 'SUPPORT-STUDENT-1' }), 0);
+
+  const studentApplication = await request('/student/support-requests', studentToken, {
+    method: 'POST',
+    body: { ...payload, request_type: 'Scholarship', reason: 'I am applying for merit scholarship support for the new academic year.' },
+  });
+  assert.equal(studentApplication.status, 201, JSON.stringify(studentApplication.body));
+  const studentHistory = await request('/student/support-requests', studentToken);
+  assert.ok(studentHistory.body.requests.some((row: any) => row.request_id === studentApplication.body.request.request_id));
+});
