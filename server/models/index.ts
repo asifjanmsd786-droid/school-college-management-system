@@ -42,3 +42,5 @@ export * from './Transport.ts';
 export * from './StudentDocumentRequest.ts';
 
 export * from './PermissionConsent.ts';
+
+export * from './StudentBehaviorRecord.ts';
