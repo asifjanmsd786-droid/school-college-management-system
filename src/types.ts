@@ -655,3 +655,15 @@ export interface TeacherSubstitution {
   reason: string; status: 'Assigned' | 'Acknowledged' | 'Completed' | 'Cancelled'; teacher_note: string;
   created_by_user_id: string; created_by_name: string; acknowledged_at?: string; completed_at?: string; created_at?: string;
 }
+
+export interface StudentExitClearanceItem {
+  status: 'Pending' | 'Cleared' | 'Waived'; note: string; updated_by_user_id: string; updated_by_name: string; updated_at?: string;
+}
+export interface StudentExitRequest {
+  request_id: string; student_id: string; student_name: string; class_name: string; section: string;
+  requested_by_user_id: string; requested_by_name: string; requested_by_role: 'student' | 'parent';
+  exit_type: 'Transfer' | 'Withdrawal'; effective_date: string; destination_school: string; reason: string;
+  status: 'PendingClearance' | 'ReadyForApproval' | 'Approved' | 'Rejected' | 'Cancelled';
+  clearances: { finance: StudentExitClearanceItem; library: StudentExitClearanceItem; transport: StudentExitClearanceItem; academic: StudentExitClearanceItem };
+  decision_note: string; decided_by_user_id: string; decided_by_name: string; decided_at?: string; created_at?: string;
+}
