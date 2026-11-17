@@ -59,3 +59,4 @@ export * from './AttendanceCorrectionRequest.ts';
 
 export * from './StudentFeedback.ts';
 export * from './SchoolVisitor.ts';
+export * from './FacilityMaintenanceRequest.ts';
