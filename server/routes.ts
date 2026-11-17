@@ -145,6 +145,7 @@ router.use('/transport', transportRouter);
 router.use('/student/resources', studentResourcesRouter);
 router.use('/inventory', inventoryRouter);
 router.use('/teacher/lesson-plans', teacherLessonPlannerRouter);
+router.use(parentTeacherMeetingsRouter);
 
 // Concurrency lock for in-flight fee payment operations per voucher ID (single-process fast guard, paired with DB atomic filter)
 const activePaymentLocks = new Set<string>();
