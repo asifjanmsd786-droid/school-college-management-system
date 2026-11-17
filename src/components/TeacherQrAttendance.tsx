@@ -58,7 +58,7 @@ export const TeacherQrAttendance:React.FC<Props>=({className,section,date,onMark
    {!cameraActive?<button type="button" onClick={()=>void startCamera()} disabled={busy||!className} className="rounded-xl bg-indigo-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Start camera scanner</button>:<button type="button" onClick={stopCamera} className="rounded-xl bg-neutral-800 px-4 py-2 text-sm font-semibold text-white">Stop scanner</button>}
    <span className="self-center text-xs text-neutral-500">Class: {className||'Select a class'} · Section: {section||'A'} · {date}</span>
   </div>
-  {cameraActive&&<video ref={videoRef} muted playsInline className="w-full max-w-md rounded-xl bg-black aspect-video object-cover"/>}
+  <video ref={videoRef} muted playsInline className={cameraActive?'w-full max-w-md rounded-xl bg-black aspect-video object-cover':'hidden'}/>
   {cameraError&&<p role="alert" className="text-sm text-amber-800">{cameraError}</p>}
   <form className="flex flex-col sm:flex-row gap-2" onSubmit={e=>{e.preventDefault();if(manualCode.trim())void checkIn(manualCode.trim());}}>
    <input value={manualCode} onChange={e=>setManualCode(e.target.value)} placeholder="Manual admission number fallback" className="min-w-0 flex-1 rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm" aria-label="Student admission number"/>
