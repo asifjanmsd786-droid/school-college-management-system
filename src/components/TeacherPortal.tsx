@@ -33,7 +33,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { api } from '../services/api';
+import { api, buildApiUrl } from '../services/api';
 import { AiResponseRenderer } from './ui/AiResponseRenderer';
 import { Teacher, Student, AttendanceRecord, TimetableEntry, Exam, ResultRecord, Announcement, TeacherTask, HomeworkItem } from '../types';
 
@@ -358,6 +358,83 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
   useEffect(() => {
     loadInitialData();
   }, [user]);
+  // Keep teacher notifications and assigned tasks synchronized without a page refresh.
+  // SSE is the primary transport; a low-frequency polling fallback recovers if the
+  // browser, proxy, or cross-site cookie policy prevents the stream from staying open.
+  useEffect(() => {
+    if (!user || user.role !== 'teacher') return;
+
+    let active = true;
+    let streamConnected = false;
+    let refreshInFlight = false;
+    let lastRefreshAt = 0;
+
+    const refreshLiveTeacherData = async () => {
+      if (
+        !active ||
+        refreshInFlight ||
+        (typeof document !== 'undefined' && document.visibilityState === 'hidden')
+      ) {
+        return;
+      }
+
+      refreshInFlight = true;
+      try {
+        const [notifs, unread, taskRes] = await Promise.all([
+          api.getNotifications(),
+          api.getUnreadNotificationCount(),
+          api.getTeacherTasks(),
+        ]);
+
+        if (!active) return;
+        setNotifications(notifs || []);
+        setUnreadCount(unread?.unreadCount || 0);
+        setTasks(taskRes?.tasks || []);
+        lastRefreshAt = Date.now();
+      } catch {
+        // Keep the last known portal state; the next stream event or fallback poll retries.
+      } finally {
+        refreshInFlight = false;
+      }
+    };
+
+    const stream = new EventSource(buildApiUrl('/notifications/stream'), {
+      withCredentials: true,
+    });
+
+    stream.onopen = () => {
+      streamConnected = true;
+      void refreshLiveTeacherData();
+    };
+    stream.onerror = () => {
+      streamConnected = false;
+    };
+    stream.addEventListener('notification', () => {
+      void refreshLiveTeacherData();
+    });
+
+    const fallbackTimer = window.setInterval(() => {
+      if (!streamConnected || Date.now() - lastRefreshAt >= 60000) {
+        void refreshLiveTeacherData();
+      }
+    }, 15000);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshLiveTeacherData();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    void refreshLiveTeacherData();
+
+    return () => {
+      active = false;
+      stream.close();
+      window.clearInterval(fallbackTimer);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [user?.id, user?.role]);
+
 
   // When selected class changes, refresh students, attendance, and results
   const handleClassChange = (newClass: string) => {
