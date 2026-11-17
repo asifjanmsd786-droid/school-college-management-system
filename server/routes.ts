@@ -92,6 +92,7 @@ import {
   TimetableModel,
   toTimetableDto,
   AnnouncementModel,
+  AnnouncementAcknowledgementModel,
   toAnnouncementDto,
   SchoolEventModel,
   toSchoolEventDto,
@@ -9299,6 +9300,42 @@ router.put(
 );
 
 // ==========================================
+// Student and parent notice acknowledgement receipts.
+router.get('/announcements/acknowledgements/mine', authenticateToken, requireRole(['student', 'parent']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureMongoReady(res)) return;
+  try {
+    const rows = await AnnouncementAcknowledgementModel.find({ user_id: req.user!.id })
+      .select('announcement_id acknowledged_at').lean();
+    return res.json(rows.map(row => ({ announcement_id: row.announcement_id, acknowledged_at: row.acknowledged_at })));
+  } catch (err: any) {
+    return res.status(500).json({ error: sanitizeErrorMessage(err?.message || 'Failed to load notice acknowledgements') });
+  }
+});
+
+router.post('/announcements/:id/acknowledge', authenticateToken, requireRole(['student', 'parent']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureMongoReady(res)) return;
+  const announcementId = String(req.params.id || '').trim();
+  if (!announcementId || announcementId.length > 128) return res.status(400).json({ error: 'Invalid announcement ID' });
+  try {
+    const announcement = await AnnouncementModel.findOne({
+      ...buildCmsRecordLookupFilter(announcementId),
+      published: { $ne: false },
+      audience: { $in: ['All', 'Students'] },
+    }).lean();
+    if (!announcement) return res.status(404).json({ error: 'Notice not found or not available to students and parents' });
+    const receipt = await AnnouncementAcknowledgementModel.findOneAndUpdate(
+      { announcement_id: announcementId, user_id: req.user!.id },
+      { $setOnInsert: { announcement_id: announcementId, user_id: req.user!.id, acknowledged_at: new Date() } },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    ).lean();
+    await recordMongoAudit(req.user!, 'Acknowledged School Notice', 'Announcement', announcementId, `Acknowledged "${announcement.title}"`);
+    return res.json({ success: true, announcement_id: announcementId, acknowledged_at: receipt?.acknowledged_at });
+  } catch (err: any) {
+    if (err?.code === 11000) return res.json({ success: true, announcement_id: announcementId });
+    return res.status(500).json({ error: sanitizeErrorMessage(err?.message || 'Failed to acknowledge notice') });
+  }
+});
+
 // 13. GALLERY (MONGODB-AUTHORITATIVE)
 // ==========================================
 
