@@ -2045,3 +2045,69 @@ test('real MongoDB: student exit requests require all clearances before approval
   assert.ok(adminHistory.body.requests.some((row: any) => row.request_id === requestId));
   assert.equal((await StudentModel.findOne({ record_id: 'EXIT-STUDENT-1' }).lean())?.academic_status, 'Active');
 });
+
+
+test('real MongoDB: authorized pickup contacts require parent link and admin approval', async () => {
+  const parent = await UserModel.create({
+    record_id: 'PICKUP-PARENT-1', email: 'pickup.parent@example.test',
+    password_hash: 'integration-only-hash', name: 'Pickup Parent', role: 'parent',
+    status: 'active', linked_id: 'PICKUP-STUDENT-1', linked_student_ids: ['PICKUP-STUDENT-1'],
+  });
+  const studentUser = await UserModel.create({
+    record_id: 'PICKUP-STUDENT-USER-1', email: 'pickup.student@example.test',
+    password_hash: 'integration-only-hash', name: 'Pickup Student', role: 'student',
+    status: 'active', linked_id: 'PICKUP-STUDENT-1',
+  });
+  const admin = await UserModel.create({
+    record_id: 'PICKUP-ADMIN-1', email: 'pickup.admin@example.test',
+    password_hash: 'integration-only-hash', name: 'Pickup Admin', role: 'super_admin', status: 'active',
+  });
+  const otherParent = await UserModel.create({
+    record_id: 'PICKUP-PARENT-OTHER', email: 'pickup.other@example.test',
+    password_hash: 'integration-only-hash', name: 'Other Pickup Parent', role: 'parent', status: 'active',
+  });
+  await StudentModel.create({
+    record_id: 'PICKUP-STUDENT-1', admission_no: 'PICKUP-ADM-1',
+    roll_no: '61', full_name: 'Pickup Test Student', father_name: 'Pickup Parent',
+    gender: 'Male', class_name: 'Class 4', section: 'C', user_id: studentUser.record_id,
+    parent_user_id: parent.record_id, academic_status: 'Active',
+  });
+  const parentToken = authToken({ id: parent.record_id!, email: parent.email, role: 'parent', name: parent.name, linked_id: 'PICKUP-STUDENT-1', linked_student_ids: ['PICKUP-STUDENT-1'] });
+  const studentToken = authToken({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'PICKUP-STUDENT-1' });
+  const adminToken = authToken({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
+  const otherToken = authToken({ id: otherParent.record_id!, email: otherParent.email, role: 'parent', name: otherParent.name });
+  const payload = {
+    student_id: 'PICKUP-STUDENT-1', contact_name: 'Ahmed Khan', relationship: 'Uncle',
+    phone: '03001234567', note: 'Authorized for regular school pickup.',
+  };
+  const created = await request('/parent/pickup-contacts', parentToken, { method: 'POST', body: payload });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const contactId = created.body.contact.contact_id as string;
+  const duplicate = await request('/parent/pickup-contacts', parentToken, { method: 'POST', body: payload });
+  assert.equal(duplicate.status, 409);
+  const invalidPhone = await request('/parent/pickup-contacts', parentToken, { method: 'POST', body: { ...payload, phone: '12345' } });
+  assert.equal(invalidPhone.status, 400);
+  const unrelated = await request('/parent/pickup-contacts', otherToken, { method: 'POST', body: payload });
+  assert.equal(unrelated.status, 403);
+  const studentCannotAdd = await request('/parent/pickup-contacts', studentToken, { method: 'POST', body: payload });
+  assert.equal(studentCannotAdd.status, 403);
+
+  const pendingStudentList = await request('/student/pickup-contacts', studentToken);
+  assert.equal(pendingStudentList.status, 200);
+  assert.equal(pendingStudentList.body.contacts.some((row: any) => row.contact_id === contactId), false);
+
+  const approved = await request('/admin/pickup-contacts/' + encodeURIComponent(contactId) + '/review', adminToken, {
+    method: 'PATCH', body: { status: 'Approved', review_note: 'Parent relationship verified.' },
+  });
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  const studentList = await request('/student/pickup-contacts', studentToken);
+  assert.ok(studentList.body.contacts.some((row: any) => row.contact_id === contactId));
+  const parentList = await request('/student/pickup-contacts', parentToken);
+  assert.ok(parentList.body.contacts.some((row: any) => row.contact_id === contactId));
+
+  const revoked = await request('/parent/pickup-contacts/' + encodeURIComponent(contactId) + '/revoke', parentToken, { method: 'PATCH' });
+  assert.equal(revoked.status, 200);
+  assert.equal(revoked.body.contact.status, 'Revoked');
+  const afterRevoke = await request('/student/pickup-contacts', studentToken);
+  assert.equal(afterRevoke.body.contacts.some((row: any) => row.contact_id === contactId), false);
+});
