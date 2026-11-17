@@ -547,3 +547,8 @@ export interface VerifiedFeeCollectionRecord {
   year: number | null;
   verification_status: 'Verified';
 }
+
+export interface TransportVehicle { vehicle_id:string; registration_no:string; vehicle_type:string; capacity:number; driver_name:string; driver_phone:string; active:boolean; }
+export interface TransportRoute { route_id:string; name:string; area:string; pickup_points:string[]; monthly_fee:number; vehicle_id:string; vehicle_label:string; active:boolean; }
+export interface TransportAssignment { assignment_id:string; student_id:string; student_name:string; admission_no:string; class_name:string; section:string; route_id:string; route_name:string; pickup_point:string; status:'Active'|'Inactive'; }
+export interface TransportOverview { vehicles:TransportVehicle[]; routes:TransportRoute[]; assignments:TransportAssignment[]; }
