@@ -42,6 +42,7 @@ import {
   PermissionConsent,
   StudentBehaviorRecord,
   StudentSupportRequest,
+  TeacherLeaveRequest,
 } from '../types';
 
 const LEGACY_LOCALSTORAGE_TOKEN_KEY = 'shawan_auth_token';
@@ -1174,6 +1175,13 @@ export const api = {
   withdrawSupportRequest: (id: string) => request<{ success: boolean; request: StudentSupportRequest }>('/student/support-requests/' + encodeURIComponent(id) + '/withdraw', { method: 'PATCH' }),
   getAdminSupportRequests: () => request<{ requests: StudentSupportRequest[] }>('/admin/support-requests'),
   reviewSupportRequest: (id: string, status: 'Approved' | 'Rejected', review_note?: string) => request<{ success: boolean; request: StudentSupportRequest }>('/admin/support-requests/' + encodeURIComponent(id) + '/review', { method: 'PATCH', body: JSON.stringify({ status, review_note }) }),
+
+  // Teacher Leave Management
+  getMyTeacherLeaveRequests: () => request<{ requests: TeacherLeaveRequest[] }>('/teacher/leave-requests'),
+  createTeacherLeaveRequest: (data: { leave_type: TeacherLeaveRequest['leave_type']; from_date: string; to_date: string; reason: string }) => request<{ success: boolean; request: TeacherLeaveRequest }>('/teacher/leave-requests', { method: 'POST', body: JSON.stringify(data) }),
+  cancelTeacherLeaveRequest: (id: string) => request<{ success: boolean; request: TeacherLeaveRequest }>('/teacher/leave-requests/' + encodeURIComponent(id) + '/cancel', { method: 'PATCH' }),
+  getAdminTeacherLeaveRequests: () => request<{ requests: TeacherLeaveRequest[] }>('/admin/teacher-leave-requests'),
+  reviewTeacherLeaveRequest: (id: string, status: 'Approved' | 'Rejected', review_note?: string) => request<{ success: boolean; request: TeacherLeaveRequest }>('/admin/teacher-leave-requests/' + encodeURIComponent(id) + '/review', { method: 'PATCH', body: JSON.stringify({ status, review_note }) }),
 
   // Teacher Homework Management
   getTeacherHomework: (params?: { class_name?: string; section?: string }) => {
