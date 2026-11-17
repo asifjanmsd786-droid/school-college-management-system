@@ -76,6 +76,7 @@ import { AdminStudentFeedback } from './AdminStudentFeedback';
 import { AdminSchoolVisitors } from './AdminSchoolVisitors';
 import { AdminFacilityMaintenance } from './AdminFacilityMaintenance';
 import { AdminStudentIdCards } from './AdminStudentIdCards';
+import { AdminAlumniManagement } from './AdminAlumniManagement';
 import { StudentQrCode } from './StudentQrCode';
 import {
   Student,
@@ -1551,6 +1552,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'school-visitors', label: 'Visitor Management', icon: ClipboardList, teacherAllowed: false },
     { id: 'facility-maintenance', label: 'Facility Maintenance', icon: Wrench, teacherAllowed: false },
     { id: 'student-id-cards', label: 'Student ID Cards', icon: IdCard, teacherAllowed: false },
+    { id: 'alumni-management', label: 'Alumni Management', icon: GraduationCap, teacherAllowed: false },
     { id: 'messages', label: 'Inquiries', icon: Mail, badge: stats?.unreadMessages, teacherAllowed: false },
     { id: 'settings', label: 'Website CMS & Settings', icon: SettingsIcon, teacherAllowed: false },
   ];
@@ -1754,6 +1756,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {activeSection === 'school-visitors' && <AdminSchoolVisitors />}
           {activeSection === 'facility-maintenance' && <AdminFacilityMaintenance />}
           {activeSection === 'student-id-cards' && <AdminStudentIdCards students={students} />}
+          {activeSection === 'alumni-management' && <AdminAlumniManagement />}
 
         {activeSection === 'ai-assistant' && (
           <div className="space-y-4">
