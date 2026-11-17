@@ -600,3 +600,25 @@ export interface StudentDocumentRequest {
   admin_note: string; reviewed_by_user_id: string; reviewed_by_name: string; reviewed_at?: string; issued_at?: string;
   created_at?: string; updated_at?: string;
 }
+
+export interface PermissionConsent {
+  consent_id: string;
+  student_id: string;
+  student_name: string;
+  class_name: string;
+  section: string;
+  consent_type: 'Trip' | 'Activity' | 'Media' | 'Medical' | 'Other';
+  title: string;
+  description: string;
+  event_date: string;
+  due_date: string;
+  status: 'Pending' | 'Granted' | 'Declined' | 'Cancelled';
+  parent_user_id: string;
+  parent_name: string;
+  parent_response_note: string;
+  responded_at?: string;
+  created_by_user_id: string;
+  created_by_name: string;
+  created_at?: string;
+  updated_at?: string;
+}
