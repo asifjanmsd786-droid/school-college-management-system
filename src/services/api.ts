@@ -1080,7 +1080,7 @@ export const api = {
     priority?: 'Low' | 'Medium' | 'High' | 'Urgent';
     due_date: string;
   }) =>
-    request<{ success: boolean; message: string; task: TeacherTask }>('/admin/teacher-tasks', {
+    request<{ success: boolean; message: string; notificationSent: boolean; task: TeacherTask }>('/admin/teacher-tasks', {
       method: 'POST',
       body: JSON.stringify(data),
     }),
