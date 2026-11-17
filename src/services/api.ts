@@ -1151,6 +1151,13 @@ export const api = {
   getAdminDocumentRequests: () => request<{ requests: StudentDocumentRequest[] }>('/admin/document-requests'),
   updateAdminDocumentRequest: (id: string, status: StudentDocumentRequest['status'], admin_note?: string) => request<{ success: boolean; request: StudentDocumentRequest }>('/admin/document-requests/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify({ status, admin_note }) }),
 
+  // Student / Parent Permission & Consent
+  getMyPermissionConsents: () => request<{ consents: PermissionConsent[] }>('/student/permission-consents'),
+  getAdminPermissionConsents: () => request<{ consents: PermissionConsent[] }>('/admin/permission-consents'),
+  createPermissionConsent: (data: { student_id: string; consent_type: PermissionConsent['consent_type']; title: string; description?: string; event_date: string; due_date: string }) => request<{ success: boolean; consent: PermissionConsent }>('/admin/permission-consents', { method: 'POST', body: JSON.stringify(data) }),
+  respondToPermissionConsent: (id: string, response: 'Granted' | 'Declined', note?: string) => request<{ success: boolean; consent: PermissionConsent }>('/parent/permission-consents/' + encodeURIComponent(id) + '/respond', { method: 'POST', body: JSON.stringify({ response, note }) }),
+  cancelPermissionConsent: (id: string) => request<{ success: boolean; consent: PermissionConsent }>('/admin/permission-consents/' + encodeURIComponent(id) + '/cancel', { method: 'PATCH' }),
+
   // Teacher Homework Management
   getTeacherHomework: (params?: { class_name?: string; section?: string }) => {
     const query = new URLSearchParams(params as any).toString();
