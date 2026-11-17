@@ -148,7 +148,6 @@ import { studentPickupRouter } from './studentPickupRoutes.ts';
 import { attendanceCorrectionRouter } from './attendanceCorrectionRoutes.ts';
 import { studentFeedbackRouter } from './studentFeedbackRoutes.ts';
 import { schoolVisitorRouter } from './schoolVisitorRoutes.ts';
-import { schoolVisitorRouter } from './schoolVisitorRoutes.ts';
 
 export const router = express.Router();
 router.use('/finance', financeRouter);
