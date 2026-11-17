@@ -2929,6 +2929,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         {/* ==================================================== */}
         {/* TAB: MY INQUIRIES & OFFICIAL RESPONSES (PARENT)      */}
         {/* ==================================================== */}
+        {activeTab === 'meetings' && user?.role === 'parent' && <MeetingScheduler role="parent" students={linkedStudents} />}
+
         {activeTab === 'inquiries' && (
           <div className="space-y-6">
             <div className="bg-white rounded-2xl border border-neutral-200 p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
