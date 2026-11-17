@@ -75,7 +75,7 @@ import { AdminAttendanceCorrections } from './AdminAttendanceCorrections';
 import { AdminStudentFeedback } from './AdminStudentFeedback';
 import { AdminSchoolVisitors } from './AdminSchoolVisitors';
 import { AdminFacilityMaintenance } from './AdminFacilityMaintenance';
-import { AdminStudentIdCards } from './AdminStudentIdCards';
+import { AdminStudentIdCards } from './AdminStudentIdCards';import { AdminStudentGatePasses } from './AdminStudentGatePasses';
 import { StudentQrCode } from './StudentQrCode';
 import {
   Student,
