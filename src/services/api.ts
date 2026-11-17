@@ -33,6 +33,7 @@ import {
   TransportRoute,
   TransportAssignment,
   VerifiedFeeCollectionRecord,
+  LeaveRequest,
 } from '../types';
 
 const LEGACY_LOCALSTORAGE_TOKEN_KEY = 'shawan_auth_token';
@@ -1165,6 +1166,11 @@ export const api = {
       body: JSON.stringify(data),
     }),
 
+
+  getMyLeaveRequests: () => request<{ requests: LeaveRequest[] }>('/student/leave-requests/mine'),
+  createLeaveRequest: (data: { from_date: string; to_date: string; reason: string }) => request<{ success: boolean; request: LeaveRequest }>('/student/leave-requests', { method: 'POST', body: JSON.stringify(data) }),
+  getTeacherLeaveRequests: () => request<{ requests: LeaveRequest[] }>('/teacher/leave-requests'),
+  reviewLeaveRequest: (id: string, data: { status: 'Approved' | 'Rejected'; review_note: string }) => request<{ success: boolean; request: LeaveRequest }>('/teacher/leave-requests/' + encodeURIComponent(id) + '/review', { method: 'PATCH', body: JSON.stringify(data) }),
 
   // Library management (administrator-only API)
   getLibraryBooks: () => request<LibraryBook[]>('/library/books'),
