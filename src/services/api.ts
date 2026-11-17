@@ -27,6 +27,10 @@ import {
   PayrollRecord,
   LibraryBook,
   LibraryLoan,
+  TransportOverview,
+  TransportVehicle,
+  TransportRoute,
+  TransportAssignment,
   VerifiedFeeCollectionRecord,
 } from '../types';
 
@@ -1151,6 +1155,18 @@ export const api = {
     request<LibraryLoan>('/library/loans', { method: 'POST', body: JSON.stringify(data) }),
   returnLibraryBook: (id: string) =>
     request<{ success: boolean; message: string }>(`/library/loans/${id}/return`, { method: 'POST' }),
+
+
+  // Transport management (administrator-only API)
+  getTransportOverview: () => request<TransportOverview>('/transport/overview'),
+  createTransportVehicle: (data: Omit<TransportVehicle, 'vehicle_id'|'active'>) =>
+    request<TransportVehicle>('/transport/vehicles', { method:'POST', body:JSON.stringify(data) }),
+  createTransportRoute: (data: { name:string; area:string; vehicle_id:string; monthly_fee:number; pickup_points:string[] }) =>
+    request<TransportRoute>('/transport/routes', { method:'POST', body:JSON.stringify(data) }),
+  assignTransportStudent: (data: { student_id:string; route_id:string; pickup_point:string }) =>
+    request<TransportAssignment>('/transport/assignments', { method:'POST', body:JSON.stringify(data) }),
+  cancelTransportAssignment: (id:string) =>
+    request<{success:boolean;message:string}>(`/transport/assignments/${id}/cancel`, { method:'POST' }),
 
   // Finance operations (admin-only API)
   getFinanceCollections: (params?: { month?: string; class_name?: string }) => {
