@@ -49,6 +49,7 @@ import {
   AttendanceCorrectionRequest,
   StudentFeedback,
   SchoolVisitor,
+  FacilityMaintenanceRequest,
 } from '../types';
 
 const LEGACY_LOCALSTORAGE_TOKEN_KEY = 'shawan_auth_token';
@@ -1159,6 +1160,11 @@ export const api = {
   getSchoolVisitors: (status?: SchoolVisitor['status']) => request<{ visitors: SchoolVisitor[] }>('/admin/visitors' + (status ? '?status=' + encodeURIComponent(status) : '')),
   checkInSchoolVisitor: (data: { visitor_name: string; phone: string; purpose: string; person_to_visit: string; student_name?: string; vehicle_number?: string; remarks?: string }) => request<{ success: boolean; visitor: SchoolVisitor }>('/admin/visitors', { method: 'POST', body: JSON.stringify(data) }),
   checkOutSchoolVisitor: (id: string) => request<{ success: boolean; visitor: SchoolVisitor }>('/admin/visitors/' + encodeURIComponent(id) + '/checkout', { method: 'PATCH' }),
+
+  // Facility maintenance requests (administrator-only API)
+  getFacilityMaintenanceRequests: (status?: FacilityMaintenanceRequest['status']) => request<{ requests: FacilityMaintenanceRequest[] }>('/admin/facility-maintenance' + (status ? '?status=' + encodeURIComponent(status) : '')),
+  createFacilityMaintenanceRequest: (data: { title:string; category:string; location:string; description:string; priority:FacilityMaintenanceRequest['priority']; assigned_to?:string }) => request<{success:boolean;request:FacilityMaintenanceRequest}>('/admin/facility-maintenance',{method:'POST',body:JSON.stringify(data)}),
+  updateFacilityMaintenanceRequest: (id:string,data:{status:FacilityMaintenanceRequest['status'];assigned_to?:string;resolution_note?:string}) => request<{success:boolean;request:FacilityMaintenanceRequest}>('/admin/facility-maintenance/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify(data)}),
 
   // Student Document Requests
   getMyDocumentRequests: () => request<{ requests: StudentDocumentRequest[] }>('/student/document-requests'),
