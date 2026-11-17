@@ -702,6 +702,8 @@ export interface StudentFeedback {
 }
 
 
+export interface StudentGatePass { pass_id:string; student_id:string; student_name:string; class_name:string; section:string; reason:string; destination:string; guardian_phone:string; departure_at:string; expected_return_at?:string; status:'Issued'|'Returned'|'Cancelled'; issued_by_user_id:string; issued_by_name:string; returned_at?:string; return_note:string; created_at:string; updated_at:string; }
+
 export interface FacilityMaintenanceRequest {
   request_id: string; title: string; category: string; location: string; description: string;
   priority: 'Low'|'Medium'|'High'|'Urgent'; status: 'Open'|'InProgress'|'Completed'|'Cancelled';
