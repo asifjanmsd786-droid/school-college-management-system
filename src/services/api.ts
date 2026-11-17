@@ -19,6 +19,7 @@ import {
   SupabaseServerStatus,
   TeacherTask,
   HomeworkItem,
+  HomeworkSubmission,
   TeacherSignupRequest,
   PaymentTransaction,
   PaymentSettings,
