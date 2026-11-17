@@ -1831,3 +1831,60 @@ test('real MongoDB: scholarship and fee concession requests enforce ownership an
   const studentHistory = await request('/student/support-requests', studentToken);
   assert.ok(studentHistory.body.requests.some((row: any) => row.request_id === studentApplication.body.request.request_id));
 });
+
+
+test('real MongoDB: teacher leave requests enforce teacher ownership and admin review', async () => {
+  const teacherUser = await UserModel.create({
+    record_id: 'LEAVE-TEACHER-USER-1', email: 'leave.teacher@example.test',
+    password_hash: 'integration-only-hash', name: 'Leave Test Teacher', role: 'teacher',
+    status: 'active', linked_id: 'LEAVE-TEACHER-1',
+  });
+  const admin = await UserModel.create({
+    record_id: 'LEAVE-ADMIN-1', email: 'leave.admin@example.test',
+    password_hash: 'integration-only-hash', name: 'Leave Admin', role: 'super_admin', status: 'active',
+  });
+  await TeacherModel.create({
+    record_id: 'LEAVE-TEACHER-1', user_id: teacherUser.record_id,
+    name: 'Leave Test Teacher', subject: 'English', classes: ['Class 9'], status: 'Active',
+  });
+  const teacherToken = authToken({
+    id: teacherUser.record_id!, email: teacherUser.email, role: 'teacher',
+    name: teacherUser.name, linked_id: 'LEAVE-TEACHER-1',
+  });
+  const adminToken = authToken({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
+  const plusDays = (days: number) => {
+    const date = new Date();
+    date.setUTCDate(date.getUTCDate() + days);
+    return date.toISOString().slice(0, 10);
+  };
+  const fromDate = plusDays(4), toDate = plusDays(5);
+  const payload = {
+    leave_type: 'Casual', from_date: fromDate, to_date: toDate,
+    reason: 'Personal family commitment requiring two school days away.',
+  };
+  const created = await request('/teacher/leave-requests', teacherToken, { method: 'POST', body: payload });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const requestId = created.body.request.request_id as string;
+  assert.equal(created.body.request.total_days, 2);
+  assert.equal(created.body.request.status, 'Pending');
+
+  const overlapping = await request('/teacher/leave-requests', teacherToken, {
+    method: 'POST', body: { ...payload, from_date: toDate, to_date: plusDays(6) },
+  });
+  assert.equal(overlapping.status, 409);
+
+  const teacherCannotReadAdminQueue = await request('/admin/teacher-leave-requests', teacherToken);
+  assert.equal(teacherCannotReadAdminQueue.status, 403);
+
+  const adminReview = await request('/admin/teacher-leave-requests/' + encodeURIComponent(requestId) + '/review', adminToken, {
+    method: 'PATCH', body: { status: 'Approved', review_note: 'Approved by administration.' },
+  });
+  assert.equal(adminReview.status, 200, JSON.stringify(adminReview.body));
+  assert.equal(adminReview.body.request.status, 'Approved');
+
+  const teacherHistory = await request('/teacher/leave-requests', teacherToken);
+  assert.ok(teacherHistory.body.requests.some((row: any) => row.request_id === requestId && row.status === 'Approved'));
+  const adminHistory = await request('/admin/teacher-leave-requests', adminToken);
+  assert.ok(adminHistory.body.requests.some((row: any) => row.request_id === requestId));
+  assert.equal((await TeacherModel.findOne({ record_id: 'LEAVE-TEACHER-1' }).lean())?.status, 'Active');
+});
