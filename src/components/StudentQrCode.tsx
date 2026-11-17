@@ -74,7 +74,7 @@ export const StudentQrCode: React.FC<StudentQrCodeProps> = ({ admissionNo, size 
 
   return (
     <div className="flex flex-col items-center gap-1.5 rounded-lg bg-white p-2 text-center">
-      <div ref={targetRef} className="flex min-h-[112px] min-w-[112px] items-center justify-center [&_img]:max-w-full [&_canvas]:max-w-full" aria-label={`QR code for admission number ${admissionNo}`} />
+      <div ref={targetRef} className="flex items-center justify-center [&_img]:max-w-full [&_canvas]:max-w-full" style={{ minHeight: size, minWidth: size }} aria-label={`QR code for admission number ${admissionNo}`} />
       {status === 'loading' && <span className="text-[8px] text-neutral-500">Preparing QR…</span>}
       {status === 'error' && (
         <span className="max-w-[112px] text-[8px] font-semibold text-rose-700">
