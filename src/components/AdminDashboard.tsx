@@ -66,6 +66,7 @@ import { AdminPermissionConsents } from './AdminPermissionConsents';
 import { AdminBehaviorRecords } from './AdminBehaviorRecords';
 import { AdminSupportRequests } from './AdminSupportRequests';
 import { TeacherLeaveManagement } from './TeacherLeaveManagement';
+import { TeacherSubstitutionManagement } from './TeacherSubstitutionManagement';
 import { StudentQrCode } from './StudentQrCode';
 import {
   Student,
@@ -1533,6 +1534,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'behavior-records', label: 'Behavior & Merit', icon: Award, teacherAllowed: true },
     { id: 'support-requests', label: 'Scholarships & Concessions', icon: Wallet, teacherAllowed: false },
     { id: 'teacher-leave', label: 'Teacher Leave', icon: Calendar, teacherAllowed: true },
+    { id: 'teacher-substitutions', label: 'Class Coverage', icon: Calendar, teacherAllowed: true },
     { id: 'messages', label: 'Inquiries', icon: Mail, badge: stats?.unreadMessages, teacherAllowed: false },
     { id: 'settings', label: 'Website CMS & Settings', icon: SettingsIcon, teacherAllowed: false },
   ];
@@ -1728,6 +1730,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {activeSection === 'behavior-records' && <AdminBehaviorRecords students={students} />}
           {activeSection === 'support-requests' && <AdminSupportRequests />}
           {activeSection === 'teacher-leave' && <TeacherLeaveManagement />}
+          {activeSection === 'teacher-substitutions' && <TeacherSubstitutionManagement teachers={teachers} />}
 
         {activeSection === 'ai-assistant' && (
           <div className="space-y-4">
