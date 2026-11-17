@@ -47,6 +47,7 @@ import {
   StudentExitRequest,
   StudentPickupContact,
   AttendanceCorrectionRequest,
+  ExamResultRecheckRequest,
 } from '../types';
 
 const LEGACY_LOCALSTORAGE_TOKEN_KEY = 'shawan_auth_token';
@@ -1215,6 +1216,13 @@ export const api = {
   cancelAttendanceCorrection: (id: string) => request<{ success: boolean; request: AttendanceCorrectionRequest }>('/student/attendance-corrections/' + encodeURIComponent(id) + '/cancel', { method: 'PATCH' }),
   getAdminAttendanceCorrections: () => request<{ requests: AttendanceCorrectionRequest[] }>('/admin/attendance-corrections'),
   reviewAttendanceCorrection: (id: string, status: 'Approved'|'Rejected', review_note?: string) => request<{ success: boolean; request: AttendanceCorrectionRequest }>('/admin/attendance-corrections/' + encodeURIComponent(id) + '/review', { method: 'PATCH', body: JSON.stringify({ status, review_note }) }),
+
+  // Exam Result Recheck Requests
+  getMyResultRechecks: () => request<{ requests: ExamResultRecheckRequest[] }>('/student/result-rechecks'),
+  createResultRecheck: (data: { student_id: string; result_id: string; subject_name: string; reason: string }) => request<{ success: boolean; request: ExamResultRecheckRequest }>('/student/result-rechecks', { method: 'POST', body: JSON.stringify(data) }),
+  cancelResultRecheck: (id: string) => request<{ success: boolean; request: ExamResultRecheckRequest }>('/student/result-rechecks/' + encodeURIComponent(id) + '/cancel', { method: 'PATCH' }),
+  getAdminResultRechecks: () => request<{ requests: ExamResultRecheckRequest[] }>('/admin/result-rechecks'),
+  reviewResultRecheck: (id: string, status: 'Reviewed'|'Corrected'|'Rejected', review_note?: string, corrected_marks?: number) => request<{ success: boolean; request: ExamResultRecheckRequest }>('/admin/result-rechecks/' + encodeURIComponent(id) + '/review', { method: 'PATCH', body: JSON.stringify({ status, review_note, corrected_marks }) }),
 
   // Teacher Homework Management
   getTeacherHomework: (params?: { class_name?: string; section?: string }) => {
