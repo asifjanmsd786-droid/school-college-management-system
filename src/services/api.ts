@@ -40,6 +40,7 @@ import {
   ParentTeacherMeeting,
   StudentDocumentRequest,
   PermissionConsent,
+  StudentBehaviorRecord,
 } from '../types';
 
 const LEGACY_LOCALSTORAGE_TOKEN_KEY = 'shawan_auth_token';
@@ -1158,6 +1159,13 @@ export const api = {
   createPermissionConsent: (data: { student_id: string; consent_type: PermissionConsent['consent_type']; title: string; description?: string; event_date: string; due_date: string }) => request<{ success: boolean; consent: PermissionConsent }>('/admin/permission-consents', { method: 'POST', body: JSON.stringify(data) }),
   respondToPermissionConsent: (id: string, response: 'Granted' | 'Declined', note?: string) => request<{ success: boolean; consent: PermissionConsent }>('/parent/permission-consents/' + encodeURIComponent(id) + '/respond', { method: 'POST', body: JSON.stringify({ response, note }) }),
   cancelPermissionConsent: (id: string) => request<{ success: boolean; consent: PermissionConsent }>('/admin/permission-consents/' + encodeURIComponent(id) + '/cancel', { method: 'PATCH' }),
+
+  // Student Behavior & Merit Records
+  getTeacherBehaviorRecords: () => request<{ records: StudentBehaviorRecord[] }>('/teacher/behavior-records'),
+  createTeacherBehaviorRecord: (data: { student_id: string; category: StudentBehaviorRecord['category']; record_type: StudentBehaviorRecord['record_type']; severity: StudentBehaviorRecord['severity']; title: string; description: string; record_date: string }) => request<{ success: boolean; record: StudentBehaviorRecord }>('/teacher/behavior-records', { method: 'POST', body: JSON.stringify(data) }),
+  getAdminBehaviorRecords: () => request<{ records: StudentBehaviorRecord[] }>('/admin/behavior-records'),
+  reviewBehaviorRecord: (id: string, status: 'Approved' | 'Dismissed', reviewer_note?: string) => request<{ success: boolean; record: StudentBehaviorRecord }>('/admin/behavior-records/' + encodeURIComponent(id) + '/review', { method: 'PATCH', body: JSON.stringify({ status, reviewer_note }) }),
+  getMyBehaviorRecords: () => request<{ records: StudentBehaviorRecord[] }>('/student/behavior-records'),
 
   // Teacher Homework Management
   getTeacherHomework: (params?: { class_name?: string; section?: string }) => {
