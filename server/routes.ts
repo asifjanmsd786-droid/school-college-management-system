@@ -114,6 +114,7 @@ import {
 import mongoose from 'mongoose';
 import { processAdminAiQuery, ControlledSchoolTools, type AdminAiQueryContext, getAiProviderStatus, testGeminiConnection } from './services/aiAssistantService.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
+import { subscribeToNotifications } from './services/realtimeNotificationService.ts';
 import {
   bootstrapInitialSuperAdmin,
   verifyBootstrapSecretConstantTime,
@@ -9979,6 +9980,58 @@ router.get('/notifications', authenticateToken, async (req: AuthenticatedRequest
     return res.json(formattedNotifs);
   } catch (err: any) {
     return res.status(500).json({ error: sanitizeErrorMessage(err?.message || 'Failed to load notifications') });
+  }
+});
+
+router.get('/notifications/stream', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureMongoReady(res)) return;
+
+  try {
+    const allowedUserIds = await resolveNotificationAllowedUserIds(req.user!);
+
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders();
+
+    const sendEvent = (name: string, payload: unknown) => {
+      if (!res.writableEnded && !res.destroyed) {
+        res.write(`event: ${name}\ndata: ${JSON.stringify(payload)}\n\n`);
+      }
+    };
+
+    res.write('retry: 3000\n\n');
+    sendEvent('ready', { connected: true });
+
+    const unsubscribe = subscribeToNotifications(
+      allowedUserIds,
+      req.user!.role,
+      event => sendEvent('notification', event)
+    );
+
+    const heartbeat = setInterval(() => {
+      if (!res.writableEnded && !res.destroyed) {
+        res.write(': keep-alive\n\n');
+      }
+    }, 25000);
+
+    let cleanedUp = false;
+    const cleanup = () => {
+      if (cleanedUp) return;
+      cleanedUp = true;
+      clearInterval(heartbeat);
+      unsubscribe();
+    };
+
+    res.on('close', cleanup);
+    res.on('finish', cleanup);
+  } catch (err: any) {
+    if (!res.headersSent) {
+      return sendRouteError(res, err, 'Failed to open notification stream');
+    }
+    res.end();
   }
 });
 
