@@ -700,3 +700,10 @@ export interface StudentFeedback {
   status: 'Submitted'|'UnderReview'|'Resolved'|'Dismissed'; admin_response: string;
   reviewed_by_user_id: string; reviewed_by_name: string; reviewed_at?: string; created_at?: string;
 }
+
+
+export interface FacilityMaintenanceRequest {
+  request_id: string; title: string; category: string; location: string; description: string;
+  priority: 'Low'|'Medium'|'High'|'Urgent'; status: 'Open'|'InProgress'|'Completed'|'Cancelled';
+  reported_by: string; assigned_to: string; resolution_note: string; completed_at?: string; created_at: string; updated_at: string;
+}
