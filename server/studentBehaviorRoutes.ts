@@ -1,0 +1,132 @@
+import express, { type Response } from 'express';
+import mongoose from 'mongoose';
+import crypto from 'crypto';
+import { authenticateToken, requireExactRole, type AuthenticatedRequest } from './auth.ts';
+import { StudentModel, TeacherModel, StudentBehaviorRecordModel, AuditLogModel } from './models/index.ts';
+import { getTeacherAssignmentScopes, isTeacherAssignedToClassSection } from './teacherHomeworkAccess.ts';
+
+export const studentBehaviorRouter = express.Router();
+const clean = (value: unknown, max: number) => String(value ?? '').trim().slice(0, max);
+const categories = ['Merit', 'Discipline'] as const;
+const types = ['Achievement','Leadership','GoodConduct','Improvement','Warning','Misconduct','Bullying','Other'] as const;
+const severities = ['Low','Medium','High'] as const;
+const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + 'T00:00:00Z')) && new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) === value;
+const dbReady = (res: Response) => { if (mongoose.connection.readyState === 1) return true; res.status(503).json({ error: 'Student behavior records are temporarily unavailable.' }); return false; };
+
+async function audit(req: AuthenticatedRequest, action: string, id: string, details: string) {
+  await AuditLogModel.create({ user_id: req.user?.id || 'unknown', user_name: req.user?.name || 'User', user_role: req.user?.role || 'unknown', action, target_type: 'StudentBehaviorRecord', target_id: id, details, timestamp: new Date().toISOString() });
+}
+async function findStudent(rawId: string) {
+  const clauses: Record<string, unknown>[] = [{ record_id: rawId }, { admission_no: rawId }];
+  if (mongoose.Types.ObjectId.isValid(rawId)) clauses.push({ _id: rawId });
+  return StudentModel.findOne({ $or: clauses }).select('record_id full_name class_name section user_id parent_user_id').lean();
+}
+async function resolveTeacher(req: AuthenticatedRequest) {
+  const ids = [req.user?.id, req.user?.linked_id].filter((v): v is string => Boolean(v));
+  const clauses: Record<string, unknown>[] = ids.flatMap(id => [{ user_id: id }, { record_id: id }]);
+  if (req.user?.linked_id && mongoose.Types.ObjectId.isValid(req.user.linked_id)) clauses.push({ _id: req.user.linked_id });
+  const teacher = clauses.length ? await TeacherModel.findOne({ $or: clauses, status: 'Active' }).lean() : null;
+  if (!teacher) return null;
+  return { id: String(teacher.record_id || teacher._id), name: String(teacher.name || ''), classes: Array.isArray(teacher.classes) ? teacher.classes.map(String) : [] };
+}
+async function teacherCanAccessStudent(req: AuthenticatedRequest, teacher: { id: string; name: string; classes: string[] }, student: any) {
+  const ids = Array.from(new Set([teacher.id, req.user?.id, req.user?.linked_id].filter((v): v is string => Boolean(v))));
+  const scopes = await getTeacherAssignmentScopes(ids);
+  return isTeacherAssignedToClassSection(teacher.classes, scopes, String(student.class_name || ''), String(student.section || ''));
+}
+async function resolveParentStudent(req: AuthenticatedRequest, studentId: string) {
+  const linked = Array.isArray(req.user?.linked_student_ids) ? req.user!.linked_student_ids!.map(String).slice(0, 30) : [];
+  const access: Record<string, unknown>[] = [{ parent_user_id: req.user!.id }];
+  for (const id of linked) access.push({ record_id: id }, ...(mongoose.Types.ObjectId.isValid(id) ? [{ _id: id }] : []));
+  const identity: Record<string, unknown>[] = [{ record_id: studentId }];
+  if (mongoose.Types.ObjectId.isValid(studentId)) identity.push({ _id: studentId });
+  return StudentModel.findOne({ $and: [{ $or: access }, { $or: identity }] }).select('record_id').lean();
+}
+
+studentBehaviorRouter.post('/teacher/behavior-records', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!dbReady(res)) return;
+  const studentId = clean(req.body?.student_id, 100), category = clean(req.body?.category, 20), type = clean(req.body?.record_type, 30);
+  const severity = clean(req.body?.severity, 10), title = clean(req.body?.title, 160), description = clean(req.body?.description, 1600), date = clean(req.body?.record_date, 10);
+  if (!studentId || !categories.includes(category as typeof categories[number]) || !types.includes(type as typeof types[number]) || !severities.includes(severity as typeof severities[number]) || title.length < 3 || description.length < 5 || !validDate(date)) {
+    return res.status(400).json({ error: 'Student, valid category/type/severity, title, description and record date are required.' });
+  }
+  if ((category === 'Merit' && ['Warning','Misconduct','Bullying'].includes(type)) || (category === 'Discipline' && ['Achievement','Leadership','GoodConduct','Improvement'].includes(type))) {
+    return res.status(400).json({ error: 'The selected record type does not match the chosen category.' });
+  }
+  try {
+    const teacher = await resolveTeacher(req);
+    if (!teacher) return res.status(403).json({ error: 'An active linked teacher profile is required.' });
+    const student = await findStudent(studentId);
+    if (!student) return res.status(404).json({ error: 'Student not found.' });
+    if (!await teacherCanAccessStudent(req, teacher, student)) return res.status(403).json({ error: 'You may only record behavior for students in your assigned class and section.' });
+    const id = 'behavior_' + crypto.randomUUID();
+    const row = await StudentBehaviorRecordModel.create({
+      record_id: id, student_id: String(student.record_id || (student as any)._id),
+      student_name: String(student.full_name || ''), class_name: String(student.class_name || ''),
+      section: String(student.section || ''), category, record_type: type, severity, title, description,
+      record_date: date, teacher_id: teacher.id, teacher_name: teacher.name,
+      created_by_user_id: req.user!.id, created_by_name: req.user!.name || teacher.name,
+      status: 'PendingReview',
+    });
+    await audit(req, 'Created student behavior record', id, category + ' · ' + title + ' · ' + row.student_name);
+    return res.status(201).json({ success: true, record: row });
+  } catch { return res.status(500).json({ error: 'Unable to create behavior record.' }); }
+});
+
+studentBehaviorRouter.get('/teacher/behavior-records', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!dbReady(res)) return;
+  try {
+    const teacher = await resolveTeacher(req);
+    if (!teacher) return res.status(403).json({ error: 'An active linked teacher profile is required.' });
+    const rows = await StudentBehaviorRecordModel.find({ teacher_id: teacher.id }).sort({ created_at: -1 }).limit(500).lean();
+    return res.json({ records: rows });
+  } catch { return res.status(500).json({ error: 'Unable to load your behavior records.' }); }
+});
+
+studentBehaviorRouter.get('/admin/behavior-records', authenticateToken, requireExactRole(['admin','super_admin']), async (_req: AuthenticatedRequest, res: Response) => {
+  if (!dbReady(res)) return;
+  try {
+    const rows = await StudentBehaviorRecordModel.find({}).sort({ created_at: -1 }).limit(1000).lean();
+    return res.json({ records: rows });
+  } catch { return res.status(500).json({ error: 'Unable to load behavior records.' }); }
+});
+
+studentBehaviorRouter.patch('/admin/behavior-records/:id/review', authenticateToken, requireExactRole(['admin','super_admin']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!dbReady(res)) return;
+  const id = clean(req.params.id, 120), status = clean(req.body?.status, 20), note = clean(req.body?.reviewer_note, 800);
+  if (!id || !['Approved','Dismissed'].includes(status)) return res.status(400).json({ error: 'Choose Approve or Dismiss.' });
+  if (status === 'Dismissed' && note.length < 3) return res.status(400).json({ error: 'A reason is required when dismissing a record.' });
+  try {
+    const row = await StudentBehaviorRecordModel.findOne({ record_id: id });
+    if (!row) return res.status(404).json({ error: 'Behavior record not found.' });
+    if (row.status !== 'PendingReview') return res.status(409).json({ error: 'This record has already been reviewed.' });
+    row.status = status as 'Approved' | 'Dismissed'; row.reviewer_note = note;
+    row.reviewed_by_user_id = req.user!.id; row.reviewed_by_name = req.user!.name || 'School Admin'; row.reviewed_at = new Date();
+    await row.save();
+    await audit(req, 'Reviewed student behavior record', id, status + ' · ' + row.title);
+    return res.json({ success: true, record: row });
+  } catch { return res.status(500).json({ error: 'Unable to review behavior record.' }); }
+});
+
+studentBehaviorRouter.get('/student/behavior-records', authenticateToken, requireExactRole(['student','parent']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!dbReady(res)) return;
+  try {
+    if (req.user!.role === 'parent') {
+      const linked = Array.isArray(req.user!.linked_student_ids) ? req.user!.linked_student_ids!.map(String).slice(0, 30) : [];
+      const clauses: Record<string, unknown>[] = [{ student_id: { $in: linked } }];
+      const childRows = await StudentModel.find({ parent_user_id: req.user!.id }).select('record_id').lean();
+      const ids = Array.from(new Set([...linked, ...childRows.map(s => String(s.record_id || (s as any)._id))]));
+      if (ids.length) clauses.push({ student_id: { $in: ids } });
+      const rows = await StudentBehaviorRecordModel.find({ student_id: { $in: ids }, status: 'Approved' }).sort({ record_date: -1, created_at: -1 }).limit(300).lean();
+      return res.json({ records: rows });
+    }
+    const ids = [req.user!.id, req.user!.linked_id].filter((v): v is string => Boolean(v));
+    const clauses: Record<string, unknown>[] = ids.flatMap(id => [{ user_id: id }, { record_id: id }]);
+    if (req.user?.linked_id && mongoose.Types.ObjectId.isValid(req.user.linked_id)) clauses.push({ _id: req.user.linked_id });
+    const student = clauses.length ? await StudentModel.findOne({ $or: clauses }).select('record_id').lean() : null;
+    if (!student) return res.status(403).json({ error: 'An active linked student profile is required.' });
+    const studentId = String(student.record_id || (student as any)._id);
+    const rows = await StudentBehaviorRecordModel.find({ student_id: studentId, status: 'Approved' }).sort({ record_date: -1, created_at: -1 }).limit(200).lean();
+    return res.json({ records: rows });
+  } catch { return res.status(500).json({ error: 'Unable to load approved behavior records.' }); }
+});
