@@ -1,0 +1,28 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Check, RefreshCw, Wallet, X } from 'lucide-react';
+import { api } from '../services/api';
+import type { StudentSupportRequest } from '../types';
+
+export const AdminSupportRequests: React.FC = () => {
+  const [rows,setRows]=useState<StudentSupportRequest[]>([]);
+  const [filter,setFilter]=useState<'All'|StudentSupportRequest['status']>('Pending');
+  const [notes,setNotes]=useState<Record<string,string>>({});
+  const [loading,setLoading]=useState(true),[actionId,setActionId]=useState<string|null>(null);
+  const [error,setError]=useState(''),[notice,setNotice]=useState('');
+  const load=useCallback(async()=>{setLoading(true);setError('');try{const r=await api.getAdminSupportRequests();setRows(r.requests||[]);}catch(e:any){setError(e.message||'Unable to load applications.');}finally{setLoading(false);}},[]);
+  useEffect(()=>{void load();},[load]);
+  const review=async(row:StudentSupportRequest,status:'Approved'|'Rejected')=>{const note=(notes[row.request_id]||'').trim();if(status==='Rejected'&&note.length<3){setError('A reason of at least 3 characters is required when rejecting.');return;}setActionId(row.request_id);setError('');setNotice('');try{await api.reviewSupportRequest(row.request_id,status,note);setNotice('Application '+status.toLowerCase()+'.');await load();}catch(e:any){setError(e.message||'Unable to review application.');}finally{setActionId(null);}};
+  const visible=rows.filter(row=>filter==='All'||row.status===filter);
+  const counts=rows.reduce((acc,row)=>({...acc,[row.status]:(acc[row.status]||0)+1}),{} as Record<string,number>);
+  return <section className="space-y-5">
+    <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="flex items-center gap-2 text-xl font-bold text-neutral-900"><Wallet className="h-5 w-5"/> Scholarship &amp; Fee Concession Applications</h2><p className="mt-1 text-sm text-neutral-500">Review student and parent applications and record the school's decision.</p></div><button type="button" onClick={()=>void load()} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm font-semibold"><RefreshCw className={'h-4 w-4 '+(loading?'animate-spin':'')}/>Refresh</button></div>
+    <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Approving an application records the decision only. It does not automatically change fee vouchers, balances, or payment records.</p>
+    {error&&<p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}{notice&&<p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{(['Pending','Approved','Rejected','Withdrawn'] as const).map(s=><div key={s} className="rounded-xl border bg-white p-3"><p className="text-xs text-neutral-500">{s}</p><p className="text-2xl font-bold">{counts[s]||0}</p></div>)}</div>
+    <div className="flex flex-wrap gap-2">{(['Pending','Approved','Rejected','Withdrawn','All'] as const).map(s=><button type="button" key={s} onClick={()=>setFilter(s)} className={'rounded-full px-3 py-1.5 text-sm font-semibold '+(filter===s?'bg-neutral-900 text-white':'border bg-white text-neutral-600')}>{s}</button>)}</div>
+    {loading?<p className="py-8 text-center text-sm text-neutral-500">Loading applications...</p>:visible.length===0?<p className="rounded-xl border border-dashed bg-white p-8 text-center text-sm text-neutral-500">No {filter.toLowerCase()} applications.</p>:<div className="space-y-3">{visible.map(row=><article key={row.request_id} className="rounded-xl border bg-white p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wide text-neutral-500">{row.request_type==='FeeConcession'?'Fee concession':'Scholarship'} · {row.academic_year}</p><h3 className="mt-1 font-bold text-neutral-900">{row.student_name} · {row.class_name} {row.section}</h3><p className="mt-1 text-xs text-neutral-500">Submitted by {row.requested_by_name} ({row.requested_by_role})</p><p className="mt-2 whitespace-pre-wrap text-sm text-neutral-700">{row.reason}</p>{row.requested_support&&<p className="mt-2 text-xs text-neutral-500">Requested support: {row.requested_support}</p>}</div><span className="rounded-full bg-neutral-100 px-3 py-1 text-xs font-bold">{row.status}</span></div>
+      {row.review_note&&<p className="mt-3 rounded-lg bg-neutral-50 p-3 text-sm text-neutral-600">Previous response: {row.review_note}</p>}
+      {row.status==='Pending'&&<div className="mt-4 space-y-2"><label className="block text-xs font-semibold text-neutral-600">Admin note / rejection reason<textarea rows={2} maxLength={1000} value={notes[row.request_id]||''} onChange={e=>setNotes(p=>({...p,[row.request_id]:e.target.value}))} className="mt-1 w-full rounded-lg border p-2 text-sm" placeholder="Optional approval note; required for rejection"/></label><div className="flex flex-wrap gap-2"><button type="button" disabled={actionId===row.request_id} onClick={()=>void review(row,'Approved')} className="inline-flex items-center gap-1 rounded-lg bg-emerald-800 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"><Check className="h-4 w-4"/>Approve</button><button type="button" disabled={actionId===row.request_id} onClick={()=>void review(row,'Rejected')} className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-3 py-2 text-sm font-semibold text-rose-700 disabled:opacity-50"><X className="h-4 w-4"/>Reject</button></div></div>}
+    </article>)}</div>}
+  </section>;
+};
