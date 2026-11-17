@@ -109,6 +109,7 @@ examResultRecheckRouter.patch('/admin/result-rechecks/:id/review',authenticateTo
   const correctedRaw=req.body?.corrected_marks;
   if(!id||!['Reviewed','Corrected','Rejected'].includes(status))return res.status(400).json({error:'Choose Reviewed, Corrected or Rejected.'});
   if(status==='Rejected'&&note.length<3)return res.status(400).json({error:'A reason is required when rejecting a recheck request.'});
+  if(status==='Corrected'&&note.length<3)return res.status(400).json({error:'A review note is required when changing marks.'});
   if(status==='Corrected'&&(correctedRaw===undefined||!Number.isFinite(Number(correctedRaw))))return res.status(400).json({error:'Enter a valid corrected mark value.'});
   try{
     const row=await ExamResultRecheckRequestModel.findOne({request_id:id});
@@ -117,6 +118,7 @@ examResultRecheckRouter.patch('/admin/result-rechecks/:id/review',authenticateTo
     if(status==='Corrected'){
       const corrected=Number(correctedRaw);
       if(corrected<0||corrected>row.total_marks)return res.status(400).json({error:'Corrected marks must be between 0 and the subject total marks.'});
+      if(corrected===row.original_marks)return res.status(400).json({error:'Corrected marks must differ from the original marks. Choose Reviewed if no change is needed.'});
       const result=await findPublishedResult(row.result_id,row.student_id);
       if(!result)return res.status(409).json({error:'The published result is no longer available.'});
       const subject=result.subjects.find(s=>String(s.subject_name).toLowerCase()===row.subject_name.toLowerCase());
