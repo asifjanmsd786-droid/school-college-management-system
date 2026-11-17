@@ -36,6 +36,7 @@ import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { AiResponseRenderer } from './ui/AiResponseRenderer';
 import { TeacherQrAttendance } from './TeacherQrAttendance';
+import { LeaveRequestsPanel } from './LeaveRequestsPanel';
 import { Teacher, Student, AttendanceRecord, TimetableEntry, Exam, ResultRecord, Announcement, TeacherTask, HomeworkItem, HomeworkSubmission } from '../types';
 
 interface TeacherPortalProps {
@@ -1538,6 +1539,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
         {/* ==================================================== */}
         {activeTab === 'attendance' && (
           <div className="space-y-6">
+            <LeaveRequestsPanel mode="teacher" />
             <div className="bg-white rounded-2xl border border-neutral-200 p-6 sm:p-8 shadow-xs space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-neutral-200">
                 <div>
