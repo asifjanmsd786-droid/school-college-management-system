@@ -707,3 +707,11 @@ export interface FacilityMaintenanceRequest {
   priority: 'Low'|'Medium'|'High'|'Urgent'; status: 'Open'|'InProgress'|'Completed'|'Cancelled';
   reported_by: string; assigned_to: string; resolution_note: string; completed_at?: string; created_at: string; updated_at: string;
 }
+
+
+export interface AlumniRecord {
+  alumni_id: string; full_name: string; graduation_year: number; last_class: string;
+  contact_email: string; contact_phone: string; current_occupation: string;
+  achievements: string; notes: string; contact_consent: boolean; status: 'Active'|'Inactive';
+  created_by_user_id: string; created_by_name: string; created_at?: string; updated_at?: string;
+}
