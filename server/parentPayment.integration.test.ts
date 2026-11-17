@@ -23,7 +23,7 @@ const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
 
-function authToken(user: { id: string; email: string; role: 'parent' | 'super_admin' | 'teacher'; name: string; linked_id?: string; linked_student_ids?: string[] }) {
+function authToken(user: { id: string; email: string; role: 'parent' | 'super_admin' | 'teacher' | 'student'; name: string; linked_id?: string; linked_student_ids?: string[] }) {
   return generateToken({ ...user, linked_student_ids: user.linked_student_ids || [] });
 }
 
@@ -1574,4 +1574,97 @@ test('real MongoDB: finance reports, expense CRUD, and idempotent payroll paymen
   const concurrentStored = await PayrollModel.findOne({ record_id: concurrentId }).lean();
   assert.equal(concurrentStored?.paid_amount, 6000);
   assert.equal(concurrentStored?.payment_history.length, 1);
+});
+
+
+test('real MongoDB: permission consents are scoped to linked parents and students', async () => {
+  const parent = await UserModel.create({
+    record_id: 'CONSENT-PARENT-1', email: 'consent.parent@example.test',
+    password_hash: 'integration-only-hash', name: 'Consent Parent', role: 'parent',
+    phone: '03000000000', status: 'active', linked_id: 'CONSENT-STUDENT-1',
+    linked_student_ids: ['CONSENT-STUDENT-1'],
+  });
+  const admin = await UserModel.create({
+    record_id: 'CONSENT-ADMIN-1', email: 'consent.admin@example.test',
+    password_hash: 'integration-only-hash', name: 'Consent Admin', role: 'super_admin', status: 'active',
+  });
+  const studentUser = await UserModel.create({
+    record_id: 'CONSENT-STUDENT-USER-1', email: 'consent.student@example.test',
+    password_hash: 'integration-only-hash', name: 'Consent Student', role: 'student',
+    status: 'active', linked_id: 'CONSENT-STUDENT-1',
+  });
+  const unrelatedParent = await UserModel.create({
+    record_id: 'CONSENT-PARENT-OTHER', email: 'consent.other@example.test',
+    password_hash: 'integration-only-hash', name: 'Unrelated Parent', role: 'parent', status: 'active',
+  });
+  await StudentModel.create({
+    record_id: 'CONSENT-STUDENT-1', admission_no: 'CONSENT-ADM-1',
+    roll_no: '21', full_name: 'Consent Test Student', father_name: 'Consent Parent',
+    gender: 'Female', class_name: 'Class 6', section: 'B', user_id: studentUser.record_id,
+    parent_user_id: parent.record_id, academic_status: 'Active',
+  });
+  const parentToken = authToken({
+    id: parent.record_id!, email: parent.email, role: 'parent', name: parent.name,
+    linked_id: 'CONSENT-STUDENT-1', linked_student_ids: ['CONSENT-STUDENT-1'],
+  });
+  const adminToken = authToken({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
+  const studentToken = authToken({
+    id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name,
+    linked_id: 'CONSENT-STUDENT-1',
+  });
+  const unrelatedToken = authToken({
+    id: unrelatedParent.record_id!, email: unrelatedParent.email, role: 'parent', name: unrelatedParent.name,
+  });
+  const plusDays = (days: number) => {
+    const date = new Date();
+    date.setUTCDate(date.getUTCDate() + days);
+    return date.toISOString().slice(0, 10);
+  };
+  const eventDate = plusDays(5);
+  const dueDate = plusDays(3);
+  const created = await request('/admin/permission-consents', adminToken, {
+    method: 'POST',
+    body: {
+      student_id: 'CONSENT-STUDENT-1', consent_type: 'Trip',
+      title: 'Science Museum Visit', description: 'Educational visit with class teacher.',
+      event_date: eventDate, due_date: dueDate,
+    },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const consentId = created.body.consent.consent_id as string;
+  assert.equal(created.body.consent.status, 'Pending');
+
+  const parentList = await request('/student/permission-consents', parentToken);
+  assert.equal(parentList.status, 200);
+  assert.ok(parentList.body.consents.some((row: any) => row.consent_id === consentId));
+
+  const studentList = await request('/student/permission-consents', studentToken);
+  assert.equal(studentList.status, 200);
+  assert.ok(studentList.body.consents.some((row: any) => row.consent_id === consentId));
+
+  const unrelatedList = await request('/student/permission-consents', unrelatedToken);
+  assert.equal(unrelatedList.status, 200);
+  assert.equal(unrelatedList.body.consents.some((row: any) => row.consent_id === consentId), false);
+  const unrelatedResponse = await request('/parent/permission-consents/' + encodeURIComponent(consentId) + '/respond', unrelatedToken, {
+    method: 'POST', body: { response: 'Granted', note: 'Not my child' },
+  });
+  assert.equal(unrelatedResponse.status, 403);
+
+  const parentResponse = await request('/parent/permission-consents/' + encodeURIComponent(consentId) + '/respond', parentToken, {
+    method: 'POST', body: { response: 'Granted', note: 'I approve this school visit.' },
+  });
+  assert.equal(parentResponse.status, 200, JSON.stringify(parentResponse.body));
+  assert.equal(parentResponse.body.consent.status, 'Granted');
+  assert.equal(parentResponse.body.consent.parent_response_note, 'I approve this school visit.');
+
+  const studentCannotRespond = await request('/parent/permission-consents/' + encodeURIComponent(consentId) + '/respond', studentToken, {
+    method: 'POST', body: { response: 'Declined' },
+  });
+  assert.equal(studentCannotRespond.status, 403);
+
+  const adminList = await request('/admin/permission-consents', adminToken);
+  assert.equal(adminList.status, 200);
+  const stored = adminList.body.consents.find((row: any) => row.consent_id === consentId);
+  assert.equal(stored.status, 'Granted');
+  assert.equal(stored.parent_user_id, parent.record_id);
 });
