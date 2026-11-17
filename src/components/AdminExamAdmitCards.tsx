@@ -95,7 +95,7 @@ export const AdminExamAdmitCards: React.FC<AdminExamAdmitCardsProps> = ({ exams,
               </dl>
               <div className="flex h-[76px] items-center justify-center border border-dashed border-neutral-300 text-[9px] text-neutral-400">Photo</div>
             </div>
-            <div className="mt-4 grid grid-cols-2 gap-3 border-t border-neutral-300 pt-3 text-[10px]"><div><span className="block text-neutral-500">Exam Period</span><strong>{selectedExam.start_date}{selectedExam.end_date ? ' to ' + selectedExam.end_date : ''}</strong></div><div><span className="block text-neutral-500">Exam Status</span><strong>{selectedExam.status || 'Scheduled'}</strong></div></div>
+            <div className="mt-4 grid grid-cols-2 gap-3 border-t border-neutral-300 pt-3 text-[10px]"><div><span className="block text-neutral-500">Exam Period</span><strong>{selectedExam.start_date}{selectedExam.end_date ? ' to ' + selectedExam.end_date : ''}</strong></div><div><span className="block text-neutral-500">Academic Session</span><strong>{selectedExam.academic_year}</strong></div></div>
             <p className="mt-3 text-[9px] text-neutral-600">Bring this card to the examination hall. Follow the timetable and instructions issued by the school.</p>
             <div className="mt-7 flex justify-between text-[9px]"><span className="border-t border-neutral-500 pt-1">Student Signature</span><span className="border-t border-neutral-500 pt-1">Controller of Examinations</span></div>
           </article>)}
