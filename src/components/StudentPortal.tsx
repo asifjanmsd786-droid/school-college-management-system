@@ -34,6 +34,7 @@ import {
   MessageSquareText,
   Copy,
   DollarSign,
+  Wallet,
   Building2,
   UploadCloud,
   Receipt,
