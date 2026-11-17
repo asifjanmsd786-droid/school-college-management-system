@@ -77,6 +77,7 @@ import { AdminSchoolVisitors } from './AdminSchoolVisitors';
 import { AdminFacilityMaintenance } from './AdminFacilityMaintenance';
 import { AdminStudentIdCards } from './AdminStudentIdCards';
 import { AdminStudentGatePasses } from './AdminStudentGatePasses';
+import { AdminSchoolCalendar } from './AdminSchoolCalendar';
 import { StudentQrCode } from './StudentQrCode';
 import {
   Student,
@@ -1553,6 +1554,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'facility-maintenance', label: 'Facility Maintenance', icon: Wrench, teacherAllowed: false },
     { id: 'student-id-cards', label: 'Student ID Cards', icon: IdCard, teacherAllowed: false },
     { id: 'student-gate-passes', label: 'Student Gate Passes', icon: ClipboardList, teacherAllowed: false },
+    { id: 'school-calendar', label: 'School Calendar', icon: Calendar, teacherAllowed: false },
     { id: 'messages', label: 'Inquiries', icon: Mail, badge: stats?.unreadMessages, teacherAllowed: false },
     { id: 'settings', label: 'Website CMS & Settings', icon: SettingsIcon, teacherAllowed: false },
   ];
@@ -1757,6 +1759,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {activeSection === 'facility-maintenance' && <AdminFacilityMaintenance />}
           {activeSection === 'student-id-cards' && <AdminStudentIdCards students={students} />}
           {activeSection === 'student-gate-passes' && <AdminStudentGatePasses students={students} />}
+          {activeSection === 'school-calendar' && <AdminSchoolCalendar />}
 
         {activeSection === 'ai-assistant' && (
           <div className="space-y-4">
