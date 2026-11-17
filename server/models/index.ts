@@ -14,6 +14,7 @@ export * from './FeePayment.ts';
 export * from './Admission.ts';
 export * from './Timetable.ts';
 export * from './Announcement.ts';
+export * from './AnnouncementAcknowledgement.ts';
 export * from './Event.ts';
 export * from './Gallery.ts';
 export * from './ContactMessage.ts';
