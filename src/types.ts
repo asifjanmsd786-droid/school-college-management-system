@@ -647,3 +647,11 @@ export interface TeacherLeaveRequest {
   total_days: number; reason: string; status: 'Pending' | 'Approved' | 'Rejected' | 'Cancelled';
   review_note: string; reviewed_by_user_id: string; reviewed_by_name: string; reviewed_at?: string; created_at?: string;
 }
+
+export interface TeacherSubstitution {
+  substitution_id: string; leave_request_id: string; date: string; start_time: string; end_time: string;
+  period_label: string; class_name: string; section: string; subject: string;
+  absent_teacher_id: string; absent_teacher_name: string; substitute_teacher_id: string; substitute_teacher_name: string;
+  reason: string; status: 'Assigned' | 'Acknowledged' | 'Completed' | 'Cancelled'; teacher_note: string;
+  created_by_user_id: string; created_by_name: string; acknowledged_at?: string; completed_at?: string; created_at?: string;
+}
