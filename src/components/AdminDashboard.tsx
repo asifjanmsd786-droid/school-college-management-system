@@ -24,6 +24,7 @@ import {
   X,
   FileText,
   DollarSign,
+  Wallet,
   AlertCircle,
   Save,
   Shield,
