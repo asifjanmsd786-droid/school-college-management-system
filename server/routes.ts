@@ -4567,7 +4567,11 @@ router.post('/admin/teacher-tasks', authenticateToken, requireRole(['super_admin
       $or: [{ record_id: teacher_id }, ...(isValidObjectId(teacher_id) ? [{ _id: teacher_id }] : [])],
     }).lean();
 
-    const teacherName = teacher ? teacher.name : 'Teacher';
+    if (!teacher) {
+      return res.status(404).json({ error: 'Selected teacher profile was not found. Refresh the teacher directory and try again.' });
+    }
+
+    const teacherName = teacher.name;
     const taskId = `tsk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
     const taskDoc = await TeacherTaskModel.create({
@@ -4584,17 +4588,36 @@ router.post('/admin/teacher-tasks', authenticateToken, requireRole(['super_admin
       assigned_by: req.user?.name || 'Administration',
     });
 
-    // Notify teacher
-    if (teacher?.user_id) {
-      await NotificationModel.create({
-        notification_id: `notif_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        user_id: teacher.user_id,
-        role: 'teacher',
-        title: 'New Responsibility Assigned',
-        message: `Admin assigned a new duty: "${title}" (Due: ${due_date}). Please review your tasks tab.`,
-        type: 'info',
-        read: false,
-      }).catch(() => {});
+    // Resolve the teacher's authenticated account even if an older profile is missing user_id.
+    const teacherRecordId = String(teacher.record_id || teacher._id);
+    const linkedTeacherUser = teacher.user_id
+      ? null
+      : await UserModel.findOne({ role: 'teacher', linked_id: teacherRecordId })
+          .select({ record_id: 1, _id: 1 })
+          .lean();
+    const notificationUserId = String(
+      teacher.user_id || linkedTeacherUser?.record_id || linkedTeacherUser?._id || ''
+    ).trim();
+
+    let notificationSent = false;
+    if (notificationUserId) {
+      try {
+        await NotificationModel.create({
+          notification_id: `notif_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          user_id: notificationUserId,
+          role: 'teacher',
+          title: 'New Responsibility Assigned',
+          message: `Admin assigned a new duty: "${title}" (Due: ${due_date}). Please review your tasks tab.`,
+          type: 'info',
+          read: false,
+        });
+        notificationSent = true;
+      } catch (notificationError: any) {
+        console.warn(
+          '[Teacher Task] Task saved, but notification delivery failed:',
+          sanitizeErrorMessage(notificationError?.message || 'Notification write failed')
+        );
+      }
     }
 
     await recordMongoAudit(
@@ -4607,7 +4630,10 @@ router.post('/admin/teacher-tasks', authenticateToken, requireRole(['super_admin
 
     return res.status(201).json({
       success: true,
-      message: 'Teacher task assigned successfully',
+      message: notificationSent
+        ? 'Teacher task assigned and teacher notification queued successfully'
+        : 'Teacher task assigned, but the teacher notification could not be queued',
+      notificationSent,
       task: toTeacherTaskDto(taskDoc),
     });
   } catch (err: any) {
