@@ -2940,7 +2940,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         {/* ==================================================== */}
         {activeTab === 'meetings' && user?.role === 'parent' && <MeetingScheduler role="parent" students={linkedStudents} />}
         {activeTab === 'documents' && (user?.role === 'parent' || user?.role === 'student') && <DocumentRequestsPanel students={user.role === 'parent' ? linkedStudents : (student ? [student] : [])} />}
-        {activeTab === 'permissions' && (user?.role === 'parent' || user?.role === 'student') && <PermissionConsentsPanel role={user.role} students={user.role === 'parent' ? linkedStudents : (student ? [student] : [])} />
+        {activeTab === 'permissions' && (user?.role === 'parent' || user?.role === 'student') && <PermissionConsentsPanel role={user.role} students={user.role === 'parent' ? linkedStudents : (student ? [student] : [])} />}
         {activeTab === 'behavior' && (user?.role === 'parent' || user?.role === 'student') && <StudentBehaviorPanel />}
 
         {activeTab === 'inquiries' && (
