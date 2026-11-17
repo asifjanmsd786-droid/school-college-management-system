@@ -44,6 +44,7 @@ import { AiResponseRenderer } from './ui/AiResponseRenderer';
 import { PaymentReceiptModal } from './ui/PaymentReceiptModal';
 import { StudentQrCode } from './StudentQrCode';
 import { LeaveRequestsPanel } from './LeaveRequestsPanel';
+import { MeetingScheduler } from './MeetingScheduler';
 import {
   Student,
   AttendanceRecord,
