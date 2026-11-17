@@ -1888,3 +1888,74 @@ test('real MongoDB: teacher leave requests enforce teacher ownership and admin r
   assert.ok(adminHistory.body.requests.some((row: any) => row.request_id === requestId));
   assert.equal((await TeacherModel.findOne({ record_id: 'LEAVE-TEACHER-1' }).lean())?.status, 'Active');
 });
+
+
+test('real MongoDB: class cover requires approved leave and assigned replacement', async () => {
+  const absentUser = await UserModel.create({
+    record_id: 'COVER-ABSENT-USER', email: 'cover.absent@example.test',
+    password_hash: 'integration-only-hash', name: 'Absent Teacher', role: 'teacher',
+    status: 'active', linked_id: 'COVER-ABSENT',
+  });
+  const substituteUser = await UserModel.create({
+    record_id: 'COVER-SUB-USER', email: 'cover.substitute@example.test',
+    password_hash: 'integration-only-hash', name: 'Substitute Teacher', role: 'teacher',
+    status: 'active', linked_id: 'COVER-SUB',
+  });
+  const admin = await UserModel.create({
+    record_id: 'COVER-ADMIN', email: 'cover.admin@example.test',
+    password_hash: 'integration-only-hash', name: 'Cover Admin', role: 'super_admin', status: 'active',
+  });
+  await TeacherModel.create([
+    { record_id: 'COVER-ABSENT', user_id: absentUser.record_id, name: 'Absent Teacher', subject: 'English', classes: ['Class 9'], status: 'Active' },
+    { record_id: 'COVER-SUB', user_id: substituteUser.record_id, name: 'Substitute Teacher', subject: 'English', classes: ['Class 9'], status: 'Active' },
+  ]);
+  const absentToken = authToken({ id: absentUser.record_id!, email: absentUser.email, role: 'teacher', name: absentUser.name, linked_id: 'COVER-ABSENT' });
+  const substituteToken = authToken({ id: substituteUser.record_id!, email: substituteUser.email, role: 'teacher', name: substituteUser.name, linked_id: 'COVER-SUB' });
+  const adminToken = authToken({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
+  const plusDays = (days: number) => {
+    const date = new Date();
+    date.setUTCDate(date.getUTCDate() + days);
+    return date.toISOString().slice(0, 10);
+  };
+  const fromDate = plusDays(4), toDate = plusDays(5);
+  const leave = await request('/teacher/leave-requests', absentToken, {
+    method: 'POST', body: { leave_type: 'Sick', from_date: fromDate, to_date: toDate, reason: 'Medical appointment and recovery time.' },
+  });
+  assert.equal(leave.status, 201, JSON.stringify(leave.body));
+  const leaveId = leave.body.request.request_id as string;
+  const approvedLeave = await request('/admin/teacher-leave-requests/' + encodeURIComponent(leaveId) + '/review', adminToken, {
+    method: 'PATCH', body: { status: 'Approved', review_note: 'Approved.' },
+  });
+  assert.equal(approvedLeave.status, 200);
+
+  const payload = {
+    leave_request_id: leaveId, absent_teacher_id: 'COVER-ABSENT', substitute_teacher_id: 'COVER-SUB',
+    date: fromDate, start_time: '08:30', end_time: '09:15', period_label: 'Period 1',
+    class_name: 'Class 9', section: 'A', subject: 'English', reason: 'Continue Unit 4 reading lesson.',
+  };
+  const created = await request('/admin/substitutions', adminToken, { method: 'POST', body: payload });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const substitutionId = created.body.substitution.substitution_id as string;
+  assert.equal(created.body.substitution.status, 'Assigned');
+
+  const conflict = await request('/admin/substitutions', adminToken, { method: 'POST', body: payload });
+  assert.equal(conflict.status, 409);
+
+  const substituteList = await request('/teacher/substitutions', substituteToken);
+  assert.ok(substituteList.body.substitutions.some((row: any) => row.substitution_id === substitutionId));
+  const absentList = await request('/teacher/substitutions', absentToken);
+  assert.equal(absentList.body.substitutions.some((row: any) => row.substitution_id === substitutionId), false);
+
+  const acknowledged = await request('/teacher/substitutions/' + encodeURIComponent(substitutionId), substituteToken, {
+    method: 'PATCH', body: { status: 'Acknowledged', teacher_note: 'I will cover this period.' },
+  });
+  assert.equal(acknowledged.status, 200);
+  const completed = await request('/teacher/substitutions/' + encodeURIComponent(substitutionId), substituteToken, {
+    method: 'PATCH', body: { status: 'Completed', teacher_note: 'Class completed.' },
+  });
+  assert.equal(completed.status, 200);
+  assert.equal(completed.body.substitution.status, 'Completed');
+
+  const adminList = await request('/admin/substitutions', adminToken);
+  assert.ok(adminList.body.substitutions.some((row: any) => row.substitution_id === substitutionId && row.status === 'Completed'));
+});
