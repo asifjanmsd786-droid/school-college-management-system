@@ -45,6 +45,7 @@ import {
   TeacherLeaveRequest,
   TeacherSubstitution,
   StudentExitRequest,
+  StudentPickupContact,
 } from '../types';
 
 const LEGACY_LOCALSTORAGE_TOKEN_KEY = 'shawan_auth_token';
@@ -1199,6 +1200,13 @@ export const api = {
   getAdminExitRequests: () => request<{ requests: StudentExitRequest[] }>('/admin/student-exit-requests'),
   updateExitClearance: (id: string, department: 'finance'|'library'|'transport'|'academic', status: 'Cleared'|'Waived', note?: string) => request<{ success: boolean; request: StudentExitRequest }>('/admin/student-exit-requests/' + encodeURIComponent(id) + '/clearance', { method: 'PATCH', body: JSON.stringify({ department, status, note }) }),
   decideExitRequest: (id: string, status: 'Approved'|'Rejected', decision_note?: string) => request<{ success: boolean; request: StudentExitRequest }>('/admin/student-exit-requests/' + encodeURIComponent(id) + '/decision', { method: 'PATCH', body: JSON.stringify({ status, decision_note }) }),
+
+  // Authorized Student Pickup Contacts
+  getMyPickupContacts: () => request<{ contacts: StudentPickupContact[] }>('/student/pickup-contacts'),
+  createPickupContact: (data: { student_id: string; contact_name: string; relationship: string; phone: string; note?: string }) => request<{ success: boolean; contact: StudentPickupContact }>('/parent/pickup-contacts', { method: 'POST', body: JSON.stringify(data) }),
+  revokePickupContact: (id: string) => request<{ success: boolean; contact: StudentPickupContact }>('/parent/pickup-contacts/' + encodeURIComponent(id) + '/revoke', { method: 'PATCH' }),
+  getAdminPickupContacts: () => request<{ contacts: StudentPickupContact[] }>('/admin/pickup-contacts'),
+  reviewPickupContact: (id: string, status: 'Approved' | 'Rejected', review_note?: string) => request<{ success: boolean; contact: StudentPickupContact }>('/admin/pickup-contacts/' + encodeURIComponent(id) + '/review', { method: 'PATCH', body: JSON.stringify({ status, review_note }) }),
 
   // Teacher Homework Management
   getTeacherHomework: (params?: { class_name?: string; section?: string }) => {
