@@ -24,6 +24,7 @@ export function toSchoolEventDto(doc: any) {
     location: doc.location || 'Campus Grounds, Paharpur',
     cover_image: doc.cover_image || '/src/assets/images/hero_school_campus_1790606578302.jpg',
     status: doc.status || 'Upcoming',
+    category: doc.category || 'General',
   };
 }
 
