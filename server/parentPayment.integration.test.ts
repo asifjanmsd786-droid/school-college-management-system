@@ -2111,3 +2111,90 @@ test('real MongoDB: authorized pickup contacts require parent link and admin app
   const afterRevoke = await request('/student/pickup-contacts', studentToken);
   assert.equal(afterRevoke.body.contacts.some((row: any) => row.contact_id === contactId), false);
 });
+
+
+test('real MongoDB: attendance corrections require ownership and admin approval', async () => {
+  const parent = await UserModel.create({
+    record_id: 'ATT-CORR-PARENT', email: 'att.corr.parent@example.test',
+    password_hash: 'integration-only-hash', name: 'Attendance Parent', role: 'parent',
+    status: 'active', linked_id: 'ATT-CORR-STUDENT', linked_student_ids: ['ATT-CORR-STUDENT'],
+  });
+  const studentUser = await UserModel.create({
+    record_id: 'ATT-CORR-STUDENT-USER', email: 'att.corr.student@example.test',
+    password_hash: 'integration-only-hash', name: 'Attendance Student', role: 'student',
+    status: 'active', linked_id: 'ATT-CORR-STUDENT',
+  });
+  const admin = await UserModel.create({
+    record_id: 'ATT-CORR-ADMIN', email: 'att.corr.admin@example.test',
+    password_hash: 'integration-only-hash', name: 'Attendance Admin', role: 'super_admin', status: 'active',
+  });
+  const otherParent = await UserModel.create({
+    record_id: 'ATT-CORR-OTHER-PARENT', email: 'att.corr.other@example.test',
+    password_hash: 'integration-only-hash', name: 'Other Attendance Parent', role: 'parent', status: 'active',
+  });
+  await StudentModel.create({
+    record_id: 'ATT-CORR-STUDENT', admission_no: 'ATT-CORR-ADM',
+    roll_no: '71', full_name: 'Attendance Test Student', father_name: 'Attendance Parent',
+    gender: 'Female', class_name: 'Class 5', section: 'B', user_id: studentUser.record_id,
+    parent_user_id: parent.record_id, academic_status: 'Active',
+  });
+  const parentToken = authToken({ id: parent.record_id!, email: parent.email, role: 'parent', name: parent.name, linked_id: 'ATT-CORR-STUDENT', linked_student_ids: ['ATT-CORR-STUDENT'] });
+  const studentToken = authToken({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'ATT-CORR-STUDENT' });
+  const adminToken = authToken({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
+  const otherToken = authToken({ id: otherParent.record_id!, email: otherParent.email, role: 'parent', name: otherParent.name });
+  const daysAgo = (days: number) => { const d = new Date(); d.setUTCDate(d.getUTCDate()-days); return d.toISOString().slice(0,10); };
+  const date = daysAgo(1), staleDate = daysAgo(2), missingDate = daysAgo(3);
+  await AttendanceModel.create({
+    student_id: 'ATT-CORR-STUDENT', student_name: 'Attendance Test Student',
+    class_name: 'Class 5', section: 'B', date, status: 'Absent', marked_by: 'Class Teacher',
+  });
+  await AttendanceModel.create({
+    student_id: 'ATT-CORR-STUDENT', student_name: 'Attendance Test Student',
+    class_name: 'Class 5', section: 'B', date: staleDate, status: 'Absent', marked_by: 'Class Teacher',
+  });
+
+  const payload = { student_id: 'ATT-CORR-STUDENT', date, requested_status: 'Present', reason: 'Student was present but attendance was marked absent by mistake.' };
+  const created = await request('/student/attendance-corrections', parentToken, { method: 'POST', body: payload });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const requestId = created.body.request.request_id as string;
+  const duplicate = await request('/student/attendance-corrections', parentToken, { method: 'POST', body: payload });
+  assert.equal(duplicate.status, 409);
+  const unrelated = await request('/student/attendance-corrections', otherToken, { method: 'POST', body: payload });
+  assert.equal(unrelated.status, 403);
+
+  const beforeApproval = await AttendanceModel.findOne({ student_id: 'ATT-CORR-STUDENT', date }).lean();
+  assert.equal(beforeApproval?.status, 'Absent');
+  const approved = await request('/admin/attendance-corrections/' + encodeURIComponent(requestId) + '/review', adminToken, {
+    method: 'PATCH', body: { status: 'Approved', review_note: 'Verified with class teacher.' },
+  });
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  const corrected = await AttendanceModel.findOne({ student_id: 'ATT-CORR-STUDENT', date }).lean();
+  assert.equal(corrected?.status, 'Present');
+  assert.match(String(corrected?.marked_by), /Admin Correction/);
+
+  const staleRequest = await request('/student/attendance-corrections', parentToken, {
+    method: 'POST', body: { ...payload, date: staleDate },
+  });
+  assert.equal(staleRequest.status, 201);
+  await AttendanceModel.updateOne({ student_id: 'ATT-CORR-STUDENT', date: staleDate }, { $set: { status: 'Late' } });
+  const staleApproval = await request('/admin/attendance-corrections/' + encodeURIComponent(staleRequest.body.request.request_id) + '/review', adminToken, {
+    method: 'PATCH', body: { status: 'Approved' },
+  });
+  assert.equal(staleApproval.status, 409);
+  assert.equal((await AttendanceModel.findOne({ student_id: 'ATT-CORR-STUDENT', date: staleDate }).lean())?.status, 'Late');
+
+  const studentRequest = await request('/student/attendance-corrections', studentToken, {
+    method: 'POST', body: { student_id: 'ATT-CORR-STUDENT', date: missingDate, requested_status: 'Leave', reason: 'I was on approved school leave for this date.' },
+  });
+  assert.equal(studentRequest.status, 201, JSON.stringify(studentRequest.body));
+  const studentApproved = await request('/admin/attendance-corrections/' + encodeURIComponent(studentRequest.body.request.request_id) + '/review', adminToken, {
+    method: 'PATCH', body: { status: 'Approved' },
+  });
+  assert.equal(studentApproved.status, 200);
+  assert.equal((await AttendanceModel.findOne({ student_id: 'ATT-CORR-STUDENT', date: missingDate }).lean())?.status, 'Leave');
+
+  const history = await request('/student/attendance-corrections', parentToken);
+  assert.ok(history.body.requests.some((row: any) => row.request_id === requestId));
+  const adminQueue = await request('/admin/attendance-corrections', adminToken);
+  assert.ok(adminQueue.body.requests.some((row: any) => row.request_id === requestId && row.status === 'Approved'));
+});
