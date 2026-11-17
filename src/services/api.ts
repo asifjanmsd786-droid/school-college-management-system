@@ -48,6 +48,7 @@ import {
   StudentPickupContact,
   AttendanceCorrectionRequest,
   ExamResultRecheckRequest,
+  EventRSVP,
 } from '../types';
 
 const LEGACY_LOCALSTORAGE_TOKEN_KEY = 'shawan_auth_token';
@@ -1223,6 +1224,11 @@ export const api = {
   cancelResultRecheck: (id: string) => request<{ success: boolean; request: ExamResultRecheckRequest }>('/student/result-rechecks/' + encodeURIComponent(id) + '/cancel', { method: 'PATCH' }),
   getAdminResultRechecks: () => request<{ requests: ExamResultRecheckRequest[] }>('/admin/result-rechecks'),
   reviewResultRecheck: (id: string, status: 'Reviewed'|'Corrected'|'Rejected', review_note?: string, corrected_marks?: number) => request<{ success: boolean; request: ExamResultRecheckRequest }>('/admin/result-rechecks/' + encodeURIComponent(id) + '/review', { method: 'PATCH', body: JSON.stringify({ status, review_note, corrected_marks }) }),
+
+  // School Event RSVP
+  getMyEventRSVPs: () => request<{ rsvps: EventRSVP[] }>('/student/event-rsvps'),
+  saveEventRSVP: (data: { student_id: string; event_id: string; response: EventRSVP['response']; note?: string }) => request<{ success: boolean; rsvp: EventRSVP }>('/student/event-rsvps', { method: 'POST', body: JSON.stringify(data) }),
+  getAdminEventRSVPs: (event_id?: string) => request<{ rsvps: EventRSVP[]; counts: Record<string,number> }>('/admin/event-rsvps' + (event_id ? '?event_id=' + encodeURIComponent(event_id) : '')),
 
   // Teacher Homework Management
   getTeacherHomework: (params?: { class_name?: string; section?: string }) => {
