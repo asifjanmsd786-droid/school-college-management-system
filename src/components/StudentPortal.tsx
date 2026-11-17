@@ -54,6 +54,7 @@ import { StudentExitRequestsPanel } from './StudentExitRequestsPanel';
 import { PickupContactsPanel } from './PickupContactsPanel';
 import { AttendanceCorrectionsPanel } from './AttendanceCorrectionsPanel';
 import { ResultRechecksPanel } from './ResultRechecksPanel';
+import { EventRSVPPanel } from './EventRSVPPanel';
 import {
   Student,
   AttendanceRecord,
@@ -74,7 +75,7 @@ interface StudentPortalProps {
 export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite }) => {
   const { user, studentProfile, refreshUser, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'meetings' | 'documents' | 'permissions' | 'behavior' | 'support' | 'exit-requests' | 'pickup-contacts' | 'attendance-corrections' | 'result-rechecks' | 'library' | 'transport' | 'idcard' | 'exampass' | 'homework' | 'ai'
+    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'meetings' | 'documents' | 'permissions' | 'behavior' | 'support' | 'exit-requests' | 'pickup-contacts' | 'attendance-corrections' | 'result-rechecks' | 'event-rsvps' | 'library' | 'transport' | 'idcard' | 'exampass' | 'homework' | 'ai'
   >('overview');
 
   const [student, setStudent] = useState<Student | null>(studentProfile);
@@ -1066,6 +1067,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     { id: 'pickup-contacts', label: 'Authorized Pickup', icon: Phone },
     { id: 'attendance-corrections', label: 'Attendance Correction', icon: Calendar },
     { id: 'result-rechecks', label: 'Exam Result Recheck', icon: Award },
+    { id: 'event-rsvps', label: 'Event RSVP', icon: Calendar },
     ...(user?.role === 'parent' ? [{ id: 'inquiries', label: 'My Inquiries', icon: MessageSquareText }, { id: 'meetings', label: 'Parent-Teacher Meetings', icon: Calendar }] : []),
     { id: 'ai', label: 'AI Assistant', icon: Sparkles },
   ];
@@ -1147,6 +1149,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
               {id:'pickup-contacts',label:'Authorized Pickup',icon:Phone},
               {id:'attendance-corrections',label:'Attendance Correction',icon:Calendar},
               {id:'result-rechecks',label:'Exam Result Recheck',icon:Award},
+              {id:'event-rsvps',label:'Event RSVP',icon:Calendar},
               ...(user?.role === 'parent' ? [{id:'inquiries',label:'Help & Inquiries',icon:MessageSquareText},{id:'meetings',label:'Meetings',icon:Calendar}] : []),
               {id:'ai',label:'AI Study Assistant',icon:Sparkles},
             ].map(item => {
@@ -2963,6 +2966,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         {activeTab === 'pickup-contacts' && (user?.role === 'parent' || user?.role === 'student') && <PickupContactsPanel role={user.role} students={user.role === 'parent' ? linkedStudents : (student ? [student] : [])} />}
         {activeTab === 'attendance-corrections' && (user?.role === 'parent' || user?.role === 'student') && <AttendanceCorrectionsPanel students={user.role === 'parent' ? linkedStudents : (student ? [student] : [])} />}
         {activeTab === 'result-rechecks' && (user?.role === 'parent' || user?.role === 'student') && <ResultRechecksPanel />}
+        {activeTab === 'event-rsvps' && (user?.role === 'parent' || user?.role === 'student') && <EventRSVPPanel students={user.role === 'parent' ? linkedStudents : (student ? [student] : [])} />}
 
         {activeTab === 'inquiries' && (
           <div className="space-y-6">
