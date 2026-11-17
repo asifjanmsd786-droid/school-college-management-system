@@ -68,7 +68,7 @@ examResultRecheckRouter.post('/student/result-rechecks',authenticateToken,requir
     const canonicalId=String(student.record_id||(student as any)._id);
     const result=await findPublishedResult(resultId,canonicalId);
     if(!result)return res.status(404).json({error:'Published exam result not found for this student.'});
-    const subject=result.subjects.find(s=>String(s.subject_name).toLowerCase()===subjectName.toLowerCase());
+    const subject=result.subjects.find((s: { subject_name: string; total_marks: number; obtained_marks: number; grade: string })=>String(s.subject_name).toLowerCase()===subjectName.toLowerCase());
     if(!subject)return res.status(404).json({error:'Subject not found in this published result.'});
     const duplicate=await ExamResultRecheckRequestModel.findOne({result_id:String(result.record_id||result._id),subject_name:subject.subject_name,status:'Pending'}).lean();
     if(duplicate)return res.status(409).json({error:'A pending recheck request already exists for this subject.'});
@@ -125,8 +125,8 @@ examResultRecheckRouter.patch('/admin/result-rechecks/:id/review',authenticateTo
       if(!subject)return res.status(409).json({error:'The requested subject no longer exists in this result.'});
       if(Number(subject.obtained_marks)!==row.original_marks)return res.status(409).json({error:'Marks changed after this recheck request was submitted. A fresh request is required.'});
       subject.obtained_marks=corrected;subject.grade=subjectGrade(corrected,Number(subject.total_marks));
-      const totalMarks=result.subjects.reduce((sum,s)=>sum+Number(s.total_marks),0);
-      const obtainedMarks=result.subjects.reduce((sum,s)=>sum+Number(s.obtained_marks),0);
+      const totalMarks=result.subjects.reduce((sum: number,s: { total_marks: number })=>sum+Number(s.total_marks),0);
+      const obtainedMarks=result.subjects.reduce((sum: number,s: { obtained_marks: number })=>sum+Number(s.obtained_marks),0);
       const percentage=totalMarks>0?Number(((obtainedMarks/totalMarks)*100).toFixed(1)):0;
       result.total_marks=totalMarks;result.obtained_marks=obtainedMarks;result.percentage=percentage;result.overall_grade=overallGrade(percentage);
       await result.save();row.corrected_marks=corrected;
