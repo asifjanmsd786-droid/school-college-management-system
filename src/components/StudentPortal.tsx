@@ -42,6 +42,7 @@ import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { AiResponseRenderer } from './ui/AiResponseRenderer';
 import { PaymentReceiptModal } from './ui/PaymentReceiptModal';
+import { StudentQrCode } from './StudentQrCode';
 import {
   Student,
   AttendanceRecord,
@@ -61,7 +62,7 @@ interface StudentPortalProps {
 export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite }) => {
   const { user, studentProfile, refreshUser, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'library' | 'transport' | 'ai'
+    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'library' | 'transport' | 'idcard' | 'ai'
   >('overview');
 
   const [student, setStudent] = useState<Student | null>(studentProfile);
@@ -1031,6 +1032,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
               {id:'timetable',label:'Class Timetable',icon:Clock},
               {id:'results',label:'Examination Results',icon:Award},
               {id:'fees',label:'Fees & Payments',icon:CreditCard},
+              {id:'idcard',label:'My ID Card',icon:Printer},
               {id:'notices',label:'Announcements',icon:Bell},
               {id:'notifications',label:'Notifications',icon:CheckCheck},
               {id:'inquiries',label:'Help & Inquiries',icon:MessageSquareText},
@@ -2000,6 +2002,95 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
               </div>
             </div>
           </div>
+        )}
+
+        {/* ==================================================== */}
+        {/* STUDENT / PARENT QR ID CARD                          */}
+        {/* ==================================================== */}
+        {activeTab === 'idcard' && (
+          <section className="space-y-5">
+            <div className="bg-white rounded-2xl border border-neutral-200 p-5 sm:p-7 shadow-xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+                <div>
+                  <h3 className="text-lg font-bold text-neutral-900">My Student ID Card</h3>
+                  <p className="text-sm text-neutral-500">
+                    {user?.role === 'parent' ? 'ID card for the child currently selected in your parent portal.' : 'Your official school identity card.'}
+                  </p>
+                </div>
+                {student && student.academic_status === 'Active' && (
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 cursor-pointer"
+                  >
+                    <Printer className="h-4 w-4" />
+                    Print ID Card
+                  </button>
+                )}
+              </div>
+
+              {!student ? (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+                  {user?.role === 'parent' ? 'Please link and select a child first. The selected child’s card will appear here.' : 'Your student profile is not available yet. Please contact the school office.'}
+                </div>
+              ) : student.academic_status !== 'Active' ? (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+                  This ID card is unavailable because the student record is not currently active. Please contact school administration.
+                </div>
+              ) : (
+                <>
+                  <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-3 sm:p-6 flex justify-center overflow-x-auto">
+                    <article id="portal-student-id-card" className="portal-student-id-card relative w-full max-w-[420px] overflow-hidden rounded-2xl border border-emerald-800 bg-linear-to-br from-emerald-950 via-emerald-900 to-neutral-900 p-5 sm:p-6 text-white shadow-lg">
+                      <div className="flex items-start justify-between gap-3 border-b border-white/20 pb-3">
+                        <div>
+                          <h4 className="text-sm sm:text-base font-bold tracking-tight">SHAWAN SCHOOL & COLLEGE</h4>
+                          <p className="mt-1 text-[9px] text-emerald-200">Paharpur, Dera Ismail Khan, KP, Pakistan</p>
+                        </div>
+                        <span className="rounded bg-white/15 px-2 py-1 text-[9px] font-bold text-emerald-100">STUDENT ID</span>
+                      </div>
+                      <div className="mt-4 flex items-center gap-4">
+                        <div className="flex h-20 w-16 shrink-0 items-center justify-center rounded-xl border border-white/30 bg-white/10 text-xl font-bold">
+                          {(student.full_name || 'ST').slice(0, 2).toUpperCase()}
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-1.5 text-xs">
+                          <div><span className="block text-[9px] text-emerald-300">Student Name</span><strong className="block break-words text-sm">{student.full_name}</strong></div>
+                          <div><span className="block text-[9px] text-emerald-300">Father / Guardian</span><span>{student.father_name || 'Not recorded'}</span></div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div><span className="block text-[9px] text-emerald-300">Class / Section</span><span>{student.class_name} / {student.section || '—'}</span></div>
+                            <div><span className="block text-[9px] text-emerald-300">Roll No.</span><span className="font-mono">{student.roll_no || '—'}</span></div>
+                          </div>
+                          <div><span className="block text-[9px] text-emerald-300">Admission No.</span><strong className="font-mono text-emerald-100">{student.admission_no}</strong></div>
+                        </div>
+                        <div className="shrink-0">
+                          <StudentQrCode admissionNo={student.admission_no} size={84} />
+                        </div>
+                      </div>
+                      <div className="mt-4 flex items-center justify-between gap-2 border-t border-white/20 pt-3 text-[9px] text-emerald-200">
+                        <span>Emergency: {student.contact_no || 'School office'}</span>
+                        <span className="rounded bg-white/15 px-2 py-1 font-bold text-white">ACTIVE STUDENT</span>
+                      </div>
+                    </article>
+                  </div>
+                  <p className="mt-3 text-xs text-neutral-500">
+                    QR attendance payload contains only the admission number. Keep this card private and show it to authorized school staff for attendance check-in.
+                  </p>
+                </>
+              )}
+            </div>
+            <style>{`
+              @media print {
+                @page { size: 105mm 70mm; margin: 0; }
+                body * { visibility: hidden !important; }
+                #portal-student-id-card, #portal-student-id-card * { visibility: visible !important; }
+                #portal-student-id-card {
+                  position: fixed !important; left: 0 !important; top: 0 !important;
+                  width: 105mm !important; min-height: 70mm !important; max-width: none !important;
+                  margin: 0 !important; border-radius: 0 !important; box-shadow: none !important;
+                  -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;
+                }
+              }
+            `}</style>
+          </section>
         )}
 
         {/* ==================================================== */}
