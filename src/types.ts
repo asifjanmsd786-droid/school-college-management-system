@@ -503,6 +503,37 @@ export interface PayrollRecord {
   updated_at: string;
 }
 
+
+export interface LibraryBook {
+  id: string;
+  book_id: string;
+  title: string;
+  author: string;
+  isbn: string;
+  category: string;
+  publisher: string;
+  shelf_location: string;
+  total_copies: number;
+  available_copies: number;
+  active: boolean;
+}
+export interface LibraryLoan {
+  id: string;
+  loan_id: string;
+  book_id: string;
+  book_title: string;
+  student_id: string;
+  student_name: string;
+  admission_no: string;
+  class_name: string;
+  section: string;
+  issued_at: string;
+  due_date: string;
+  returned_at?: string;
+  status: 'Issued' | 'Returned';
+  display_status?: 'Issued' | 'Returned' | 'Overdue';
+}
+
 export interface VerifiedFeeCollectionRecord {
   id: string;
   date: string;
