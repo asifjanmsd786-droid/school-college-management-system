@@ -206,6 +206,7 @@ export interface Exam {
   start_date: string;
   end_date: string;
   classes: string[];
+  status?: 'Scheduled' | 'Ongoing' | 'Completed';
 }
 
 export interface ResultRecord {
