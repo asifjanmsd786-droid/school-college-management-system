@@ -61,7 +61,7 @@ interface StudentPortalProps {
 export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite }) => {
   const { user, studentProfile, refreshUser, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'ai'
+    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'library' | 'transport' | 'ai'
   >('overview');
 
   const [student, setStudent] = useState<Student | null>(studentProfile);
@@ -166,6 +166,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const [results, setResults] = useState<ResultRecord[]>([]);
   const [timetable, setTimetable] = useState<TimetableEntry[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [myResources, setMyResources] = useState<{students:Array<{id:string;full_name:string;admission_no:string;class_name:string;section:string;academic_status:string}>;loans:Array<{loan_id:string;book_title:string;issued_at:string;due_date:string;returned_at?:string;status:'Issued'|'Returned'}>;transport:Array<{assignment_id:string;route_name:string;pickup_point:string;status:string}>} | null>(null);
+  const [resourcesLoading, setResourcesLoading] = useState(false);
+  const [resourcesError, setResourcesError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [portalError, setPortalError] = useState<string | null>(null);
 
@@ -244,6 +247,17 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
       console.warn('Failed to mark all notifications read:', err);
     }
   };
+
+  useEffect(() => {
+    if (activeTab !== 'library' && activeTab !== 'transport') return;
+    let cancelled = false;
+    setResourcesLoading(true);
+    setResourcesError(null);
+    api.getMyStudentResources().then(data => { if (!cancelled) setMyResources(data); })
+      .catch((error: any) => { if (!cancelled) setResourcesError(error?.message || 'Unable to load your records.'); })
+      .finally(() => { if (!cancelled) setResourcesLoading(false); });
+    return () => { cancelled = true; };
+  }, [activeTab]);
 
   const loadPortalData = async (targetStudentId: string) => {
     if (!targetStudentId) {
@@ -944,6 +958,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     { id: 'attendance', label: 'Attendance', icon: Calendar },
     { id: 'results', label: 'Results', icon: Award },
     { id: 'fees', label: 'Fees', icon: CreditCard },
+    { id: 'library', label: 'My Library', icon: BookOpen },
+    { id: 'transport', label: 'My Transport', icon: MapPin },
     { id: 'timetable', label: 'Timetable', icon: Clock },
     { id: 'notices', label: 'Announcements', icon: FileText },
     { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadCount },
@@ -2923,6 +2939,22 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         {/* ==================================================== */}
         {/* TAB 9: PORTAL AI ASSISTANT                           */}
         {/* ==================================================== */}
+        {activeTab === 'library' && (
+          <section className="bg-white rounded-2xl border border-neutral-200 p-4 sm:p-7 shadow-xs space-y-5">
+            <div><h3 className="text-lg font-bold text-neutral-900">My Library</h3><p className="text-sm text-neutral-500">Your issued books and return dates</p></div>
+            {resourcesLoading ? <p className="text-sm text-neutral-500">Loading library records...</p> : resourcesError ? <p role="alert" className="text-sm text-rose-600">{resourcesError}</p> : (myResources?.loans || []).length === 0 ? <p className="text-sm text-neutral-500 rounded-xl bg-neutral-50 p-4">No library books are currently assigned to your account.</p> : (
+              <div className="space-y-3">{myResources!.loans.map(loan => <article key={loan.loan_id} className="rounded-xl border border-neutral-200 p-4 flex flex-wrap items-center justify-between gap-3"><div><h4 className="font-semibold text-neutral-900">{loan.book_title}</h4><p className="text-xs text-neutral-500 mt-1">Issued: {loan.issued_at} · Due: {loan.due_date}</p>{loan.returned_at && <p className="text-xs text-neutral-500">Returned: {loan.returned_at}</p>}</div><span className={loan.status === 'Issued' ? 'text-xs rounded-full px-3 py-1 bg-amber-50 text-amber-700' : 'text-xs rounded-full px-3 py-1 bg-emerald-50 text-emerald-700'}>{loan.status}</span></article>)}</div>
+            )}
+          </section>
+        )}
+        {activeTab === 'transport' && (
+          <section className="bg-white rounded-2xl border border-neutral-200 p-4 sm:p-7 shadow-xs space-y-5">
+            <div><h3 className="text-lg font-bold text-neutral-900">My Transport</h3><p className="text-sm text-neutral-500">Your active school transport assignment and pickup point</p></div>
+            {resourcesLoading ? <p className="text-sm text-neutral-500">Loading transport records...</p> : resourcesError ? <p role="alert" className="text-sm text-rose-600">{resourcesError}</p> : (myResources?.transport || []).length === 0 ? <p className="text-sm text-neutral-500 rounded-xl bg-neutral-50 p-4">No active transport assignment is linked to your account.</p> : (
+              <div className="space-y-3">{myResources!.transport.map(item => <article key={item.assignment_id} className="rounded-xl border border-neutral-200 p-4"><h4 className="font-semibold text-neutral-900">{item.route_name}</h4><p className="text-sm text-neutral-600 mt-1">Pickup point: {item.pickup_point}</p><span className="inline-block mt-3 text-xs rounded-full px-3 py-1 bg-emerald-50 text-emerald-700">{item.status}</span></article>)}</div>
+            )}
+          </section>
+        )}
         {activeTab === 'ai' && (
           <div className="bg-white rounded-2xl border border-neutral-200 p-4 sm:p-8 shadow-xs space-y-6">
             <div className="flex items-center justify-between pb-4 border-b border-neutral-200">
