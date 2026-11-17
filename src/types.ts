@@ -685,6 +685,14 @@ export interface AttendanceCorrectionRequest {
 }
 
 
+export interface SchoolVisitor {
+  visitor_id: string; visitor_name: string; phone: string; purpose: string; person_to_visit: string;
+  student_id: string; student_name: string; vehicle_number: string; remarks: string;
+  status: 'CheckedIn' | 'CheckedOut'; check_in_at: string; check_out_at?: string;
+  checked_in_by_user_id: string; checked_in_by_name: string; checked_out_by_user_id: string; checked_out_by_name: string;
+  created_at?: string; updated_at?: string;
+}
+
 export interface StudentFeedback {
   feedback_id: string; student_id: string; student_name: string; class_name: string; section: string;
   submitted_by_user_id: string; submitted_by_name: string; submitted_by_role: 'student'|'parent';
