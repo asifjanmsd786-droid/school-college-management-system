@@ -1094,6 +1094,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
               {id:'fees',label:'Fees & Payments',icon:CreditCard},
               {id:'idcard',label:'My ID Card',icon:Printer},
               {id:'exampass',label:'Exam Admit Cards',icon:FileText},
+              {id:'homework',label:'Homework',icon:BookOpen},
               {id:'notices',label:'Announcements',icon:Bell},
               {id:'notifications',label:'Notifications',icon:CheckCheck},
               {id:'inquiries',label:'Help & Inquiries',icon:MessageSquareText},
