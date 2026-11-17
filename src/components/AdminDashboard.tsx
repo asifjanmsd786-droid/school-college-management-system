@@ -57,6 +57,7 @@ import { ConfirmDialog } from './ui/ConfirmDialog';
 import { PaymentReceiptModal } from './ui/PaymentReceiptModal';
 import { FinanceReports } from './FinanceReports';
 import { AdminLibraryManagement } from './AdminLibraryManagement';
+import { AdminTransportManagement } from './AdminTransportManagement';
 import {
   Student,
   Teacher,
@@ -1516,6 +1517,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'events', label: 'Events Calendar', icon: Calendar, teacherAllowed: false },
     { id: 'gallery', label: 'Gallery Manager', icon: ImageIcon, teacherAllowed: false },
     { id: 'library', label: 'Library Management', icon: BookOpen, teacherAllowed: false },
+    { id: 'transport', label: 'Transport Management', icon: Bus, teacherAllowed: false },
     { id: 'messages', label: 'Inquiries', icon: Mail, badge: stats?.unreadMessages, teacherAllowed: false },
     { id: 'settings', label: 'Website CMS & Settings', icon: SettingsIcon, teacherAllowed: false },
   ];
@@ -1704,6 +1706,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         )}
 
         {activeSection === 'library' && <AdminLibraryManagement />}
+          {activeSection === 'transport' && <AdminTransportManagement />}
 
         {activeSection === 'ai-assistant' && (
           <div className="space-y-4">
