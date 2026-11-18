@@ -56,6 +56,7 @@ import {
   StaffTraining,
   SchoolLostFoundItem,
   StudentPromotion,
+  ExamSeatingPlan,
 } from '../types';
 
 const LEGACY_LOCALSTORAGE_TOKEN_KEY = 'shawan_auth_token';
@@ -118,6 +119,9 @@ export const getStoredToken = (): string | null => {
     // Ignore storage access restrictions
   }
   return null;
+  getExamSeatingPlans: () => request<{plans:ExamSeatingPlan[]}>('/admin/exam-seating'),
+  createExamSeatingPlan: (data:{exam_id:string;exam_date:string;session:'Morning'|'Afternoon';class_name:string;section:string;room:string;capacity:number;student_ids:string[]}) => request<{success:boolean;plan:ExamSeatingPlan}>('/admin/exam-seating',{method:'POST',body:JSON.stringify(data)}),
+  deleteExamSeatingPlan: (id:string) => request<{success:boolean}>('/admin/exam-seating/'+encodeURIComponent(id),{method:'DELETE'}),
 };
 
 export const setStoredToken = (token: string): void => {
