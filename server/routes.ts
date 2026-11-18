@@ -9047,14 +9047,14 @@ router.post(
     const scheduledAt = requestedSchedule === undefined || requestedSchedule === null || requestedSchedule === ''
       ? null
       : new Date(requestedSchedule);
-    if (requestedSchedule && (!scheduledAt || Number.isNaN(scheduledAt.getTime()))) {
+    if (requestedSchedule && (typeof requestedSchedule !== 'string' || !scheduledAt || Number.isNaN(scheduledAt.getTime()))) {
       return res.status(400).json({ error: 'Invalid scheduled publish date and time' });
     }
     const isFutureSchedule = Boolean(scheduledAt && scheduledAt.getTime() > Date.now());
     const dateVal =
       typeof req.body.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.body.date.trim())
         ? req.body.date.trim()
-        : (scheduledAt || new Date()).toISOString().split('T')[0];
+        : (isFutureSchedule && scheduledAt ? scheduledAt : new Date()).toISOString().split('T')[0];
 
     try {
       const recordId = `ann_${Date.now()}_${Math.floor(100 + Math.random() * 900)}`;
