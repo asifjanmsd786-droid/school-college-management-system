@@ -67,3 +67,5 @@ export * from './StaffPerformanceReview.ts';
 
 export * from './StaffTraining.ts';
 export * from './SchoolLostFound.ts';
+
+export * from './StudentPromotion.ts';
