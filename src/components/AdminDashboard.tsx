@@ -6618,7 +6618,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <input
                   type="datetime-local"
                   name="scheduled_at"
-                  min={new Date(Date.now() + 60000).toISOString().slice(0, 16)}
                   className="w-full text-xs py-2 px-3 border border-neutral-300 rounded-lg"
                 />
                 <p className="text-[11px] text-neutral-500 mt-1">Leave empty to publish immediately. Scheduled notices remain hidden from students, parents and public visitors until their publish time.</p>
