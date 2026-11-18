@@ -153,6 +153,7 @@ import { studentGatePassRouter } from './studentGatePassRoutes.ts';
 import { studentProfileUpdateRouter } from './studentProfileUpdateRoutes.ts';
 import { staffPerformanceRouter } from './staffPerformanceRoutes.ts';
 import { staffTrainingRouter } from './staffTrainingRoutes.ts';
+import { schoolLostFoundRouter } from './schoolLostFoundRoutes.ts';
 
 export const router = express.Router();
 router.use('/finance', financeRouter);
