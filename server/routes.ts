@@ -9038,10 +9038,18 @@ router.post(
       return res.status(400).json({ error: 'Invalid announcement priority' });
     }
 
+    const requestedSchedule = req.body.scheduled_at;
+    const scheduledAt = requestedSchedule === undefined || requestedSchedule === null || requestedSchedule === ''
+      ? null
+      : new Date(requestedSchedule);
+    if (requestedSchedule && (!scheduledAt || Number.isNaN(scheduledAt.getTime()))) {
+      return res.status(400).json({ error: 'Invalid scheduled publish date and time' });
+    }
+    const isFutureSchedule = Boolean(scheduledAt && scheduledAt.getTime() > Date.now());
     const dateVal =
       typeof req.body.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.body.date.trim())
         ? req.body.date.trim()
-        : new Date().toISOString().split('T')[0];
+        : (scheduledAt || new Date()).toISOString().split('T')[0];
 
     try {
       const recordId = `ann_${Date.now()}_${Math.floor(100 + Math.random() * 900)}`;
@@ -9054,16 +9062,19 @@ router.post(
         date: dateVal,
         priority: priority as any,
         author: sanitizePlainText(req.user?.name || 'Administration', 120) || 'Administration',
-        published: req.body.published !== undefined ? Boolean(req.body.published) : true,
+        published: isFutureSchedule ? false : (req.body.published !== undefined ? Boolean(req.body.published) : true),
+        ...(isFutureSchedule && scheduledAt ? { scheduled_at: scheduledAt } : {}),
       });
 
       const dto = toAnnouncementDto(created);
       await recordMongoAudit(
         req.user!,
-        'Created Announcement',
+        isFutureSchedule ? 'Scheduled Announcement' : 'Created Announcement',
         'Announcement',
         dto.id,
-        `Published announcement "${cleanTitle}" (${category} / ${audience})`
+        isFutureSchedule
+          ? `Scheduled announcement "${cleanTitle}" for ${scheduledAt!.toISOString()}`
+          : `Published announcement "${cleanTitle}" (${category} / ${audience})`
       );
 
       return res.status(201).json(dto);
