@@ -51,6 +51,7 @@ import {
   SchoolVisitor,
   FacilityMaintenanceRequest,
   StudentGatePass,
+  StudentProfileUpdateRequest,
 } from '../types';
 
 const LEGACY_LOCALSTORAGE_TOKEN_KEY = 'shawan_auth_token';
@@ -1346,6 +1347,12 @@ export const api = {
   submitStudentFeedback: (data: { student_id: string; category: StudentFeedback['category']; subject: string; message: string }) => request<{ success: boolean; feedback: StudentFeedback }>('/student/feedback', { method: 'POST', body: JSON.stringify(data) }),
   getAdminStudentFeedback: () => request<{ feedback: StudentFeedback[] }>('/admin/feedback'),
   reviewStudentFeedback: (id: string, status: 'UnderReview'|'Resolved'|'Dismissed', admin_response?: string) => request<{ success: boolean; feedback: StudentFeedback }>('/admin/feedback/' + encodeURIComponent(id) + '/review', { method: 'PATCH', body: JSON.stringify({ status, admin_response }) }),
+
+  // Student profile update requests
+  getMyProfileUpdateRequests: () => request<{ requests: StudentProfileUpdateRequest[] }>('/student/profile-update-requests'),
+  createProfileUpdateRequest: (data: { student_id:string; changes:StudentProfileUpdateRequest['changes']; reason:string }) => request<{ success:boolean; request:StudentProfileUpdateRequest }>('/student/profile-update-requests',{method:'POST',body:JSON.stringify(data)}),
+  getAdminProfileUpdateRequests: () => request<{ requests:StudentProfileUpdateRequest[] }>('/admin/profile-update-requests'),
+  reviewProfileUpdateRequest: (id:string,status:'Approved'|'Rejected',review_note?:string) => request<{success:boolean;request:StudentProfileUpdateRequest}>('/admin/profile-update-requests/'+encodeURIComponent(id)+'/review',{method:'PATCH',body:JSON.stringify({status,review_note})}),
 
   // Student gate pass management (administrator-only)
   getAdminGatePasses: () => request<{ passes: StudentGatePass[] }>('/admin/gate-passes'),
