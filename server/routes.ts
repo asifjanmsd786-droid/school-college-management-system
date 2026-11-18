@@ -179,6 +179,7 @@ router.use(studentGatePassRouter);
 router.use(studentProfileUpdateRouter);
 router.use(staffPerformanceRouter);
 router.use(staffTrainingRouter);
+router.use(schoolLostFoundRouter);
 
 // Concurrency lock for in-flight fee payment operations per voucher ID (single-process fast guard, paired with DB atomic filter)
 const activePaymentLocks = new Set<string>();
