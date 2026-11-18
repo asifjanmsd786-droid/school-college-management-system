@@ -258,6 +258,8 @@ export interface Announcement {
   date: string;
   priority: 'Normal' | 'High' | 'Urgent';
   author: string;
+  published?: boolean;
+  scheduled_at?: string;
 }
 
 export interface SchoolEvent {
