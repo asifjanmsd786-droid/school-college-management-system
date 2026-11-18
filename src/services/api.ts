@@ -57,6 +57,7 @@ import {
   SchoolLostFoundItem,
   StudentPromotion,
   ExamSeatingPlan,
+  ExamAttendanceRecord,
 } from '../types';
 
 const LEGACY_LOCALSTORAGE_TOKEN_KEY = 'shawan_auth_token';
@@ -1394,6 +1395,11 @@ export const api = {
     request<{ success: boolean; plan: ExamSeatingPlan }>('/admin/exam-seating', { method: 'POST', body: JSON.stringify(data) }),
   deleteExamSeatingPlan: (id: string) =>
     request<{ success: boolean }>('/admin/exam-seating/' + encodeURIComponent(id), { method: 'DELETE' }),
+
+  // Exam attendance and invigilation (administrator-only API)
+  getExamAttendance: () => request<{ plans: ExamSeatingPlan[]; records: ExamAttendanceRecord[] }>('/admin/exam-attendance'),
+  saveExamAttendance: (planId: string, data: { invigilator_ids: string[]; marks: Array<{ student_id: string; status: ExamAttendanceRecord['marks'][number]['status']; note?: string }> }) =>
+    request<{ success: boolean; record: ExamAttendanceRecord }>('/admin/exam-attendance/' + encodeURIComponent(planId), { method: 'PUT', body: JSON.stringify(data) }),
 
 };
 
