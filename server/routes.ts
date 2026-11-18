@@ -8971,6 +8971,11 @@ router.get('/announcements', async (req: Request, res: Response) => {
   }
 
   try {
+    const now = new Date();
+    await AnnouncementModel.updateMany(
+      { published: false, scheduled_at: { $lte: now } },
+      { $set: { published: true }, $unset: { scheduled_at: 1 } }
+    );
     const optionalUser = await tryResolveOptionalUser(req);
     const isAdminCaller = optionalUser?.role === 'super_admin' || optionalUser?.role === 'admin';
     const isTeacherCaller = optionalUser?.role === 'teacher';
