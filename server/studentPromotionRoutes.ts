@@ -21,6 +21,8 @@ studentPromotionRouter.post('/admin/student-promotions',authenticateToken,requir
   if(student.academic_status!=='Active')return res.status(409).json({error:'Only active students can be added to the promotion planner.'});
   const fromYear=clean(req.body?.from_academic_year,9);
   if(!yearPattern.test(fromYear)||Number(fromYear.slice(5))!==Number(fromYear.slice(0,4))+1||Number(toYear.slice(0,4))!==Number(fromYear.slice(0,4))+1)return res.status(400).json({error:'The destination academic year must immediately follow the current academic year.'});
+  const duplicate=await StudentPromotionModel.findOne({student_id:String(student.record_id||student._id),to_academic_year:toYear}).select({promotion_id:1}).lean();
+  if(duplicate)return res.status(409).json({error:'A promotion plan already exists for this student and academic year.'});
   const id='promotion_'+crypto.randomUUID();
   const row=await StudentPromotionModel.create({promotion_id:id,student_id:String(student.record_id||student._id),student_name:student.full_name,from_class:student.class_name,from_section:student.section||'A',to_class:toClass,to_section:toSection,from_academic_year:fromYear,to_academic_year:toYear,decision:'Pending',notes,decided_by_name:req.user!.name||'School Admin'});
   await audit(req,'Created student promotion plan',id,student.full_name+' · '+student.class_name+' → '+toClass+' · '+toYear);
