@@ -81,6 +81,7 @@ import { AdminSchoolCalendar } from './AdminSchoolCalendar';
 import { AdminStudentCertificates } from './AdminStudentCertificates';
 import { AdminProfileUpdateRequests } from './AdminProfileUpdateRequests';
 import { AdminReportsExport } from './AdminReportsExport';
+import { AdminFeeInstallmentPlanner } from './AdminFeeInstallmentPlanner';
 import { StudentQrCode } from './StudentQrCode';
 import {
   Student,
@@ -1561,6 +1562,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'student-certificates', label: 'Student Certificates', icon: FileText, teacherAllowed: false },
     { id: 'profile-update-requests', label: 'Profile Update Requests', icon: UserCheck, teacherAllowed: false },
     { id: 'reports-export', label: 'Reports Export Center', icon: FileText, teacherAllowed: false },
+    { id: 'fee-installments', label: 'Fee Installment Planner', icon: Calendar, teacherAllowed: false },
     { id: 'messages', label: 'Inquiries', icon: Mail, badge: stats?.unreadMessages, teacherAllowed: false },
     { id: 'settings', label: 'Website CMS & Settings', icon: SettingsIcon, teacherAllowed: false },
   ];
@@ -1769,6 +1771,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {activeSection === 'student-certificates' && <AdminStudentCertificates students={students} />}
           {activeSection === 'profile-update-requests' && <AdminProfileUpdateRequests />}
           {activeSection === 'reports-export' && <AdminReportsExport students={students} fees={fees} attendance={attendance} results={results} />}
+          {activeSection === 'fee-installments' && <AdminFeeInstallmentPlanner fees={fees} />}
 
         {activeSection === 'ai-assistant' && (
           <div className="space-y-4">
