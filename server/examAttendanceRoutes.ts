@@ -44,12 +44,12 @@ examAttendanceRouter.put('/admin/exam-attendance/:planId', authenticateToken, re
     if (marks.length !== plan.seats.length) return res.status(400).json({ error: 'Attendance must include every student in the seating plan exactly once.' });
     const seatById = new Map(plan.seats.map(s => [String(s.student_id), s]));
     const seen = new Set<string>();
-    const normalized = [];
+    const normalized: Array<{ student_id: string; student_name: string; roll_no: string; seat_number: string; status: 'Unmarked' | 'Present' | 'Absent' | 'Late' | 'Excused'; note: string }> = [];
     for (const raw of marks) {
       const id = clean(raw?.student_id, 120), seat = seatById.get(id), status = clean(raw?.status, 20);
       if (!seat || seen.has(id) || !['Unmarked', 'Present', 'Absent', 'Late', 'Excused'].includes(status)) return res.status(400).json({ error: 'Attendance contains an unknown, duplicate or invalid student status.' });
       const note = clean(raw?.note, 300);
-      normalized.push({ student_id: id, student_name: seat.student_name, roll_no: seat.roll_no, seat_number: seat.seat_number, status, note });
+      normalized.push({ student_id: id, student_name: seat.student_name, roll_no: seat.roll_no, seat_number: seat.seat_number, status: status as 'Unmarked' | 'Present' | 'Absent' | 'Late' | 'Excused', note });
       seen.add(id);
     }
     const teachers = invigilatorIds.length ? await TeacherModel.find({ status: 'Active', $or: [{ record_id: { $in: invigilatorIds } }, { _id: { $in: invigilatorIds.filter((x: string) => mongoose.Types.ObjectId.isValid(x)) } }] }).lean() : [];
@@ -66,6 +66,7 @@ examAttendanceRouter.put('/admin/exam-attendance/:planId', authenticateToken, re
       $set: { exam_id: plan.exam_id, exam_title: plan.exam_title, exam_date: plan.exam_date, session: plan.session, room: plan.room, class_name: plan.class_name, section: plan.section, invigilators, marks: normalized, recorded_by_name: req.user!.name || 'School Admin' },
       $setOnInsert: { attendance_id: 'examatt_' + crypto.randomUUID() },
     }, { new: true, upsert: true, runValidators: true });
+    if (!row) return res.status(500).json({ error: 'Unable to confirm saved exam attendance.' });
     await audit(req, existing ? 'Updated exam attendance' : 'Recorded exam attendance', row.attendance_id, plan.exam_title + ' · ' + plan.room);
     return res.json({ success: true, record: dto(row) });
   } catch (err: any) {
