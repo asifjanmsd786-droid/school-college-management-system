@@ -2,7 +2,7 @@ name: Verify application
 
 on:
   pull_request:
-    branches: [main, "feature/attendance-correction-requests"]
+    branches: [main, "feature/attendance-correction-requests", "feature/student-academic-promotion"]
   push:
     branches: [main, "fix/**", "integration/**", "feature/**"]
 
