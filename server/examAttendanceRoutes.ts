@@ -69,7 +69,7 @@ examAttendanceRouter.put('/admin/exam-attendance/:planId', authenticateToken, re
     await audit(req, existing ? 'Updated exam attendance' : 'Recorded exam attendance', row.attendance_id, plan.exam_title + ' · ' + plan.room);
     return res.json({ success: true, record: dto(row) });
   } catch (err: any) {
-    if (err?.code === 11000) return res.status(409).json({ error: 'Attendance for this seating plan already exists; refresh and retry.' });
+    if (err?.code === 11000) return res.status(409).json({ error: 'An attendance record or invigilator assignment conflicts with another saved record.' });
     return res.status(500).json({ error: 'Unable to save exam attendance.' });
   }
 });
