@@ -10,6 +10,7 @@ export interface IAnnouncement extends Document {
   priority: 'Normal' | 'High' | 'Urgent';
   author: string;
   published: boolean;
+  scheduled_at?: Date;
   created_at: Date;
   updated_at: Date;
 }
@@ -24,6 +25,8 @@ export function toAnnouncementDto(doc: any) {
     date: doc.date || new Date().toISOString().split('T')[0],
     priority: doc.priority || 'Normal',
     author: doc.author || 'Administration',
+    published: doc.published !== false,
+    scheduled_at: doc.scheduled_at ? new Date(doc.scheduled_at).toISOString() : undefined,
   };
 }
 
@@ -74,6 +77,11 @@ const AnnouncementSchema = new Schema<IAnnouncement>(
     published: {
       type: Boolean,
       default: true,
+      index: true,
+    },
+    scheduled_at: {
+      type: Date,
+      default: undefined,
       index: true,
     },
   },
