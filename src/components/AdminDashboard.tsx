@@ -4836,7 +4836,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <span className="font-semibold text-emerald-900">{ann.category} · Priority: {ann.priority}</span>
                     <span className="text-neutral-400 font-mono">{ann.date}</span>
                   </div>
-                  <h4 className="text-sm font-bold text-neutral-900">{ann.title}</h4>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h4 className="text-sm font-bold text-neutral-900">{ann.title}</h4>
+                    {ann.published === false ? (
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                        Scheduled · {ann.scheduled_at ? new Date(ann.scheduled_at).toLocaleString() : 'Pending'}
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Published</span>
+                    )}
+                  </div>
                   <p className="text-xs text-neutral-600">{ann.content}</p>
                 </div>
               ))}
@@ -6604,6 +6613,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 />
               </div>
 
+              <div>
+                <label className="block text-xs font-semibold text-neutral-700 mb-1">Schedule publish (optional)</label>
+                <input
+                  type="datetime-local"
+                  name="scheduled_at"
+                  min={new Date(Date.now() + 60000).toISOString().slice(0, 16)}
+                  className="w-full text-xs py-2 px-3 border border-neutral-300 rounded-lg"
+                />
+                <p className="text-[11px] text-neutral-500 mt-1">Leave empty to publish immediately. Scheduled notices remain hidden from students, parents and public visitors until their publish time.</p>
+              </div>
+
               <div className="pt-2 flex justify-end gap-2">
                 <button
                   type="button"
@@ -6650,8 +6670,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     category: form.category.value,
                     priority: form.priority.value,
                     audience: form.audience.value,
+                    ...(form.scheduled_at.value
+                      ? { scheduled_at: new Date(form.scheduled_at.value).toISOString() }
+                      : {}),
                   });
-                  showNotification('Notice published live!');
+                  showNotification(form.scheduled_at.value ? 'Notice scheduled successfully!' : 'Notice published live!');
                   setShowAddNoticeModal(false);
                   const updated = await api.getAnnouncements();
                   setAnnouncements(updated);
@@ -6731,7 +6754,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   type="submit"
                   className="px-5 py-2 text-xs font-bold text-white bg-emerald-900 hover:bg-emerald-800 rounded-lg"
                 >
-                  Publish Notice
+                  Publish / Schedule Notice
                 </button>
               </div>
             </form>
