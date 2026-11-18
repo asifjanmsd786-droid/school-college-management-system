@@ -5,6 +5,7 @@ import {
   BookOpen,
   Bus,
   Calendar,
+  DoorOpen,
   CreditCard,
   Clock,
   Award,
