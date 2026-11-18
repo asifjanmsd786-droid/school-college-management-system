@@ -71,3 +71,4 @@ export * from './SchoolLostFound.ts';
 export * from './StudentPromotion.ts';
 
 export * from './ExamSeatingPlan.ts';
+export * from './ExamAttendance.ts';
