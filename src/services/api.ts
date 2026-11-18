@@ -1209,6 +1209,11 @@ export const api = {
   createTeacherSubstitution: (data: { leave_request_id: string; absent_teacher_id: string; substitute_teacher_id: string; date: string; start_time: string; end_time: string; period_label: string; class_name: string; section: string; subject: string; reason?: string }) => request<{ success: boolean; substitution: TeacherSubstitution }>('/admin/substitutions', { method: 'POST', body: JSON.stringify(data) }),
   cancelTeacherSubstitution: (id: string) => request<{ success: boolean; substitution: TeacherSubstitution }>('/admin/substitutions/' + encodeURIComponent(id) + '/cancel', { method: 'PATCH' }),
 
+  // Staff Performance Reviews (admin only)
+  getStaffPerformanceReviews: () => request<{ reviews: StaffPerformanceReview[] }>('/admin/staff-performance-reviews'),
+  createStaffPerformanceReview: (data: { teacher_id: string; review_period: string; ratings: StaffPerformanceReview['ratings']; strengths?: string; improvement_areas?: string; goals?: string; confidential_note?: string }) => request<{ success: boolean; review: StaffPerformanceReview }>('/admin/staff-performance-reviews', { method: 'POST', body: JSON.stringify(data) }),
+  deleteStaffPerformanceReview: (id: string) => request<{ success: boolean }>('/admin/staff-performance-reviews/' + encodeURIComponent(id), { method: 'DELETE' }),
+
   // Student Transfer / Withdrawal Clearance
   getMyExitRequests: () => request<{ requests: StudentExitRequest[] }>('/student/exit-requests'),
   createExitRequest: (data: { student_id: string; exit_type: StudentExitRequest['exit_type']; effective_date: string; destination_school?: string; reason: string }) => request<{ success: boolean; request: StudentExitRequest }>('/student/exit-requests', { method: 'POST', body: JSON.stringify(data) }),
