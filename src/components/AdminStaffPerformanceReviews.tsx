@@ -10,7 +10,7 @@ const ratingLabels: Array<{ key: keyof StaffPerformanceReview['ratings']; label:
   { key: 'student_engagement', label: 'Student engagement' },
   { key: 'professional_development', label: 'Professional development' },
 ];
-const emptyRatings = { teaching_quality: 3, punctuality: 3, classroom_management: 3, student_engagement: 3, professional_development: 3 };
+const emptyRatings: StaffPerformanceReview['ratings'] = { teaching_quality: 3, punctuality: 3, classroom_management: 3, student_engagement: 3, professional_development: 3 };
 
 export const AdminStaffPerformanceReviews: React.FC<{ teachers: Teacher[] }> = ({ teachers }) => {
   const [reviews, setReviews] = useState<StaffPerformanceReview[]>([]);
