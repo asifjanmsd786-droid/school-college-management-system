@@ -732,3 +732,6 @@ export interface StaffTraining { training_id:string; teacher_id:string; teacher_
 export interface StudentPromotion { promotion_id:string; student_id:string; student_name:string; from_class:string; from_section:string; to_class:string; to_section:string; from_academic_year:string; to_academic_year:string; decision:'Pending'|'Promoted'|'Retained'|'Deferred'; notes:string; decided_by_name:string; decided_at?:string; created_at?:string; }
 
 export interface ExamSeatingPlan {plan_id:string;exam_id:string;exam_title:string;exam_date:string;session:'Morning'|'Afternoon';class_name:string;section:string;room:string;capacity:number;seats:Array<{student_id:string;student_name:string;roll_no:string;seat_number:string}>;created_by_name:string;created_at?:string;}
+
+export type ExamAttendanceStatus = 'Unmarked' | 'Present' | 'Absent' | 'Late' | 'Excused';
+export interface ExamAttendanceRecord { attendance_id: string; plan_id: string; exam_id: string; exam_title: string; exam_date: string; session: 'Morning'|'Afternoon'; room: string; class_name: string; section: string; invigilators: Array<{teacher_id:string;teacher_name:string}>; marks: Array<{student_id:string;student_name:string;roll_no:string;seat_number:string;status:ExamAttendanceStatus;note:string}>; recorded_by_name:string; created_at?:string; }
