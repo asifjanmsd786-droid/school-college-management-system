@@ -721,4 +721,5 @@ export interface StaffPerformanceReview {
   overall_score: number; strengths: string; improvement_areas: string; goals: string; confidential_note: string;
   reviewed_by_name: string; created_at?: string;
 }
-\nexport interface StaffTraining { training_id:string; teacher_id:string; teacher_name:string; title:string; provider:string; training_type:string; start_date:string; end_date:string; hours:number; status:'Planned'|'In Progress'|'Completed'|'Cancelled'; notes:string; created_by_name:string; created_at?:string; }\n
+
+export interface StaffTraining { training_id:string; teacher_id:string; teacher_name:string; title:string; provider:string; training_type:string; start_date:string; end_date:string; hours:number; status:'Planned'|'In Progress'|'Completed'|'Cancelled'; notes:string; created_by_name:string; created_at?:string; }
