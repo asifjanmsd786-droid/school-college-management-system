@@ -55,6 +55,7 @@ import {
   StaffPerformanceReview,
   StaffTraining,
   SchoolLostFoundItem,
+  StudentPromotion,
 } from '../types';
 
 const LEGACY_LOCALSTORAGE_TOKEN_KEY = 'shawan_auth_token';
@@ -1211,6 +1212,12 @@ export const api = {
   getAdminSubstitutions: () => request<{ substitutions: TeacherSubstitution[] }>('/admin/substitutions'),
   createTeacherSubstitution: (data: { leave_request_id: string; absent_teacher_id: string; substitute_teacher_id: string; date: string; start_time: string; end_time: string; period_label: string; class_name: string; section: string; subject: string; reason?: string }) => request<{ success: boolean; substitution: TeacherSubstitution }>('/admin/substitutions', { method: 'POST', body: JSON.stringify(data) }),
   cancelTeacherSubstitution: (id: string) => request<{ success: boolean; substitution: TeacherSubstitution }>('/admin/substitutions/' + encodeURIComponent(id) + '/cancel', { method: 'PATCH' }),
+
+  // Student Academic Promotion (admin only)
+  getStudentPromotions: () => request<{ promotions: StudentPromotion[] }>('/admin/student-promotions'),
+  createStudentPromotion: (data: {student_id:string;to_class:string;to_section?:string;from_academic_year:string;to_academic_year:string;notes?:string}) => request<{success:boolean;promotion:StudentPromotion}>('/admin/student-promotions',{method:'POST',body:JSON.stringify(data)}),
+  updateStudentPromotion: (id:string,data:{decision:StudentPromotion['decision'];notes?:string}) => request<{success:boolean;promotion:StudentPromotion}>('/admin/student-promotions/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify(data)}),
+  deleteStudentPromotion: (id:string) => request<{success:boolean}>('/admin/student-promotions/'+encodeURIComponent(id),{method:'DELETE'}),
 
   // School Lost & Found (admin only)
   getSchoolLostFound: () => request<{ items: SchoolLostFoundItem[] }>('/admin/lost-and-found'),
