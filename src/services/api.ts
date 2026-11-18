@@ -54,6 +54,7 @@ import {
   StudentProfileUpdateRequest,
   StaffPerformanceReview,
   StaffTraining,
+  SchoolLostFoundItem,
 } from '../types';
 
 const LEGACY_LOCALSTORAGE_TOKEN_KEY = 'shawan_auth_token';
@@ -1210,6 +1211,12 @@ export const api = {
   getAdminSubstitutions: () => request<{ substitutions: TeacherSubstitution[] }>('/admin/substitutions'),
   createTeacherSubstitution: (data: { leave_request_id: string; absent_teacher_id: string; substitute_teacher_id: string; date: string; start_time: string; end_time: string; period_label: string; class_name: string; section: string; subject: string; reason?: string }) => request<{ success: boolean; substitution: TeacherSubstitution }>('/admin/substitutions', { method: 'POST', body: JSON.stringify(data) }),
   cancelTeacherSubstitution: (id: string) => request<{ success: boolean; substitution: TeacherSubstitution }>('/admin/substitutions/' + encodeURIComponent(id) + '/cancel', { method: 'PATCH' }),
+
+  // School Lost & Found (admin only)
+  getSchoolLostFound: () => request<{ items: SchoolLostFoundItem[] }>('/admin/lost-and-found'),
+  createSchoolLostFound: (data: { item_name:string; description?:string; category?:string; location_found:string; date_found:string; notes?:string }) => request<{success:boolean;item:SchoolLostFoundItem}>('/admin/lost-and-found',{method:'POST',body:JSON.stringify(data)}),
+  updateSchoolLostFound: (id:string,data:{status:SchoolLostFoundItem['status'];claimed_by?:string;claim_contact?:string}) => request<{success:boolean;item:SchoolLostFoundItem}>('/admin/lost-and-found/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify(data)}),
+  deleteSchoolLostFound: (id:string) => request<{success:boolean}>('/admin/lost-and-found/'+encodeURIComponent(id),{method:'DELETE'}),
 
   // Staff Training & Development (admin only)
   getStaffTraining: () => request<{ trainings: StaffTraining[] }>('/admin/staff-training'),
