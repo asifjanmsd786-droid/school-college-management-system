@@ -710,3 +710,5 @@ export interface FacilityMaintenanceRequest {
   priority: 'Low'|'Medium'|'High'|'Urgent'; status: 'Open'|'InProgress'|'Completed'|'Cancelled';
   reported_by: string; assigned_to: string; resolution_note: string; completed_at?: string; created_at: string; updated_at: string;
 }
+
+export interface StudentProfileUpdateRequest { request_id:string; student_id:string; student_name:string; class_name:string; section:string; requested_by_user_id:string; requested_by_name:string; requested_by_role:'student'|'parent'; changes:{contact_no?:string;address?:string;emergency_contact?:string}; reason:string; status:'Pending'|'Approved'|'Rejected'; review_note:string; reviewed_by_user_id:string; reviewed_by_name:string; reviewed_at?:string; created_at?:string; }
