@@ -54,6 +54,7 @@ import {
   ChartNoAxesCombined,
   IdCard,
   BookOpenCheck,
+  PackageCheck,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
@@ -87,6 +88,7 @@ import { AdminFeeInstallmentPlanner } from './AdminFeeInstallmentPlanner';
 import { AdminClassroomResourceBooking } from './AdminClassroomResourceBooking';
 import { AdminStaffPerformanceReviews } from './AdminStaffPerformanceReviews';
 import { AdminStaffTraining } from './AdminStaffTraining';
+import { AdminSchoolLostFound } from './AdminSchoolLostFound';
 import { StudentQrCode } from './StudentQrCode';
 import {
   Student,
@@ -1532,6 +1534,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'teachers', label: 'Teachers', icon: Users, teacherAllowed: false },
     { id: 'staff-performance', label: 'Staff Performance Reviews', icon: Award, teacherAllowed: false },
     { id: 'staff-training', label: 'Staff Training & Development', icon: BookOpenCheck, teacherAllowed: false },
+    { id: 'lost-and-found', label: 'Lost & Found', icon: PackageCheck, teacherAllowed: false },
     { id: 'classes', label: 'Classes & Subjects', icon: BookOpen, teacherAllowed: false },
     { id: 'admissions', label: 'Admissions', icon: FileText, badge: stats?.pendingAdmissions, teacherAllowed: false },
     { id: 'attendance', label: 'Attendance', icon: Calendar, teacherAllowed: true },
@@ -1768,6 +1771,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {activeSection === 'teacher-leave' && <TeacherLeaveManagement />}
           {activeSection === 'staff-performance' && <AdminStaffPerformanceReviews teachers={teachers} />}
           {activeSection === 'staff-training' && <AdminStaffTraining teachers={teachers} />}
+          {activeSection === 'lost-and-found' && <AdminSchoolLostFound />}
           {activeSection === 'teacher-substitutions' && <TeacherSubstitutionManagement teachers={teachers} />}
           {activeSection === 'student-exit' && <AdminStudentExitRequests />}
           {activeSection === 'pickup-contacts' && <AdminPickupContacts />}
