@@ -54,6 +54,7 @@ import { StudentExitRequestsPanel } from './StudentExitRequestsPanel';
 import { PickupContactsPanel } from './PickupContactsPanel';
 import { AttendanceCorrectionsPanel } from './AttendanceCorrectionsPanel';
 import { StudentFeedbackPanel } from './StudentFeedbackPanel';
+import { ProfileUpdateRequestPanel } from './ProfileUpdateRequestPanel';
 import {
   Student,
   AttendanceRecord,
