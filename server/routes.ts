@@ -12409,7 +12409,7 @@ router.post('/student/homework/:id/submit', authenticateToken, requireExactRole(
     }
     const submissionId = existing?.submission_id || `hws_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const submission = await HomeworkSubmissionModel.findOneAndUpdate(
-      { homework_id: homework.homework_id, student_id: studentId },
+      { homework_id: homework.homework_id, student_id: studentId, status: { $ne: 'Reviewed' } },
       { $set: {
         submission_id: submissionId,
         student_name: String(studentDoc.full_name || ''),
@@ -12426,6 +12426,7 @@ router.post('/student/homework/:id/submit', authenticateToken, requireExactRole(
     await recordMongoAudit(req.user!, 'Submitted Homework', 'HomeworkSubmission', submissionId, `Homework: ${homework.homework_id}`);
     return res.status(200).json({ success: true, message: 'Homework submitted successfully.', submission });
   } catch (err: any) {
+    if (err?.code === 11000) return res.status(409).json({ error: 'A submission already exists or has already been reviewed. Refresh and try again.' });
     return sendRouteError(res, err, 'Failed to submit homework');
   }
 });
@@ -12456,7 +12457,7 @@ router.get('/teacher/homework/:id/submissions', authenticateToken, requireExactR
 router.patch('/teacher/homework-submissions/:id/review', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
   if (!ensureMongoReady(res)) return;
   const submissionId = String(req.params.id || '').trim();
-  const marks = Number(req.body?.marks_awarded);
+  const marks = typeof req.body?.marks_awarded === 'number' ? req.body.marks_awarded : Number.NaN;
   const feedback = typeof req.body?.teacher_feedback === 'string' ? req.body.teacher_feedback.trim() : '';
   if (!submissionId || !Number.isFinite(marks) || marks < 0 || feedback.length > 3000) {
     return res.status(400).json({ error: 'Valid marks and feedback (up to 3000 characters) are required.' });
@@ -12472,16 +12473,17 @@ router.patch('/teacher/homework-submissions/:id/review', authenticateToken, requ
     if (!homework || !isTeacherAssignedToClassSection(teacher.classes || [], scopes, homework.class_name, homework.section || 'A')) {
       return res.status(404).json({ error: 'Submission not found or unauthorized.' });
     }
-    const maxMarks = Number(homework.total_marks || 10);
+    if (submission.status !== 'Submitted') return res.status(409).json({ error: 'This submission has already been reviewed.' });
+    const maxMarks = Number.isFinite(Number(homework.total_marks)) ? Number(homework.total_marks) : 10;
     if (marks > maxMarks) return res.status(400).json({ error: `Marks cannot exceed ${maxMarks}.` });
-    submission.marks_awarded = marks;
-    submission.teacher_feedback = feedback;
-    submission.status = 'Reviewed';
-    submission.reviewed_at = new Date();
-    submission.reviewed_by = teacher.id;
-    await submission.save();
+    const reviewedSubmission = await HomeworkSubmissionModel.findOneAndUpdate(
+      { submission_id: submissionId, status: 'Submitted' },
+      { $set: { marks_awarded: marks, teacher_feedback: feedback, status: 'Reviewed', reviewed_at: new Date(), reviewed_by: teacher.id } },
+      { new: true, runValidators: true }
+    );
+    if (!reviewedSubmission) return res.status(409).json({ error: 'This submission has already been reviewed.' });
     await recordMongoAudit(req.user!, 'Reviewed Homework Submission', 'HomeworkSubmission', submissionId, `Marks: ${marks}/${maxMarks}`);
-    return res.json({ success: true, submission });
+    return res.json({ success: true, submission: reviewedSubmission });
   } catch (err: any) {
     return sendRouteError(res, err, 'Failed to review homework submission');
   }
