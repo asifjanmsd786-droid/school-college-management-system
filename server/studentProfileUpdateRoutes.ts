@@ -21,13 +21,13 @@ studentProfileUpdateRouter.get('/student/profile-update-requests',authenticateTo
 studentProfileUpdateRouter.post('/student/profile-update-requests',authenticateToken,requireExactRole(['student','parent']),async(req:AuthenticatedRequest,res:Response)=>{
  if(!ready(res))return;
  const studentId=clean(req.body?.student_id,100),reason=clean(req.body?.reason,1000);
- const raw=req.body?.changes||{},changes={contact_no:clean(raw.contact_no,40),address:clean(raw.address,300),emergency_contact:clean(raw.emergency_contact,40)};
+ const raw=req.body?.changes||{},changes:Record<string,string>={};\n for(const key of ['contact_no','address','emergency_contact']){const value=clean(raw[key],key==='address'?300:40);if(value)changes[key]=value;}
  if(!studentId||reason.length<5||!Object.values(changes).some(Boolean))return res.status(400).json({error:'Select a linked student, provide at least one proposed contact/address change, and explain the reason.'});
  try{const student=await ownedStudent(req,studentId);if(!student)return res.status(403).json({error:'You may only request changes for your own profile or a verified linked child.'});
  const canonical=String(student.record_id||(student as any)._id);
  const pending=await StudentProfileUpdateRequestModel.findOne({student_id:canonical,requested_by_user_id:req.user!.id,status:'Pending'}).lean();
  if(pending)return res.status(409).json({error:'A profile update request is already pending for this student.'});
- const row=await StudentProfileUpdateRequestModel.create({request_id:'profile_'+crypto.randomUUID(),student_id:canonical,student_name:String(student.full_name||''),class_name:String(student.class_name||''),section:String(student.section||''),requested_by_user_id:req.user!.id,requested_by_name:req.user!.name||'Student/Parent',requested_by_role:req.user!.role,changes,reason,status:'Pending'});
+ const row=await StudentProfileUpdateRequestModel.create({request_id:'profile_'+crypto.randomUUID(),student_id:canonical,student_name:String(student.full_name||''),class_name:String(student.class_name||''),section:String(student.section||''),requested_by_user_id:req.user!.id,requested_by_name:req.user!.name||'Student/Parent',requested_by_role:req.user!.role as 'student'|'parent',changes,reason,status:'Pending'});
  await audit(req,'Submitted student profile update request',row.request_id,row.student_name);return res.status(201).json({success:true,request:row});
  }catch{return res.status(500).json({error:'Unable to submit profile update request.'});}
 });
@@ -38,7 +38,7 @@ studentProfileUpdateRouter.patch('/admin/profile-update-requests/:id/review',aut
  if(!ready(res))return;const status=clean(req.body?.status,20),note=clean(req.body?.review_note,1000);
  if(!['Approved','Rejected'].includes(status)||status==='Rejected'&&note.length<3)return res.status(400).json({error:'Choose a valid decision and provide a rejection reason.'});
  try{const row=await StudentProfileUpdateRequestModel.findOne({request_id:clean(req.params.id,120),status:'Pending'});if(!row)return res.status(404).json({error:'Pending profile update request not found.'});
- if(status==='Approved'){const result=await StudentModel.updateOne({$or:[{record_id:row.student_id},{_id:mongoose.Types.ObjectId.isValid(row.student_id)?row.student_id:undefined}]},{$set:row.changes});if(!result.matchedCount)return res.status(404).json({error:'Student record was not found; no changes were applied.'});}
+ if(status==='Approved'){const identity:Record<string,unknown>[]=[{record_id:row.student_id}];if(mongoose.Types.ObjectId.isValid(row.student_id))identity.push({_id:row.student_id});const result=await StudentModel.updateOne({$or:identity},{$set:row.changes});if(!result.matchedCount)return res.status(404).json({error:'Student record was not found; no changes were applied.'});}
  row.status=status as 'Approved'|'Rejected';row.review_note=note;row.reviewed_by_user_id=req.user!.id;row.reviewed_by_name=req.user!.name||'Administrator';row.reviewed_at=new Date();await row.save();
  await audit(req,'Reviewed student profile update request',row.request_id,status+' · '+row.student_name);return res.json({success:true,request:row});
  }catch{return res.status(500).json({error:'Unable to review profile update request.'});}
