@@ -12,7 +12,7 @@ const SchoolLostFoundSchema = new Schema<ISchoolLostFoundItem>({
   description: { type: String, default: '', trim: true, maxlength: 1000 },
   category: { type: String, default: 'Other', trim: true, maxlength: 50 },
   location_found: { type: String, required: true, trim: true, maxlength: 120 },
-  date_found: { type: String, required: true, match: /^\\d{4}-\\d{2}-\\d{2}$/ },
+  date_found: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
   status: { type: String, enum: ['Found', 'Claimed', 'Disposed'], default: 'Found', index: true },
   claimed_by: { type: String, default: '', trim: true, maxlength: 120 },
   claim_contact: { type: String, default: '', trim: true, maxlength: 80 },
