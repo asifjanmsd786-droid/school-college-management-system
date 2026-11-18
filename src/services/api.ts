@@ -1211,7 +1211,13 @@ export const api = {
   createTeacherSubstitution: (data: { leave_request_id: string; absent_teacher_id: string; substitute_teacher_id: string; date: string; start_time: string; end_time: string; period_label: string; class_name: string; section: string; subject: string; reason?: string }) => request<{ success: boolean; substitution: TeacherSubstitution }>('/admin/substitutions', { method: 'POST', body: JSON.stringify(data) }),
   cancelTeacherSubstitution: (id: string) => request<{ success: boolean; substitution: TeacherSubstitution }>('/admin/substitutions/' + encodeURIComponent(id) + '/cancel', { method: 'PATCH' }),
 
-  // Staff Training & Development (admin only)\n  getStaffTraining: () => request<{ trainings: StaffTraining[] }>('/admin/staff-training'),\n  createStaffTraining: (data: { teacher_id:string; title:string; provider?:string; training_type?:string; start_date:string; end_date:string; hours:number; notes?:string }) => request<{ success:boolean; training:StaffTraining }>('/admin/staff-training',{method:'POST',body:JSON.stringify(data)}),\n  updateStaffTrainingStatus: (id:string,status:StaffTraining['status']) => request<{success:boolean;training:StaffTraining}>('/admin/staff-training/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({status})}),\n  deleteStaffTraining: (id:string) => request<{success:boolean}>('/admin/staff-training/'+encodeURIComponent(id),{method:'DELETE'}),\n\n  // Staff Performance Reviews (admin only)
+  // Staff Training & Development (admin only)
+  getStaffTraining: () => request<{ trainings: StaffTraining[] }>('/admin/staff-training'),
+  createStaffTraining: (data: { teacher_id:string; title:string; provider?:string; training_type?:string; start_date:string; end_date:string; hours:number; notes?:string }) => request<{ success:boolean; training:StaffTraining }>('/admin/staff-training',{method:'POST',body:JSON.stringify(data)}),
+  updateStaffTrainingStatus: (id:string,status:StaffTraining['status']) => request<{success:boolean;training:StaffTraining}>('/admin/staff-training/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({status})}),
+  deleteStaffTraining: (id:string) => request<{success:boolean}>('/admin/staff-training/'+encodeURIComponent(id),{method:'DELETE'}),
+
+  // Staff Performance Reviews (admin only)
   getStaffPerformanceReviews: () => request<{ reviews: StaffPerformanceReview[] }>('/admin/staff-performance-reviews'),
   createStaffPerformanceReview: (data: { teacher_id: string; review_period: string; ratings: StaffPerformanceReview['ratings']; strengths?: string; improvement_areas?: string; goals?: string; confidential_note?: string }) => request<{ success: boolean; review: StaffPerformanceReview }>('/admin/staff-performance-reviews', { method: 'POST', body: JSON.stringify(data) }),
   deleteStaffPerformanceReview: (id: string) => request<{ success: boolean }>('/admin/staff-performance-reviews/' + encodeURIComponent(id), { method: 'DELETE' }),
