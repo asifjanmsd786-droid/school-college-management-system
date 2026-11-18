@@ -78,12 +78,16 @@ parentTeacherMeetingsRouter.post('/parent/meetings', authenticateToken, requireE
     if (!allowed) return res.status(403).json({error:'Selected teacher is not assigned to this child and subject.'});
     const conflict=await ParentTeacherMeetingModel.findOne({teacher_id:resolvedId,meeting_date:date,meeting_time:time,status:'Approved'}).lean();
     if (conflict) return res.status(409).json({error:'This teacher already has an approved meeting at that time. Please choose another slot.'});
-    const duplicate=await ParentTeacherMeetingModel.findOne({parent_user_id:req.user!.id,student_id:studentId,meeting_date:date,meeting_time:time,status:{$in:['Requested','Approved']}}).lean();
+    const canonicalStudentId=String(student.record_id||student._id);
+    const duplicate=await ParentTeacherMeetingModel.findOne({parent_user_id:req.user!.id,student_id:canonicalStudentId,meeting_date:date,meeting_time:time,status:{$in:['Requested','Approved']}}).lean();
     if (duplicate) return res.status(409).json({error:'A meeting request already exists for this child at that time.'});
-    const meeting=await ParentTeacherMeetingModel.create({meeting_id:'meeting_'+crypto.randomUUID(),student_id:String(student.record_id||student._id),student_name:String(student.full_name),class_name:String(student.class_name),section:String(student.section),parent_user_id:req.user!.id,parent_name:req.user!.name,teacher_id:resolvedId,teacher_name:String(teacherDoc.name||''),subject,meeting_date:date,meeting_time:time,topic,parent_message:message,status:'Requested'});
+    const meeting=await ParentTeacherMeetingModel.create({meeting_id:'meeting_'+crypto.randomUUID(),student_id:canonicalStudentId,student_name:String(student.full_name),class_name:String(student.class_name),section:String(student.section),parent_user_id:req.user!.id,parent_name:req.user!.name,teacher_id:resolvedId,teacher_name:String(teacherDoc.name||''),subject,meeting_date:date,meeting_time:time,topic,parent_message:message,status:'Requested'});
     await audit(req,'Requested parent-teacher meeting',meeting.meeting_id,String(student.full_name)+' · '+date+' '+time);
     return res.status(201).json({success:true,meeting});
-  } catch { return res.status(500).json({error:'Unable to create meeting request.'}); }
+  } catch (error: any) {
+    if (error?.code === 11000) return res.status(409).json({error:'A meeting request already exists for this child at that time, or the teacher slot was just taken.'});
+    return res.status(500).json({error:'Unable to create meeting request.'});
+  }
 });
 
 parentTeacherMeetingsRouter.patch('/parent/meetings/:id/cancel', authenticateToken, requireExactRole(['parent']), async (req: AuthenticatedRequest,res: Response) => {
