@@ -722,4 +722,9 @@ export interface StaffPerformanceReview {
   reviewed_by_name: string; created_at?: string;
 }
 
+export interface SchoolLostFoundItem {
+  item_id: string; item_name: string; description: string; category: string; location_found: string; date_found: string;
+  status: 'Found'|'Claimed'|'Disposed'; claimed_by: string; claim_contact: string; notes: string; recorded_by_name: string; created_at?: string;
+}
+
 export interface StaffTraining { training_id:string; teacher_id:string; teacher_name:string; title:string; provider:string; training_type:string; start_date:string; end_date:string; hours:number; status:'Planned'|'In Progress'|'Completed'|'Cancelled'; notes:string; created_by_name:string; created_at?:string; }
