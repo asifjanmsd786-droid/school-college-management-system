@@ -79,7 +79,10 @@ studentDocumentRequestsRouter.post('/student/document-requests', authenticateTok
     });
     await audit(req, 'Created student document request', requestId, documentType + ' for ' + row.student_name);
     return res.status(201).json({ success: true, request: row });
-  } catch { return res.status(500).json({ error: 'Unable to submit the document request.' }); }
+  } catch (error: any) {
+    if (error?.code === 11000) return res.status(409).json({ error: 'An active request for this document already exists.' });
+    return res.status(500).json({ error: 'Unable to submit the document request.' });
+  }
 });
 
 studentDocumentRequestsRouter.get('/admin/document-requests', authenticateToken, requireExactRole(['admin', 'super_admin']), async (_req: AuthenticatedRequest, res: Response) => {

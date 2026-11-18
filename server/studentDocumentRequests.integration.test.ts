@@ -1,0 +1,142 @@
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import mongoose from 'mongoose';
+import { router } from './routes.ts';
+import { generateToken } from './auth.ts';
+import { UserModel } from './models/User.ts';
+import { StudentModel } from './models/Student.ts';
+import { StudentDocumentRequestModel } from './models/StudentDocumentRequest.ts';
+import { AuditLogModel } from './models/AuditLog.ts';
+
+const TEST_DATABASE_NAME = 'school_management_integration_test';
+const mongoUri = process.env.MONGODB_TEST_URI || '';
+let server: any;
+let baseUrl = '';
+
+function token(id: string, email: string, role: 'student' | 'parent' | 'teacher' | 'admin' | 'super_admin', name: string, linkedStudentIds: string[] = [], linkedId?: string) {
+  return generateToken({ id, email, role, name, linked_student_ids: linkedStudentIds, linked_id: linkedId });
+}
+
+async function request(path: string, auth: string, init: { method?: string; body?: unknown } = {}) {
+  const response = await fetch(baseUrl + path, {
+    method: init.method || 'GET',
+    headers: {
+      Authorization: 'Bearer ' + auth,
+      ...(init.body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    },
+    ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+  });
+  const raw = await response.text();
+  let body: any = null;
+  try { body = raw ? JSON.parse(raw) : null; } catch { body = raw; }
+  return { status: response.status, body };
+}
+
+before(async () => {
+  if (!mongoUri) throw new Error('MONGODB_TEST_URI is required for document-request integration tests.');
+  const parsed = new URL(mongoUri);
+  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || parsed.pathname.replace(/^\//, '') !== TEST_DATABASE_NAME) {
+    throw new Error('Document-request integration tests may only use the isolated localhost integration database.');
+  }
+  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error('A dedicated test JWT_SECRET is required.');
+  await mongoose.connect(mongoUri);
+  await mongoose.connection.db!.dropDatabase();
+  await StudentDocumentRequestModel.init();
+
+  const app = express();
+  app.use(express.json());
+  app.use(router);
+  server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve, reject) => {
+    server.once('listening', resolve);
+    server.once('error', reject);
+  });
+  baseUrl = 'http://127.0.0.1:' + server.address().port;
+});
+
+after(async () => {
+  if (server) await new Promise<void>((resolve, reject) => server.close((err: Error | undefined) => err ? reject(err) : resolve()));
+  if (mongoose.connection.readyState === 1) await mongoose.connection.db!.dropDatabase();
+  await mongoose.disconnect();
+});
+
+test('real MongoDB: document requests enforce ownership, role access, concurrency, transitions and audit history', async () => {
+  const users = [
+    { record_id: 'DOC-STUDENT-USER', email: 'doc.student@example.test', name: 'Document Student', role: 'student' },
+    { record_id: 'DOC-PARENT-USER', email: 'doc.parent@example.test', name: 'Document Parent', role: 'parent', linked_student_ids: ['DOC-STUDENT-A'] },
+    { record_id: 'DOC-OTHER-PARENT', email: 'doc.other@example.test', name: 'Other Parent', role: 'parent' },
+    { record_id: 'DOC-TEACHER-USER', email: 'doc.teacher@example.test', name: 'Document Teacher', role: 'teacher' },
+    { record_id: 'DOC-ADMIN-USER', email: 'doc.admin@example.test', name: 'Document Admin', role: 'admin' },
+  ];
+  await UserModel.create(users.map((u) => ({ ...u, password_hash: 'integration-only-hash', status: 'active' })));
+  await StudentModel.create([
+    { record_id: 'DOC-STUDENT-A', admission_no: 'DOC-ADM-A', roll_no: '01', full_name: 'Student A', father_name: 'Parent A', gender: 'Male', class_name: 'Class 5', section: 'A', user_id: 'DOC-STUDENT-USER', parent_user_id: 'DOC-PARENT-USER', academic_status: 'Active' },
+    { record_id: 'DOC-STUDENT-B', admission_no: 'DOC-ADM-B', roll_no: '02', full_name: 'Student B', father_name: 'Parent B', gender: 'Female', class_name: 'Class 6', section: 'B', academic_status: 'Active' },
+  ]);
+  const studentToken = token('DOC-STUDENT-USER', 'doc.student@example.test', 'student', 'Document Student', [], 'DOC-STUDENT-A');
+  const parentToken = token('DOC-PARENT-USER', 'doc.parent@example.test', 'parent', 'Document Parent', ['DOC-STUDENT-A']);
+  const otherParentToken = token('DOC-OTHER-PARENT', 'doc.other@example.test', 'parent', 'Other Parent');
+  const teacherToken = token('DOC-TEACHER-USER', 'doc.teacher@example.test', 'teacher', 'Document Teacher');
+  const adminToken = token('DOC-ADMIN-USER', 'doc.admin@example.test', 'admin', 'Document Admin');
+
+  const payload = { student_id: 'DOC-STUDENT-A', document_type: 'Bonafide Certificate', purpose: 'School enrollment confirmation', copies: 1 };
+  const studentCreate = await request('/student/document-requests', studentToken, { method: 'POST', body: payload });
+  assert.equal(studentCreate.status, 201, JSON.stringify(studentCreate.body));
+  const studentId = studentCreate.body.request.request_id as string;
+
+  const duplicate = await request('/student/document-requests', studentToken, { method: 'POST', body: payload });
+  assert.equal(duplicate.status, 409);
+
+  const parentCreate = await request('/student/document-requests', parentToken, { method: 'POST', body: { ...payload, document_type: 'Fee Certificate' } });
+  assert.equal(parentCreate.status, 201, JSON.stringify(parentCreate.body));
+  const outsider = await request('/student/document-requests', otherParentToken, { method: 'POST', body: payload });
+  assert.equal(outsider.status, 403);
+  const unrelatedStudent = await request('/student/document-requests', studentToken, { method: 'POST', body: { ...payload, student_id: 'DOC-STUDENT-B', document_type: 'Character Certificate' } });
+  assert.equal(unrelatedStudent.status, 403);
+
+  const invalidPurpose = await request('/student/document-requests', studentToken, { method: 'POST', body: { ...payload, document_type: 'Academic Transcript', purpose: 'no' } });
+  assert.equal(invalidPurpose.status, 400);
+  const invalidCopies = await request('/student/document-requests', studentToken, { method: 'POST', body: { ...payload, document_type: 'Academic Transcript', copies: 6 } });
+  assert.equal(invalidCopies.status, 400);
+  const invalidType = await request('/student/document-requests', studentToken, { method: 'POST', body: { ...payload, document_type: 'Passport' } });
+  assert.equal(invalidType.status, 400);
+
+  const concurrentPayload = { ...payload, document_type: 'Transfer Certificate' };
+  const concurrent = await Promise.all([
+    request('/student/document-requests', studentToken, { method: 'POST', body: concurrentPayload }),
+    request('/student/document-requests', studentToken, { method: 'POST', body: concurrentPayload }),
+  ]);
+  assert.equal(concurrent.filter((r) => r.status === 201).length, 1);
+  assert.equal(concurrent.filter((r) => r.status === 409).length, 1);
+
+  const studentHistory = await request('/student/document-requests', studentToken);
+  assert.equal(studentHistory.status, 200);
+  assert.ok(studentHistory.body.requests.every((r: any) => r.requested_by_user_id === 'DOC-STUDENT-USER'));
+  const parentHistory = await request('/student/document-requests', parentToken);
+  assert.equal(parentHistory.status, 200);
+  assert.ok(parentHistory.body.requests.every((r: any) => r.requested_by_user_id === 'DOC-PARENT-USER'));
+
+  assert.equal((await request('/admin/document-requests', teacherToken)).status, 403);
+  assert.equal((await request('/admin/document-requests', parentToken)).status, 403);
+  assert.equal((await request('/admin/document-requests', adminToken)).status, 200);
+  assert.equal((await request('/admin/document-requests/' + studentId, studentToken, { method: 'PATCH', body: { status: 'Approved' } })).status, 403);
+
+  const rejectWithoutReason = await request('/admin/document-requests/' + studentId, adminToken, { method: 'PATCH', body: { status: 'Rejected' } });
+  assert.equal(rejectWithoutReason.status, 400);
+  const approve = await request('/admin/document-requests/' + studentId, adminToken, { method: 'PATCH', body: { status: 'Approved' } });
+  assert.equal(approve.status, 200, JSON.stringify(approve.body));
+  const skipTransition = await request('/admin/document-requests/' + studentId, adminToken, { method: 'PATCH', body: { status: 'Issued' } });
+  assert.equal(skipTransition.status, 409);
+  const ready = await request('/admin/document-requests/' + studentId, adminToken, { method: 'PATCH', body: { status: 'Ready' } });
+  assert.equal(ready.status, 200);
+  const issued = await request('/admin/document-requests/' + studentId, adminToken, { method: 'PATCH', body: { status: 'Issued' } });
+  assert.equal(issued.status, 200);
+  const closed = await request('/admin/document-requests/' + studentId, adminToken, { method: 'PATCH', body: { status: 'Rejected', admin_note: 'Too late' } });
+  assert.equal(closed.status, 409);
+
+  const auditCount = await AuditLogModel.countDocuments({ target_type: 'StudentDocumentRequest' });
+  assert.ok(auditCount >= 4, 'submission and review actions should be audited');
+  const parentCannotSeeStudentRequest = await request('/student/document-requests', parentToken);
+  assert.ok(parentCannotSeeStudentRequest.body.requests.every((r: any) => r.requested_by_user_id !== 'DOC-STUDENT-USER'));
+});
