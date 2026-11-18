@@ -32,16 +32,17 @@ studentPromotionRouter.patch('/admin/student-promotions/:id',authenticateToken,r
  const decision=req.body?.decision,notes=clean(req.body?.notes,1500);
  if(!['Promoted','Retained','Deferred'].includes(decision))return res.status(400).json({error:'Choose Promoted, Retained or Deferred.'});
  try{
-  const row=await StudentPromotionModel.findOneAndUpdate({promotion_id:clean(req.params.id,150)},{$set:{decision,notes,decided_by_name:req.user!.name||'School Admin',decided_at:new Date()}},{new:true,runValidators:true});
-  if(!row)return res.status(404).json({error:'Promotion plan not found.'});
+  const existing=await StudentPromotionModel.findOne({promotion_id:clean(req.params.id,150)});
+  if(!existing)return res.status(404).json({error:'Promotion plan not found.'});
   if(decision==='Promoted'){
-   const student=await StudentModel.findOne({$or:[{record_id:row.student_id},...(mongoose.Types.ObjectId.isValid(row.student_id)?[{_id:row.student_id}]:[])]});
-   if(!student)return res.status(409).json({error:'Student record no longer exists; promotion decision was saved but roster was not changed.'});
-   if(student.class_name!==row.from_class||String(student.section||'A')!==row.from_section)return res.status(409).json({error:'Student class changed since this plan was created; refresh the plan before approving.'});
-   student.class_name=row.to_class;student.section=row.to_section;await student.save();
+   const student=await StudentModel.findOne({$or:[{record_id:existing.student_id},...(mongoose.Types.ObjectId.isValid(existing.student_id)?[{_id:existing.student_id}]:[])]});
+   if(!student)return res.status(409).json({error:'Student record no longer exists; roster was not changed.'});
+   if(student.class_name!==existing.from_class||String(student.section||'A')!==existing.from_section)return res.status(409).json({error:'Student class changed since this plan was created; refresh the plan before approving.'});
+   student.class_name=existing.to_class;student.section=existing.to_section;await student.save();
   }
-  await audit(req,'Updated student promotion decision',row.promotion_id,row.student_name+' · '+decision);
-  return res.json({success:true,promotion:dto(row)});
- }catch{return res.status(500).json({error:'Unable to update promotion decision.'});}
+  existing.decision=decision;existing.notes=notes;existing.decided_by_name=req.user!.name||'School Admin';existing.decided_at=new Date();await existing.save();
+  await audit(req,'Updated student promotion decision',existing.promotion_id,existing.student_name+' · '+decision);
+  return res.json({success:true,promotion:dto(existing)});
+ }catch(error:any){if(error?.code===11000)return res.status(409).json({error:'The destination class already has a conflicting student record.'});return res.status(500).json({error:'Unable to update promotion decision.'});}
 });
 studentPromotionRouter.delete('/admin/student-promotions/:id',authenticateToken,requireExactRole(['admin','super_admin']),async(req:AuthenticatedRequest,res:Response)=>{if(!ready(res))return;try{const id=clean(req.params.id,150),row=await StudentPromotionModel.findOneAndDelete({promotion_id:id});if(!row)return res.status(404).json({error:'Promotion plan not found.'});await audit(req,'Deleted student promotion plan',id,row.student_name);return res.json({success:true});}catch{return res.status(500).json({error:'Unable to delete promotion plan.'});}});
