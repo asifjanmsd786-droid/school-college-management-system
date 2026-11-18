@@ -72,3 +72,5 @@ export * from './StudentPromotion.ts';
 
 export * from './ExamSeatingPlan.ts';
 export * from './ExamAttendance.ts';
+
+export * from './ExamIncident.ts';

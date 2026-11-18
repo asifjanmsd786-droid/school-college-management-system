@@ -1396,6 +1396,11 @@ export const api = {
   deleteExamSeatingPlan: (id: string) =>
     request<{ success: boolean }>('/admin/exam-seating/' + encodeURIComponent(id), { method: 'DELETE' }),
 
+  // Exam incident and malpractice reporting (administrator-only API)
+  getExamIncidents: (params?: { status?: string; severity?: string }) => { const query = new URLSearchParams(params as any).toString(); return request<{ incidents: ExamIncident[] }>(`/admin/exam-incidents${query ? `?${query}` : ''}`); },
+  createExamIncident: (data: { plan_id:string; category:ExamIncidentCategory; severity:ExamIncidentSeverity; title:string; description:string; involved_student_id?:string; action_taken?:string }) => request<{ success:boolean; incident:ExamIncident }>('/admin/exam-incidents', { method:'POST', body:JSON.stringify(data) }),
+  reviewExamIncident: (id:string, data:{ status:'UnderReview'|'Resolved'|'Dismissed'; action_taken?:string; resolution_note?:string }) => request<{ success:boolean; incident:ExamIncident }>(`/admin/exam-incidents/${encodeURIComponent(id)}/review`, { method:'PATCH', body:JSON.stringify(data) }),
+
   // Exam attendance and invigilation (administrator-only API)
   getExamAttendance: () => request<{ plans: ExamSeatingPlan[]; records: ExamAttendanceRecord[] }>('/admin/exam-attendance'),
   saveExamAttendance: (planId: string, data: { invigilator_ids: string[]; marks: Array<{ student_id: string; status: ExamAttendanceRecord['marks'][number]['status']; note?: string }> }) =>

@@ -735,3 +735,8 @@ export interface ExamSeatingPlan {plan_id:string;exam_id:string;exam_title:strin
 
 export type ExamAttendanceStatus = 'Unmarked' | 'Present' | 'Absent' | 'Late' | 'Excused';
 export interface ExamAttendanceRecord { attendance_id: string; plan_id: string; exam_id: string; exam_title: string; exam_date: string; session: 'Morning'|'Afternoon'; room: string; class_name: string; section: string; invigilators: Array<{teacher_id:string;teacher_name:string}>; marks: Array<{student_id:string;student_name:string;roll_no:string;seat_number:string;status:ExamAttendanceStatus;note:string}>; recorded_by_name:string; created_at?:string; }
+
+export type ExamIncidentCategory = 'Malpractice'|'DisruptiveBehaviour'|'UnauthorizedMaterial'|'Safety'|'Medical'|'Other';
+export type ExamIncidentSeverity = 'Low'|'Medium'|'High'|'Critical';
+export type ExamIncidentStatus = 'Open'|'UnderReview'|'Resolved'|'Dismissed';
+export interface ExamIncident { incident_id:string; plan_id:string; exam_id:string; exam_title:string; exam_date:string; session:'Morning'|'Afternoon'; room:string; class_name:string; section:string; category:ExamIncidentCategory; severity:ExamIncidentSeverity; title:string; description:string; involved_student_id:string; involved_student_name:string; action_taken:string; status:ExamIncidentStatus; resolution_note:string; reported_by_user_id:string; reported_by_name:string; reviewed_by_name:string; created_at?:string; updated_at?:string; }
