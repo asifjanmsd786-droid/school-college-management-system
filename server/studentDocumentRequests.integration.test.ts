@@ -63,7 +63,7 @@ after(async () => {
 
 test('real MongoDB: document requests enforce ownership, role access, concurrency, transitions and audit history', async () => {
   const users = [
-    { record_id: 'DOC-STUDENT-USER', email: 'doc.student@example.test', name: 'Document Student', role: 'student' },
+    { record_id: 'DOC-STUDENT-USER', linked_id: 'DOC-STUDENT-A', email: 'doc.student@example.test', name: 'Document Student', role: 'student' },
     { record_id: 'DOC-PARENT-USER', email: 'doc.parent@example.test', name: 'Document Parent', role: 'parent', linked_student_ids: ['DOC-STUDENT-A'] },
     { record_id: 'DOC-OTHER-PARENT', email: 'doc.other@example.test', name: 'Other Parent', role: 'parent' },
     { record_id: 'DOC-TEACHER-USER', email: 'doc.teacher@example.test', name: 'Document Teacher', role: 'teacher' },
