@@ -46,6 +46,7 @@ import {
   Database,
   Server,
   ClipboardList,
+  ClipboardCheck,
   Briefcase,
   Bot,
   Send,
