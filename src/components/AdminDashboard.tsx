@@ -84,6 +84,7 @@ import { AdminProfileUpdateRequests } from './AdminProfileUpdateRequests';
 import { AdminReportsExport } from './AdminReportsExport';
 import { AdminFeeInstallmentPlanner } from './AdminFeeInstallmentPlanner';
 import { AdminClassroomResourceBooking } from './AdminClassroomResourceBooking';
+import { AdminStaffPerformanceReviews } from './AdminStaffPerformanceReviews';
 import { StudentQrCode } from './StudentQrCode';
 import {
   Student,
@@ -1527,6 +1528,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'students', label: 'Students', icon: GraduationCap, teacherAllowed: true },
     { id: 'parent-links', label: 'Parent-Child Links', icon: UserCheck, teacherAllowed: false },
     { id: 'teachers', label: 'Teachers', icon: Users, teacherAllowed: false },
+    { id: 'staff-performance', label: 'Staff Performance Reviews', icon: Award, teacherAllowed: false },
     { id: 'classes', label: 'Classes & Subjects', icon: BookOpen, teacherAllowed: false },
     { id: 'admissions', label: 'Admissions', icon: FileText, badge: stats?.pendingAdmissions, teacherAllowed: false },
     { id: 'attendance', label: 'Attendance', icon: Calendar, teacherAllowed: true },
@@ -1761,6 +1763,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {activeSection === 'behavior-records' && <AdminBehaviorRecords students={students} />}
           {activeSection === 'support-requests' && <AdminSupportRequests />}
           {activeSection === 'teacher-leave' && <TeacherLeaveManagement />}
+          {activeSection === 'staff-performance' && <AdminStaffPerformanceReviews teachers={teachers} />}
           {activeSection === 'teacher-substitutions' && <TeacherSubstitutionManagement teachers={teachers} />}
           {activeSection === 'student-exit' && <AdminStudentExitRequests />}
           {activeSection === 'pickup-contacts' && <AdminPickupContacts />}
