@@ -64,3 +64,4 @@ export * from './FacilityMaintenanceRequest.ts';export * from './StudentGatePass
 export * from './StudentProfileUpdateRequest.ts';
 
 export * from './StaffPerformanceReview.ts';
+\nexport * from './StaffTraining.ts';\n
