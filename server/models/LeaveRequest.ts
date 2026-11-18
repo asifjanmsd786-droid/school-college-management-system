@@ -11,6 +11,7 @@ export interface ILeaveRequest extends Document {
   from_date: string;
   to_date: string;
   reason: string;
+  pending_day_keys: string[];
   status: LeaveRequestStatus;
   reviewer_id?: string;
   reviewer_name?: string;
@@ -29,6 +30,7 @@ const LeaveRequestSchema = new Schema<ILeaveRequest>({
   from_date: { type: String, required: true, index: true },
   to_date: { type: String, required: true },
   reason: { type: String, required: true, trim: true, maxlength: 1000 },
+  pending_day_keys: { type: [String], default: [] },
   status: { type: String, enum: ['Pending', 'Approved', 'Rejected'], default: 'Pending', index: true },
   reviewer_id: { type: String, default: '' },
   reviewer_name: { type: String, default: '' },
@@ -38,6 +40,11 @@ const LeaveRequestSchema = new Schema<ILeaveRequest>({
 
 LeaveRequestSchema.index({ student_id: 1, created_at: -1 });
 LeaveRequestSchema.index({ class_name: 1, section: 1, status: 1 });
+// Unique multikey protection prevents concurrent overlapping Pending requests for the same student.
+LeaveRequestSchema.index(
+  { student_id: 1, pending_day_keys: 1 },
+  { unique: true, partialFilterExpression: { status: 'Pending' } }
+);
 
 export const LeaveRequestModel = mongoose.models.LeaveRequest ||
   mongoose.model<ILeaveRequest>('LeaveRequest', LeaveRequestSchema);
