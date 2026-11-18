@@ -21,7 +21,8 @@ studentProfileUpdateRouter.get('/student/profile-update-requests',authenticateTo
 studentProfileUpdateRouter.post('/student/profile-update-requests',authenticateToken,requireExactRole(['student','parent']),async(req:AuthenticatedRequest,res:Response)=>{
  if(!ready(res))return;
  const studentId=clean(req.body?.student_id,100),reason=clean(req.body?.reason,1000);
- const raw=req.body?.changes||{},changes:Record<string,string>={};\n for(const key of ['contact_no','address','emergency_contact']){const value=clean(raw[key],key==='address'?300:40);if(value)changes[key]=value;}
+ const raw=req.body?.changes||{},changes:Record<string,string>={};
+  for(const key of ['contact_no','address','emergency_contact']){const value=clean(raw[key],key==='address'?300:40);if(value)changes[key]=value;}
  if(!studentId||reason.length<5||!Object.values(changes).some(Boolean))return res.status(400).json({error:'Select a linked student, provide at least one proposed contact/address change, and explain the reason.'});
  try{const student=await ownedStudent(req,studentId);if(!student)return res.status(403).json({error:'You may only request changes for your own profile or a verified linked child.'});
  const canonical=String(student.record_id||(student as any)._id);
