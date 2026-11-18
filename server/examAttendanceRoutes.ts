@@ -29,7 +29,7 @@ examAttendanceRouter.get('/admin/exam-attendance', authenticateToken, requireExa
       ExamSeatingPlanModel.find({}).sort({ exam_date: 1, room: 1 }).limit(1000).lean(),
       ExamAttendanceModel.find({}).sort({ exam_date: -1, room: 1 }).limit(1000).lean(),
     ]);
-    return res.json({ plans: plans.map(p => ({ plan_id: p.plan_id, exam_id: p.exam_id, exam_title: p.exam_title, exam_date: p.exam_date, session: p.session, room: p.room, class_name: p.class_name, section: p.section, seats: p.seats.map(s => ({ student_id: s.student_id, student_name: s.student_name, roll_no: s.roll_no, seat_number: s.seat_number })) })), records: rows.map(dto) });
+    return res.json({ plans: plans.map((p: any) => ({ plan_id: p.plan_id, exam_id: p.exam_id, exam_title: p.exam_title, exam_date: p.exam_date, session: p.session, room: p.room, class_name: p.class_name, section: p.section, seats: p.seats.map((s: any) => ({ student_id: s.student_id, student_name: s.student_name, roll_no: s.roll_no, seat_number: s.seat_number })) })), records: rows.map(dto) });
   } catch { return res.status(500).json({ error: 'Unable to load exam attendance.' }); }
 });
 examAttendanceRouter.put('/admin/exam-attendance/:planId', authenticateToken, requireExactRole(['admin', 'super_admin']), async (req: AuthenticatedRequest, res: Response) => {
@@ -42,7 +42,7 @@ examAttendanceRouter.put('/admin/exam-attendance/:planId', authenticateToken, re
     const plan = await ExamSeatingPlanModel.findOne({ plan_id: planId }).lean();
     if (!plan) return res.status(404).json({ error: 'Seating plan not found. Create the seating plan first.' });
     if (marks.length !== plan.seats.length) return res.status(400).json({ error: 'Attendance must include every student in the seating plan exactly once.' });
-    const seatById = new Map(plan.seats.map(s => [String(s.student_id), s]));
+    const seatById = new Map<string, { student_name: string; roll_no: string; seat_number: string }>(plan.seats.map((s: any) => [String(s.student_id), { student_name: String(s.student_name), roll_no: String(s.roll_no), seat_number: String(s.seat_number) }] as [string, { student_name: string; roll_no: string; seat_number: string }]));
     const seen = new Set<string>();
     const normalized: Array<{ student_id: string; student_name: string; roll_no: string; seat_number: string; status: 'Unmarked' | 'Present' | 'Absent' | 'Late' | 'Excused'; note: string }> = [];
     for (const raw of marks) {
