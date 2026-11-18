@@ -90,6 +90,7 @@ import { AdminStaffPerformanceReviews } from './AdminStaffPerformanceReviews';
 import { AdminStaffTraining } from './AdminStaffTraining';
 import { AdminSchoolLostFound } from './AdminSchoolLostFound';
 import { AdminStudentPromotions } from './AdminStudentPromotions';
+import { AdminExamSeating } from './AdminExamSeating';
 import { StudentQrCode } from './StudentQrCode';
 import {
   Student,
@@ -1537,6 +1538,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'staff-training', label: 'Staff Training & Development', icon: BookOpenCheck, teacherAllowed: false },
     { id: 'lost-and-found', label: 'Lost & Found', icon: PackageCheck, teacherAllowed: false },
     { id: 'student-promotions', label: 'Student Promotion & Year Rollover', icon: GraduationCap, teacherAllowed: false },
+    { id: 'exam-seating', label: 'Exam Seating Planner', icon: DoorOpen, teacherAllowed: false },
     { id: 'classes', label: 'Classes & Subjects', icon: BookOpen, teacherAllowed: false },
     { id: 'admissions', label: 'Admissions', icon: FileText, badge: stats?.pendingAdmissions, teacherAllowed: false },
     { id: 'attendance', label: 'Attendance', icon: Calendar, teacherAllowed: true },
@@ -1775,6 +1777,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {activeSection === 'staff-training' && <AdminStaffTraining teachers={teachers} />}
           {activeSection === 'lost-and-found' && <AdminSchoolLostFound />}
           {activeSection === 'student-promotions' && <AdminStudentPromotions students={students} />}
+          {activeSection === 'exam-seating' && <AdminExamSeating exams={exams} students={students} />}
           {activeSection === 'teacher-substitutions' && <TeacherSubstitutionManagement teachers={teachers} />}
           {activeSection === 'student-exit' && <AdminStudentExitRequests />}
           {activeSection === 'pickup-contacts' && <AdminPickupContacts />}
