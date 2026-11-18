@@ -45,4 +45,8 @@ test('exam attendance requires admin, complete seating roster and active invigil
   assert.equal(saved.body.record.invigilators[0].teacher_name, 'Invigilator One');
   assert.equal((await call('/admin/exam-attendance', a)).body.records.length, 1);
   assert.equal(await ExamAttendanceModel.countDocuments({ plan_id: 'ATT-PLAN-1' }), 1);
+  await ExamSeatingPlanModel.create({ plan_id: 'ATT-PLAN-2', exam_id: 'ATT-EXAM', exam_title: 'Annual Exam', exam_date: '2026-11-18', session: 'Morning', class_name: 'Class 9', section: 'A', room: 'Hall B', capacity: 1, seats: [{ student_id: 'ATT-STU-3', student_name: 'Student Three', roll_no: '03', seat_number: '1' }] });
+  const dutyClash = await call('/admin/exam-attendance/ATT-PLAN-2', a, 'PUT', { invigilator_ids: [teacher.record_id], marks: [{ student_id: 'ATT-STU-3', status: 'Present' }] });
+  assert.equal(dutyClash.status, 409);
+  assert.match(dutyClash.body.error, /already assigned/i);
 });
