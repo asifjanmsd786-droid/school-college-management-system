@@ -30,7 +30,7 @@ schoolLostFoundRouter.get('/admin/lost-and-found', authenticateToken, requireExa
 schoolLostFoundRouter.post('/admin/lost-and-found', authenticateToken, requireExactRole(['admin', 'super_admin']), async (req: AuthenticatedRequest, res: Response) => {
   if (!ready(res)) return;
   const itemName = clean(req.body?.item_name, 120), location = clean(req.body?.location_found, 120), date = clean(req.body?.date_found, 10);
-  if (!itemName || !location || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || Number.isNaN(Date.parse(date)) || new Date(date).toISOString().slice(0,10) !== date) return res.status(400).json({ error: 'A valid item name, location and found date are required.' });
+  if (!itemName || !location || !/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)) || new Date(date).toISOString().slice(0,10) !== date) return res.status(400).json({ error: 'A valid item name, location and found date are required.' });
   try {
     const id = 'lostfound_' + crypto.randomUUID();
     const row = await SchoolLostFoundModel.create({ item_id: id, item_name: itemName, description: clean(req.body?.description,1000), category: clean(req.body?.category,50) || 'Other', location_found: location, date_found: date, notes: clean(req.body?.notes,1000), recorded_by_user_id: req.user!.id, recorded_by_name: req.user!.name || 'School Admin' });
