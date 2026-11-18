@@ -1,0 +1,41 @@
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import mongoose from 'mongoose';
+import { staffPerformanceRouter } from './staffPerformanceRoutes.ts';
+import { generateToken } from './auth.ts';
+import { UserModel } from './models/User.ts';
+import { TeacherModel } from './models/Teacher.ts';
+import { StaffPerformanceReviewModel } from './models/StaffPerformanceReview.ts';
+
+const TEST_DATABASE_NAME = 'school_management_integration_test';
+const mongoUri = process.env.MONGODB_TEST_URI || '';
+let server: any;
+let baseUrl = '';
+const makeToken = (id: string, role: 'super_admin' | 'teacher') => generateToken({ id, email: id+'@example.test', role, name: role==='teacher'?'Test Teacher':'Test Admin', linked_student_ids: [] });
+async function request(path: string, auth: string, init: { method?: string; body?: unknown } = {}) {
+ const response = await fetch(baseUrl+path,{method:init.method||'GET',headers:{Authorization:'Bearer '+auth,...(init.body===undefined?{}:{'Content-Type':'application/json'})},...(init.body===undefined?{}:{body:JSON.stringify(init.body)})});
+ const raw=await response.text(); let body:any=null; try{body=raw?JSON.parse(raw):null;}catch{body=raw;} return {status:response.status,body};
+}
+before(async()=>{
+ if(!mongoUri)throw new Error('MONGODB_TEST_URI is required for the real MongoDB integration suite.');
+ const parsed=new URL(mongoUri); if(!['127.0.0.1','localhost'].includes(parsed.hostname)||parsed.pathname.substring(1)!==TEST_DATABASE_NAME)throw new Error('Refusing to run staff performance tests outside the isolated local integration database.');
+ if(!process.env.JWT_SECRET||process.env.JWT_SECRET.length<32)throw new Error('A dedicated test JWT_SECRET is required.');
+ await mongoose.connect(mongoUri); await mongoose.connection.db!.dropDatabase();
+ const app=express();app.use(express.json());app.use(staffPerformanceRouter);server=app.listen(0,'127.0.0.1');
+ await new Promise<void>((resolve,reject)=>{server.once('listening',resolve);server.once('error',reject);});baseUrl='http://127.0.0.1:'+server.address().port;
+});
+after(async()=>{if(server)await new Promise<void>((resolve,reject)=>server.close((err:Error|undefined)=>err?reject(err):resolve()));if(mongoose.connection.readyState===1)await mongoose.connection.db!.dropDatabase();await mongoose.disconnect();});
+test('real MongoDB: admin can create and list teacher reviews; teacher role is denied',async()=>{
+ const admin=await UserModel.create({record_id:'STAFF-REVIEW-ADMIN',email:'staff.review.admin@example.test',password_hash:'test-only',name:'Test Admin',role:'super_admin',status:'active'});
+ const teacher=await UserModel.create({record_id:'STAFF-REVIEW-TEACHER-USER',email:'staff.review.teacher@example.test',password_hash:'test-only',name:'Test Teacher',role:'teacher',status:'active'});
+ const profile=await TeacherModel.create({record_id:'STAFF-REVIEW-TEACHER',user_id:teacher.record_id,name:'Test Teacher',subject:'Science',status:'Active'});
+ const adminToken=makeToken(admin.record_id!,'super_admin'),teacherToken=makeToken(teacher.record_id!,'teacher');
+ const denied=await request('/admin/staff-performance-reviews',teacherToken);assert.equal(denied.status,403);
+ const bad=await request('/admin/staff-performance-reviews',adminToken,{method:'POST',body:{teacher_id:profile.record_id,review_period:'Term 1',ratings:{teaching_quality:8}}});assert.equal(bad.status,400);
+ const created=await request('/admin/staff-performance-reviews',adminToken,{method:'POST',body:{teacher_id:profile.record_id,review_period:'Term 1 2026',ratings:{teaching_quality:5,punctuality:4,classroom_management:3,student_engagement:4,professional_development:5},strengths:'Strong classroom practice.'}});
+ assert.equal(created.status,201,JSON.stringify(created.body));assert.equal(created.body.review.overall_score,4.2);
+ const listed=await request('/admin/staff-performance-reviews',adminToken);assert.equal(listed.status,200);assert.equal(listed.body.reviews.length,1);
+ const deleted=await request('/admin/staff-performance-reviews/'+created.body.review.review_id,adminToken,{method:'DELETE'});assert.equal(deleted.status,200);
+ const empty=await request('/admin/staff-performance-reviews',adminToken);assert.equal(empty.body.reviews.length,0);
+});
