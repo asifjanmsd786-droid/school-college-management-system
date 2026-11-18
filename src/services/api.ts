@@ -53,6 +53,7 @@ import {
   StudentGatePass,
   StudentProfileUpdateRequest,
   StaffPerformanceReview,
+  StaffTraining,
 } from '../types';
 
 const LEGACY_LOCALSTORAGE_TOKEN_KEY = 'shawan_auth_token';
