@@ -31,5 +31,5 @@ const schema = new Schema<IExamAttendance>({
   marks: [{ student_id: { type: String, required: true }, student_name: { type: String, required: true }, roll_no: { type: String, required: true }, seat_number: { type: String, required: true }, status: { type: String, enum: ['Unmarked', 'Present', 'Absent', 'Late', 'Excused'], default: 'Unmarked' }, note: { type: String, maxlength: 300, default: '' } }],
   recorded_by_name: { type: String, default: '' },
 }, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
-schema.index({ exam_date: 1, session: 1, 'invigilators.teacher_id': 1 });
+schema.index({ exam_date: 1, session: 1, 'invigilators.teacher_id': 1 }, { unique: true });
 export const ExamAttendanceModel = mongoose.models.ExamAttendance || mongoose.model<IExamAttendance>('ExamAttendance', schema);
