@@ -13043,16 +13043,23 @@ router.post('/student/leave-requests', authenticateToken, requireExactRole(['stu
   if (!validDate(fromDate) || !validDate(toDate) || fromDate > toDate || !reason || reason.length > 1000) return res.status(400).json({ error: 'Provide valid leave dates and a reason (1–1000 characters).' });
   const days = (Date.parse(toDate + 'T00:00:00Z') - Date.parse(fromDate + 'T00:00:00Z')) / 86400000 + 1;
   if (days > 30) return res.status(400).json({ error: 'A single leave request cannot exceed 30 days.' });
+  const pendingDayKeys: string[] = [];
+  for (let day = Date.parse(fromDate + 'T00:00:00Z'); day <= Date.parse(toDate + 'T00:00:00Z'); day += 86400000) {
+    pendingDayKeys.push(new Date(day).toISOString().slice(0, 10));
+  }
   try {
     const studentDoc = (req.user?.linked_id ? await findStudentByAnyId(req.user.linked_id) : null) || await StudentModel.findOne({ user_id: req.user!.id }).lean();
     if (!studentDoc || studentDoc.academic_status !== 'Active') return res.status(403).json({ error: 'An active linked student profile is required.' });
     const studentId = String(studentDoc.record_id || studentDoc._id);
     const overlapping = await LeaveRequestModel.findOne({ student_id: studentId, status: 'Pending', from_date: { $lte: toDate }, to_date: { $gte: fromDate } }).lean();
     if (overlapping) return res.status(409).json({ error: 'You already have a pending leave request for overlapping dates.' });
-    const request = await LeaveRequestModel.create({ request_id: 'leave_' + crypto.randomUUID(), student_id: studentId, student_name: studentDoc.full_name, class_name: studentDoc.class_name, section: studentDoc.section || 'A', from_date: fromDate, to_date: toDate, reason, status: 'Pending' });
+    const request = await LeaveRequestModel.create({ request_id: 'leave_' + crypto.randomUUID(), student_id: studentId, student_name: studentDoc.full_name, class_name: studentDoc.class_name, section: studentDoc.section || 'A', from_date: fromDate, to_date: toDate, reason, pending_day_keys: pendingDayKeys, status: 'Pending' });
     await recordMongoAudit(req.user!, 'Submitted Leave Request', 'LeaveRequest', request.request_id, fromDate + ' to ' + toDate);
     return res.status(201).json({ success: true, request });
-  } catch (err: any) { return sendRouteError(res, err, 'Failed to submit leave request'); }
+  } catch (err: any) {
+    if (err?.code === 11000) return res.status(409).json({ error: 'You already have a pending leave request for overlapping dates.' });
+    return sendRouteError(res, err, 'Failed to submit leave request');
+  }
 });
 
 router.get('/student/leave-requests/mine', authenticateToken, requireExactRole(['student']), async (req: AuthenticatedRequest, res: Response) => {
@@ -13094,9 +13101,13 @@ router.patch('/teacher/leave-requests/:id/review', authenticateToken, requireExa
     const scopes = await getTeacherAssignmentScopes(teacherIds);
     if (!isTeacherAssignedToClassSection(teacher.classes || [], scopes, request.class_name, request.section || 'A')) return res.status(403).json({ error: 'You are not assigned to this student class and section.' });
     if (request.status !== 'Pending') return res.status(409).json({ error: 'This leave request has already been reviewed.' });
-    request.status = status as 'Approved' | 'Rejected'; request.reviewer_id = req.user!.id; request.reviewer_name = teacher.name; request.review_note = reviewNote; request.reviewed_at = new Date();
-    await request.save();
-    await recordMongoAudit(req.user!, status + ' Leave Request', 'LeaveRequest', request.request_id, reviewNote || ('Student: ' + request.student_name));
-    return res.json({ success: true, request });
+    const reviewedRequest = await LeaveRequestModel.findOneAndUpdate(
+      { _id: request._id, status: 'Pending' },
+      { $set: { status, reviewer_id: req.user!.id, reviewer_name: teacher.name, review_note: reviewNote, reviewed_at: new Date() } },
+      { new: true, runValidators: true }
+    );
+    if (!reviewedRequest) return res.status(409).json({ error: 'This leave request has already been reviewed.' });
+    await recordMongoAudit(req.user!, status + ' Leave Request', 'LeaveRequest', reviewedRequest.request_id, reviewNote || ('Student: ' + reviewedRequest.student_name));
+    return res.json({ success: true, request: reviewedRequest });
   } catch (err: any) { return sendRouteError(res, err, 'Failed to review leave request'); }
 });
