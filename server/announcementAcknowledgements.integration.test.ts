@@ -1,0 +1,130 @@
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import mongoose from 'mongoose';
+import { router } from './routes.ts';
+import { generateToken } from './auth.ts';
+import { UserModel } from './models/User.ts';
+import { AnnouncementModel } from './models/Announcement.ts';
+import { AnnouncementAcknowledgementModel } from './models/AnnouncementAcknowledgement.ts';
+import { AuditLogModel } from './models/AuditLog.ts';
+
+const TEST_DATABASE_NAME = 'school_management_integration_test';
+const mongoUri = process.env.MONGODB_TEST_URI || '';
+let server: any;
+let baseUrl = '';
+
+function token(user: { id: string; email: string; role: 'student' | 'parent' | 'teacher'; name: string }) {
+  return generateToken({ ...user, linked_student_ids: [] });
+}
+
+async function request(path: string, auth: string, init: { method?: string; body?: unknown } = {}) {
+  const response = await fetch(baseUrl + path, {
+    method: init.method || 'GET',
+    headers: { Authorization: 'Bearer ' + auth, ...(init.body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+    ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+  });
+  const raw = await response.text();
+  let body: any = null;
+  try { body = raw ? JSON.parse(raw) : null; } catch { body = raw; }
+  return { status: response.status, body };
+}
+
+before(async () => {
+  if (!mongoUri) throw new Error('MONGODB_TEST_URI is required for the real MongoDB integration suite.');
+  const parsed = new URL(mongoUri);
+  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || parsed.pathname.replace(/^\\//, '') !== TEST_DATABASE_NAME) {
+    throw new Error('Announcement acknowledgement tests may only use the isolated localhost integration database. Refusing any other MongoDB target.');
+  }
+  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error('A dedicated test JWT_SECRET is required.');
+  await mongoose.connect(mongoUri);
+  await mongoose.connection.db!.dropDatabase();
+  await Promise.all([
+    UserModel.init(), AnnouncementModel.init(), AnnouncementAcknowledgementModel.init(), AuditLogModel.init(),
+  ]);
+  const app = express();
+  app.use(express.json());
+  app.use(router);
+  server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve, reject) => {
+    server.once('listening', resolve);
+    server.once('error', reject);
+  });
+  baseUrl = 'http://127.0.0.1:' + server.address().port;
+});
+
+after(async () => {
+  if (server) await new Promise<void>((resolve, reject) => server.close((error: Error | undefined) => error ? reject(error) : resolve()));
+  if (mongoose.connection.readyState === 1) {
+    await mongoose.connection.db!.dropDatabase();
+    await mongoose.disconnect();
+  }
+});
+
+test('real MongoDB: notice audience and publication checks, idempotent receipts, user scoping and audit trail', async () => {
+  const student = await UserModel.create({
+    record_id: 'ACK-STUDENT', email: 'ack-student@example.test', password_hash: 'integration-only',
+    name: 'Acknowledgement Student', role: 'student', status: 'active',
+  });
+  const parent = await UserModel.create({
+    record_id: 'ACK-PARENT', email: 'ack-parent@example.test', password_hash: 'integration-only',
+    name: 'Acknowledgement Parent', role: 'parent', status: 'active',
+  });
+  const teacher = await UserModel.create({
+    record_id: 'ACK-TEACHER', email: 'ack-teacher@example.test', password_hash: 'integration-only',
+    name: 'Acknowledgement Teacher', role: 'teacher', status: 'active',
+  });
+  await AnnouncementModel.create([
+    { record_id: 'ACK-STUDENT-NOTICE', title: 'Student notice', content: 'Please read this notice.', category: 'General', audience: 'Students', published: true },
+    { record_id: 'ACK-ALL-NOTICE', title: 'All notice', content: 'For everyone.', category: 'General', audience: 'All', published: true },
+    { record_id: 'ACK-TEACHER-NOTICE', title: 'Staff notice', content: 'For staff only.', category: 'General', audience: 'Teachers', published: true },
+    { record_id: 'ACK-UNPUBLISHED-NOTICE', title: 'Draft notice', content: 'Not published.', category: 'General', audience: 'Students', published: false },
+  ]);
+
+  const studentToken = token({ id: student.record_id!, email: student.email, role: 'student', name: student.name });
+  const parentToken = token({ id: parent.record_id!, email: parent.email, role: 'parent', name: parent.name });
+  const teacherToken = token({ id: teacher.record_id!, email: teacher.email, role: 'teacher', name: teacher.name });
+
+  const teacherBlocked = await request('/announcements/ACK-STUDENT-NOTICE/acknowledge', teacherToken, { method: 'POST' });
+  assert.equal(teacherBlocked.status, 403);
+
+  const staffOnly = await request('/announcements/ACK-TEACHER-NOTICE/acknowledge', studentToken, { method: 'POST' });
+  assert.equal(staffOnly.status, 404);
+  const unpublished = await request('/announcements/ACK-UNPUBLISHED-NOTICE/acknowledge', studentToken, { method: 'POST' });
+  assert.equal(unpublished.status, 404);
+  const missing = await request('/announcements/DOES-NOT-EXIST/acknowledge', studentToken, { method: 'POST' });
+  assert.equal(missing.status, 404);
+
+  const first = await request('/announcements/ACK-STUDENT-NOTICE/acknowledge', studentToken, { method: 'POST' });
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.equal(first.body.success, true);
+
+  const repeated = await request('/announcements/ACK-STUDENT-NOTICE/acknowledge', studentToken, { method: 'POST' });
+  assert.equal(repeated.status, 200, JSON.stringify(repeated.body));
+
+  const parentAck = await request('/announcements/ACK-ALL-NOTICE/acknowledge', parentToken, { method: 'POST' });
+  assert.equal(parentAck.status, 200, JSON.stringify(parentAck.body));
+
+  const concurrent = await Promise.all([
+    request('/announcements/ACK-STUDENT-NOTICE/acknowledge', studentToken, { method: 'POST' }),
+    request('/announcements/ACK-STUDENT-NOTICE/acknowledge', studentToken, { method: 'POST' }),
+  ]);
+  assert.ok(concurrent.every(result => result.status === 200), JSON.stringify(concurrent));
+  assert.equal(await AnnouncementAcknowledgementModel.countDocuments({ announcement_id: 'ACK-STUDENT-NOTICE', user_id: student.record_id }), 1);
+
+  const studentHistory = await request('/announcements/acknowledgements/mine', studentToken);
+  assert.equal(studentHistory.status, 200);
+  assert.deepEqual(studentHistory.body.map((row: any) => row.announcement_id), ['ACK-STUDENT-NOTICE']);
+  const parentHistory = await request('/announcements/acknowledgements/mine', parentToken);
+  assert.equal(parentHistory.status, 200);
+  assert.deepEqual(parentHistory.body.map((row: any) => row.announcement_id), ['ACK-ALL-NOTICE']);
+
+  const audits = await AuditLogModel.find({ action: 'Acknowledged School Notice', target_type: 'Announcement' }).lean();
+  assert.ok(audits.some(row => row.user_id === student.record_id && row.target_id === 'ACK-STUDENT-NOTICE'));
+  assert.ok(audits.some(row => row.user_id === parent.record_id && row.target_id === 'ACK-ALL-NOTICE'));
+
+  const uniqueIndex = AnnouncementAcknowledgementModel.schema.indexes().find(([keys, options]: any) =>
+    keys.announcement_id === 1 && keys.user_id === 1 && options.unique === true
+  );
+  assert.ok(uniqueIndex, 'A unique user/announcement index must prevent duplicate receipts.');
+});
