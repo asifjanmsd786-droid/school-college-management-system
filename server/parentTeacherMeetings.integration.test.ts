@@ -122,6 +122,18 @@ test('real MongoDB: parent ownership, teacher authorization, duplicate races, ap
   const duplicate = await request('/parent/meetings', parentAToken, { method: 'POST', body: payload('PTM-STUDENT-A', '10:00', 'Duplicate request') });
   assert.equal(duplicate.status, 409, JSON.stringify(duplicate.body));
 
+  // Two simultaneous submissions for the same parent, child and slot must be serialized by the database index.
+  const duplicateRace = await Promise.all([
+    request('/parent/meetings', parentAToken, { method: 'POST', body: payload('PTM-STUDENT-A', '12:00', 'Concurrent duplicate A') }),
+    request('/parent/meetings', parentAToken, { method: 'POST', body: payload('PTM-STUDENT-A', '12:00', 'Concurrent duplicate B') }),
+  ]);
+  assert.deepEqual(duplicateRace.map(result => result.status).sort(), [201, 409]);
+  const activeDuplicateRows = await ParentTeacherMeetingModel.countDocuments({
+    parent_user_id: parentA.record_id, student_id: 'PTM-STUDENT-A',
+    meeting_date: date, meeting_time: '12:00', status: { $in: ['Requested', 'Approved'] },
+  });
+  assert.equal(activeDuplicateRows, 1, 'Concurrent submissions must leave exactly one active request.');
+
   const second = await request('/parent/meetings', parentBToken, { method: 'POST', body: payload('PTM-STUDENT-B', '10:00', 'Concurrent approval B') });
   assert.equal(second.status, 201, JSON.stringify(second.body));
   const approvalAttempts = await Promise.all([
