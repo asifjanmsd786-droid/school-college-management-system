@@ -6,7 +6,7 @@ export interface ITransportVehicle extends Document {
 }
 export interface ITransportRoute extends Document {
   route_id: string; name: string; area: string; pickup_points: string[]; monthly_fee: number;
-  vehicle_id: string; vehicle_label: string; active: boolean; created_at: Date; updated_at: Date;
+  vehicle_id: string; vehicle_label: string; active: boolean; active_assignments_count: number; created_at: Date; updated_at: Date;
 }
 export interface ITransportAssignment extends Document {
   assignment_id: string; student_id: string; student_name: string; admission_no: string;
