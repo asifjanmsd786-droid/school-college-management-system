@@ -259,6 +259,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
       setAttendanceData(null);
       setAnnouncements([]);
       setNotifications([]);
+      setNotifLoading(false);
       setUnreadCount(0);
       setFeeSummary(null);
       setPaymentHistory([]);
@@ -274,6 +275,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     setAttendanceData(null);
     setAnnouncements([]);
     setNotifications([]);
+      setNotifLoading(false);
     setUnreadCount(0);
     setFeeSummary(null);
     setPaymentHistory([]);
@@ -341,6 +343,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
           setAttendanceData(null);
           setAnnouncements([]);
           setNotifications([]);
+      setNotifLoading(false);
           setUnreadCount(0);
           setFeeSummary(null);
           setPaymentHistory([]);
@@ -358,6 +361,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         setAttendanceData(null);
         setAnnouncements([]);
         setNotifications([]);
+      setNotifLoading(false);
         setUnreadCount(0);
         setFeeSummary(null);
         setPaymentHistory([]);
@@ -379,6 +383,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
       setAttendanceData(null);
       setAnnouncements([]);
       setNotifications([]);
+      setNotifLoading(false);
       setUnreadCount(0);
       setFeeSummary(null);
       setPaymentHistory([]);
@@ -576,6 +581,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
       setAttendanceData(null);
       setAnnouncements([]);
       setNotifications([]);
+      setNotifLoading(false);
       setUnreadCount(0);
       setFeeSummary(null);
       setPaymentHistory([]);
