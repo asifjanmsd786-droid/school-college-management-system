@@ -117,6 +117,16 @@ test('real MongoDB: parent ownership, teacher authorization, duplicate races, ap
   const studentRoleBlocked = await request('/parent/meetings', studentToken, { method: 'POST', body: payload('PTM-STUDENT-A', '10:00', 'Wrong role') });
   assert.equal(studentRoleBlocked.status, 403);
 
+  const originalAuditCreate = (AuditLogModel as any).create;
+  (AuditLogModel as any).create = async () => { throw new Error('simulated meeting request audit failure'); };
+  try {
+    const failedAuditRequest = await request('/parent/meetings', parentAToken, { method: 'POST', body: payload('PTM-STUDENT-A', '13:00', 'Audit rollback check') });
+    assert.equal(failedAuditRequest.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+  assert.equal(await ParentTeacherMeetingModel.countDocuments({ parent_user_id: parentA.record_id, meeting_time: '13:00' }), 0, 'Failed request audit must roll back the meeting record.');
+
   const first = await request('/parent/meetings', parentAToken, { method: 'POST', body: payload('PTM-STUDENT-A', '10:00', 'Concurrent approval A') });
   assert.equal(first.status, 201, JSON.stringify(first.body));
   const duplicate = await request('/parent/meetings', parentAToken, { method: 'POST', body: payload('PTM-STUDENT-A', '10:00', 'Duplicate request') });
@@ -146,6 +156,31 @@ test('real MongoDB: parent ownership, teacher authorization, duplicate races, ap
   const approvedId = approvedMeeting.body.meeting.meeting_id;
   const unauthorizedTeacherUpdate = await request('/teacher/meetings/' + approvedId, otherTeacherToken, { method: 'PATCH', body: { status: 'Completed' } });
   assert.equal(unauthorizedTeacherUpdate.status, 404);
+
+  const cancelApprovalRace = await request('/parent/meetings', parentAToken, { method: 'POST', body: payload('PTM-STUDENT-A', '13:30', 'Cancel versus approve') });
+  assert.equal(cancelApprovalRace.status, 201);
+  const raceMeetingId = cancelApprovalRace.body.meeting.meeting_id;
+  const cancelApprovalAttempts = await Promise.all([
+    request('/parent/meetings/' + raceMeetingId + '/cancel', parentAToken, { method: 'PATCH' }),
+    request('/teacher/meetings/' + raceMeetingId, teacherToken, { method: 'PATCH', body: { status: 'Approved' } }),
+  ]);
+  assert.equal(cancelApprovalAttempts.filter(result => result.status === 200).length, 1, JSON.stringify(cancelApprovalAttempts));
+  assert.ok(cancelApprovalAttempts.every(result => [200, 404, 409].includes(result.status)), JSON.stringify(cancelApprovalAttempts));
+  const raceFinal = await ParentTeacherMeetingModel.findOne({ meeting_id: raceMeetingId }).lean();
+  assert.ok(['Cancelled', 'Approved'].includes(raceFinal?.status || ''), 'Cancellation and approval must resolve to one valid final state.');
+
+  const auditFailureMeeting = await request('/parent/meetings', parentAToken, { method: 'POST', body: payload('PTM-STUDENT-A', '14:00', 'Audit rollback on review') });
+  assert.equal(auditFailureMeeting.status, 201);
+  const auditFailureId = auditFailureMeeting.body.meeting.meeting_id;
+  (AuditLogModel as any).create = async () => { throw new Error('simulated teacher review audit failure'); };
+  try {
+    const failedReviewAudit = await request('/teacher/meetings/' + auditFailureId, teacherToken, { method: 'PATCH', body: { status: 'Approved' } });
+    assert.equal(failedReviewAudit.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+  const stillPendingAfterAuditFailure = await ParentTeacherMeetingModel.findOne({ meeting_id: auditFailureId }).lean();
+  assert.equal(stillPendingAfterAuditFailure?.status, 'Requested', 'Failed review audit must roll back the status transition.');
 
   const pending = await request('/parent/meetings', parentAToken, { method: 'POST', body: payload('PTM-STUDENT-A', '11:00', 'Cancel this request') });
   assert.equal(pending.status, 201, JSON.stringify(pending.body));
