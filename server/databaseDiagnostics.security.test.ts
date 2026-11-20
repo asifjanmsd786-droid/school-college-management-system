@@ -22,7 +22,7 @@ async function withApiServer(run: (baseUrl: string) => Promise<void>) {
   }
 }
 
-test('public health endpoint returns liveness only without database diagnostics', async () => {
+test('public health endpoint returns generic readiness without database diagnostics', async () => {
   await withApiServer(async baseUrl => {
     const response = await fetch(`${baseUrl}/health`);
     const body = await response.json() as Record<string, unknown>;
