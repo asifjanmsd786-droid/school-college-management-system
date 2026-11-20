@@ -44,7 +44,7 @@ import {
   sendPaymentApprovalSms,
   sendPaymentRejectionSms,
 } from './services/smsNotificationService.ts';
-import { getMongoStatus, getLastAtlasFallbackError, extractConfiguredDbName, sanitizeErrorMessage } from './config/db.ts';
+import { sanitizeErrorMessage } from './config/db.ts';
 import { seedMongoFromLocal, isLocalSeedBlocked } from './config/seed.ts';
 import { isProductionEnvironment } from './config/runtime.ts';
 import {
@@ -794,97 +794,44 @@ function inspectUploadStorageHealth(): { writable: boolean; persistentConfigured
   }
 }
 
-router.get('/health', async (_req: Request, res: Response) => {
-  const customUri = process.env.MONGODB_URI || '';
-  const readyState = mongoose.connection.readyState;
-  const activeHost = String(mongoose.connection.host || '');
-  const isAtlas =
-    readyState === 1
-      ? activeHost.includes('.mongodb.net')
-      : customUri.includes('mongodb+srv') || customUri.includes('.mongodb.net');
-  const dbName = mongoose.connection.name || extractConfiguredDbName(customUri);
-  const storage = inspectUploadStorageHealth();
-  const lastAtlasErr = getLastAtlasFallbackError();
+router.get('/health', (_req: Request, res: Response) => {
+  // Public liveness probe only. Database and storage diagnostics are intentionally
+  // excluded because this endpoint is reachable without authentication.
+  res.status(200).json({
+    status: 'ok',
+    service: 'api',
+    timestamp: new Date().toISOString(),
+  });
+});
 
-  if (readyState !== 1 || !mongoose.connection.db) {
-    return res.status(503).json({
-      status: 'degraded',
-      connected: false,
-      database: {
-        connected: false,
-        state: readyState === 2 ? 'connecting' : 'disconnected',
-        isAtlas,
-        databaseName: dbName,
-      },
-      storage,
-      ...(lastAtlasErr ? { error: lastAtlasErr } : {}),
-      timestamp: new Date().toISOString(),
-    });
-  }
-
-  try {
-    const start = Date.now();
-    await mongoose.connection.db.admin().ping();
-    const latencyMs = Date.now() - start;
-    const usersCount = await UserModel.countDocuments().catch(() => 0);
-    const superAdminCount = await UserModel.countDocuments({ role: 'super_admin' }).catch(() => 0);
-    return res.status(200).json({
-      status: storage.writable ? 'ok' : 'degraded',
-      connected: true,
-      database: {
-        connected: true,
-        state: 'connected',
-        isAtlas,
-        databaseName: dbName,
-        latencyMs,
-        usersCount,
-        superAdminCount,
-      },
-      storage,
-      timestamp: new Date().toISOString(),
-    });
-  } catch (err: any) {
-    return res.status(503).json({
-      status: 'degraded',
-      connected: false,
-      database: {
+router.get(
+  '/mongodb/status',
+  authenticateToken,
+  requireRole(['super_admin', 'admin']),
+  async (_req: AuthenticatedRequest, res: Response) => {
+    try {
+      const status = await getMongoStatus();
+      // Keep detailed infrastructure metadata behind administrator authentication.
+      if (isProductionEnvironment()) {
+        res.json({
+          ...status,
+          host: 'configured-cluster',
+          uriMasked: 'Configured',
+        });
+        return;
+      }
+      res.json(status);
+    } catch {
+      // Do not return driver errors or environment-derived details to API clients.
+      res.status(503).json({
         connected: false,
         state: 'error',
-        isAtlas,
-        databaseName: dbName,
-      },
-      storage,
-      error: sanitizeErrorMessage(err?.message || 'Database health check failed'),
-      timestamp: new Date().toISOString(),
-    });
-  }
-});
-
-router.get('/mongodb/status', async (req: Request, res: Response) => {
-  try {
-    const status = await getMongoStatus();
-    if (isProductionEnvironment()) {
-      res.json({
-        ...status,
-        host: 'configured-cluster',
-        uriMasked: 'Configured',
+        error: 'Database diagnostics are temporarily unavailable.',
+        lastChecked: new Date().toISOString(),
       });
-      return;
     }
-    res.json(status);
-  } catch (err: any) {
-    res.status(500).json({
-      connected: false,
-      state: 'error',
-      isAtlas: false,
-      databaseName: 'shawan_school',
-      host: 'unknown',
-      uriMasked: 'Error checking MongoDB',
-      error: sanitizeErrorMessage(err?.message || 'Database check failed'),
-      lastChecked: new Date().toISOString(),
-    });
   }
-});
+);
 
 router.post('/mongodb/sync-all', authenticateToken, requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res: Response) => {
   if (!ensureMongoReady(res)) return;
