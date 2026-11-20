@@ -2670,7 +2670,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={loadNotifications}
+                  onClick={() => loadNotifications()}
                   disabled={notifLoading}
                   className="px-3 py-1.5 text-xs font-semibold text-neutral-600 bg-neutral-100 hover:bg-neutral-200 rounded-lg flex items-center gap-1.5 cursor-pointer"
                 >
