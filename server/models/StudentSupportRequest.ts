@@ -47,4 +47,8 @@ const StudentSupportRequestSchema = new Schema<IStudentSupportRequest>({
 
 StudentSupportRequestSchema.index({ student_id: 1, academic_year: 1, request_type: 1, status: 1 });
 StudentSupportRequestSchema.index({ requested_by_user_id: 1, created_at: -1 });
+StudentSupportRequestSchema.index(
+  { student_id: 1, academic_year: 1, request_type: 1 },
+  { unique: true, partialFilterExpression: { status: { $in: ['Pending', 'Approved'] } } }
+);
 export const StudentSupportRequestModel = mongoose.models.StudentSupportRequest || mongoose.model<IStudentSupportRequest>('StudentSupportRequest', StudentSupportRequestSchema);
