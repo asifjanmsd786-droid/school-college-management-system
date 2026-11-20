@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import { once } from 'node:events';
 import { router } from './routes.ts';
+import { requireRole } from './auth.ts';
 
 async function withApiServer(run: (baseUrl: string) => Promise<void>) {
   const app = express();
@@ -62,4 +63,36 @@ test('database status endpoint rejects requests without an authenticated session
     assert.equal(Object.hasOwn(body, 'collections'), false);
     assert.match(response.headers.get('cache-control') ?? '', /no-store/i);
   });
+});
+
+test('database diagnostics role gate denies student and teacher roles', () => {
+  for (const role of ['student', 'teacher']) {
+    let statusCode = 200;
+    let nextCalled = false;
+    const req = { user: { role } } as any;
+    const res = {
+      status(code: number) { statusCode = code; return this; },
+      json(_body: unknown) { return this; },
+    } as any;
+
+    requireRole(['admin', 'super_admin'])(req, res, () => { nextCalled = true; });
+
+    assert.equal(statusCode, 403, `${role} should be forbidden`);
+    assert.equal(nextCalled, false, `${role} must not pass the diagnostics role gate`);
+  }
+});
+
+test('database diagnostics role gate permits admin and super-admin roles', () => {
+  for (const role of ['admin', 'super_admin']) {
+    let nextCalled = false;
+    const req = { user: { role } } as any;
+    const res = {
+      status(_code: number) { return this; },
+      json(_body: unknown) { return this; },
+    } as any;
+
+    requireRole(['admin', 'super_admin'])(req, res, () => { nextCalled = true; });
+
+    assert.equal(nextCalled, true, `${role} should pass the diagnostics role gate`);
+  }
 });
