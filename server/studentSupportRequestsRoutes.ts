@@ -1,5 +1,5 @@
 import express, { type Response } from 'express';
-import mongoose from 'mongoose';
+import mongoose, { type ClientSession } from 'mongoose';
 import crypto from 'crypto';
 import { authenticateToken, requireExactRole, type AuthenticatedRequest } from './auth.ts';
 import { StudentModel, StudentSupportRequestModel, AuditLogModel } from './models/index.ts';
@@ -9,10 +9,22 @@ const clean = (value: unknown, max: number) => String(value ?? '').trim().slice(
 const types = ['Scholarship','FeeConcession'] as const;
 const validAcademicYear = (value: string) => /^20\d{2}-20\d{2}$/.test(value) && Number(value.slice(5)) === Number(value.slice(0,4)) + 1;
 const ready = (res: Response) => { if (mongoose.connection.readyState === 1) return true; res.status(503).json({ error: 'Student support request service is temporarily unavailable.' }); return false; };
-async function audit(req: AuthenticatedRequest, action: string, id: string, details: string) {
-  await AuditLogModel.create({ user_id:req.user?.id||'unknown',user_name:req.user?.name||'User',user_role:req.user?.role||'unknown',action,target_type:'StudentSupportRequest',target_id:id,details,timestamp:new Date().toISOString() });
+
+class SupportRequestError extends Error {
+  constructor(public status: number, message: string) { super(message); }
 }
-async function findOwnedStudent(req: AuthenticatedRequest, studentId: string) {
+async function audit(session: ClientSession, req: AuthenticatedRequest, action: string, id: string, details: string) {
+  await AuditLogModel.create([{
+    user_id:req.user?.id||'unknown', user_name:req.user?.name||'User', user_role:req.user?.role||'unknown',
+    action, target_type:'StudentSupportRequest', target_id:id, details, timestamp:new Date().toISOString(),
+  }], { session });
+}
+function failure(res: Response, error: any, fallback: string) {
+  if (error instanceof SupportRequestError) return res.status(error.status).json({error:error.message});
+  if (error?.code === 11000) return res.status(409).json({error:'An active request of this type already exists for this student and academic year.'});
+  return res.status(500).json({error:fallback});
+}
+async function findOwnedStudent(req: AuthenticatedRequest, studentId: string, session?: ClientSession) {
   const ids = Array.isArray(req.user?.linked_student_ids) ? req.user!.linked_student_ids!.map(String).slice(0,30) : [];
   const access: Record<string, unknown>[] = [];
   if (req.user!.role === 'parent') {
@@ -25,7 +37,9 @@ async function findOwnedStudent(req: AuthenticatedRequest, studentId: string) {
   const identity: Record<string, unknown>[] = [{record_id:studentId},{admission_no:studentId}];
   if (mongoose.Types.ObjectId.isValid(studentId)) identity.push({_id:studentId});
   if (!access.length) return null;
-  return StudentModel.findOne({$and:[{$or:access},{$or:identity}]}).select('record_id full_name class_name section').lean();
+  let query = StudentModel.findOne({$and:[{$or:access},{$or:identity}]}).select('record_id full_name class_name section');
+  if (session) query = query.session(session);
+  return query.lean();
 }
 
 studentSupportRequestsRouter.get('/student/support-requests', authenticateToken, requireExactRole(['student','parent']), async (req: AuthenticatedRequest,res: Response) => {
@@ -51,35 +65,56 @@ studentSupportRequestsRouter.post('/student/support-requests', authenticateToken
   const studentId=clean(req.body?.student_id,100), type=clean(req.body?.request_type,20), year=clean(req.body?.academic_year,9);
   const reason=clean(req.body?.reason,1200), support=clean(req.body?.requested_support,500);
   if (!studentId || !types.includes(type as typeof types[number]) || !validAcademicYear(year) || reason.length<10) return res.status(400).json({error:'Select a valid linked student and request type, provide a valid academic year, and explain the need in at least 10 characters.'});
+  const session = await mongoose.startSession();
   try {
-    const student=await findOwnedStudent(req,studentId);
-    if (!student) return res.status(403).json({error:'You may only apply for your own profile or a verified linked child.'});
-    const canonicalId=String(student.record_id||(student as any)._id);
-    const duplicate=await StudentSupportRequestModel.findOne({student_id:canonicalId,academic_year:year,request_type:type,status:{$in:['Pending','Approved']}}).lean();
-    if (duplicate) return res.status(409).json({error:'An active request of this type already exists for this student and academic year.'});
-    const row=await StudentSupportRequestModel.create({
-      request_id:'support_'+crypto.randomUUID(),student_id:canonicalId,student_name:String(student.full_name||''),
-      class_name:String(student.class_name||''),section:String(student.section||''),
-      requested_by_user_id:req.user!.id,requested_by_name:req.user!.name||'Student/Parent',
-      requested_by_role:req.user!.role as 'student'|'parent',request_type:type,academic_year:year,
-      reason,requested_support:support,status:'Pending',
+    const requestId='support_'+crypto.randomUUID();
+    let row: any = null;
+    await session.withTransaction(async () => {
+      const student=await findOwnedStudent(req,studentId,session);
+      if (!student) throw new SupportRequestError(403,'You may only apply for your own profile or a verified linked child.');
+      const canonicalId=String(student.record_id||(student as any)._id);
+      const duplicate=await StudentSupportRequestModel.findOne({
+        student_id:canonicalId,academic_year:year,request_type:type,status:{$in:['Pending','Approved']},
+      }).session(session).select('_id').lean();
+      if (duplicate) throw new SupportRequestError(409,'An active request of this type already exists for this student and academic year.');
+      const created=await StudentSupportRequestModel.create([{
+        request_id:requestId,student_id:canonicalId,student_name:String(student.full_name||''),
+        class_name:String(student.class_name||''),section:String(student.section||''),
+        requested_by_user_id:req.user!.id,requested_by_name:req.user!.name||'Student/Parent',
+        requested_by_role:req.user!.role as 'student'|'parent',request_type:type,academic_year:year,
+        reason,requested_support:support,status:'Pending',
+      }],{session});
+      row=created[0];
+      await audit(session,req,'Submitted student support request',requestId,type+' · '+year+' · '+row.student_name);
     });
-    await audit(req,'Submitted student support request',row.request_id,type+' · '+year+' · '+row.student_name);
     return res.status(201).json({success:true,request:row});
-  } catch { return res.status(500).json({error:'Unable to submit support request.'}); }
+  } catch (error: any) {
+    return failure(res,error,'Unable to submit support request. No changes were committed.');
+  } finally { await session.endSession(); }
 });
 
 studentSupportRequestsRouter.patch('/student/support-requests/:id/withdraw', authenticateToken, requireExactRole(['student','parent']), async (req: AuthenticatedRequest,res: Response) => {
   if (!ready(res)) return;
+  const session = await mongoose.startSession();
   try {
-    const row=await StudentSupportRequestModel.findOne({request_id:clean(req.params.id,120),requested_by_user_id:req.user!.id,status:'Pending'});
-    if (!row) return res.status(404).json({error:'Pending support request not found.'});
-    const student=await findOwnedStudent(req,row.student_id);
-    if (!student) return res.status(403).json({error:'You no longer have access to this student record.'});
-    row.status='Withdrawn'; await row.save();
-    await audit(req,'Withdrew student support request',row.request_id,row.request_type+' · '+row.academic_year);
+    let row: any = null;
+    await session.withTransaction(async () => {
+      const requestId=clean(req.params.id,120);
+      const current=await StudentSupportRequestModel.findOne({request_id:requestId,requested_by_user_id:req.user!.id,status:'Pending'}).session(session);
+      if (!current) throw new SupportRequestError(404,'Pending support request not found.');
+      const student=await findOwnedStudent(req,current.student_id,session);
+      if (!student) throw new SupportRequestError(403,'You no longer have access to this student record.');
+      row=await StudentSupportRequestModel.findOneAndUpdate(
+        {request_id:requestId,requested_by_user_id:req.user!.id,status:'Pending'},
+        {$set:{status:'Withdrawn'}},{new:true,session},
+      );
+      if (!row) throw new SupportRequestError(409,'This request has already changed.');
+      await audit(session,req,'Withdrew student support request',row.request_id,row.request_type+' · '+row.academic_year);
+    });
     return res.json({success:true,request:row});
-  } catch { return res.status(500).json({error:'Unable to withdraw support request.'}); }
+  } catch (error: any) {
+    return failure(res,error,'Unable to withdraw support request. No changes were committed.');
+  } finally { await session.endSession(); }
 });
 
 studentSupportRequestsRouter.get('/admin/support-requests', authenticateToken, requireExactRole(['admin','super_admin']), async (_req: AuthenticatedRequest,res: Response) => {
@@ -93,14 +128,26 @@ studentSupportRequestsRouter.patch('/admin/support-requests/:id/review', authent
   const id=clean(req.params.id,120), status=clean(req.body?.status,20), note=clean(req.body?.review_note,1000);
   if (!id || !['Approved','Rejected'].includes(status)) return res.status(400).json({error:'Choose Approve or Reject.'});
   if (status==='Rejected' && note.length<3) return res.status(400).json({error:'A reason is required when rejecting a request.'});
+  const session = await mongoose.startSession();
   try {
-    const row=await StudentSupportRequestModel.findOne({request_id:id});
-    if (!row) return res.status(404).json({error:'Support request not found.'});
-    if (row.status!=='Pending') return res.status(409).json({error:'Only pending requests can be reviewed.'});
-    row.status=status as 'Approved'|'Rejected'; row.review_note=note;
-    row.reviewed_by_user_id=req.user!.id; row.reviewed_by_name=req.user!.name||'School Admin'; row.reviewed_at=new Date();
-    await row.save();
-    await audit(req,'Reviewed student support request',id,status+' · '+row.request_type);
+    let row: any = null;
+    await session.withTransaction(async () => {
+      const current=await StudentSupportRequestModel.findOne({request_id:id}).session(session);
+      if (!current) throw new SupportRequestError(404,'Support request not found.');
+      if (current.status!=='Pending') throw new SupportRequestError(409,'Only pending requests can be reviewed.');
+      row=await StudentSupportRequestModel.findOneAndUpdate(
+        {request_id:id,status:'Pending'},
+        {$set:{
+          status,review_note:note,reviewed_by_user_id:req.user!.id,
+          reviewed_by_name:req.user!.name||'School Admin',reviewed_at:new Date(),
+        }},
+        {returnDocument:'after',runValidators:true,session},
+      );
+      if (!row) throw new SupportRequestError(409,'This request has already been reviewed.');
+      await audit(session,req,'Reviewed student support request',id,status+' · '+row.request_type);
+    });
     return res.json({success:true,request:row});
-  } catch { return res.status(500).json({error:'Unable to review support request.'}); }
+  } catch (error: any) {
+    return failure(res,error,'Unable to review support request. No changes were committed.');
+  } finally { await session.endSession(); }
 });
