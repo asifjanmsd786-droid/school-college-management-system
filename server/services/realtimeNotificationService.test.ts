@@ -49,3 +49,49 @@ test('unsubscribe removes the live subscriber', () => {
   unsubscribe();
   assert.equal(getRealtimeNotificationSubscriberCount(), before);
 });
+
+test('delivers role-wide notifications to every subscribed role', () => {
+  const received: string[] = [];
+  const unsubscribers = [
+    subscribeToNotifications(['student-1'], 'student', () => received.push('student')),
+    subscribeToNotifications(['parent-1'], 'parent', () => received.push('parent')),
+    subscribeToNotifications(['teacher-1'], 'teacher', () => received.push('teacher')),
+    subscribeToNotifications(['admin-1'], 'admin', () => received.push('admin')),
+  ];
+
+  publishNotificationEvent({ _id: 'notification-all', role: 'all' });
+
+  assert.deepEqual(received.sort(), ['admin', 'parent', 'student', 'teacher']);
+  unsubscribers.forEach(unsubscribe => unsubscribe());
+});
+
+test('delivers administrator notices to super administrators but not teachers', () => {
+  const received: string[] = [];
+  const unsubscribeSuperAdmin = subscribeToNotifications(['super-1'], 'super_admin', () => {
+    received.push('super_admin');
+  });
+  const unsubscribeTeacher = subscribeToNotifications(['teacher-1'], 'teacher', () => {
+    received.push('teacher');
+  });
+
+  publishNotificationEvent({ _id: 'notification-admin', role: 'admin' });
+
+  assert.deepEqual(received, ['super_admin']);
+  unsubscribeSuperAdmin();
+  unsubscribeTeacher();
+});
+
+test('removes a subscriber whose event writer throws', () => {
+  const before = getRealtimeNotificationSubscriberCount();
+  subscribeToNotifications(['user-throwing'], 'teacher', () => {
+    throw new Error('closed response');
+  });
+
+  publishNotificationEvent({
+    _id: 'notification-cleanup',
+    user_id: 'user-throwing',
+    role: 'teacher',
+  });
+
+  assert.equal(getRealtimeNotificationSubscriberCount(), before);
+});
