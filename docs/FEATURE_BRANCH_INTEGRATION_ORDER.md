@@ -31,8 +31,8 @@ More precisely, #30/#31 form one child chain from #29, while #32 begins a parall
 
 ## Known blockers and mandatory gates
 
-- #21 currently reports non-mergeable. Resolve its base/conflict state and review document-request authorization before progressing through #22 onward.
-- #1 (finance) also reports non-mergeable and has known overlap/conflict with #21. Keep it isolated until the shared changes are reconciled; do not force a merge.
+- #21 currently reports non-mergeable and is based on #20's feature branch. Refresh the parent chain against current `main`, then resolve its overlap with already-merged PR #3 before progressing through #22 onward.
+- #1 remains an open, non-mergeable draft, but its finance subset was consolidated into merged PR #3. Do not merge #1 wholesale; audit only its residual changes and extract any still-needed work into a new PR.
 - Shared high-conflict areas previously identified include `server/routes.ts`, `server/models/index.ts`, `src/components/AdminDashboard.tsx`, `src/services/api.ts`, `src/types.ts`, and `package.json`.
 - The #9–#14 drafts overlap; #14 is the consolidation candidate, not an instruction to merge all of them.
 - “Mergeable” on GitHub is not equivalent to verified. Require fresh CI on the exact head after rebasing, review authorization/ownership checks and MongoDB write behavior, then run the combined unit/static tests, isolated-local-Mongo integration tests, type-check, and frontend build.
