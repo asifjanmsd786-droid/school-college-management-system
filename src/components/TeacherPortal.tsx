@@ -251,7 +251,12 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
   };
 
   const handleReviewHomeworkSubmission = async (submission: HomeworkSubmission, maxMarks: number) => {
-    const marks = Number(homeworkReviewMarks[submission.submission_id]);
+    const rawMarks = homeworkReviewMarks[submission.submission_id] || '';
+    if (!rawMarks.trim()) {
+      setHomeworkMsg({ type: 'error', text: 'Enter marks before saving the review.' });
+      return;
+    }
+    const marks = Number(rawMarks);
     if (!Number.isFinite(marks) || marks < 0 || marks > maxMarks) {
       setHomeworkMsg({ type: 'error', text: `Enter marks between 0 and ${maxMarks}.` });
       return;
