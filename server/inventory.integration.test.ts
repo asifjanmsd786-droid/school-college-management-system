@@ -94,6 +94,37 @@ test('real MongoDB: admin access, opening stock ledger, atomic stock-out guard, 
   });
   assert.equal(invalidMovement.status, 400);
 
+  // A movement insert failure must roll back the quantity change.
+  const openingMovementCount = await InventoryMovementModel.countDocuments({ item_id: itemId });
+  const originalMovementCreate = (InventoryMovementModel as any).create;
+  (InventoryMovementModel as any).create = async () => { throw new Error('simulated movement insert failure'); };
+  try {
+    const failedMovement = await request('/inventory/items/' + itemId + '/movements', adminToken, {
+      method: 'POST', body: { movement_type: 'Stock In', quantity: 2, reason: 'Failure injection' },
+    });
+    assert.equal(failedMovement.status, 500);
+  } finally {
+    (InventoryMovementModel as any).create = originalMovementCreate;
+  }
+  let afterFailure = await InventoryItemModel.findOne({ item_id: itemId }).lean();
+  assert.equal(afterFailure?.quantity_on_hand, 10, 'Failed movement insert must not change stock.');
+  assert.equal(await InventoryMovementModel.countDocuments({ item_id: itemId }), openingMovementCount);
+
+  // An audit failure must roll back both the stock update and movement ledger insert.
+  const originalAuditCreate = (AuditLogModel as any).create;
+  (AuditLogModel as any).create = async () => { throw new Error('simulated audit insert failure'); };
+  try {
+    const failedAudit = await request('/inventory/items/' + itemId + '/movements', adminToken, {
+      method: 'POST', body: { movement_type: 'Stock In', quantity: 2, reason: 'Audit failure injection' },
+    });
+    assert.equal(failedAudit.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+  afterFailure = await InventoryItemModel.findOne({ item_id: itemId }).lean();
+  assert.equal(afterFailure?.quantity_on_hand, 10, 'Failed audit insert must roll back stock.');
+  assert.equal(await InventoryMovementModel.countDocuments({ item_id: itemId }), openingMovementCount, 'Failed audit insert must roll back movement history.');
+
   // Two concurrent stock-outs must not both spend the same available units.
   const concurrent = await Promise.all([
     request('/inventory/items/' + itemId + '/movements', adminToken, { method: 'POST', body: { movement_type: 'Stock Out', quantity: 7, reason: 'Concurrent issue A' } }),
