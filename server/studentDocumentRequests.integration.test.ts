@@ -68,6 +68,7 @@ test('real MongoDB: document requests enforce ownership, role access, concurrenc
     { record_id: 'DOC-OTHER-PARENT', email: 'doc.other@example.test', name: 'Other Parent', role: 'parent' },
     { record_id: 'DOC-TEACHER-USER', email: 'doc.teacher@example.test', name: 'Document Teacher', role: 'teacher' },
     { record_id: 'DOC-ADMIN-USER', email: 'doc.admin@example.test', name: 'Document Admin', role: 'admin' },
+    { record_id: 'DOC-ADMIN-USER-2', email: 'doc.admin2@example.test', name: 'Document Admin Two', role: 'admin' },
   ];
   await UserModel.create(users.map((u) => ({ ...u, password_hash: 'integration-only-hash', status: 'active' })));
   await StudentModel.create([
@@ -79,8 +80,19 @@ test('real MongoDB: document requests enforce ownership, role access, concurrenc
   const otherParentToken = token('DOC-OTHER-PARENT', 'doc.other@example.test', 'parent', 'Other Parent');
   const teacherToken = token('DOC-TEACHER-USER', 'doc.teacher@example.test', 'teacher', 'Document Teacher');
   const adminToken = token('DOC-ADMIN-USER', 'doc.admin@example.test', 'admin', 'Document Admin');
+  const adminTwoToken = token('DOC-ADMIN-USER-2', 'doc.admin2@example.test', 'admin', 'Document Admin Two');
 
   const payload = { student_id: 'DOC-STUDENT-A', document_type: 'Bonafide Certificate', purpose: 'School enrollment confirmation', copies: 1 };
+  const originalAuditCreate = (AuditLogModel as any).create;
+  (AuditLogModel as any).create = async () => { throw new Error('simulated document request audit failure'); };
+  try {
+    const failedCreate = await request('/student/document-requests', studentToken, { method: 'POST', body: { ...payload, document_type: 'Other' } });
+    assert.equal(failedCreate.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+  assert.equal(await StudentDocumentRequestModel.countDocuments({ requested_by_user_id: 'DOC-STUDENT-USER', document_type: 'Other' }), 0, 'Failed audit must roll back document request creation.');
+
   const studentCreate = await request('/student/document-requests', studentToken, { method: 'POST', body: payload });
   assert.equal(studentCreate.status, 201, JSON.stringify(studentCreate.body));
   const studentId = studentCreate.body.request.request_id as string;
@@ -134,6 +146,34 @@ test('real MongoDB: document requests enforce ownership, role access, concurrenc
   assert.equal(issued.status, 200);
   const closed = await request('/admin/document-requests/' + studentId, adminToken, { method: 'PATCH', body: { status: 'Rejected', admin_note: 'Too late' } });
   assert.equal(closed.status, 409);
+
+  const concurrentReviewRequest = await request('/student/document-requests', studentToken, {
+    method: 'POST', body: { ...payload, document_type: 'Academic Transcript' },
+  });
+  assert.equal(concurrentReviewRequest.status, 201);
+  const concurrentReviewId = concurrentReviewRequest.body.request.request_id;
+  const reviewRace = await Promise.all([
+    request('/admin/document-requests/' + concurrentReviewId, adminToken, { method: 'PATCH', body: { status: 'Approved' } }),
+    request('/admin/document-requests/' + concurrentReviewId, adminTwoToken, { method: 'PATCH', body: { status: 'Rejected', admin_note: 'Concurrent decision' } }),
+  ]);
+  assert.deepEqual(reviewRace.map(result => result.status).sort(), [200, 409], JSON.stringify(reviewRace));
+  const reviewRaceRow = await StudentDocumentRequestModel.findOne({ request_id: concurrentReviewId }).lean();
+  assert.ok(['Approved', 'Rejected'].includes(reviewRaceRow?.status || ''), 'Concurrent admin decisions must resolve to one final status.');
+
+  const auditRollbackRequest = await request('/student/document-requests', studentToken, {
+    method: 'POST', body: { ...payload, document_type: 'Other' },
+  });
+  assert.equal(auditRollbackRequest.status, 201);
+  const auditRollbackId = auditRollbackRequest.body.request.request_id;
+  (AuditLogModel as any).create = async () => { throw new Error('simulated document review audit failure'); };
+  try {
+    const failedReviewAudit = await request('/admin/document-requests/' + auditRollbackId, adminToken, { method: 'PATCH', body: { status: 'Approved' } });
+    assert.equal(failedReviewAudit.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+  const stillPending = await StudentDocumentRequestModel.findOne({ request_id: auditRollbackId }).lean();
+  assert.equal(stillPending?.status, 'Pending', 'Failed review audit must roll back the status change.');
 
   const auditCount = await AuditLogModel.countDocuments({ target_type: 'StudentDocumentRequest' });
   assert.ok(auditCount >= 4, 'submission and review actions should be audited');
