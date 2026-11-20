@@ -1831,3 +1831,96 @@ test('real MongoDB: scholarship and fee concession requests enforce ownership an
   const studentHistory = await request('/student/support-requests', studentToken);
   assert.ok(studentHistory.body.requests.some((row: any) => row.request_id === studentApplication.body.request.request_id));
 });
+
+
+
+test('real MongoDB: support request creation, review, withdrawal and audit writes are atomic under races', async () => {
+  const parent = await UserModel.create({
+    record_id: 'SUPPORT-RACE-PARENT', email: 'support.race.parent@example.test',
+    password_hash: 'integration-only-hash', name: 'Support Race Parent', role: 'parent',
+    status: 'active', linked_student_ids: ['SUPPORT-RACE-STUDENT'],
+  });
+  const studentUser = await UserModel.create({
+    record_id: 'SUPPORT-RACE-STUDENT-USER', email: 'support.race.student@example.test',
+    password_hash: 'integration-only-hash', name: 'Support Race Student', role: 'student',
+    status: 'active', linked_id: 'SUPPORT-RACE-STUDENT',
+  });
+  const adminA = await UserModel.create({
+    record_id: 'SUPPORT-RACE-ADMIN-A', email: 'support.race.admin.a@example.test',
+    password_hash: 'integration-only-hash', name: 'Support Race Admin A', role: 'admin', status: 'active',
+  });
+  const adminB = await UserModel.create({
+    record_id: 'SUPPORT-RACE-ADMIN-B', email: 'support.race.admin.b@example.test',
+    password_hash: 'integration-only-hash', name: 'Support Race Admin B', role: 'admin', status: 'active',
+  });
+  await StudentModel.create({
+    record_id: 'SUPPORT-RACE-STUDENT', admission_no: 'SUPPORT-RACE-ADM', roll_no: '77',
+    full_name: 'Support Race Student', father_name: 'Support Race Parent', gender: 'Female',
+    class_name: 'Class 9', section: 'A', user_id: studentUser.record_id,
+    parent_user_id: parent.record_id, academic_status: 'Active',
+  });
+  const parentToken = authToken({ id: parent.record_id!, email: parent.email, role: 'parent', name: parent.name, linked_student_ids: ['SUPPORT-RACE-STUDENT'] });
+  const adminAToken = authToken({ id: adminA.record_id!, email: adminA.email, role: 'admin', name: adminA.name });
+  const adminBToken = authToken({ id: adminB.record_id!, email: adminB.email, role: 'admin', name: adminB.name });
+  const payload = (type: 'Scholarship'|'FeeConcession', year: string) => ({
+    student_id: 'SUPPORT-RACE-STUDENT', request_type: type, academic_year: year,
+    reason: 'Please review our support application for the upcoming school year.',
+    requested_support: 'Partial school support requested.',
+  });
+
+  const originalAuditCreate = (AuditLogModel as any).create;
+  (AuditLogModel as any).create = async () => { throw new Error('simulated support creation audit failure'); };
+  try {
+    const failedCreate = await request('/student/support-requests', parentToken, { method: 'POST', body: payload('Scholarship', '2027-2028') });
+    assert.equal(failedCreate.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+  assert.equal(await StudentSupportRequestModel.countDocuments({ student_id: 'SUPPORT-RACE-STUDENT', academic_year: '2027-2028' }), 0, 'Failed audit must roll back support request creation.');
+
+  const createRace = await Promise.all([
+    request('/student/support-requests', parentToken, { method: 'POST', body: payload('Scholarship', '2027-2028') }),
+    request('/student/support-requests', parentToken, { method: 'POST', body: payload('Scholarship', '2027-2028') }),
+  ]);
+  assert.deepEqual(createRace.map(result => result.status).sort(), [201, 409], JSON.stringify(createRace));
+  const activeRequest = createRace.find(result => result.status === 201)!;
+  const requestId = activeRequest.body.request.request_id;
+
+  const auditRollbackCreate = await request('/student/support-requests', parentToken, { method: 'POST', body: payload('FeeConcession', '2027-2028') });
+  assert.equal(auditRollbackCreate.status, 201);
+  const auditRollbackId = auditRollbackCreate.body.request.request_id;
+  (AuditLogModel as any).create = async () => { throw new Error('simulated support review audit failure'); };
+  try {
+    const failedReview = await request('/admin/support-requests/' + auditRollbackId + '/review', adminAToken, { method: 'PATCH', body: { status: 'Approved' } });
+    assert.equal(failedReview.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+  const stillPending = await StudentSupportRequestModel.findOne({ request_id: auditRollbackId }).lean();
+  assert.equal(stillPending?.status, 'Pending', 'Failed audit must roll back support request review.');
+
+  const reviewRace = await Promise.all([
+    request('/admin/support-requests/' + requestId + '/review', adminAToken, { method: 'PATCH', body: { status: 'Approved', review_note: 'Approved' } }),
+    request('/admin/support-requests/' + requestId + '/review', adminBToken, { method: 'PATCH', body: { status: 'Approved', review_note: 'Second approval' } }),
+  ]);
+  assert.deepEqual(reviewRace.map(result => result.status).sort(), [200, 409], JSON.stringify(reviewRace));
+  const approved = await StudentSupportRequestModel.findOne({ request_id: requestId }).lean();
+  assert.equal(approved?.status, 'Approved');
+
+  const withdrawRaceCreate = await request('/student/support-requests', parentToken, { method: 'POST', body: payload('FeeConcession', '2028-2029') });
+  assert.equal(withdrawRaceCreate.status, 201);
+  const withdrawRaceId = withdrawRaceCreate.body.request.request_id;
+  const withdrawRace = await Promise.all([
+    request('/student/support-requests/' + withdrawRaceId + '/withdraw', parentToken, { method: 'PATCH' }),
+    request('/admin/support-requests/' + withdrawRaceId + '/review', adminAToken, { method: 'PATCH', body: { status: 'Approved', review_note: 'Approved' } }),
+  ]);
+  assert.equal(withdrawRace.filter(result => result.status === 200).length, 1, JSON.stringify(withdrawRace));
+  assert.ok(withdrawRace.every(result => [200, 404, 409].includes(result.status)));
+  const finalRow = await StudentSupportRequestModel.findOne({ request_id: withdrawRaceId }).lean();
+  assert.ok(['Withdrawn', 'Approved'].includes(finalRow?.status || ''));
+
+  const uniqueIndex = StudentSupportRequestModel.schema.indexes().find(([keys, options]: any) =>
+    keys.student_id === 1 && keys.academic_year === 1 && keys.request_type === 1 && options.unique === true
+  );
+  assert.ok(uniqueIndex, 'A partial unique index must protect active scholarship/concession requests.');
+});
