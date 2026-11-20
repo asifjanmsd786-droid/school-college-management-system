@@ -9,7 +9,8 @@ import { StudentModel } from './models/Student.ts';
 import { StudentDocumentRequestModel } from './models/StudentDocumentRequest.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
 
-const TEST_DATABASE_NAME = 'school_management_integration_test';
+const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
+const TEST_DATABASE_NAME = `school_mgmt_it_doc_${process.pid}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
@@ -36,12 +37,12 @@ async function request(path: string, auth: string, init: { method?: string; body
 before(async () => {
   if (!mongoUri) throw new Error('MONGODB_TEST_URI is required for document-request integration tests.');
   const parsed = new URL(mongoUri);
-  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || parsed.pathname.replace(/^\//, '') !== TEST_DATABASE_NAME) {
+  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || parsed.pathname.replace(/^\//, '') !== BASE_TEST_DATABASE_NAME) {
     throw new Error('Document-request integration tests may only use the isolated localhost integration database.');
   }
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error('A dedicated test JWT_SECRET is required.');
-  await mongoose.connect(mongoUri);
-  await mongoose.connection.db!.dropDatabase();
+  parsed.pathname = '/' + TEST_DATABASE_NAME;
+  await mongoose.connect(parsed.toString());
   await StudentDocumentRequestModel.init();
 
   const app = express();
@@ -57,7 +58,6 @@ before(async () => {
 
 after(async () => {
   if (server) await new Promise<void>((resolve, reject) => server.close((err: Error | undefined) => err ? reject(err) : resolve()));
-  if (mongoose.connection.readyState === 1) await mongoose.connection.db!.dropDatabase();
   await mongoose.disconnect();
 });
 
