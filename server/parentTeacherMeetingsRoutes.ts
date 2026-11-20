@@ -106,7 +106,7 @@ parentTeacherMeetingsRouter.post('/parent/meetings', authenticateToken, requireE
       const teacherDoc=await TeacherModel.findOne({$or:[{record_id:teacherId},...(mongoose.Types.ObjectId.isValid(teacherId)?[{_id:teacherId}]:[])],status:'Active'}).session(session).lean();
       if (!teacherDoc) throw new MeetingOperationError(404,'Assigned teacher not found.');
       const resolvedId=String(teacherDoc.record_id || teacherDoc._id);
-      const allowed=await canAssignTeacherHomework({id:resolvedId,subject:String(teacherDoc.subject||''),classes:Array.isArray(teacherDoc.classes)?teacherDoc.classes.map(String):[]},Array.from(new Set([resolvedId,String(teacherDoc.user_id||'')])),String(student.class_name),String(student.section),subject);
+      const allowed=await canAssignTeacherHomework({id:resolvedId,subject:String(teacherDoc.subject||''),classes:Array.isArray(teacherDoc.classes)?teacherDoc.classes.map(String):[]},Array.from(new Set([resolvedId,String(teacherDoc.user_id||'')])),String(student.class_name),String(student.section),subject,session);
       if (!allowed) throw new MeetingOperationError(403,'Selected teacher is not assigned to this child and subject.');
       const conflict=await ParentTeacherMeetingModel.findOne({teacher_id:resolvedId,meeting_date:date,meeting_time:time,status:'Approved'}).session(session).select('_id').lean();
       if (conflict) throw new MeetingOperationError(409,'This teacher already has an approved meeting at that time. Please choose another slot.');
@@ -175,7 +175,7 @@ parentTeacherMeetingsRouter.patch('/teacher/meetings/:id', authenticateToken, re
       const current=await ParentTeacherMeetingModel.findOne({meeting_id:clean(req.params.id,120),teacher_id:teacher.id}).session(session);
       if (!current) throw new MeetingOperationError(404,'Meeting request not found.');
       const teacherIds=Array.from(new Set([teacher.id,req.user?.id,req.user?.linked_id].filter((v):v is string=>Boolean(v))));
-      if (!await canAssignTeacherHomework(teacher,teacherIds,current.class_name,current.section,current.subject)) throw new MeetingOperationError(403,'Your teaching assignment no longer permits this meeting.');
+      if (!await canAssignTeacherHomework(teacher,teacherIds,current.class_name,current.section,current.subject,session)) throw new MeetingOperationError(403,'Your teaching assignment no longer permits this meeting.');
       const expectedStatus=status==='Completed'?'Approved':'Requested';
       if (current.status!==expectedStatus) throw new MeetingOperationError(409,'This request has already been changed and can no longer be updated.');
       if (status==='Approved') {
