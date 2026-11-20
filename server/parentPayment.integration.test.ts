@@ -77,10 +77,7 @@ after(async () => {
   if (server) {
     await new Promise<void>((resolve, reject) => server.close((err: Error | undefined) => err ? reject(err) : resolve()));
   }
-  if (mongoose.connection.readyState === 1) {
-    await mongoose.connection.db!.dropDatabase();
-  }
-  await mongoose.disconnect();
+  if (mongoose.connection.readyState === 1) await mongoose.disconnect();
 });
 
 test('real MongoDB: stale parent session loses unlinked-child access and payment workflows remain isolated', async () => {
