@@ -47,4 +47,8 @@ const PermissionConsentSchema = new Schema<IPermissionConsent>({
 
 PermissionConsentSchema.index({ student_id:  1, status: 1, due_date: 1 });
 PermissionConsentSchema.index({ parent_user_id: 1, created_at: -1 });
+PermissionConsentSchema.index(
+  { student_id: 1, title: 1, event_date: 1 },
+  { unique: true, partialFilterExpression: { status: { $in: ['Pending', 'Granted'] } } }
+);
 export const PermissionConsentModel = mongoose.models.PermissionConsent || mongoose.model<IPermissionConsent>('PermissionConsent', PermissionConsentSchema);
