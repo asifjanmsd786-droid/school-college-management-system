@@ -1888,3 +1888,91 @@ test('real MongoDB: teacher leave requests enforce teacher ownership and admin r
   assert.ok(adminHistory.body.requests.some((row: any) => row.request_id === requestId));
   assert.equal((await TeacherModel.findOne({ record_id: 'LEAVE-TEACHER-1' }).lean())?.status, 'Active');
 });
+
+
+
+test('real MongoDB: leave overlap uniqueness, review races and audit rollback are atomic', async () => {
+  const teacherUser = await UserModel.create({
+    record_id: 'LEAVE-RACE-TEACHER-USER', email: 'leave.race.teacher@example.test',
+    password_hash: 'integration-only-hash', name: 'Leave Race Teacher', role: 'teacher',
+    status: 'active', linked_id: 'LEAVE-RACE-TEACHER',
+  });
+  const adminA = await UserModel.create({
+    record_id: 'LEAVE-RACE-ADMIN-A', email: 'leave.race.admin.a@example.test',
+    password_hash: 'integration-only-hash', name: 'Leave Race Admin A', role: 'super_admin', status: 'active',
+  });
+  const adminB = await UserModel.create({
+    record_id: 'LEAVE-RACE-ADMIN-B', email: 'leave.race.admin.b@example.test',
+    password_hash: 'integration-only-hash', name: 'Leave Race Admin B', role: 'super_admin', status: 'active',
+  });
+  await TeacherModel.create({
+    record_id: 'LEAVE-RACE-TEACHER', user_id: teacherUser.record_id,
+    name: 'Leave Race Teacher', subject: 'Science', classes: ['Class 7'], status: 'Active',
+  });
+  const teacherToken = authToken({ id: teacherUser.record_id!, email: teacherUser.email, role: 'teacher', name: teacherUser.name, linked_id: 'LEAVE-RACE-TEACHER' });
+  const adminAToken = authToken({ id: adminA.record_id!, email: adminA.email, role: 'super_admin', name: adminA.name });
+  const adminBToken = authToken({ id: adminB.record_id!, email: adminB.email, role: 'super_admin', name: adminB.name });
+  const plusDays = (days: number) => {
+    const date = new Date();
+    date.setUTCDate(date.getUTCDate() + days);
+    return date.toISOString().slice(0, 10);
+  };
+  const payload = (from: string, to: string) => ({
+    leave_type: 'Sick', from_date: from, to_date: to,
+    reason: 'Medical leave request requiring review by the school administration.',
+  });
+
+  const originalAuditCreate = (AuditLogModel as any).create;
+  (AuditLogModel as any).create = async () => { throw new Error('simulated leave creation audit failure'); };
+  try {
+    const failedCreate = await request('/teacher/leave-requests', teacherToken, { method: 'POST', body: payload(plusDays(10), plusDays(11)) });
+    assert.equal(failedCreate.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+  assert.equal(await TeacherLeaveRequestModel.countDocuments({ teacher_id: 'LEAVE-RACE-TEACHER' }), 0, 'Failed audit must roll back leave creation.');
+
+  const overlapRace = await Promise.all([
+    request('/teacher/leave-requests', teacherToken, { method: 'POST', body: payload(plusDays(10), plusDays(12)) }),
+    request('/teacher/leave-requests', teacherToken, { method: 'POST', body: payload(plusDays(12), plusDays(14)) }),
+  ]);
+  assert.deepEqual(overlapRace.map(result => result.status).sort(), [201, 409], JSON.stringify(overlapRace));
+  const winner = overlapRace.find(result => result.status === 201)!;
+  const winnerId = winner.body.request.request_id;
+
+  const reviewAuditRequest = await request('/teacher/leave-requests', teacherToken, { method: 'POST', body: payload(plusDays(20), plusDays(20)) });
+  assert.equal(reviewAuditRequest.status, 201);
+  const reviewAuditId = reviewAuditRequest.body.request.request_id;
+  (AuditLogModel as any).create = async () => { throw new Error('simulated leave review audit failure'); };
+  try {
+    const failedReview = await request('/admin/teacher-leave-requests/' + reviewAuditId + '/review', adminAToken, { method: 'PATCH', body: { status: 'Approved', review_note: 'Approved' } });
+    assert.equal(failedReview.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+  const stillPending = await TeacherLeaveRequestModel.findOne({ request_id: reviewAuditId }).lean();
+  assert.equal(stillPending?.status, 'Pending', 'Failed review audit must roll back leave approval.');
+
+  const reviewRace = await Promise.all([
+    request('/admin/teacher-leave-requests/' + winnerId + '/review', adminAToken, { method: 'PATCH', body: { status: 'Approved', review_note: 'Approved' } }),
+    request('/admin/teacher-leave-requests/' + winnerId + '/review', adminBToken, { method: 'PATCH', body: { status: 'Approved', review_note: 'Second approval' } }),
+  ]);
+  assert.deepEqual(reviewRace.map(result => result.status).sort(), [200, 409], JSON.stringify(reviewRace));
+
+  const cancelRaceRequest = await request('/teacher/leave-requests', teacherToken, { method: 'POST', body: payload(plusDays(25), plusDays(25)) });
+  assert.equal(cancelRaceRequest.status, 201);
+  const cancelRaceId = cancelRaceRequest.body.request.request_id;
+  const cancelReviewRace = await Promise.all([
+    request('/teacher/leave-requests/' + cancelRaceId + '/cancel', teacherToken, { method: 'PATCH' }),
+    request('/admin/teacher-leave-requests/' + cancelRaceId + '/review', adminAToken, { method: 'PATCH', body: { status: 'Approved', review_note: 'Approved' } }),
+  ]);
+  assert.equal(cancelReviewRace.filter(result => result.status === 200).length, 1, JSON.stringify(cancelReviewRace));
+  assert.ok(cancelReviewRace.every(result => [200, 409].includes(result.status)));
+  const finalRow = await TeacherLeaveRequestModel.findOne({ request_id: cancelRaceId }).lean();
+  assert.ok(['Cancelled', 'Approved'].includes(finalRow?.status || ''));
+
+  const uniqueIndex = TeacherLeaveRequestModel.schema.indexes().find(([keys, options]: any) =>
+    keys.teacher_id === 1 && keys.day_keys === 1 && options.unique === true
+  );
+  assert.ok(uniqueIndex, 'A partial unique multikey index must prevent overlapping active leave days.');
+});
