@@ -154,11 +154,11 @@ test('real MongoDB: document requests enforce ownership, role access, concurrenc
   const concurrentReviewId = concurrentReviewRequest.body.request.request_id;
   const reviewRace = await Promise.all([
     request('/admin/document-requests/' + concurrentReviewId, adminToken, { method: 'PATCH', body: { status: 'Approved' } }),
-    request('/admin/document-requests/' + concurrentReviewId, adminTwoToken, { method: 'PATCH', body: { status: 'Rejected', admin_note: 'Concurrent decision' } }),
+    request('/admin/document-requests/' + concurrentReviewId, adminTwoToken, { method: 'PATCH', body: { status: 'Approved', admin_note: 'Second concurrent approval' } }),
   ]);
   assert.deepEqual(reviewRace.map(result => result.status).sort(), [200, 409], JSON.stringify(reviewRace));
   const reviewRaceRow = await StudentDocumentRequestModel.findOne({ request_id: concurrentReviewId }).lean();
-  assert.ok(['Approved', 'Rejected'].includes(reviewRaceRow?.status || ''), 'Concurrent admin decisions must resolve to one final status.');
+  assert.equal(reviewRaceRow?.status, 'Approved', 'Concurrent duplicate approvals must not overwrite the first committed review.');
 
   const auditRollbackRequest = await request('/student/document-requests', studentToken, {
     method: 'POST', body: { ...payload, document_type: 'Other' },
