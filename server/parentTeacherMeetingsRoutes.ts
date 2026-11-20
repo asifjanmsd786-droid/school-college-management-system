@@ -87,9 +87,15 @@ parentTeacherMeetingsRouter.post('/parent/meetings', authenticateToken, requireE
   const studentId=clean(req.body?.student_id,100), teacherId=clean(req.body?.teacher_id,100), subject=clean(req.body?.subject,100);
   const date=clean(req.body?.meeting_date,10), time=clean(req.body?.meeting_time,5), topic=clean(req.body?.topic,160), message=clean(req.body?.parent_message,1200);
   if (!studentId || !teacherId || !subject || !validDate(date) || !validTime(time) || !topic) return res.status(400).json({error:'Student, assigned teacher, valid future date/time and meeting topic are required.'});
-  const now = new Date();
-  const today = now.toISOString().slice(0,10);
-  if (date < today || (date === today && time <= now.toISOString().slice(11,16))) return res.status(400).json({error:'Please choose a future meeting time.'});
+  const pakistanParts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date());
+  const pakistanNow: Record<string, string> = {};
+  for (const part of pakistanParts) if (part.type !== 'literal') pakistanNow[part.type] = part.value;
+  const today = `${pakistanNow.year}-${pakistanNow.month}-${pakistanNow.day}`;
+  const currentTime = `${pakistanNow.hour}:${pakistanNow.minute}`;
+  if (date < today || (date === today && time <= currentTime)) return res.status(400).json({error:'Please choose a future meeting time.'});
   const session = await mongoose.startSession();
   try {
     const meetingId='meeting_'+crypto.randomUUID();
