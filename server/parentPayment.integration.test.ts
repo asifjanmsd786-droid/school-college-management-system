@@ -48,7 +48,7 @@ before(async () => {
   const parsed = new URL(mongoUri);
   const databaseName = parsed.pathname.replace(/^\//, '');
   if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || databaseName !== BASE_TEST_DATABASE_NAME) {
-    throw new Error(`Integration tests may only use localhost database "${TEST_DATABASE_NAME}". Refusing to connect to any other database.`);
+    throw new Error(`Integration tests may only use localhost base database "${BASE_TEST_DATABASE_NAME}". Refusing to connect to any other database.`);
   }
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
     throw new Error('A dedicated 32+ character test JWT_SECRET must be provided by CI.');
