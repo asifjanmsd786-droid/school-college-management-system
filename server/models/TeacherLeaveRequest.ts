@@ -12,6 +12,7 @@ export interface ITeacherLeaveRequest extends Document {
   from_date: string;
   to_date: string;
   total_days: number;
+  day_keys: string[];
   reason: string;
   status: TeacherLeaveStatus;
   review_note: string;
@@ -31,6 +32,7 @@ const TeacherLeaveRequestSchema = new Schema<ITeacherLeaveRequest>({
   from_date: { type: String, required: true },
   to_date: { type: String, required: true },
   total_days: { type: Number, required: true, min: 1, max: 30 },
+  day_keys: { type: [String], required: true, validate: (values: string[]) => values.length >= 1 && values.length <= 30 },
   reason: { type: String, required: true, maxlength: 1200 },
   status: { type: String, enum: ['Pending','Approved','Rejected','Cancelled'], default: 'Pending', index: true },
   review_note: { type: String, default: '', maxlength: 1000 },
@@ -39,6 +41,6 @@ const TeacherLeaveRequestSchema = new Schema<ITeacherLeaveRequest>({
   reviewed_at: { type: Date },
 }, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
 
-TeacherLeaveRequestSchema.index({ teacher_id: 1, from_date: 1, to_date: 1, status: 1 });
+TeacherLeaveRequestSchema.index({ teacher_id: 1, day_keys: 1 }, { unique: true, partialFilterExpression: { status: { $in: ['Pending', 'Approved'] } } });
 TeacherLeaveRequestSchema.index({ teacher_user_id: 1, created_at: -1 });
 export const TeacherLeaveRequestModel = mongoose.models.TeacherLeaveRequest || mongoose.model<ITeacherLeaveRequest>('TeacherLeaveRequest', TeacherLeaveRequestSchema);
