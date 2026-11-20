@@ -1962,3 +1962,89 @@ test('real MongoDB: class cover requires approved leave and assigned replacement
   const adminList = await request('/admin/substitutions', adminToken);
   assert.ok(adminList.body.substitutions.some((row: any) => row.substitution_id === substitutionId && row.status === 'Completed'));
 });
+
+
+
+test('real MongoDB: class cover minute-slot conflicts, status races and audit rollback are atomic', async () => {
+  const absentUser = await UserModel.findOne({ record_id: 'COVER-ABSENT-USER' });
+  const substituteUser = await UserModel.findOne({ record_id: 'COVER-SUB-USER' });
+  const admin = await UserModel.findOne({ record_id: 'COVER-ADMIN' });
+  assert.ok(absentUser && substituteUser && admin, 'The base substitution integration test must seed the teacher profiles.');
+  const absentToken = authToken({ id: absentUser.record_id!, email: absentUser.email, role: 'teacher', name: absentUser.name, linked_id: 'COVER-ABSENT' });
+  const substituteToken = authToken({ id: substituteUser.record_id!, email: substituteUser.email, role: 'teacher', name: substituteUser.name, linked_id: 'COVER-SUB' });
+  const adminToken = authToken({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
+  const plusDays = (days: number) => {
+    const date = new Date();
+    date.setUTCDate(date.getUTCDate() + days);
+    return date.toISOString().slice(0, 10);
+  };
+  const fromDate = plusDays(6), toDate = plusDays(7);
+  const leave = await request('/teacher/leave-requests', absentToken, {
+    method: 'POST', body: { leave_type: 'Sick', from_date: fromDate, to_date: toDate, reason: 'Medical leave for follow-up and recovery.' },
+  });
+  assert.equal(leave.status, 201, JSON.stringify(leave.body));
+  const leaveId = leave.body.request.request_id;
+  const approved = await request('/admin/teacher-leave-requests/' + leaveId + '/review', adminToken, { method: 'PATCH', body: { status: 'Approved', review_note: 'Approved.' } });
+  assert.equal(approved.status, 200);
+
+  const payload = (start: string, end: string, date = fromDate) => ({
+    leave_request_id: leaveId, absent_teacher_id: 'COVER-ABSENT', substitute_teacher_id: 'COVER-SUB',
+    date, start_time: start, end_time: end, period_label: 'Coverage period',
+    class_name: 'Class 9', section: 'A', subject: 'English', reason: 'Cover scheduled lesson.',
+  });
+  const originalAuditCreate = (AuditLogModel as any).create;
+  (AuditLogModel as any).create = async () => { throw new Error('simulated substitution creation audit failure'); };
+  try {
+    const failedCreate = await request('/admin/substitutions', adminToken, { method: 'POST', body: payload('08:30', '09:15') });
+    assert.equal(failedCreate.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+  assert.equal(await TeacherSubstitutionModel.countDocuments({ date: fromDate }), 0, 'Failed audit must roll back cover assignment creation.');
+
+  const overlapRace = await Promise.all([
+    request('/admin/substitutions', adminToken, { method: 'POST', body: payload('09:30', '10:15') }),
+    request('/admin/substitutions', adminToken, { method: 'POST', body: payload('10:00', '10:45') }),
+  ]);
+  assert.deepEqual(overlapRace.map(result => result.status).sort(), [201, 409], JSON.stringify(overlapRace));
+  const winner = overlapRace.find(result => result.status === 201)!;
+  const winnerId = winner.body.substitution.substitution_id;
+
+  (AuditLogModel as any).create = async () => { throw new Error('simulated substitution acknowledgement audit failure'); };
+  try {
+    const failedAck = await request('/teacher/substitutions/' + winnerId, substituteToken, { method: 'PATCH', body: { status: 'Acknowledged', teacher_note: 'Will cover.' } });
+    assert.equal(failedAck.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+  let winnerRow = await TeacherSubstitutionModel.findOne({ substitution_id: winnerId }).lean();
+  assert.equal(winnerRow?.status, 'Assigned', 'Failed acknowledgement audit must roll back status.');
+
+  const ackRace = await Promise.all([
+    request('/teacher/substitutions/' + winnerId, substituteToken, { method: 'PATCH', body: { status: 'Acknowledged', teacher_note: 'Ready.' } }),
+    request('/teacher/substitutions/' + winnerId, substituteToken, { method: 'PATCH', body: { status: 'Acknowledged', teacher_note: 'Second acknowledgement.' } }),
+  ]);
+  assert.deepEqual(ackRace.map(result => result.status).sort(), [200, 409], JSON.stringify(ackRace));
+  const completed = await request('/teacher/substitutions/' + winnerId, substituteToken, { method: 'PATCH', body: { status: 'Completed', teacher_note: 'Period completed.' } });
+  assert.equal(completed.status, 200);
+
+  const cancelRaceCreate = await request('/admin/substitutions', adminToken, { method: 'POST', body: payload('11:00', '11:45', toDate) });
+  assert.equal(cancelRaceCreate.status, 201);
+  const cancelRaceId = cancelRaceCreate.body.substitution.substitution_id;
+  const cancelAckRace = await Promise.all([
+    request('/admin/substitutions/' + cancelRaceId + '/cancel', adminToken, { method: 'PATCH' }),
+    request('/teacher/substitutions/' + cancelRaceId, substituteToken, { method: 'PATCH', body: { status: 'Acknowledged', teacher_note: 'Ready.' } }),
+  ]);
+  assert.equal(cancelAckRace.filter(result => result.status === 200).length, 1, JSON.stringify(cancelAckRace));
+  assert.ok(cancelAckRace.every(result => [200, 409].includes(result.status)));
+  const finalRow = await TeacherSubstitutionModel.findOne({ substitution_id: cancelRaceId }).lean();
+  assert.ok(['Cancelled', 'Acknowledged'].includes(finalRow?.status || ''));
+
+  const teacherUnique = TeacherSubstitutionModel.schema.indexes().some(([keys, options]: any) =>
+    keys.substitute_teacher_id === 1 && keys.date === 1 && keys.minute_slots === 1 && options.unique === true
+  );
+  const classUnique = TeacherSubstitutionModel.schema.indexes().some(([keys, options]: any) =>
+    keys.date === 1 && keys.class_name === 1 && keys.section === 1 && keys.minute_slots === 1 && options.unique === true
+  );
+  assert.ok(teacherUnique && classUnique, 'Unique minute-slot indexes must protect substitute and class availability.');
+});
