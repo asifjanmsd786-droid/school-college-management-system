@@ -1,5 +1,5 @@
 import express, { type Response } from 'express';
-import mongoose from 'mongoose';
+import mongoose, { type ClientSession } from 'mongoose';
 import crypto from 'crypto';
 import { authenticateToken, requireExactRole, type AuthenticatedRequest } from './auth.ts';
 import { StudentModel, TeacherModel, TeacherAssignmentModel, ParentTeacherMeetingModel, AuditLogModel } from './models/index.ts';
@@ -7,27 +7,46 @@ import { canAssignTeacherHomework } from './teacherHomeworkAccess.ts';
 
 export const parentTeacherMeetingsRouter = express.Router();
 const clean = (v: unknown, n: number) => String(v ?? '').trim().slice(0, n);
-const validDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v + 'T00:00:00Z')) && new Date(v + 'T00:00:00Z').toISOString().slice(0,10) === v;
-const validTime = (v: string) => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v);
+const validDate = (v: string) => /^\\d{4}-\\d{2}-\\d{2}$/.test(v) && !Number.isNaN(Date.parse(v + 'T00:00:00Z')) && new Date(v + 'T00:00:00Z').toISOString().slice(0,10) === v;
+const validTime = (v: string) => /^(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(v);
 const ready = (res: Response) => { if (mongoose.connection.readyState === 1) return true; res.status(503).json({error:'Meeting scheduler is temporarily unavailable.'}); return false; };
-async function audit(req: AuthenticatedRequest, action: string, id: string, details: string) {
-  await AuditLogModel.create({ user_id:req.user?.id || 'unknown', user_name:req.user?.name || 'User', user_role:req.user?.role || 'unknown', action, target_type:'ParentTeacherMeeting', target_id:id, details, timestamp:new Date().toISOString() });
+
+class MeetingOperationError extends Error {
+  constructor(public status: number, message: string) { super(message); }
 }
-async function parentStudent(req: AuthenticatedRequest, studentId: string) {
+
+async function audit(session: ClientSession, req: AuthenticatedRequest, action: string, id: string, details: string) {
+  await AuditLogModel.create([{
+    user_id:req.user?.id || 'unknown', user_name:req.user?.name || 'User',
+    user_role:req.user?.role || 'unknown', action, target_type:'ParentTeacherMeeting',
+    target_id:id, details, timestamp:new Date().toISOString(),
+  }], { session });
+}
+
+function failure(res: Response, error: any, fallback: string) {
+  if (error instanceof MeetingOperationError) return res.status(error.status).json({error:error.message});
+  if (error?.code === 11000) return res.status(409).json({error:'This meeting slot is already requested or approved.'});
+  return res.status(500).json({error:fallback});
+}
+
+async function parentStudent(req: AuthenticatedRequest, studentId: string, session?: ClientSession) {
   const userId = req.user?.id || '';
   const linked = Array.isArray(req.user?.linked_student_ids) ? req.user!.linked_student_ids!.map(String).slice(0,20) : [];
-  const ids = Array.from(new Set([studentId, ...linked].filter(Boolean)));
   const clauses: Record<string, unknown>[] = [{ parent_user_id:userId }];
   for (const id of linked) clauses.push({ record_id:id }, ...(mongoose.Types.ObjectId.isValid(id) ? [{_id:id}] : []));
-  const student = await StudentModel.findOne({ $and:[{ $or:clauses }, { $or:[{record_id:studentId}, ...(mongoose.Types.ObjectId.isValid(studentId)?[{_id:studentId}]:[])] }] }).lean();
-  return student || null;
+  let query = StudentModel.findOne({ $and:[{ $or:clauses }, { $or:[{record_id:studentId}, ...(mongoose.Types.ObjectId.isValid(studentId)?[{_id:studentId}]:[])] }] });
+  if (session) query = query.session(session);
+  return query.lean();
 }
-async function resolveTeacher(req: AuthenticatedRequest) {
+
+async function resolveTeacher(req: AuthenticatedRequest, session?: ClientSession) {
   const ids = [req.user?.id, req.user?.linked_id].filter((v): v is string => Boolean(v));
   const clauses: Record<string,unknown>[] = ids.flatMap(id => [{user_id:id},{record_id:id}]);
   if (req.user?.linked_id && mongoose.Types.ObjectId.isValid(req.user.linked_id)) clauses.push({_id:req.user.linked_id});
   if (!clauses.length) return null;
-  const doc = await TeacherModel.findOne({$or:clauses,status:'Active'}).lean();
+  let query = TeacherModel.findOne({$or:clauses,status:'Active'});
+  if (session) query = query.session(session);
+  const doc = await query.lean();
   if (!doc) return null;
   return {id:String(doc.record_id || doc._id),name:String(doc.name || ''),subject:String(doc.subject || ''),classes:Array.isArray(doc.classes)?doc.classes.map(String):[]};
 }
@@ -43,9 +62,10 @@ parentTeacherMeetingsRouter.get('/parent/teachers', authenticateToken, requireEx
     const ids = Array.from(new Set(assignments.map(a=>String(a.teacher_id)).filter(Boolean)));
     const teachers = await TeacherModel.find({status:'Active', $or: ids.flatMap(id=>[{record_id:id},{user_id:id},{_id:mongoose.Types.ObjectId.isValid(id)?new mongoose.Types.ObjectId(id):undefined}]).filter(q=>Object.values(q)[0]!==undefined)}).select('record_id name subject user_id _id').limit(100).lean();
     const result = teachers.flatMap(t => {
-      const id=String(t.record_id || t._id);
-      const subjects=Array.from(new Set(assignments.filter(a=>String(a.teacher_id)===id).map(a=>String(a.subject||t.subject||'')).filter(Boolean)));
-      return subjects.map(subject=>({id,name:String(t.name||''),subject}));
+      const canonicalId=String(t.record_id || t._id);
+      const teacherAliases=[canonicalId,String(t.user_id||''),String(t._id||'')].filter(Boolean);
+      const subjects=Array.from(new Set(assignments.filter(a=>teacherAliases.includes(String(a.teacher_id))).map(a=>String(a.subject||t.subject||'')).filter(Boolean)));
+      return subjects.map(subject=>({id:canonicalId,name:String(t.name||''),subject}));
     });
     return res.json({teachers:result});
   } catch { return res.status(500).json({error:'Unable to load assigned teachers.'}); }
@@ -67,37 +87,58 @@ parentTeacherMeetingsRouter.post('/parent/meetings', authenticateToken, requireE
   const studentId=clean(req.body?.student_id,100), teacherId=clean(req.body?.teacher_id,100), subject=clean(req.body?.subject,100);
   const date=clean(req.body?.meeting_date,10), time=clean(req.body?.meeting_time,5), topic=clean(req.body?.topic,160), message=clean(req.body?.parent_message,1200);
   if (!studentId || !teacherId || !subject || !validDate(date) || !validTime(time) || !topic) return res.status(400).json({error:'Student, assigned teacher, valid future date/time and meeting topic are required.'});
-  if (date < new Date().toISOString().slice(0,10) || (date === new Date().toISOString().slice(0,10) && time <= new Date().toTimeString().slice(0,5))) return res.status(400).json({error:'Please choose a future meeting time.'});
+  const now = new Date();
+  const today = now.toISOString().slice(0,10);
+  if (date < today || (date === today && time <= now.toISOString().slice(11,16))) return res.status(400).json({error:'Please choose a future meeting time.'});
+  const session = await mongoose.startSession();
   try {
-    const student=await parentStudent(req,studentId);
-    if (!student) return res.status(403).json({error:'You can only request meetings for your linked children.'});
-    const teacherDoc=await TeacherModel.findOne({$or:[{record_id:teacherId},...(mongoose.Types.ObjectId.isValid(teacherId)?[{_id:teacherId}]:[])],status:'Active'}).lean();
-    if (!teacherDoc) return res.status(404).json({error:'Assigned teacher not found.'});
-    const resolvedId=String(teacherDoc.record_id || teacherDoc._id);
-    const allowed=await canAssignTeacherHomework({id:resolvedId,subject:String(teacherDoc.subject||''),classes:Array.isArray(teacherDoc.classes)?teacherDoc.classes.map(String):[]},Array.from(new Set([resolvedId,String(teacherDoc.user_id||'')])),String(student.class_name),String(student.section),subject);
-    if (!allowed) return res.status(403).json({error:'Selected teacher is not assigned to this child and subject.'});
-    const conflict=await ParentTeacherMeetingModel.findOne({teacher_id:resolvedId,meeting_date:date,meeting_time:time,status:'Approved'}).lean();
-    if (conflict) return res.status(409).json({error:'This teacher already has an approved meeting at that time. Please choose another slot.'});
-    const canonicalStudentId=String(student.record_id||student._id);
-    const duplicate=await ParentTeacherMeetingModel.findOne({parent_user_id:req.user!.id,student_id:canonicalStudentId,meeting_date:date,meeting_time:time,status:{$in:['Requested','Approved']}}).lean();
-    if (duplicate) return res.status(409).json({error:'A meeting request already exists for this child at that time.'});
-    const meeting=await ParentTeacherMeetingModel.create({meeting_id:'meeting_'+crypto.randomUUID(),student_id:canonicalStudentId,student_name:String(student.full_name),class_name:String(student.class_name),section:String(student.section),parent_user_id:req.user!.id,parent_name:req.user!.name,teacher_id:resolvedId,teacher_name:String(teacherDoc.name||''),subject,meeting_date:date,meeting_time:time,topic,parent_message:message,status:'Requested'});
-    await audit(req,'Requested parent-teacher meeting',meeting.meeting_id,String(student.full_name)+' · '+date+' '+time);
+    const meetingId='meeting_'+crypto.randomUUID();
+    let meeting: any = null;
+    await session.withTransaction(async () => {
+      const student=await parentStudent(req,studentId,session);
+      if (!student) throw new MeetingOperationError(403,'You can only request meetings for your linked children.');
+      const teacherDoc=await TeacherModel.findOne({$or:[{record_id:teacherId},...(mongoose.Types.ObjectId.isValid(teacherId)?[{_id:teacherId}]:[])],status:'Active'}).session(session).lean();
+      if (!teacherDoc) throw new MeetingOperationError(404,'Assigned teacher not found.');
+      const resolvedId=String(teacherDoc.record_id || teacherDoc._id);
+      const allowed=await canAssignTeacherHomework({id:resolvedId,subject:String(teacherDoc.subject||''),classes:Array.isArray(teacherDoc.classes)?teacherDoc.classes.map(String):[]},Array.from(new Set([resolvedId,String(teacherDoc.user_id||'')])),String(student.class_name),String(student.section),subject);
+      if (!allowed) throw new MeetingOperationError(403,'Selected teacher is not assigned to this child and subject.');
+      const conflict=await ParentTeacherMeetingModel.findOne({teacher_id:resolvedId,meeting_date:date,meeting_time:time,status:'Approved'}).session(session).select('_id').lean();
+      if (conflict) throw new MeetingOperationError(409,'This teacher already has an approved meeting at that time. Please choose another slot.');
+      const canonicalStudentId=String(student.record_id||student._id);
+      const duplicate=await ParentTeacherMeetingModel.findOne({parent_user_id:req.user!.id,student_id:canonicalStudentId,meeting_date:date,meeting_time:time,status:{$in:['Requested','Approved']}}).session(session).select('_id').lean();
+      if (duplicate) throw new MeetingOperationError(409,'A meeting request already exists for this child at that time.');
+      const created=await ParentTeacherMeetingModel.create([{
+        meeting_id:meetingId,student_id:canonicalStudentId,student_name:String(student.full_name),
+        class_name:String(student.class_name),section:String(student.section),parent_user_id:req.user!.id,
+        parent_name:req.user!.name,teacher_id:resolvedId,teacher_name:String(teacherDoc.name||''),
+        subject,meeting_date:date,meeting_time:time,topic,parent_message:message,status:'Requested',
+      }],{session});
+      meeting=created[0];
+      await audit(session,req,'Requested parent-teacher meeting',meetingId,String(student.full_name)+' · '+date+' '+time);
+    });
     return res.status(201).json({success:true,meeting});
   } catch (error: any) {
-    if (error?.code === 11000) return res.status(409).json({error:'A meeting request already exists for this child at that time, or the teacher slot was just taken.'});
-    return res.status(500).json({error:'Unable to create meeting request.'});
-  }
+    return failure(res,error,'Unable to create meeting request. No changes were committed.');
+  } finally { await session.endSession(); }
 });
 
 parentTeacherMeetingsRouter.patch('/parent/meetings/:id/cancel', authenticateToken, requireExactRole(['parent']), async (req: AuthenticatedRequest,res: Response) => {
   if (!ready(res)) return;
+  const session = await mongoose.startSession();
   try {
-    const row=await ParentTeacherMeetingModel.findOne({meeting_id:clean(req.params.id,120),parent_user_id:req.user!.id,status:'Requested'});
-    if (!row) return res.status(404).json({error:'Pending meeting request not found.'});
-    row.status='Cancelled'; await row.save(); await audit(req,'Cancelled parent-teacher meeting',row.meeting_id,'Parent cancelled request');
+    let row: any = null;
+    await session.withTransaction(async () => {
+      row=await ParentTeacherMeetingModel.findOneAndUpdate(
+        {meeting_id:clean(req.params.id,120),parent_user_id:req.user!.id,status:'Requested'},
+        {$set:{status:'Cancelled'}},{new:true,session},
+      );
+      if (!row) throw new MeetingOperationError(409,'Only a pending meeting request can be cancelled.');
+      await audit(session,req,'Cancelled parent-teacher meeting',row.meeting_id,'Parent cancelled request');
+    });
     return res.json({success:true,meeting:row});
-  } catch { return res.status(500).json({error:'Unable to cancel meeting request.'}); }
+  } catch (error: any) {
+    return failure(res,error,'Unable to cancel meeting request. No changes were committed.');
+  } finally { await session.endSession(); }
 });
 
 parentTeacherMeetingsRouter.get('/teacher/meetings', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest,res: Response) => {
@@ -119,20 +160,32 @@ parentTeacherMeetingsRouter.patch('/teacher/meetings/:id', authenticateToken, re
   if (!ready(res)) return;
   const status=clean(req.body?.status,20), response=clean(req.body?.teacher_response,1000);
   if (!['Approved','Rejected','Completed'].includes(status)) return res.status(400).json({error:'Invalid meeting status.'});
+  const session = await mongoose.startSession();
   try {
-    const teacher=await resolveTeacher(req);
-    if (!teacher) return res.status(403).json({error:'An active linked teacher profile is required.'});
-    const row=await ParentTeacherMeetingModel.findOne({meeting_id:clean(req.params.id,120),teacher_id:teacher.id});
-    if (!row) return res.status(404).json({error:'Meeting request not found.'});
-    const teacherIds=Array.from(new Set([teacher.id,req.user?.id,req.user?.linked_id].filter((v):v is string=>Boolean(v))));
-    if (!await canAssignTeacherHomework(teacher,teacherIds,row.class_name,row.section,row.subject)) return res.status(403).json({error:'Your teaching assignment no longer permits this meeting.'});
-    if (status==='Approved') {
-      const conflict=await ParentTeacherMeetingModel.findOne({meeting_id:{$ne:row.meeting_id},teacher_id:teacher.id,meeting_date:row.meeting_date,meeting_time:row.meeting_time,status:'Approved'}).lean();
-      if (conflict) return res.status(409).json({error:'Another meeting is already approved for this time.'});
-    }
-    if (row.status!=='Requested' && !(row.status==='Approved' && status==='Completed')) return res.status(409).json({error:'This request can no longer be changed.'});
-    row.status=status as any; row.teacher_response=response; await row.save();
-    await audit(req,'Updated parent-teacher meeting',row.meeting_id,status+(response?' · '+response:''));
+    let row: any = null;
+    await session.withTransaction(async () => {
+      const teacher=await resolveTeacher(req,session);
+      if (!teacher) throw new MeetingOperationError(403,'An active linked teacher profile is required.');
+      const current=await ParentTeacherMeetingModel.findOne({meeting_id:clean(req.params.id,120),teacher_id:teacher.id}).session(session);
+      if (!current) throw new MeetingOperationError(404,'Meeting request not found.');
+      const teacherIds=Array.from(new Set([teacher.id,req.user?.id,req.user?.linked_id].filter((v):v is string=>Boolean(v))));
+      if (!await canAssignTeacherHomework(teacher,teacherIds,current.class_name,current.section,current.subject)) throw new MeetingOperationError(403,'Your teaching assignment no longer permits this meeting.');
+      const expectedStatus=status==='Completed'?'Approved':'Requested';
+      if (current.status!==expectedStatus) throw new MeetingOperationError(409,'This request has already been changed and can no longer be updated.');
+      if (status==='Approved') {
+        const conflict=await ParentTeacherMeetingModel.findOne({meeting_id:{$ne:current.meeting_id},teacher_id:teacher.id,meeting_date:current.meeting_date,meeting_time:current.meeting_time,status:'Approved'}).session(session).select('_id').lean();
+        if (conflict) throw new MeetingOperationError(409,'Another meeting is already approved for this time.');
+      }
+      row=await ParentTeacherMeetingModel.findOneAndUpdate(
+        {meeting_id:current.meeting_id,teacher_id:teacher.id,status:expectedStatus},
+        {$set:{status,teacher_response:response}},
+        {new:true,session},
+      );
+      if (!row) throw new MeetingOperationError(409,'This request has already been changed.');
+      await audit(session,req,'Updated parent-teacher meeting',row.meeting_id,status+(response?' · '+response:''));
+    });
     return res.json({success:true,meeting:row});
-  } catch (error: any) { if (error?.code === 11000) return res.status(409).json({error:'Another meeting was approved for this teacher and time.'}); return res.status(500).json({error:'Unable to update meeting request.'}); }
+  } catch (error: any) {
+    return failure(res,error,'Unable to update meeting request. No changes were committed.');
+  } finally { await session.endSession(); }
 });
