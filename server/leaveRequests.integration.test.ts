@@ -12,7 +12,7 @@ import { LeaveRequestModel } from './models/LeaveRequest.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
 
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
-const TEST_DATABASE_NAME = 'school_management_integration_test_leave';
+const TEST_DATABASE_NAME = `${BASE_TEST_DATABASE_NAME}_leave_${process.pid}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
@@ -41,7 +41,6 @@ before(async () => {
   }
   parsed.pathname = '/' + TEST_DATABASE_NAME;
   await mongoose.connect(parsed.toString());
-  await mongoose.connection.db!.dropDatabase();
   await Promise.all([
     UserModel.init(), StudentModel.init(), TeacherModel.init(), TeacherAssignmentModel.init(),
     LeaveRequestModel.init(), AuditLogModel.init(),
@@ -60,8 +59,7 @@ before(async () => {
 after(async () => {
   if (server) await new Promise<void>((resolve, reject) => server.close((error: Error | undefined) => error ? reject(error) : resolve()));
   if (mongoose.connection.readyState === 1) {
-    await mongoose.connection.db!.dropDatabase();
-    await mongoose.disconnect();
+      await mongoose.disconnect();
   }
 });
 
