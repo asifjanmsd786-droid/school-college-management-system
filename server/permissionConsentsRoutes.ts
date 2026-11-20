@@ -7,7 +7,7 @@ import { StudentModel, PermissionConsentModel, AuditLogModel } from './models/in
 export const permissionConsentsRouter = express.Router();
 const clean = (value: unknown, max: number) => String(value ?? '').trim().slice(0, max);
 const types = ['Trip', 'Activity', 'Media', 'Medical', 'Other'] as const;
-const validDate = (value: string) => /^\\d{4}-\\d{2}-\\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + 'T00:00:00Z')) && new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) === value;
+const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + 'T00:00:00Z')) && new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) === value;
 const pakistanToday = () => {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
   const values: Record<string, string> = {};
