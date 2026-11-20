@@ -44,7 +44,7 @@ import {
   sendPaymentApprovalSms,
   sendPaymentRejectionSms,
 } from './services/smsNotificationService.ts';
-import { sanitizeErrorMessage } from './config/db.ts';
+import { getMongoStatus, sanitizeErrorMessage } from './config/db.ts';
 import { seedMongoFromLocal, isLocalSeedBlocked } from './config/seed.ts';
 import { isProductionEnvironment } from './config/runtime.ts';
 import {
