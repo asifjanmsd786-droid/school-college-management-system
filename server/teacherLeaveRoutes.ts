@@ -1,5 +1,5 @@
 import express, { type Response } from 'express';
-import mongoose from 'mongoose';
+import mongoose, { type ClientSession } from 'mongoose';
 import crypto from 'crypto';
 import { authenticateToken, requireExactRole, type AuthenticatedRequest } from './auth.ts';
 import { TeacherModel, TeacherLeaveRequestModel, AuditLogModel } from './models/index.ts';
@@ -8,15 +8,35 @@ export const teacherLeaveRouter = express.Router();
 const clean = (value: unknown, max: number) => String(value ?? '').trim().slice(0, max);
 const leaveTypes = ['Sick','Casual','Emergency','Other'] as const;
 const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value+'T00:00:00Z')) && new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
+const pakistanToday = () => new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Karachi', year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date());
+const dayKeys = (from: string, to: string) => {
+  const result: string[] = [];
+  for (let time = Date.parse(from+'T00:00:00Z'); time <= Date.parse(to+'T00:00:00Z'); time += 86400000) result.push(new Date(time).toISOString().slice(0,10));
+  return result;
+};
 const ready = (res: Response) => { if(mongoose.connection.readyState===1)return true;res.status(503).json({error:'Teacher leave service is temporarily unavailable.'});return false; };
-async function audit(req:AuthenticatedRequest,action:string,id:string,details:string){
-  await AuditLogModel.create({user_id:req.user?.id||'unknown',user_name:req.user?.name||'User',user_role:req.user?.role||'unknown',action,target_type:'TeacherLeaveRequest',target_id:id,details,timestamp:new Date().toISOString()});
+
+class LeaveOperationError extends Error {
+  constructor(public status: number, message: string) { super(message); }
 }
-async function resolveTeacher(req:AuthenticatedRequest){
+async function audit(session: ClientSession, req: AuthenticatedRequest, action: string, id: string, details: string) {
+  await AuditLogModel.create([{
+    user_id:req.user?.id||'unknown', user_name:req.user?.name||'User', user_role:req.user?.role||'unknown',
+    action, target_type:'TeacherLeaveRequest', target_id:id, details, timestamp:new Date().toISOString(),
+  }], { session });
+}
+function failure(res: Response, error: any, fallback: string) {
+  if (error instanceof LeaveOperationError) return res.status(error.status).json({error:error.message});
+  if (error?.code === 11000) return res.status(409).json({error:'A pending or approved leave request already overlaps these dates.'});
+  return res.status(500).json({error:fallback});
+}
+async function resolveTeacher(req: AuthenticatedRequest, session?: ClientSession) {
   const ids=[req.user?.id,req.user?.linked_id].filter((v):v is string=>Boolean(v));
   const clauses:Record<string,unknown>[]=ids.flatMap(id=>[{user_id:id},{record_id:id}]);
   if(req.user?.linked_id&&mongoose.Types.ObjectId.isValid(req.user.linked_id))clauses.push({_id:req.user.linked_id});
-  const teacher=clauses.length?await TeacherModel.findOne({$or:clauses,status:'Active'}).lean():null;
+  let query = clauses.length ? TeacherModel.findOne({$or:clauses,status:'Active'}) : null;
+  if (query && session) query = query.session(session);
+  const teacher=query?await query.lean():null;
   if(!teacher)return null;
   return {id:String(teacher.record_id||teacher._id),name:String(teacher.name||'')};
 }
@@ -33,28 +53,48 @@ teacherLeaveRouter.post('/teacher/leave-requests',authenticateToken,requireExact
   if(!ready(res))return;
   const type=clean(req.body?.leave_type,20),from=clean(req.body?.from_date,10),to=clean(req.body?.to_date,10),reason=clean(req.body?.reason,1200);
   if(!leaveTypes.includes(type as typeof leaveTypes[number])||!validDate(from)||!validDate(to)||to<from||reason.length<10)return res.status(400).json({error:'Choose a leave type, valid date range, and provide a reason of at least 10 characters.'});
-  const days=Math.floor((Date.parse(to+'T00:00:00Z')-Date.parse(from+'T00:00:00Z'))/86400000)+1;
-  if(days>30)return res.status(400).json({error:'A single leave request cannot exceed 30 calendar days.'});
-  if(from<new Date().toISOString().slice(0,10))return res.status(400).json({error:'Leave start date cannot be in the past.'});
+  const days=dayKeys(from,to);
+  if(days.length>30)return res.status(400).json({error:'A single leave request cannot exceed 30 calendar days.'});
+  if(from<pakistanToday())return res.status(400).json({error:'Leave start date cannot be in the past.'});
+  const session=await mongoose.startSession();
   try{
-    const teacher=await resolveTeacher(req);if(!teacher)return res.status(403).json({error:'An active linked teacher profile is required.'});
-    const overlap=await TeacherLeaveRequestModel.findOne({teacher_id:teacher.id,status:{$in:['Pending','Approved']},from_date:{$lte:to},to_date:{$gte:from}}).lean();
-    if(overlap)return res.status(409).json({error:'A pending or approved leave request already overlaps these dates.'});
     const id='tleave_'+crypto.randomUUID();
-    const row=await TeacherLeaveRequestModel.create({request_id:id,teacher_id:teacher.id,teacher_name:teacher.name,teacher_user_id:req.user!.id,leave_type:type,from_date:from,to_date:to,total_days:days,reason,status:'Pending'});
-    await audit(req,'Submitted teacher leave request',id,type+' · '+from+' to '+to);
+    let row:any=null;
+    await session.withTransaction(async()=>{
+      const teacher=await resolveTeacher(req,session);
+      if(!teacher)throw new LeaveOperationError(403,'An active linked teacher profile is required.');
+      const overlap=await TeacherLeaveRequestModel.findOne({teacher_id:teacher.id,status:{$in:['Pending','Approved']},day_keys:{$in:days}}).session(session).select('_id').lean();
+      if(overlap)throw new LeaveOperationError(409,'A pending or approved leave request already overlaps these dates.');
+      const created=await TeacherLeaveRequestModel.create([{
+        request_id:id,teacher_id:teacher.id,teacher_name:teacher.name,teacher_user_id:req.user!.id,
+        leave_type:type,from_date:from,to_date:to,total_days:days.length,day_keys:days,reason,status:'Pending',
+      }],{session});
+      row=created[0];
+      await audit(session,req,'Submitted teacher leave request',id,type+' · '+from+' to '+to);
+    });
     return res.status(201).json({success:true,request:row});
-  }catch{return res.status(500).json({error:'Unable to submit leave request.'});}
+  }catch(error:any){return failure(res,error,'Unable to submit leave request. No changes were committed.');}
+  finally{await session.endSession();}
 });
 
 teacherLeaveRouter.patch('/teacher/leave-requests/:id/cancel',authenticateToken,requireExactRole(['teacher']),async(req:AuthenticatedRequest,res:Response)=>{
   if(!ready(res))return;
-  try{const teacher=await resolveTeacher(req);if(!teacher)return res.status(403).json({error:'An active linked teacher profile is required.'});
-    const row=await TeacherLeaveRequestModel.findOne({request_id:clean(req.params.id,120),teacher_id:teacher.id,status:'Pending'});
-    if(!row)return res.status(404).json({error:'Pending leave request not found.'});
-    row.status='Cancelled';await row.save();await audit(req,'Cancelled teacher leave request',row.request_id,row.from_date+' to '+row.to_date);
+  const session=await mongoose.startSession();
+  try{
+    let row:any=null;
+    await session.withTransaction(async()=>{
+      const teacher=await resolveTeacher(req,session);
+      if(!teacher)throw new LeaveOperationError(403,'An active linked teacher profile is required.');
+      row=await TeacherLeaveRequestModel.findOneAndUpdate(
+        {request_id:clean(req.params.id,120),teacher_id:teacher.id,status:'Pending'},
+        {$set:{status:'Cancelled'}},{new:true,session},
+      );
+      if(!row)throw new LeaveOperationError(409,'Only a pending leave request can be cancelled.');
+      await audit(session,req,'Cancelled teacher leave request',row.request_id,row.from_date+' to '+row.to_date);
+    });
     return res.json({success:true,request:row});
-  }catch{return res.status(500).json({error:'Unable to cancel leave request.'});}
+  }catch(error:any){return failure(res,error,'Unable to cancel leave request. No changes were committed.');}
+  finally{await session.endSession();}
 });
 
 teacherLeaveRouter.get('/admin/teacher-leave-requests',authenticateToken,requireExactRole(['admin','super_admin']),async(_req:AuthenticatedRequest,res:Response)=>{
@@ -68,10 +108,22 @@ teacherLeaveRouter.patch('/admin/teacher-leave-requests/:id/review',authenticate
   const id=clean(req.params.id,120),status=clean(req.body?.status,20),note=clean(req.body?.review_note,1000);
   if(!id||!['Approved','Rejected'].includes(status))return res.status(400).json({error:'Choose Approve or Reject.'});
   if(status==='Rejected'&&note.length<3)return res.status(400).json({error:'A reason is required when rejecting a leave request.'});
-  try{const row=await TeacherLeaveRequestModel.findOne({request_id:id});if(!row)return res.status(404).json({error:'Leave request not found.'});
-    if(row.status!=='Pending')return res.status(409).json({error:'Only pending leave requests can be reviewed.'});
-    row.status=status as 'Approved'|'Rejected';row.review_note=note;row.reviewed_by_user_id=req.user!.id;row.reviewed_by_name=req.user!.name||'School Admin';row.reviewed_at=new Date();await row.save();
-    await audit(req,'Reviewed teacher leave request',id,status+' · '+row.teacher_name);
+  const session=await mongoose.startSession();
+  try{
+    let row:any=null;
+    await session.withTransaction(async()=>{
+      const current=await TeacherLeaveRequestModel.findOne({request_id:id}).session(session);
+      if(!current)throw new LeaveOperationError(404,'Leave request not found.');
+      if(current.status!=='Pending')throw new LeaveOperationError(409,'Only pending leave requests can be reviewed.');
+      row=await TeacherLeaveRequestModel.findOneAndUpdate(
+        {request_id:id,status:'Pending'},
+        {$set:{status,review_note:note,reviewed_by_user_id:req.user!.id,reviewed_by_name:req.user!.name||'School Admin',reviewed_at:new Date()}},
+        {returnDocument:'after',runValidators:true,session},
+      );
+      if(!row)throw new LeaveOperationError(409,'This leave request has already been reviewed.');
+      await audit(session,req,'Reviewed teacher leave request',id,status+' · '+row.teacher_name);
+    });
     return res.json({success:true,request:row});
-  }catch{return res.status(500).json({error:'Unable to review teacher leave request.'});}
+  }catch(error:any){return failure(res,error,'Unable to review teacher leave request. No changes were committed.');}
+  finally{await session.endSession();}
 });
