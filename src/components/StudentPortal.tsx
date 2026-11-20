@@ -195,13 +195,14 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const [payModalError, setPayModalError] = useState<string | null>(null);
   const [payModalSuccess, setPayModalSuccess] = useState<string | null>(null);
 
-  const loadPaymentData = async (targetStudentId?: string) => {
+  const loadPaymentData = async (targetStudentId?: string, requestVersion?: number) => {
     try {
       const [summary, settings, history] = await Promise.all([
         api.getFeeSummary(targetStudentId).catch(() => null),
         api.getPublicPaymentSettings().catch(() => null),
         api.getParentPaymentHistory().catch(() => []),
       ]);
+      if (requestVersion !== undefined && requestVersion !== portalLoadVersionRef.current) return;
       if (summary) setFeeSummary(summary);
       if (settings) setPaymentSettings(settings);
       setPaymentHistory(Array.isArray(history) ? history : []);
@@ -306,7 +307,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
       // Notifications & Fee Payments
       await loadNotifications(requestVersion);
       if (requestVersion !== portalLoadVersionRef.current) return;
-      await loadPaymentData(targetStudentId);
+      await loadPaymentData(targetStudentId, requestVersion);
     } catch (err: any) {
       console.warn('Student portal details notice:', err);
       if (requestVersion === portalLoadVersionRef.current) {
@@ -349,6 +350,17 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         if (requestVersion !== parentChildrenLoadVersionRef.current) return;
         console.warn('Could not load parent children:', e);
         setPortalError(e?.message || 'Unable to load linked children records.');
+        portalLoadVersionRef.current += 1;
+        setStudent(null);
+        setFees([]);
+        setResults([]);
+        setTimetable([]);
+        setAttendanceData(null);
+        setAnnouncements([]);
+        setNotifications([]);
+        setUnreadCount(0);
+        setFeeSummary(null);
+        setPaymentHistory([]);
         setLoading(false);
       }
     }
@@ -368,6 +380,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
       setAnnouncements([]);
       setNotifications([]);
       setUnreadCount(0);
+      setFeeSummary(null);
+      setPaymentHistory([]);
       setLoading(false);
       return;
     }
