@@ -7,8 +7,8 @@ import { canAssignTeacherHomework } from './teacherHomeworkAccess.ts';
 
 export const parentTeacherMeetingsRouter = express.Router();
 const clean = (v: unknown, n: number) => String(v ?? '').trim().slice(0, n);
-const validDate = (v: string) => /^\\d{4}-\\d{2}-\\d{2}$/.test(v) && !Number.isNaN(Date.parse(v + 'T00:00:00Z')) && new Date(v + 'T00:00:00Z').toISOString().slice(0,10) === v;
-const validTime = (v: string) => /^(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(v);
+const validDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v + 'T00:00:00Z')) && new Date(v + 'T00:00:00Z').toISOString().slice(0,10) === v;
+const validTime = (v: string) => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v);
 const ready = (res: Response) => { if (mongoose.connection.readyState === 1) return true; res.status(503).json({error:'Meeting scheduler is temporarily unavailable.'}); return false; };
 
 class MeetingOperationError extends Error {
