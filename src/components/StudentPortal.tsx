@@ -331,6 +331,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
           setSelectedStudentId(target);
           await loadPortalData(target);
         } else {
+          portalLoadVersionRef.current += 1;
           setSelectedStudentId('');
           setStudent(null);
           setFees([]);
@@ -354,6 +355,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   };
 
   useEffect(() => {
+    parentChildrenLoadVersionRef.current += 1;
     if (!user) {
       parentChildrenLoadVersionRef.current += 1;
       portalLoadVersionRef.current += 1;
