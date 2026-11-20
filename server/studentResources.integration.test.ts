@@ -106,12 +106,51 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
 
   const teacherLibraryDenied = await request('/library/books', teacherToken);
   assert.equal(teacherLibraryDenied.status, 403);
+  const originalAuditCreate = (AuditLogModel as any).create;
+  (AuditLogModel as any).create = async () => { throw new Error('simulated library audit failure'); };
+  try {
+    const failedCreate = await request('/library/books', adminToken, {
+      method: 'POST', body: { title: 'Must Roll Back', author: 'Test Author', category: 'General', total_copies: 1 },
+    });
+    assert.equal(failedCreate.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+  assert.equal(await LibraryBookModel.countDocuments({ title: 'Must Roll Back' }), 0, 'Book creation must roll back when its audit write fails.');
+
   const createdBook = await request('/library/books', adminToken, {
     method: 'POST', body: { title: 'Integration Reader', author: 'Test Author', category: 'General', total_copies: 1 },
   });
   assert.equal(createdBook.status, 201, JSON.stringify(createdBook.body));
   const bookId = createdBook.body.book_id;
   assert.equal(createdBook.body.available_copies, 1);
+
+  const originalLoanCreate = (LibraryLoanModel as any).create;
+  (LibraryLoanModel as any).create = async () => { throw new Error('simulated library loan insert failure'); };
+  try {
+    const failedLoan = await request('/library/loans', adminToken, {
+      method: 'POST', body: { book_id: bookId, student_id: 'RESOURCE-STUDENT-A', due_date: dueDate },
+    });
+    assert.equal(failedLoan.status, 500);
+  } finally {
+    (LibraryLoanModel as any).create = originalLoanCreate;
+  }
+  let book = await LibraryBookModel.findOne({ book_id: bookId }).lean();
+  assert.equal(book?.available_copies, 1, 'Failed loan insert must roll back the reserved copy.');
+  assert.equal(await LibraryLoanModel.countDocuments({ book_id: bookId }), 0);
+
+  (AuditLogModel as any).create = async () => { throw new Error('simulated library issue audit failure'); };
+  try {
+    const failedAuditIssue = await request('/library/loans', adminToken, {
+      method: 'POST', body: { book_id: bookId, student_id: 'RESOURCE-STUDENT-A', due_date: dueDate },
+    });
+    assert.equal(failedAuditIssue.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+  book = await LibraryBookModel.findOne({ book_id: bookId }).lean();
+  assert.equal(book?.available_copies, 1, 'Failed issue audit must roll back stock reservation.');
+  assert.equal(await LibraryLoanModel.countDocuments({ book_id: bookId }), 0, 'Failed issue audit must roll back loan creation.');
 
   const issued = await request('/library/loans', adminToken, {
     method: 'POST', body: { book_id: bookId, student_id: 'RESOURCE-STUDENT-A', due_date: dueDate },
@@ -121,13 +160,39 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
     method: 'POST', body: { book_id: bookId, student_id: 'RESOURCE-STUDENT-A', due_date: dueDate },
   });
   assert.equal(duplicateIssue.status, 409);
-  let book = await LibraryBookModel.findOne({ book_id: bookId }).lean();
+  book = await LibraryBookModel.findOne({ book_id: bookId }).lean();
   assert.equal(book?.available_copies, 0);
+
+  (AuditLogModel as any).create = async () => { throw new Error('simulated library return audit failure'); };
+  try {
+    const failedReturnAudit = await request('/library/loans/' + issued.body.loan_id + '/return', adminToken, { method: 'POST' });
+    assert.equal(failedReturnAudit.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+  book = await LibraryBookModel.findOne({ book_id: bookId }).lean();
+  assert.equal(book?.available_copies, 0, 'Failed return audit must roll back the stock increment.');
+  const stillIssued = await LibraryLoanModel.findOne({ loan_id: issued.body.loan_id }).lean();
+  assert.equal(stillIssued?.status, 'Issued', 'Failed return audit must roll back the loan status.');
 
   const returned = await request('/library/loans/' + issued.body.loan_id + '/return', adminToken, { method: 'POST' });
   assert.equal(returned.status, 200, JSON.stringify(returned.body));
   book = await LibraryBookModel.findOne({ book_id: bookId }).lean();
   assert.equal(book?.available_copies, 1);
+
+  const raceBook = await request('/library/books', adminToken, {
+    method: 'POST', body: { title: 'Concurrent Update Reader', author: 'Test Author', category: 'General', total_copies: 2 },
+  });
+  assert.equal(raceBook.status, 201);
+  const concurrentIssueAndEdit = await Promise.all([
+    request('/library/loans', adminToken, { method: 'POST', body: { book_id: raceBook.body.book_id, student_id: 'RESOURCE-STUDENT-B', due_date: dueDate } }),
+    request('/library/books/' + raceBook.body.book_id, adminToken, { method: 'PATCH', body: { total_copies: 3 } }),
+  ]);
+  assert.deepEqual(concurrentIssueAndEdit.map(result => result.status).sort(), [200, 201], JSON.stringify(concurrentIssueAndEdit));
+  const raceBookAfter = await LibraryBookModel.findOne({ book_id: raceBook.body.book_id }).lean();
+  assert.equal(raceBookAfter?.total_copies, 3);
+  assert.equal(raceBookAfter?.available_copies, 2, 'Concurrent catalogue edit must not overwrite an issued copy.');
+  assert.equal(await LibraryLoanModel.countDocuments({ book_id: raceBook.body.book_id, status: 'Issued' }), 1);
 
   const vehicle = await request('/transport/vehicles', adminToken, {
     method: 'POST', body: { registration_no: 'RESOURCE-001', vehicle_type: 'Coaster', capacity: 1, driver_name: 'Test Driver' },
