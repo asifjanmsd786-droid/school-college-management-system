@@ -1,0 +1,43 @@
+name: Diagnostics Security Tests
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'server/routes.ts'
+      - 'server/auth.ts'
+      - 'server/databaseDiagnostics.security.test.ts'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/diagnostics-security.yml'
+  push:
+    branches:
+      - security/public-database-diagnostics
+
+permissions:
+  contents: read
+
+concurrency:
+  group: diagnostics-security-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  diagnostics-security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run focused diagnostics security tests
+        run: npm run test:diagnostics
