@@ -779,14 +779,19 @@ function parseIsoDateBound(raw: unknown, isEndOfDay: boolean): Date | null {
 // 0. HEALTH CHECK & MONGODB ATLAS DATABASE STATUS
 // ==========================================
 
-router.get('/health', (_req: Request, res: Response) => {
-  // Public liveness probe only. Database and storage diagnostics are intentionally
-  // excluded because this endpoint is reachable without authentication.
-  res.status(200).json({
-    status: 'ok',
-    service: 'api',
-    timestamp: new Date().toISOString(),
-  });
+router.get('/health', async (_req: Request, res: Response) => {
+  // Generic readiness response for the Railway health check. Do not expose
+  // database identity, host, counts, latency, storage details, or driver errors.
+  const timestamp = new Date().toISOString();
+  try {
+    if (mongoose.connection.readyState !== 1 || !mongoose.connection.db) {
+      return res.status(503).json({ status: 'degraded', service: 'api', timestamp });
+    }
+    await mongoose.connection.db.admin().ping();
+    return res.status(200).json({ status: 'ok', service: 'api', timestamp });
+  } catch {
+    return res.status(503).json({ status: 'degraded', service: 'api', timestamp });
+  }
 });
 
 router.get(
