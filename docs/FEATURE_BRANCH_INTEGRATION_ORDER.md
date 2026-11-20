@@ -41,3 +41,12 @@ More precisely, #30/#31 form one child chain from #29, while #32 begins a parall
 ## Snapshot caveat
 
 PR base relationships and mergeability can change. Re-fetch each PR's current head SHA, base, changed files, conflict state, and CI immediately before any future integration decision. This document records the observed dependency graph; it does not change PR targets or merge anything.
+
+## Finance PR #1 vs Student Documents PR #21
+
+The current PR snapshots share these seven files: `package.json`, `server/models/index.ts`, `server/routes.ts`, `src/components/AdminDashboard.tsx`, `src/components/StudentPortal.tsx`, `src/services/api.ts`, and `src/types.ts`.
+
+- #21 is not an independent mainline feature: its base is #20's `feature/parent-teacher-meetings` branch. Keep its dependency on the parent chain intact; do not retarget it directly to `main` merely to clear a conflict.
+- #1 targets `main` and is a broad finance/auth/API change. Keep it isolated while its conflict state is unresolved; review its changes to payment behavior and finance permissions before any integration.
+- Reconcile shared exports, route mounting, test scripts, API methods, dashboard navigation, and student-portal state changes explicitly. In particular, do not overwrite #21's document-request UI or #1's finance/payment changes with whole-file conflict resolution.
+- No fixed merge precedence between #1 and #21 is approved yet. First review their current full diffs and tests against the latest common base, resolve each PR's reported conflict state, then choose the safer order. After the first shared-file integration, rebase the other branch and rerun all checks on its new exact head.
