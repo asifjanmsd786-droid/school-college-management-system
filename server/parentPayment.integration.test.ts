@@ -63,6 +63,8 @@ before(async () => {
   await FeePaymentModel.createIndexes();
   await TeacherLeaveRequestModel.createIndexes();
   await TeacherSubstitutionModel.createIndexes();
+  await TeacherLeaveRequestModel.createIndexes();
+  await TeacherSubstitutionModel.createIndexes();
 
   const app = express();
   app.use(express.json());
