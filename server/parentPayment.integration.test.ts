@@ -19,7 +19,7 @@ import { ExpenseModel } from './models/Expense.ts';
 import { PayrollModel } from './models/Payroll.ts';
 
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
-const TEST_DATABASE_NAME = 'school_management_integration_test_payments';
+const TEST_DATABASE_NAME = `${BASE_TEST_DATABASE_NAME}_payments_${process.pid}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
@@ -56,7 +56,6 @@ before(async () => {
 
   parsed.pathname = '/' + TEST_DATABASE_NAME;
   await mongoose.connect(parsed.toString());
-  await mongoose.connection.db!.dropDatabase();
 
   const app = express();
   app.use(express.json());
@@ -75,8 +74,7 @@ after(async () => {
     await new Promise<void>((resolve, reject) => server.close((err: Error | undefined) => err ? reject(err) : resolve()));
   }
   if (mongoose.connection.readyState === 1) {
-    await mongoose.connection.db!.dropDatabase();
-  }
+    }
   await mongoose.disconnect();
 });
 
