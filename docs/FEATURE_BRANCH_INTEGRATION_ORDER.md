@@ -42,11 +42,12 @@ More precisely, #30/#31 form one child chain from #29, while #32 begins a parall
 
 PR base relationships and mergeability can change. Re-fetch each PR's current head SHA, base, changed files, conflict state, and CI immediately before any future integration decision. This document records the observed dependency graph; it does not change PR targets or merge anything.
 
-## Finance PR #1 vs Student Documents PR #21
+## Merged Finance PR #3, residual PR #1, and Student Documents PR #21
 
-The current PR snapshots share these seven files: `package.json`, `server/models/index.ts`, `server/routes.ts`, `src/components/AdminDashboard.tsx`, `src/components/StudentPortal.tsx`, `src/services/api.ts`, and `src/types.ts`.
+- PR #3 (`integration/finance-security-combined`) is **already merged** into `main`. The finance implementation is present on `main` (including `server/financeRoutes.ts`, Expense/Payroll models, and `FinanceReports.tsx`). Do not re-integrate that finance subset.
+- PR #1 remains an open draft, but its own description says it was consolidated into PR #3. It is not safe to merge wholesale: comparing its changed-file list with merged PR #3 shows a residual delta, including `src/App.tsx`, `src/components/StudentPortal.tsx`, additional auth/access tests and helpers, notification/payment tests, and related files. Audit that residual delta against current `main`; extract only still-needed, independently reviewed changes into a fresh follow-up PR. Do not merge PR #1 as a second copy of finance work.
+- PR #21 remains based on `feature/parent-teacher-meetings` (#20's branch), not current `main`, and GitHub currently reports it non-mergeable. Its changed files overlap merged PR #3 in six places: `package.json`, `server/models/index.ts`, `server/routes.ts`, `src/components/AdminDashboard.tsx`, `src/services/api.ts`, and `src/types.ts`.
+- Rebase/refresh the parent feature chain against the current `main` only after reviewing the chain's dependencies. Then rebase #21 onto the updated #20 parent and resolve those six shared files deliberately. Preserve the document-request routes, model export, admin/student UI, and API/type declarations while retaining the finance/security implementations already in `main`.
+- Do not use PR #1 as the conflict-resolution source for #21: PR #1 contains both already-merged finance code and unmerged residual changes. No merge precedence is approved for #21 until its parent chain is refreshed and its current-head CI and manual role/ownership checks pass.
 
-- #21 is not an independent mainline feature: its base is #20's `feature/parent-teacher-meetings` branch. Keep its dependency on the parent chain intact; do not retarget it directly to `main` merely to clear a conflict.
-- #1 targets `main` and is a broad finance/auth/API change. Keep it isolated while its conflict state is unresolved; review its changes to payment behavior and finance permissions before any integration.
-- Reconcile shared exports, route mounting, test scripts, API methods, dashboard navigation, and student-portal state changes explicitly. In particular, do not overwrite #21's document-request UI or #1's finance/payment changes with whole-file conflict resolution.
-- No fixed merge precedence between #1 and #21 is approved yet. First review their current full diffs and tests against the latest common base, resolve each PR's reported conflict state, then choose the safer order. After the first shared-file integration, rebase the other branch and rerun all checks on its new exact head.
+The PR graph and mergeability are time-sensitive. Re-fetch current refs, changed files, conflict state, and exact-head CI immediately before any future integration decision.
