@@ -779,21 +779,6 @@ function parseIsoDateBound(raw: unknown, isEndOfDay: boolean): Date | null {
 // 0. HEALTH CHECK & MONGODB ATLAS DATABASE STATUS
 // ==========================================
 
-function inspectUploadStorageHealth(): { writable: boolean; persistentConfigured: boolean } {
-  const persistentConfigured = Boolean(process.env.UPLOAD_STORAGE_DIR && process.env.UPLOAD_STORAGE_DIR.trim());
-  try {
-    const pubDir = getUploadsBaseDir();
-    const privDir = getPrivateUploadsDir();
-    if (!fs.existsSync(pubDir)) fs.mkdirSync(pubDir, { recursive: true });
-    if (!fs.existsSync(privDir)) fs.mkdirSync(privDir, { recursive: true, mode: 0o700 });
-    fs.accessSync(pubDir, fs.constants.R_OK | fs.constants.W_OK);
-    fs.accessSync(privDir, fs.constants.R_OK | fs.constants.W_OK);
-    return { writable: true, persistentConfigured };
-  } catch {
-    return { writable: false, persistentConfigured };
-  }
-}
-
 router.get('/health', (_req: Request, res: Response) => {
   // Public liveness probe only. Database and storage diagnostics are intentionally
   // excluded because this endpoint is reachable without authentication.
