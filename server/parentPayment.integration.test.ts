@@ -1847,11 +1847,11 @@ test('real MongoDB: support request creation, review, withdrawal and audit write
   });
   const adminA = await UserModel.create({
     record_id: 'SUPPORT-RACE-ADMIN-A', email: 'support.race.admin.a@example.test',
-    password_hash: 'integration-only-hash', name: 'Support Race Admin A', role: 'admin', status: 'active',
+    password_hash: 'integration-only-hash', name: 'Support Race Admin A', role: 'super_admin', status: 'active',
   });
   const adminB = await UserModel.create({
     record_id: 'SUPPORT-RACE-ADMIN-B', email: 'support.race.admin.b@example.test',
-    password_hash: 'integration-only-hash', name: 'Support Race Admin B', role: 'admin', status: 'active',
+    password_hash: 'integration-only-hash', name: 'Support Race Admin B', role: 'super_admin', status: 'active',
   });
   await StudentModel.create({
     record_id: 'SUPPORT-RACE-STUDENT', admission_no: 'SUPPORT-RACE-ADM', roll_no: '77',
@@ -1860,8 +1860,8 @@ test('real MongoDB: support request creation, review, withdrawal and audit write
     parent_user_id: parent.record_id, academic_status: 'Active',
   });
   const parentToken = authToken({ id: parent.record_id!, email: parent.email, role: 'parent', name: parent.name, linked_student_ids: ['SUPPORT-RACE-STUDENT'] });
-  const adminAToken = authToken({ id: adminA.record_id!, email: adminA.email, role: 'admin', name: adminA.name });
-  const adminBToken = authToken({ id: adminB.record_id!, email: adminB.email, role: 'admin', name: adminB.name });
+  const adminAToken = authToken({ id: adminA.record_id!, email: adminA.email, role: 'super_admin', name: adminA.name });
+  const adminBToken = authToken({ id: adminB.record_id!, email: adminB.email, role: 'super_admin', name: adminB.name });
   const payload = (type: 'Scholarship'|'FeeConcession', year: string) => ({
     student_id: 'SUPPORT-RACE-STUDENT', request_type: type, academic_year: year,
     reason: 'Please review our support application for the upcoming school year.',
