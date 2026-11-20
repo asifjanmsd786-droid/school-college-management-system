@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import type { TeacherLeaveRequest } from '../types';
 
-const today=new Date().toISOString().slice(0,10);
+const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const emptyForm={leave_type:'Casual' as TeacherLeaveRequest['leave_type'],from_date:today,to_date:today,reason:''};
 const tone:Record<TeacherLeaveRequest['status'],string>={Pending:'bg-amber-50 text-amber-800',Approved:'bg-emerald-50 text-emerald-800',Rejected:'bg-rose-50 text-rose-800',Cancelled:'bg-neutral-100 text-neutral-600'};
 
