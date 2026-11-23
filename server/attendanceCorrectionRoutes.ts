@@ -25,15 +25,18 @@ const ready = (res: Response) => {
 };
 
 async function prepareTransactionCollections() {
+  // MongoDB transactions cannot create a collection on the first write.
+  // Create these collections before opening the transaction; Mongoose manages
+  // the schema indexes independently during connection initialization.
   const models = [AttendanceCorrectionRequestModel, AttendanceModel, AuditLogModel];
-  await Promise.all(models.map(async model => {
+  for (const model of models) {
     try {
       await model.createCollection();
     } catch (error: any) {
       if (error?.code !== 48 && error?.codeName !== 'NamespaceExists') throw error;
     }
-  }));
-  await Promise.all(models.map(model => model.createIndexes()));
+  }
+
 }
 
 async function audit(
