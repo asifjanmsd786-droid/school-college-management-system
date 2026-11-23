@@ -10,6 +10,7 @@ import { StudentProfileUpdateRequestModel } from './models/StudentProfileUpdateR
 import { AuditLogModel } from './models/AuditLog.ts';
 
 const TEST_DATABASE_NAME = 'school_management_integration_test';
+const ISOLATED_DATABASE_NAME = 'school_management_profile_update_integration_test';
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
@@ -36,7 +37,10 @@ before(async () => {
     throw new Error(`Integration tests may only use localhost database "${TEST_DATABASE_NAME}". Refusing to connect elsewhere.`);
   }
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error('A dedicated 32+ character test JWT_SECRET must be provided by CI.');
-  await mongoose.connect(mongoUri);
+  // Give this suite its own database: other integration suites clean up their
+  // databases in after-hooks, and must never race this suite's collection setup.
+  parsed.pathname = `/${ISOLATED_DATABASE_NAME}`;
+  await mongoose.connect(parsed.toString());
   await mongoose.connection.db!.dropDatabase();
   await StudentProfileUpdateRequestModel.init();
   // MongoDB cannot implicitly create a collection on its first write inside a transaction.
