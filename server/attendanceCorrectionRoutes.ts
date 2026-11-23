@@ -184,10 +184,12 @@ attendanceCorrectionRouter.get(
         if (!own) return res.status(403).json({ error: 'An active linked student profile is required.' });
         ids = [String(own.record_id || own._id)];
       }
-      const rows = await AttendanceCorrectionRequestModel.find({
-        student_id: { $in: ids },
-        requested_by_user_id: req.user!.id,
-      }).sort({ created_at: -1 }).limit(100).lean();
+      const historyFilter: Record<string, unknown> = { student_id: { $in: ids } };
+      // Parents can review the full correction history for currently linked children,
+      // including requests submitted by the student. Students see only their own submissions.
+      if (req.user!.role === 'student') historyFilter.requested_by_user_id = req.user!.id;
+      const rows = await AttendanceCorrectionRequestModel.find(historyFilter)
+        .sort({ created_at: -1 }).limit(100).lean();
       return res.json({ requests: rows });
     } catch {
       return res.status(500).json({ error: 'Unable to load attendance correction requests.' });
