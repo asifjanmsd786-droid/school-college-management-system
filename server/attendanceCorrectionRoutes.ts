@@ -40,10 +40,13 @@ const ready = (res: Response) => {
 let transactionCollectionsReady: Promise<void> | null = null;
 
 async function prepareTransactionCollections() {
-  // Collection/index creation is test-fixture setup only. Never perform DDL from
-  // an authenticated API request in a deployed environment; production rollout
-  // must follow docs/attendance-correction-index-rollout.md after its preflight.
-  if (process.env.NODE_ENV !== 'test') return;
+  // This helper is restricted to the isolated localhost integration-test database.
+  // Never perform collection/index DDL from an authenticated API request in a
+  // deployed environment; production rollout is an explicit operator migration.
+  const isIsolatedTestDatabase =
+    ['127.0.0.1', 'localhost'].includes(String(mongoose.connection.host || '')) &&
+    mongoose.connection.name === 'school_management_integration_test';
+  if (!isIsolatedTestDatabase) return;
 
   if (!transactionCollectionsReady) {
     transactionCollectionsReady = (async () => {
