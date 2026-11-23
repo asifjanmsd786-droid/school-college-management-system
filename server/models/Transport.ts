@@ -16,7 +16,7 @@ export interface ITransportAssignment extends Document {
 const VehicleSchema = new Schema<ITransportVehicle>({
   vehicle_id:{type:String,required:true,unique:true,index:true}, registration_no:{type:String,required:true,trim:true,uppercase:true},
   vehicle_type:{type:String,required:true,trim:true}, capacity:{type:Number,required:true,min:1,max:200},
-  driver_name:{type:String,required:true,trim:true}, driver_phone:{type:String,default:''}, active:{type:Boolean,default:true,index:true}
+  driver_name:{type:String,required:true,trim:true}, driver_phone:{type:String,default:''}, active:{type:Boolean,default:true,index:true}, capacity_lock:{type:Number,default:0}
 },{timestamps:{createdAt:'created_at',updatedAt:'updated_at'}});
 VehicleSchema.index({registration_no:1},{unique:true});
 const RouteSchema = new Schema<ITransportRoute>({

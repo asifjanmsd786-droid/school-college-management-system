@@ -35,37 +35,79 @@ transportRouter.post('/routes',async(req:AuthenticatedRequest,res)=>{if(!ready(r
 }catch{return res.status(500).json({error:'Unable to create route.'});}});
 transportRouter.post('/assignments',async(req:AuthenticatedRequest,res)=>{
  if(!ready(res))return;
- let reservedRouteId='';
+ const studentId=clean(req.body?.student_id,100),routeId=clean(req.body?.route_id,100),point=clean(req.body?.pickup_point,100);
+ if(!studentId||!routeId||!point)return res.status(400).json({error:'Student, route and pickup point are required.'});
  try{
-  const studentId=clean(req.body?.student_id,100),routeId=clean(req.body?.route_id,100),point=clean(req.body?.pickup_point,100);
-  if(!studentId||!routeId||!point)return res.status(400).json({error:'Student, route and pickup point are required.'});
-  const student=await StudentModel.findOne({$or:[{record_id:studentId},{_id:mongoose.Types.ObjectId.isValid(studentId)?studentId:undefined}].filter(x=>Object.values(x)[0]!==undefined)}).lean();
+  const student=await StudentModel.findOne({$or:[{record_id:studentId},...(mongoose.Types.ObjectId.isValid(studentId)?[{_id:studentId}]:[])]}).lean();
   if(!student||student.academic_status!=='Active')return res.status(404).json({error:'Active student record not found.'});
-  const route=await TransportRouteModel.findOne({route_id:routeId,active:true}).lean();
-  if(!route||!route.pickup_points.includes(point))return res.status(400).json({error:'Choose a valid active route and one of its pickup points.'});
-  const vehicle=await TransportVehicleModel.findOne({vehicle_id:route.vehicle_id,active:true}).lean();
-  if(!vehicle)return res.status(409).json({error:'Route vehicle is inactive.'});
-  // Reserve one seat atomically so concurrent assignments cannot exceed vehicle capacity.
-  const reserved=await TransportRouteModel.findOneAndUpdate(
-   {route_id:routeId,active:true,active_assignments_count:{$lt:vehicle.capacity}},
-   {$inc:{active_assignments_count:1}},
-   {new:true}
-  ).lean();
-  if(!reserved)return res.status(409).json({error:'Vehicle capacity reached. Increase capacity or choose another route.'});
-  reservedRouteId=routeId;
-  const studentKey=String(student.record_id||student._id);
-  const row=await TransportAssignmentModel.create({assignment_id:id('ta'),student_id:studentKey,student_name:student.full_name,admission_no:student.admission_no||'',class_name:student.class_name||'',section:student.section||'',route_id:routeId,route_name:route.name,pickup_point:point,status:'Active'});
-  reservedRouteId='';
-  await audit(req,'TRANSPORT_STUDENT_ASSIGNED','TransportAssignment',`Assigned ${student.full_name} to ${route.name}.`);
-  return res.status(201).json(row);
+  const session=await mongoose.startSession();
+  let created:any=null;
+  try{
+   await session.withTransaction(async()=>{
+    const route=await TransportRouteModel.findOne({route_id:routeId,active:true}).session(session).lean();
+    if(!route||!route.pickup_points.includes(point)){
+     const error:any=new Error('Choose a valid active route and one of its pickup points.');error.status=400;throw error;
+    }
+    // Every assignment for a vehicle writes the same vehicle document first.
+    // MongoDB transaction write-conflict retries serialize capacity checks across all its routes.
+    const vehicle=await TransportVehicleModel.findOneAndUpdate(
+     {vehicle_id:route.vehicle_id,active:true},
+     {$inc:{capacity_lock:1}},
+     {new:true,session}
+    ).lean();
+    if(!vehicle){const error:any=new Error('Route vehicle is inactive.');error.status=409;throw error;}
+    const vehicleRoutes=await TransportRouteModel.find({vehicle_id:vehicle.vehicle_id,active:true}).select({route_id:1}).session(session).lean();
+    const routeIds=vehicleRoutes.map(item=>item.route_id);
+    const occupied=await TransportAssignmentModel.countDocuments({route_id:{$in:routeIds},status:'Active'}).session(session);
+    if(occupied>=vehicle.capacity){const error:any=new Error('Vehicle capacity reached across its routes. Increase capacity or choose another vehicle.');error.status=409;throw error;}
+    const studentKey=String(student.record_id||student._id);
+    const [row]=await TransportAssignmentModel.create([{
+     assignment_id:id('ta'),student_id:studentKey,student_name:student.full_name,
+     admission_no:student.admission_no||'',class_name:student.class_name||'',section:student.section||'',
+     route_id:routeId,route_name:route.name,pickup_point:point,status:'Active'
+    }],{session});
+    await TransportRouteModel.updateOne({route_id:routeId},{$inc:{active_assignments_count:1}},{session});
+    await AuditLogModel.create([{
+     user_id:req.user?.id||'unknown',user_name:req.user?.name||'Administrator',
+     user_role:req.user?.role||'admin',action:'TRANSPORT_STUDENT_ASSIGNED',
+     target_type:'TransportAssignment',details:`Assigned ${student.full_name} to ${route.name}.`,
+     timestamp:new Date().toISOString()
+    }],{session});
+    created=row;
+   });
+  }finally{await session.endSession();}
+  return res.status(201).json(created);
  }catch(e:any){
-  if(reservedRouteId)await TransportRouteModel.updateOne({route_id:reservedRouteId,active_assignments_count:{$gt:0}},{$inc:{active_assignments_count:-1}}).catch(()=>undefined);
-  return res.status(e?.code===11000?409:500).json({error:e?.code===11000?'Student already has an active transport assignment.':'Unable to assign student.'});
+  const status=e?.code===11000?409:(e?.status||500);
+  return res.status(status).json({error:e?.code===11000?'Student already has an active transport assignment.':status===500?'Unable to assign student.':e.message});
  }
 });
-transportRouter.post('/assignments/:id/cancel',async(req:AuthenticatedRequest,res)=>{if(!ready(res))return;try{
- const row=await TransportAssignmentModel.findOneAndUpdate({assignment_id:req.params.id,status:'Active'},{$set:{status:'Inactive'}},{returnDocument:'after'});
- if(!row)return res.status(404).json({error:'Active assignment not found.'});
- await TransportRouteModel.updateOne({route_id:row.route_id,active_assignments_count:{$gt:0}},{$inc:{active_assignments_count:-1}});
- await audit(req,'TRANSPORT_ASSIGNMENT_CANCELLED','TransportAssignment',`Cancelled transport for ${row.student_name}.`);return res.json({success:true,message:'Transport assignment cancelled.'});
-}catch{return res.status(500).json({error:'Unable to cancel assignment.'});}});
+transportRouter.post('/assignments/:id/cancel',async(req:AuthenticatedRequest,res)=>{if(!ready(res))return;
+ const session=await mongoose.startSession();
+ try{
+  let cancelled=false;
+  await session.withTransaction(async()=>{
+   const row=await TransportAssignmentModel.findOneAndUpdate(
+    {assignment_id:req.params.id,status:'Active'},
+    {$set:{status:'Inactive'}},
+    {returnDocument:'after',session}
+   );
+   if(!row)return;
+   await TransportRouteModel.updateOne(
+    {route_id:row.route_id,active_assignments_count:{$gt:0}},
+    {$inc:{active_assignments_count:-1}},
+    {session}
+   );
+   await AuditLogModel.create([{
+    user_id:req.user?.id||'unknown',user_name:req.user?.name||'Administrator',
+    user_role:req.user?.role||'admin',action:'TRANSPORT_ASSIGNMENT_CANCELLED',
+    target_type:'TransportAssignment',details:`Cancelled transport for ${row.student_name}.`,
+    timestamp:new Date().toISOString()
+   }],{session});
+   cancelled=true;
+  });
+  if(!cancelled)return res.status(404).json({error:'Active assignment not found.'});
+  return res.json({success:true,message:'Transport assignment cancelled.'});
+ }catch{return res.status(500).json({error:'Unable to cancel assignment.'});}
+ finally{await session.endSession();}
+});
