@@ -2243,6 +2243,65 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
   assert.deepEqual(concurrentReviews.map(result => result.status).sort(), [200, 409], JSON.stringify(concurrentReviews));
   assert.equal(await AttendanceModel.countDocuments({ student_id: 'ATT-CORR-STUDENT', date: concurrentDate, status: 'Present' }), 1);
 
+  // Non-admin roles must not read or mutate the administrator review queue.
+  const parentAdminQueue = await request('/admin/attendance-corrections', parentToken);
+  assert.equal(parentAdminQueue.status, 403);
+  const studentAdminQueue = await request('/admin/attendance-corrections', studentToken);
+  assert.equal(studentAdminQueue.status, 403);
+  const studentReviewAttempt = await request('/admin/attendance-corrections/' + encodeURIComponent(winningRequestId) + '/review', studentToken, {
+    method: 'PATCH', body: { status: 'Rejected', review_note: 'Not authorized.' },
+  });
+  assert.equal(studentReviewAttempt.status, 403);
+
+  // Rejection records the decision but must never change attendance.
+  const rejectedDate = daysAgo(5);
+  const rejectedRequest = await request('/student/attendance-corrections', parentToken, {
+    method: 'POST',
+    body: {
+      student_id: 'ATT-CORR-STUDENT',
+      date: rejectedDate,
+      requested_status: 'Late',
+      reason: 'The student arrived late and the register needs this correction.',
+    },
+  });
+  assert.equal(rejectedRequest.status, 201, JSON.stringify(rejectedRequest.body));
+  const rejected = await request('/admin/attendance-corrections/' + encodeURIComponent(rejectedRequest.body.request.request_id) + '/review', adminToken, {
+    method: 'PATCH',
+    body: { status: 'Rejected', review_note: 'The class register and teacher confirmation do not support this change.' },
+  });
+  assert.equal(rejected.status, 200, JSON.stringify(rejected.body));
+  assert.equal(rejected.body.request.status, 'Rejected');
+  assert.equal((await AttendanceModel.findOne({ student_id: 'ATT-CORR-STUDENT', date: rejectedDate }).lean()), null);
+
+  // A requester may withdraw only their own pending request; the date can then be requested again.
+  const cancelledDate = daysAgo(7);
+  const cancellable = await request('/student/attendance-corrections', parentToken, {
+    method: 'POST',
+    body: {
+      student_id: 'ATT-CORR-STUDENT',
+      date: cancelledDate,
+      requested_status: 'Absent',
+      reason: 'The student was absent and the attendance record needs correction.',
+    },
+  });
+  assert.equal(cancellable.status, 201, JSON.stringify(cancellable.body));
+  const cancelledId = cancellable.body.request.request_id as string;
+  const cancelled = await request('/student/attendance-corrections/' + encodeURIComponent(cancelledId) + '/cancel', parentToken, { method: 'PATCH' });
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
+  assert.equal(cancelled.body.request.status, 'Withdrawn');
+  const otherParentCancel = await request('/student/attendance-corrections/' + encodeURIComponent(cancelledId) + '/cancel', otherToken, { method: 'PATCH' });
+  assert.equal(otherParentCancel.status, 404);
+  const replacement = await request('/student/attendance-corrections', parentToken, {
+    method: 'POST',
+    body: {
+      student_id: 'ATT-CORR-STUDENT',
+      date: cancelledDate,
+      requested_status: 'Absent',
+      reason: 'The original request was withdrawn and this correction is still needed.',
+    },
+  });
+  assert.equal(replacement.status, 201, JSON.stringify(replacement.body));
+
   // A still-valid JWT must lose access immediately after the parent-child link is removed.
   await UserModel.updateOne(
     { _id: parent._id },
