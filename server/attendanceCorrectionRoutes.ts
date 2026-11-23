@@ -66,7 +66,11 @@ async function prepareTransactionCollections() {
       }
       await db.collection(AttendanceCorrectionRequestModel.collection.collectionName).createIndex(
         { student_id: 1, date: 1 },
-        { unique: true, partialFilterExpression: { status: 'Pending' } },
+        {
+          unique: true,
+          partialFilterExpression: { status: 'Pending' },
+          name: 'student_id_1_date_1_pending_unique',
+        },
       );
     })();
   }
