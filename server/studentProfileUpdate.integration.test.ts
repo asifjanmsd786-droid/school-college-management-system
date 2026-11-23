@@ -69,7 +69,7 @@ test('real MongoDB: profile update requests enforce ownership, uniqueness, prese
   const outsiderToken = token({ id: outsider.record_id!, email: outsider.email, role: 'parent', name: outsider.name });
 
   const denied = await request('/student/profile-update-requests', outsiderToken, { method: 'POST', body: { student_id: 'PROFILE-STUDENT-A', changes: { address: 'Other Address' }, reason: 'Correct my record please.' } });
-  assert.equal(denied.status, 403);
+  assert.equal(denied.status, 403, JSON.stringify(denied.body));
   const submitted = await request('/student/profile-update-requests', parentToken, { method: 'POST', body: { student_id: 'PROFILE-STUDENT-A', changes: { address: 'New Address' }, reason: 'Address changed recently.' } });
   assert.equal(submitted.status, 201, JSON.stringify(submitted.body));
   const requestId = submitted.body.request.request_id;

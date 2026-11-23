@@ -45,6 +45,15 @@ studentProfileUpdateRouter.post('/student/profile-update-requests',authenticateT
  }
  if(!studentId||reason.length<5||!Object.values(changes).some(Boolean))
   return res.status(400).json({error:'Select a linked student, provide at least one proposed contact/address change, and explain the reason.'});
+ // Reject clearly unauthorized requests before opening a write transaction. Ownership is
+ // deliberately re-checked again inside the transaction to close the TOCTOU window.
+ try{
+  const preflightStudent=await ownedStudent(req,studentId);
+  if(!preflightStudent)
+   return res.status(403).json({error:'You may only request changes for your own profile or a verified linked child.'});
+ }catch{
+  return res.status(500).json({error:'Unable to verify student profile ownership.'});
+ }
  const session=await mongoose.startSession();
  let created:any=null;
  try{
