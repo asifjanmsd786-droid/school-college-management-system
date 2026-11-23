@@ -1664,13 +1664,28 @@ test('real MongoDB: live QR attendance tokens are ownership-scoped, short-lived,
   });
   assert.equal(deniedIssue.status, 403);
 
-  const issued = await request('/student/resources/qr-token', parentToken, {
+  let issued = await request('/student/resources/qr-token', parentToken, {
     method: 'POST',
     body: { student_id: 'QR-STUDENT-1' },
   });
   assert.equal(issued.status, 201, JSON.stringify(issued.body));
   assert.match(issued.body.qr_value, /^SHW-ATTENDANCE:[A-Za-z0-9_-]{40,64}$/);
   assert.equal(issued.body.expires_in_seconds, 90);
+
+  // Refreshes racing while an unused token already exists must not return a token
+  // that another request has deleted.
+  const oldQrValue = issued.body.qr_value;
+  const concurrentRefreshes = await Promise.all([
+    request('/student/resources/qr-token', parentToken, { method: 'POST', body: { student_id: 'QR-STUDENT-1' } }),
+    request('/student/resources/qr-token', parentToken, { method: 'POST', body: { student_id: 'QR-STUDENT-1' } }),
+  ]);
+  assert.deepEqual(concurrentRefreshes.map(result => result.status).sort(), [201, 409]);
+  issued = concurrentRefreshes.find(result => result.status === 201)!;
+  const oldQrScan = await request('/teacher/attendance/qr-checkin', teacherToken, {
+    method: 'POST',
+    body: { qr_value: oldQrValue, date: '2026-11-22', class_name: 'Class 5', section: 'A' },
+  });
+  assert.equal(oldQrScan.status, 409);
 
   const staticQr = await request('/teacher/attendance/qr-checkin', teacherToken, {
     method: 'POST',
