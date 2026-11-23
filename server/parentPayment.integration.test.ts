@@ -2291,7 +2291,23 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
     method: 'PATCH', body: { status: 'Approved' },
   });
   assert.equal(studentApproved.status, 200);
-  assert.equal((await AttendanceModel.findOne({ student_id: 'ATT-CORR-STUDENT', date: missingDate }).lean())?.status, 'Leave');
+  const createdFromMissingAttendance = await AttendanceModel.findOne({
+    student_id: 'ATT-CORR-STUDENT',
+    date: missingDate,
+  }).lean();
+  assert.equal(createdFromMissingAttendance?.status, 'Leave');
+  assert.equal(createdFromMissingAttendance?.student_name, 'Attendance Test Student');
+  assert.equal(createdFromMissingAttendance?.class_name, 'Class 5');
+  assert.equal(createdFromMissingAttendance?.section, 'B');
+  assert.equal(createdFromMissingAttendance?.date, missingDate);
+  assert.match(String(createdFromMissingAttendance?.record_id || ''), /^att_corr_/);
+  assert.match(String(createdFromMissingAttendance?.marked_by || ''), /Admin Correction/);
+  assert.match(String(createdFromMissingAttendance?.remarks || ''), /Approved attendance correction/);
+  assert.equal(
+    await AttendanceModel.countDocuments({ student_id: 'ATT-CORR-STUDENT', date: missingDate }),
+    1,
+    'Approving a missing-attendance correction must create exactly one canonical attendance row.',
+  );
 
   const history = await request('/student/attendance-corrections', parentToken);
   assert.ok(history.body.requests.some((row: any) => row.request_id === requestId));
