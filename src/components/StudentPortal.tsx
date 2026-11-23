@@ -196,6 +196,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const [portalError, setPortalError] = useState<string | null>(null);
   const portalLoadVersionRef = useRef(0);
   const parentChildrenLoadVersionRef = useRef(0);
+  const currentUserIdRef = useRef(user?.id);
+  currentUserIdRef.current = user?.id;
 
   // Print DMC and Fee Challan states
   const [printingResult, setPrintingResult] = useState<ResultRecord | null>(null);
@@ -257,15 +259,20 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
 
   const handleAcknowledgeNotice = async (id: string) => {
     if (!id || acknowledgingNoticeId) return;
+    const actingUserId = user?.id;
     setAcknowledgingNoticeId(id);
     try {
       await api.acknowledgeNotice(id);
-      setAcknowledgedNoticeIds(previous => new Set([...previous, id]));
+      if (currentUserIdRef.current === actingUserId) {
+        setAcknowledgedNoticeIds(previous => new Set([...previous, id]));
+      }
     } catch (error: any) {
       console.warn('Failed to acknowledge notice:', error);
-      window.alert(error?.message || 'Could not save notice acknowledgement. Please try again.');
+      if (currentUserIdRef.current === actingUserId) {
+        window.alert(error?.message || 'Could not save notice acknowledgement. Please try again.');
+      }
     } finally {
-      setAcknowledgingNoticeId(null);
+      if (currentUserIdRef.current === actingUserId) setAcknowledgingNoticeId(null);
     }
   };
 
