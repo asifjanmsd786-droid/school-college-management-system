@@ -2302,6 +2302,43 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
   });
   assert.equal(replacement.status, 201, JSON.stringify(replacement.body));
 
+  // Cancellation and admin approval racing on the same pending request must have one winner.
+  const cancelReviewDate = daysAgo(8);
+  const cancelReviewRequest = await request('/student/attendance-corrections', parentToken, {
+    method: 'POST',
+    body: {
+      student_id: 'ATT-CORR-STUDENT',
+      date: cancelReviewDate,
+      requested_status: 'Late',
+      reason: 'The student arrived late and this attendance entry needs a correction.',
+    },
+  });
+  assert.equal(cancelReviewRequest.status, 201, JSON.stringify(cancelReviewRequest.body));
+  const cancelReviewId = cancelReviewRequest.body.request.request_id as string;
+  const competingActions = await Promise.all([
+    request('/student/attendance-corrections/' + encodeURIComponent(cancelReviewId) + '/cancel', parentToken, { method: 'PATCH' }),
+    request('/admin/attendance-corrections/' + encodeURIComponent(cancelReviewId) + '/review', adminToken, {
+      method: 'PATCH',
+      body: { status: 'Approved', review_note: 'Reviewed while cancellation was requested.' },
+    }),
+  ]);
+  const competingStatuses = competingActions.map(result => result.status);
+  assert.equal(competingStatuses.filter(status => status === 200).length, 1, JSON.stringify(competingActions));
+  assert.ok(competingStatuses.every(status => status === 200 || status === 404 || status === 409), JSON.stringify(competingActions));
+  const finalCompetingRequest = await (await import('./models/AttendanceCorrectionRequest.ts')).AttendanceCorrectionRequestModel
+    .findOne({ request_id: cancelReviewId }).lean();
+  assert.ok(finalCompetingRequest);
+  const competingAttendance = await AttendanceModel.findOne({
+    student_id: 'ATT-CORR-STUDENT',
+    date: cancelReviewDate,
+  }).lean();
+  if (finalCompetingRequest.status === 'Approved') {
+    assert.equal(competingAttendance?.status, 'Late');
+  } else {
+    assert.equal(finalCompetingRequest.status, 'Withdrawn');
+    assert.equal(competingAttendance, null);
+  }
+
   // A still-valid JWT must lose access immediately after the parent-child link is removed.
   await UserModel.updateOne(
     { _id: parent._id },
