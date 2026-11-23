@@ -13,6 +13,7 @@ import { NotificationModel } from './models/Notification.ts';
 import { TeacherModel } from './models/Teacher.ts';
 import { TeacherAssignmentModel } from './models/TeacherAssignment.ts';
 import { AttendanceModel } from './models/Attendance.ts';
+import { AttendanceCorrectionRequestModel } from './models/AttendanceCorrectionRequest.ts';
 import { ExamModel } from './models/Exam.ts';
 import { ResultModel } from './models/Result.ts';
 import { ExpenseModel } from './models/Expense.ts';
@@ -2325,8 +2326,7 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
   const competingStatuses = competingActions.map(result => result.status);
   assert.equal(competingStatuses.filter(status => status === 200).length, 1, JSON.stringify(competingActions));
   assert.ok(competingStatuses.every(status => status === 200 || status === 404 || status === 409), JSON.stringify(competingActions));
-  const finalCompetingRequest = await (await import('./models/AttendanceCorrectionRequest.ts')).AttendanceCorrectionRequestModel
-    .findOne({ request_id: cancelReviewId }).lean();
+  const finalCompetingRequest = await AttendanceCorrectionRequestModel.findOne({ request_id: cancelReviewId }).lean();
   assert.ok(finalCompetingRequest);
   const competingAttendance = await AttendanceModel.findOne({
     student_id: 'ATT-CORR-STUDENT',
