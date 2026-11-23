@@ -39,6 +39,8 @@ before(async () => {
   await mongoose.connect(mongoUri);
   await mongoose.connection.db!.dropDatabase();
   await StudentProfileUpdateRequestModel.init();
+  // MongoDB cannot implicitly create a collection on its first write inside a transaction.
+  await AuditLogModel.createCollection();
   const app = express();
   app.use(express.json());
   app.use(router);
