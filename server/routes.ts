@@ -7224,6 +7224,7 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
     receipt_attachment_url,
     notes,
     parent_phone,
+    idempotency_key,
   } = req.body || {};
 
   const paymentAmount = Number(amount);
@@ -7233,6 +7234,11 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
 
   const cleanFeeId = String(fee_id || '').trim();
   const cleanStudentId = String(student_id || '').trim();
+  const cleanIdempotencyKey = String(idempotency_key || '').trim();
+
+  if (cleanIdempotencyKey && !/^[A-Za-z0-9_-]{16,100}$/.test(cleanIdempotencyKey)) {
+    return res.status(400).json({ error: 'Invalid payment request key. Please refresh the payment form and try again.' });
+  }
 
   if (!cleanFeeId) {
     return res.status(400).json({ error: 'Fee voucher ID is required' });
@@ -7276,6 +7282,28 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
     }
     if (!authorizedStudentAliases.has(String(feeDoc.student_id || ''))) {
       return res.status(403).json({ error: 'Access denied: This fee voucher does not belong to the selected student' });
+    }
+
+    // Replayed requests return their original result instead of creating another ledger entry.
+    if (cleanIdempotencyKey) {
+      const priorRequest = await FeePaymentModel.findOne({
+        idempotency_key: cleanIdempotencyKey,
+        parent_user_id: user.id,
+      }).lean();
+      if (priorRequest) {
+        const canonicalFeeId = String(feeDoc.voucher_id || feeDoc._id);
+        const samePayment = priorRequest.fee_id === canonicalFeeId
+          && priorRequest.student_id === String(feeDoc.student_id)
+          && Number(priorRequest.amount) === paymentAmount;
+        if (!samePayment) {
+          return res.status(409).json({ error: 'This payment request key was already used for a different payment.' });
+        }
+        return res.status(200).json({
+          message: 'This payment submission was already received.',
+          payment: toFeePaymentDto(priorRequest),
+          fee: toFeeDto(feeDoc),
+        });
+      }
     }
 
     const cleanSlipRef = String(deposit_slip_ref || notes || '').trim();
@@ -7346,6 +7374,7 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
         payment_reference: paymentRef,
         receipt_no: '',
         transaction_id: cleanSlipRef || undefined,
+        ...(cleanIdempotencyKey ? { idempotency_key: cleanIdempotencyKey } : {}),
         date: deposit_date || new Date().toISOString().split('T')[0],
         amount: paymentAmount,
         method: (method === 'Bank Transfer' ? 'Bank Transfer' : 'Bank Deposit') as any,
@@ -7415,8 +7444,28 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
       });
     }
   } catch (err: any) {
-    // The unique transaction_id index is the final guard when two requests submit
-    // the same deposit slip concurrently after both pass the preflight lookup.
+    if (err?.code === 11000 && cleanIdempotencyKey) {
+      const priorRequest = await FeePaymentModel.findOne({
+        idempotency_key: cleanIdempotencyKey,
+        parent_user_id: user.id,
+      }).lean().catch(() => null);
+      if (priorRequest) {
+        const currentFee = await FeeModel.findOne(buildFeeLookupFilter(cleanFeeId)).lean();
+        const canonicalFeeId = currentFee ? String(currentFee.voucher_id || currentFee._id) : '';
+        const samePayment = canonicalFeeId === priorRequest.fee_id
+          && priorRequest.student_id === String(currentFee?.student_id || '')
+          && Number(priorRequest.amount) === paymentAmount;
+        if (samePayment && currentFee) {
+          return res.status(200).json({
+            message: 'This payment submission was already received.',
+            payment: toFeePaymentDto(priorRequest),
+            fee: toFeeDto(currentFee),
+          });
+        }
+        return res.status(409).json({ error: 'This payment request key was already used for a different payment.' });
+      }
+    }
+    // The unique transaction_id index remains the final guard for duplicate slip references.
     if (err?.code === 11000) {
       return res.status(409).json({
         error: 'Duplicate payment rejected: This deposit slip or transaction reference has already been recorded.',
