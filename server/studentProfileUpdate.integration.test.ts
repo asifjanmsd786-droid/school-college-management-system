@@ -10,7 +10,7 @@ import { StudentProfileUpdateRequestModel } from './models/StudentProfileUpdateR
 import { AuditLogModel } from './models/AuditLog.ts';
 
 const TEST_DATABASE_NAME = 'school_management_integration_test';
-const ISOLATED_DATABASE_NAME = 'school_management_profile_update_integration_test';
+const ISOLATED_DATABASE_NAME = `school_management_profile_update_integration_test_${process.pid}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
@@ -41,7 +41,9 @@ before(async () => {
   // databases in after-hooks, and must never race this suite's collection setup.
   parsed.pathname = `/${ISOLATED_DATABASE_NAME}`;
   await mongoose.connect(parsed.toString());
-  await mongoose.connection.db!.dropDatabase();
+  // CI provisions a fresh MongoDB container per workflow run. Use a per-process
+  // database and avoid dropDatabase(): concurrent test workers can otherwise
+  // race MongoDB's database-drop lifecycle while indexes are being created.
   await StudentProfileUpdateRequestModel.init();
   // MongoDB cannot implicitly create a collection on its first write inside a transaction.
   await AuditLogModel.createCollection();
@@ -56,7 +58,6 @@ before(async () => {
 
 after(async () => {
   if (server) await new Promise<void>((resolve, reject) => server.close((err: Error | undefined) => err ? reject(err) : resolve()));
-  if (mongoose.connection.readyState === 1) await mongoose.connection.db!.dropDatabase();
   await mongoose.disconnect();
 });
 
