@@ -66,7 +66,8 @@ transportRouter.post('/assignments',async(req:AuthenticatedRequest,res)=>{
      admission_no:student.admission_no||'',class_name:student.class_name||'',section:student.section||'',
      route_id:routeId,route_name:route.name,pickup_point:point,status:'Active'
     }],{session});
-    await TransportRouteModel.updateOne({route_id:routeId},{$inc:{active_assignments_count:1}},{session});
+    const routeActiveCount=await TransportAssignmentModel.countDocuments({route_id:routeId,status:'Active'}).session(session);
+    await TransportRouteModel.updateOne({route_id:routeId},{$set:{active_assignments_count:routeActiveCount}},{session});
     await AuditLogModel.create([{
      user_id:req.user?.id||'unknown',user_name:req.user?.name||'Administrator',
      user_role:req.user?.role||'admin',action:'TRANSPORT_STUDENT_ASSIGNED',
@@ -87,15 +88,28 @@ transportRouter.post('/assignments/:id/cancel',async(req:AuthenticatedRequest,re
  try{
   let cancelled=false;
   await session.withTransaction(async()=>{
+   const existing=await TransportAssignmentModel.findOne({assignment_id:req.params.id,status:'Active'}).session(session).lean();
+   if(!existing)return;
+   const route=await TransportRouteModel.findOne({route_id:existing.route_id}).session(session).lean();
+   if(!route){const error:any=new Error('Transport route not found.');error.status=409;throw error;}
+   // Use the same vehicle write lock as assignment creation so capacity and counters
+   // remain consistent while a seat is released.
+   const vehicle=await TransportVehicleModel.findOneAndUpdate(
+    {vehicle_id:route.vehicle_id},
+    {$inc:{capacity_lock:1}},
+    {new:true,session}
+   ).lean();
+   if(!vehicle){const error:any=new Error('Transport vehicle not found.');error.status=409;throw error;}
    const row=await TransportAssignmentModel.findOneAndUpdate(
     {assignment_id:req.params.id,status:'Active'},
     {$set:{status:'Inactive'}},
     {returnDocument:'after',session}
    );
    if(!row)return;
+   const routeActiveCount=await TransportAssignmentModel.countDocuments({route_id:row.route_id,status:'Active'}).session(session);
    await TransportRouteModel.updateOne(
-    {route_id:row.route_id,active_assignments_count:{$gt:0}},
-    {$inc:{active_assignments_count:-1}},
+    {route_id:row.route_id},
+    {$set:{active_assignments_count:routeActiveCount}},
     {session}
    );
    await AuditLogModel.create([{
