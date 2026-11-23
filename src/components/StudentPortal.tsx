@@ -201,6 +201,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const selectedStudentIdRef = useRef(selectedStudentId);
   selectedStudentIdRef.current = selectedStudentId;
   const paymentSubmissionLockRef = useRef(false);
+  const portalAiRequestVersionRef = useRef(0);
+  const portalAiRequestLockRef = useRef(false);
 
   // Print DMC and Fee Challan states
   const [printingResult, setPrintingResult] = useState<ResultRecord | null>(null);
@@ -466,6 +468,35 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     }
   }, [user]);
 
+  // Reset the assistant conversation whenever its account or active child context changes.
+  useEffect(() => {
+    portalAiRequestVersionRef.current += 1;
+    portalAiRequestLockRef.current = false;
+    setPortalAiLoading(false);
+    setPortalAiInput('');
+    setPortalAiMessages([{
+      sender: 'assistant',
+      text: user?.role === 'parent'
+        ? `### Shawan Parent Portal Assistant
+
+Ask questions about verified academic records for your linked children.
+
+* **Attendance:** *"Show my children attendance"* or *"Which of my children have low attendance?"*
+* **Fees & Dues:** *"Which fees are pending?"*
+* **Exam Results:** *"Show my child's latest results"*
+* **Schedule:** *"Show class timetable"*`
+        : `### Shawan Student Academic Assistant
+
+Ask questions regarding your personal academic profile, attendance, fees, and class schedule.
+
+* **Attendance:** *"What is my attendance?"* or *"When was I absent?"*
+* **Examination:** *"What are my latest results?"*
+* **Fees:** *"What is my fee balance?"*
+* **Classes:** *"When is my next class?"* or *"Show my timetable"*
+* **Notices:** *"What announcements are there?"*`,
+    }]);
+  }, [user?.id, user?.role, selectedStudentId]);
+
   const loadParentInquiries = async () => {
     const actingUserId = user?.id;
     if (!actingUserId || user?.role !== 'parent') return;
@@ -529,6 +560,10 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
 
   const handleSelectChild = (childId: string) => {
     if (childId === selectedStudentId) return;
+    // Invalidate any assistant response tied to the previously selected child immediately.
+    portalAiRequestVersionRef.current += 1;
+    portalAiRequestLockRef.current = false;
+    setPortalAiLoading(false);
     setSelectedStudentId(childId);
     loadPortalData(childId);
   };
@@ -754,17 +789,29 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     }
   };
 
-  // Send query to Portal AI
+  // Send query to Portal AI without allowing stale account/child responses into the chat.
   const handleSendPortalAi = async (textToSend?: string) => {
     const queryText = (textToSend || portalAiInput).trim();
-    if (!queryText || portalAiLoading) return;
+    if (!queryText || portalAiRequestLockRef.current) return;
 
+    const actingUserId = user?.id;
+    const actingStudentId = selectedStudentId;
+    const portalVersion = portalLoadVersionRef.current;
+    const requestVersion = ++portalAiRequestVersionRef.current;
+    const isCurrentRequest = () =>
+      portalAiRequestVersionRef.current === requestVersion
+      && currentUserIdRef.current === actingUserId
+      && selectedStudentIdRef.current === actingStudentId
+      && portalLoadVersionRef.current === portalVersion;
+
+    portalAiRequestLockRef.current = true;
     setPortalAiMessages(prev => [...prev, { sender: 'user', text: queryText }]);
     setPortalAiInput('');
     setPortalAiLoading(true);
 
     try {
       const res = await api.queryPortalAi(queryText);
+      if (!isCurrentRequest()) return;
       setPortalAiMessages(prev => [
         ...prev,
         {
@@ -776,6 +823,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         },
       ]);
     } catch (err: any) {
+      if (!isCurrentRequest()) return;
       setPortalAiMessages(prev => [
         ...prev,
         {
@@ -784,7 +832,10 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         },
       ]);
     } finally {
-      setPortalAiLoading(false);
+      if (isCurrentRequest()) {
+        portalAiRequestLockRef.current = false;
+        setPortalAiLoading(false);
+      }
     }
   };
 
