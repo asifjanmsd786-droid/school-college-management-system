@@ -387,7 +387,7 @@ attendanceCorrectionRouter.get(
         target_type: 'AttendanceCorrectionRequest',
         target_id: id,
       })
-        .select('user_id user_name user_role action details timestamp')
+        .select('user_name user_role action details timestamp')
         .sort({ timestamp: -1, _id: -1 })
         .limit(50)
         .lean();
