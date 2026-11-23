@@ -25,17 +25,26 @@ const ready = (res: Response) => {
 };
 
 async function prepareTransactionCollections() {
-  // MongoDB transactions cannot create a collection on the first write.
-  // Create these collections before opening the transaction; Mongoose manages
-  // the schema indexes independently during connection initialization.
-  const models = [AttendanceCorrectionRequestModel, AttendanceModel, AuditLogModel];
-  for (const model of models) {
+  // MongoDB transactions cannot create collections on their first write.
+  // Use the native database handle before opening the transaction.
+  const db = mongoose.connection.db;
+  if (!db) throw new Error('MongoDB database connection is not ready.');
+  const collectionNames = [
+    AttendanceCorrectionRequestModel.collection.collectionName,
+    AttendanceModel.collection.collectionName,
+    AuditLogModel.collection.collectionName,
+  ];
+  for (const name of collectionNames) {
     try {
-      await model.createCollection();
+      await db.createCollection(name);
     } catch (error: any) {
       if (error?.code !== 48 && error?.codeName !== 'NamespaceExists') throw error;
     }
   }
+  await db.collection(AttendanceCorrectionRequestModel.collection.collectionName).createIndex(
+    { student_id: 1, date: 1 },
+    { unique: true, partialFilterExpression: { status: 'Pending' } },
+  );
 
 }
 
