@@ -2191,6 +2191,28 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
   const corrected = await AttendanceModel.findOne({ student_id: 'ATT-CORR-STUDENT', date }).lean();
   assert.equal(corrected?.status, 'Present');
   assert.match(String(corrected?.marked_by), /Admin Correction/);
+
+  // A later authorized batch attendance edit remains authoritative without
+  // reopening the already-reviewed correction request or duplicating records.
+  const laterBatchEdit = await request('/attendance/batch', adminToken, {
+    method: 'POST',
+    body: {
+      date,
+      records: [{
+        student_id: 'ATT-CORR-STUDENT',
+        student_name: 'Attendance Correction Student',
+        class_name: 'Class 5',
+        section: 'A',
+        status: 'Late',
+        remarks: 'Later staff correction.',
+      }],
+    },
+  });
+  assert.equal(laterBatchEdit.status, 200, JSON.stringify(laterBatchEdit.body));
+  assert.equal(await AttendanceModel.countDocuments({ student_id: 'ATT-CORR-STUDENT', date }), 1);
+  assert.equal((await AttendanceModel.findOne({ student_id: 'ATT-CORR-STUDENT', date }).lean())?.status, 'Late');
+  assert.equal((await AttendanceCorrectionRequestModel.findOne({ request_id: requestId }).lean())?.status, 'Approved');
+
   const approvalAudit = await AuditLogModel.find({
     target_type: 'AttendanceCorrectionRequest',
     target_id: requestId,
