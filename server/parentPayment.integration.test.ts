@@ -2246,6 +2246,14 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
   assert.ok(approvalEntry, 'The approval decision must be audited.');
   assert.equal(approvalEntry.user_id, admin.record_id);
   assert.equal(approvalEntry.user_role, 'super_admin');
+  const reviewedAuditHistory = await request('/admin/attendance-corrections/' + encodeURIComponent(requestId) + '/audit', adminToken);
+  assert.equal(reviewedAuditHistory.status, 200, JSON.stringify(reviewedAuditHistory.body));
+  assert.equal(reviewedAuditHistory.body.entries.length, 2);
+  assert.equal(reviewedAuditHistory.body.entries[0].action, 'Reviewed attendance correction request', 'Audit history must be newest-first.');
+  assert.equal(reviewedAuditHistory.body.entries[1].action, 'Submitted attendance correction request');
+  assert.equal(reviewedAuditHistory.body.entries[0].user_role, 'super_admin');
+  const studentAuditDenied = await request('/admin/attendance-corrections/' + encodeURIComponent(requestId) + '/audit', studentToken);
+  assert.equal(studentAuditDenied.status, 403);
 
   const staleRequest = await request('/student/attendance-corrections', parentToken, {
     method: 'POST', body: { ...payload, date: staleDate },
