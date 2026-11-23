@@ -100,3 +100,11 @@ This update records the next PR #29 review pass. It does not authorize integrati
 - No workflow run was returned for this exact commit, so this test has not been executed or passed in CI.
 - No production data, secrets, index rollout, merge, or deployment was accessed or changed. Keep PR #29 draft/open pending exact-head CI and dependent-branch acceptance.
 
+## Verification update — 2026-11-23 (attendance audit atomicity)
+
+- **#29 latest committed head:** `a4e63920cf7b38fc3422ce956256daf56db91004`, still based on `feature/student-authorized-pickup-contacts`.
+- Added integration assertions that a rejected correction produces exactly two audit entries (submission and review) while leaving attendance unchanged.
+- Added a competing cancellation/approval assertion that the transaction leaves exactly one winning transition audit entry in addition to the original submission entry. This checks that an aborted/retried competing transaction does not leave a duplicate or orphan audit record.
+- The first test-only commit exposed a missing `AuditLogModel` import in the test file; the import was added in the subsequent commit. The latest source was fetched back and the import is present.
+- Exact-head CI has not yet returned a workflow run for `a4e63920`; audit assertions are committed but remain unexecuted/unverified. Do not treat the earlier intermediate check failure as a test result for the corrected head.
+- No production data, secrets, production indexes, merges, or deployments were accessed or changed. Keep #29 draft/open pending exact-head CI and dependent-branch acceptance.
