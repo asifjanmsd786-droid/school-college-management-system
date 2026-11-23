@@ -33,7 +33,7 @@ async function prepareTransactionCollections() {
       if (error?.code !== 48 && error?.codeName !== 'NamespaceExists') throw error;
     }
   }));
-  await Promise.all(models.map(model => model.init()));
+  await Promise.all(models.map(model => model.createIndexes()));
 }
 
 async function audit(
