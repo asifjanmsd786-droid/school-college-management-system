@@ -448,6 +448,30 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     if (accountChanged) {
       // Invalidate pending parent actions so responses from the previous account cannot update this portal.
       parentActionVersionRef.current += 1;
+      // Clear parent-only UI immediately; never show one guardian's inquiries or modal state to another.
+      setParentInquiries([]);
+      setInquiriesError(null);
+      setInquiriesLoading(false);
+      setSubmittingInquiry(false);
+      setInquirySubmitSuccess(null);
+      setShowNewInquiryModal(false);
+      setNewInquiryChildId('');
+      setNewInquiryMessage('');
+      setShowLinkModal(false);
+      setLinkLoading(false);
+      setLinkError(null);
+      setLinkSuccess(null);
+      setFatherName(user?.name || '');
+      setStudentName('');
+      setClassName('');
+      setRollNo('');
+      setFoundStudents([]);
+      setSelectedCandidateId('');
+      setLinkStep('search');
+      setChildToUnlink(null);
+      setUnlinkLoading(false);
+      setUnlinkError(null);
+      setUnlinkSuccess(null);
       // Remove the previous account's child records before starting the next account's load.
       portalLoadVersionRef.current += 1;
       setLinkedStudents([]);
