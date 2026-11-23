@@ -277,8 +277,11 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   };
 
   const handleMarkNotificationRead = async (id: string) => {
+    const actingUserId = user?.id;
+    if (!actingUserId) return;
     try {
       await api.markNotificationRead(id);
+      if (currentUserIdRef.current !== actingUserId) return;
       setNotifications(prev => prev.map(n => (n.id === id ? { ...n, read: true } : n)));
       setUnreadCount(prev => Math.max(0, prev - 1));
     } catch (err) {
@@ -287,8 +290,11 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   };
 
   const handleMarkAllNotificationsRead = async () => {
+    const actingUserId = user?.id;
+    if (!actingUserId) return;
     try {
       await api.markAllNotificationsRead();
+      if (currentUserIdRef.current !== actingUserId) return;
       setNotifications(prev => prev.map(n => ({ ...n, read: true })));
       setUnreadCount(0);
     } catch (err) {
@@ -458,16 +464,19 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   }, [user]);
 
   const loadParentInquiries = async () => {
-    if (!user) return;
+    const actingUserId = user?.id;
+    if (!actingUserId || user?.role !== 'parent') return;
     setInquiriesLoading(true);
     setInquiriesError(null);
     try {
       const data = await api.getParentInquiries();
-      setParentInquiries(data);
+      if (currentUserIdRef.current === actingUserId) setParentInquiries(data);
     } catch (err: any) {
-      setInquiriesError(err.message || 'Failed to fetch inquiries.');
+      if (currentUserIdRef.current === actingUserId) {
+        setInquiriesError(err.message || 'Failed to fetch inquiries.');
+      }
     } finally {
-      setInquiriesLoading(false);
+      if (currentUserIdRef.current === actingUserId) setInquiriesLoading(false);
     }
   };
 
