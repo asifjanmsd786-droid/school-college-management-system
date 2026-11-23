@@ -2142,8 +2142,26 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
   const studentToken = authToken({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'ATT-CORR-STUDENT' });
   const adminToken = authToken({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
   const otherToken = authToken({ id: otherParent.record_id!, email: otherParent.email, role: 'parent', name: otherParent.name });
-  const daysAgo = (days: number) => { const d = new Date(); d.setUTCDate(d.getUTCDate()-days); return d.toISOString().slice(0,10); };
+  const schoolTodayParts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date());
+  const schoolTodayValues = Object.fromEntries(schoolTodayParts.map(part => [part.type, part.value]));
+  const schoolToday = schoolTodayValues.year + '-' + schoolTodayValues.month + '-' + schoolTodayValues.day;
+  const daysAgo = (days: number) => {
+    const d = new Date(schoolToday + 'T00:00:00Z');
+    d.setUTCDate(d.getUTCDate() - days);
+    return d.toISOString().slice(0, 10);
+  };
   const date = daysAgo(1), staleDate = daysAgo(2), missingDate = daysAgo(3);
+  const futureDate = daysAgo(-1), expiredDate = daysAgo(15);
+  const futureWindow = await request('/student/attendance-corrections', parentToken, {
+    method: 'POST', body: { student_id: 'ATT-CORR-STUDENT', date: futureDate, requested_status: 'Present', reason: 'Future attendance must not be editable.' },
+  });
+  assert.equal(futureWindow.status, 400);
+  const expiredWindow = await request('/student/attendance-corrections', parentToken, {
+    method: 'POST', body: { student_id: 'ATT-CORR-STUDENT', date: expiredDate, requested_status: 'Present', reason: 'Old attendance is outside the allowed correction window.' },
+  });
+  assert.equal(expiredWindow.status, 400);
   await AttendanceModel.create({
     student_id: 'ATT-CORR-STUDENT', student_name: 'Attendance Test Student',
     class_name: 'Class 5', section: 'B', date, status: 'Absent', marked_by: 'Class Teacher',
