@@ -198,6 +198,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const parentChildrenLoadVersionRef = useRef(0);
   const currentUserIdRef = useRef(user?.id);
   currentUserIdRef.current = user?.id;
+  const paymentSubmissionLockRef = useRef(false);
 
   // Print DMC and Fee Challan states
   const [printingResult, setPrintingResult] = useState<ResultRecord | null>(null);
@@ -671,13 +672,14 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
 
   const handleSubmitPayment = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (paymentSubmissionLockRef.current || payModalSubmitting) return;
     if (!payingFee) {
       setPayModalError('Please select a valid fee voucher to pay.');
       return;
     }
 
     const amt = Number(payAmount);
-    if (isNaN(amt) || amt <= 0) {
+    if (!Number.isFinite(amt) || amt <= 0) {
       setPayModalError('Please enter a valid payment amount greater than zero.');
       return;
     }
@@ -687,13 +689,20 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
       return;
     }
 
+    // A payment request must not be submitted twice by rapid clicks, and its
+    // response must not update a different account/child's portal after switching.
+    paymentSubmissionLockRef.current = true;
+    const actingUserId = user?.id;
+    const actingStudentId = selectedStudentId;
+    const requestVersion = portalLoadVersionRef.current;
+    const feeId = payingFee.id;
     setPayModalSubmitting(true);
     setPayModalError(null);
     setPayModalSuccess(null);
 
     try {
       const res = await api.initiateFeePayment({
-        fee_id: payingFee.id,
+        fee_id: feeId,
         student_id: payingFee.student_id,
         amount: amt,
         method: payMethod,
@@ -706,26 +715,39 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         notes: payNotes,
       });
 
-      setPayModalSuccess(res.message || 'Payment processed successfully.');
-      if (selectedStudentId) {
-        const details = await api.getStudentById(selectedStudentId).catch(() => null);
+      const stillSamePortal = currentUserIdRef.current === actingUserId
+        && selectedStudentId === actingStudentId
+        && portalLoadVersionRef.current === requestVersion;
+      if (!stillSamePortal) return;
+
+      setPayModalSuccess(res.message || 'Payment submitted successfully.');
+      if (actingStudentId) {
+        const details = await api.getStudentById(actingStudentId).catch(() => null);
+        if (currentUserIdRef.current !== actingUserId || portalLoadVersionRef.current !== requestVersion) return;
         if (details?.fees) setFees(details.fees);
-        await loadPaymentData(selectedStudentId);
+        await loadPaymentData(actingStudentId, requestVersion);
       }
 
-      if (res.payment.status === 'Paid') {
-        setTimeout(() => {
-          setViewingReceiptPayment(res.payment);
+      if (res.payment?.status === 'Paid') {
+        window.setTimeout(() => {
+          if (currentUserIdRef.current === actingUserId && portalLoadVersionRef.current === requestVersion) {
+            setViewingReceiptPayment(res.payment);
+          }
         }, 1200);
       }
 
-      setTimeout(() => {
-        setShowPayModal(false);
-        setPayModalSuccess(null);
+      window.setTimeout(() => {
+        if (currentUserIdRef.current === actingUserId && portalLoadVersionRef.current === requestVersion) {
+          setShowPayModal(false);
+          setPayModalSuccess(null);
+        }
       }, 2000);
     } catch (err: any) {
-      setPayModalError(err.message || 'Failed to submit fee payment.');
+      if (currentUserIdRef.current === actingUserId && portalLoadVersionRef.current === requestVersion) {
+        setPayModalError(err.message || 'Failed to submit fee payment.');
+      }
     } finally {
+      paymentSubmissionLockRef.current = false;
       setPayModalSubmitting(false);
     }
   };
