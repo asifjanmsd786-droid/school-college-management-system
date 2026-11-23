@@ -24,27 +24,39 @@ const ready = (res: Response) => {
   return false;
 };
 
+let transactionCollectionsReady: Promise<void> | null = null;
+
 async function prepareTransactionCollections() {
-  // MongoDB transactions cannot create collections on their first write.
-  // Use the native database handle before opening the transaction.
-  const db = mongoose.connection.db;
-  if (!db) throw new Error('MongoDB database connection is not ready.');
-  const collectionNames = [
-    AttendanceCorrectionRequestModel.collection.collectionName,
-    AttendanceModel.collection.collectionName,
-    AuditLogModel.collection.collectionName,
-  ];
-  for (const name of collectionNames) {
-    try {
-      await db.createCollection(name);
-    } catch (error: any) {
-      if (error?.code !== 48 && error?.codeName !== 'NamespaceExists') throw error;
-    }
+  if (!transactionCollectionsReady) {
+    transactionCollectionsReady = (async () => {
+      // MongoDB transactions cannot create collections on their first write.
+      // Use the native database handle before opening the transaction.
+      const db = mongoose.connection.db;
+      if (!db) throw new Error('MongoDB database connection is not ready.');
+      const collectionNames = [
+        AttendanceCorrectionRequestModel.collection.collectionName,
+        AttendanceModel.collection.collectionName,
+        AuditLogModel.collection.collectionName,
+      ];
+      for (const name of collectionNames) {
+        try {
+          await db.createCollection(name);
+        } catch (error: any) {
+          if (error?.code !== 48 && error?.codeName !== 'NamespaceExists') throw error;
+        }
+      }
+      await db.collection(AttendanceCorrectionRequestModel.collection.collectionName).createIndex(
+        { student_id: 1, date: 1 },
+        { unique: true, partialFilterExpression: { status: 'Pending' } },
+      );
+    })();
   }
-  await db.collection(AttendanceCorrectionRequestModel.collection.collectionName).createIndex(
-    { student_id: 1, date: 1 },
-    { unique: true, partialFilterExpression: { status: 'Pending' } },
-  );
+  try {
+    await transactionCollectionsReady;
+  } catch (error) {
+    transactionCollectionsReady = null;
+    throw error;
+  }
 
 }
 
