@@ -38,10 +38,29 @@ This repository change does not run the aggregation against production or modify
 Run these commands only after the read-only preflight above returns no duplicate pending groups, and only through an authorized database operator during the approved deployment window. The application does not create collections or indexes from API requests.
 
 ```js
+// Run only if the collection does not already exist.
 db.createCollection("attendancecorrectionrequests");
+
+// Match the indexes declared by AttendanceCorrectionRequestSchema.
 db.attendancecorrectionrequests.createIndex(
   { request_id: 1 },
   { unique: true, name: "request_id_1" }
+);
+db.attendancecorrectionrequests.createIndex(
+  { student_id: 1 },
+  { name: "student_id_1" }
+);
+db.attendancecorrectionrequests.createIndex(
+  { requested_by_user_id: 1 },
+  { name: "requested_by_user_id_1" }
+);
+db.attendancecorrectionrequests.createIndex(
+  { status: 1 },
+  { name: "status_1" }
+);
+db.attendancecorrectionrequests.createIndex(
+  { student_id: 1, date: 1, status: 1 },
+  { name: "student_id_1_date_1_status_1" }
 );
 db.attendancecorrectionrequests.createIndex(
   { student_id: 1, date: 1 },
@@ -50,10 +69,6 @@ db.attendancecorrectionrequests.createIndex(
     partialFilterExpression: { status: "Pending" },
     name: "student_id_1_date_1_pending_unique"
   }
-);
-db.attendancecorrectionrequests.createIndex(
-  { student_id: 1, date: 1, status: 1 },
-  { name: "student_id_1_date_1_status_1" }
 );
 db.attendancecorrectionrequests.createIndex(
   { requested_by_user_id: 1, created_at: -1 },
