@@ -2113,6 +2113,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                 </div>
               </div>
             </div>
+            <ProfileUpdateRequestPanel studentId={student.id} />
           </div>
         )}
 
