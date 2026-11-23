@@ -1222,7 +1222,7 @@ export const api = {
     }>(`/admin/attendance-corrections${query ? `?${query}` : ''}`);
   },
   getAttendanceCorrectionAudit: (id: string) =>
-    request<{ entries: Array<{ user_id: string; user_name: string; user_role: string; action: string; details: string; timestamp: string }> }>(
+    request<{ entries: Array<{ user_name: string; user_role: string; action: string; details: string; timestamp: string }> }>(
       '/admin/attendance-corrections/' + encodeURIComponent(id) + '/audit',
     ),
   reviewAttendanceCorrection: (id: string, status: 'Approved'|'Rejected', review_note?: string) => request<{ success: boolean; request: AttendanceCorrectionRequest }>('/admin/attendance-corrections/' + encodeURIComponent(id) + '/review', { method: 'PATCH', body: JSON.stringify({ status, review_note }) }),
