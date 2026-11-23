@@ -1,10 +1,63 @@
 import express, { type Response } from 'express';
+import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import { authenticateToken, requireRole, type AuthenticatedRequest } from './auth.ts';
-import { StudentModel, LibraryLoanModel, TransportAssignmentModel } from './models/index.ts';
+import { StudentModel, LibraryLoanModel, TransportAssignmentModel, QrAttendanceTokenModel } from './models/index.ts';
 
 export const studentResourcesRouter = express.Router();
 studentResourcesRouter.use(authenticateToken, requireRole(['student', 'parent']));
+
+
+studentResourcesRouter.post('/qr-token', async (req: AuthenticatedRequest, res: Response) => {
+  if (mongoose.connection.readyState !== 1) {
+    return res.status(503).json({ error: 'QR attendance is temporarily unavailable.' });
+  }
+  const user = req.user;
+  const studentId = String(req.body?.student_id || '').trim();
+  if (!user || !studentId) return res.status(400).json({ error: 'A student ID is required.' });
+
+  try {
+    const ownershipFilters: Record<string, unknown>[] = [];
+    if (user.role === 'student') {
+      ownershipFilters.push({ user_id: user.id });
+    } else if (user.role === 'parent') {
+      ownershipFilters.push({ parent_user_id: user.id });
+      const linkedIds = Array.isArray(user.linked_student_ids)
+        ? user.linked_student_ids.map(value => String(value).trim()).filter(Boolean).slice(0, 20)
+        : [];
+      for (const linkedId of linkedIds) {
+        ownershipFilters.push({ record_id: linkedId });
+        if (mongoose.Types.ObjectId.isValid(linkedId)) ownershipFilters.push({ _id: linkedId });
+      }
+    }
+    const student = ownershipFilters.length
+      ? await StudentModel.findOne({ $and: [{ $or: ownershipFilters }, { $or: [{ record_id: studentId }, ...(mongoose.Types.ObjectId.isValid(studentId) ? [{ _id: studentId }] : [])] }] }).lean()
+      : null;
+    if (!student || student.academic_status !== 'Active') {
+      return res.status(403).json({ error: 'An active linked student profile is required.' });
+    }
+
+    const rawToken = crypto.randomBytes(32).toString('base64url');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const expiresAt = new Date(Date.now() + 90_000);
+    const canonicalStudentId = String(student.record_id || student._id);
+
+    await QrAttendanceTokenModel.deleteMany({ student_id: canonicalStudentId, used_at: { $exists: false } });
+    await QrAttendanceTokenModel.create({
+      token_hash: tokenHash,
+      student_id: canonicalStudentId,
+      issued_by_user_id: user.id,
+      expires_at: expiresAt,
+    });
+    return res.status(201).json({
+      qr_value: `SHW-ATTENDANCE:${rawToken}`,
+      expires_at: expiresAt.toISOString(),
+      expires_in_seconds: 90,
+    });
+  } catch {
+    return res.status(500).json({ error: 'Unable to generate a secure attendance QR code.' });
+  }
+});
 
 studentResourcesRouter.get('/', async (req: AuthenticatedRequest, res: Response) => {
   if (mongoose.connection.readyState !== 1) {
