@@ -102,25 +102,44 @@ async function audit(
   await entry.save({ session });
 }
 
-async function getLiveParentOwnershipFilters(userId: string) {
+async function getLiveParentOwnershipFilters(userId: string, session?: ClientSession) {
   const parentClauses: Record<string, unknown>[] = [{ record_id: userId }];
   if (mongoose.Types.ObjectId.isValid(userId)) {
     parentClauses.push({ _id: new mongoose.Types.ObjectId(userId) });
   }
-  const parent = await UserModel.findOne({
-    $and: [{ $or: parentClauses }, { role: 'parent' }, { status: 'active' }],
-  }).select('record_id').lean();
+  let parentQuery = UserModel.findOne({
+    $and: [{ $or: parentClauses }, { role: 'parent' }],
+  }).select('record_id linked_id linked_student_ids');
+  if (session) parentQuery = parentQuery.session(session);
+  const parent = await parentQuery.lean();
   if (!parent) return [];
 
-  // Student.parent_user_id is the live ownership claim updated by both parent
-  // and administrator unlink flows. Do not trust linked_student_ids from a JWT:
-  // tokens can outlive an unlink operation.
+  // Require both live sides of the relationship. The User document is updated
+  // first during unlink, so stale JWT claims cannot preserve access while the
+  // Student.parent_user_id cleanup is completing.
   const parentIds = Array.from(new Set([
     userId,
     String(parent.record_id || ''),
     String(parent._id || ''),
   ].filter(Boolean)));
-  return [{ parent_user_id: { $in: parentIds } }];
+  const linkedStudentIds = Array.from(new Set([
+    ...(Array.isArray(parent.linked_student_ids) ? parent.linked_student_ids.map(String) : []),
+    String(parent.linked_id || ''),
+  ].map(value => value.trim()).filter(Boolean)));
+  if (!linkedStudentIds.length) return [];
+
+  const studentIdentity: Record<string, unknown>[] = [{ record_id: { $in: linkedStudentIds } }];
+  const objectIds = linkedStudentIds
+    .filter(id => mongoose.Types.ObjectId.isValid(id))
+    .map(id => new mongoose.Types.ObjectId(id));
+  if (objectIds.length) studentIdentity.push({ _id: { $in: objectIds } });
+
+  return [{
+    $and: [
+      { parent_user_id: { $in: parentIds } },
+      { $or: studentIdentity },
+    ],
+  }];
 }
 
 async function findOwnedStudent(
@@ -130,7 +149,7 @@ async function findOwnedStudent(
 ) {
   const access: Record<string, unknown>[] = [];
   if (req.user!.role === 'parent') {
-    access.push(...await getLiveParentOwnershipFilters(req.user!.id));
+    access.push(...await getLiveParentOwnershipFilters(req.user!.id, session));
   } else {
     const ids = [req.user!.id, req.user!.linked_id].filter((value): value is string => Boolean(value));
     for (const id of ids) {
