@@ -2177,6 +2177,20 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
   const created = await request('/student/attendance-corrections', parentToken, { method: 'POST', body: payload });
   assert.equal(created.status, 201, JSON.stringify(created.body));
   const requestId = created.body.request.request_id as string;
+
+  const pendingQueue = await request('/admin/attendance-corrections?page=1&page_size=1&status=Pending', adminToken);
+  assert.equal(pendingQueue.status, 200, JSON.stringify(pendingQueue.body));
+  assert.equal(pendingQueue.body.requests.length, 1);
+  assert.equal(pendingQueue.body.pagination.page, 1);
+  assert.equal(pendingQueue.body.pagination.page_size, 1);
+  assert.equal(pendingQueue.body.pagination.total, 1);
+  assert.equal(pendingQueue.body.pagination.total_pages, 1);
+  assert.equal(pendingQueue.body.counts.Pending, 1);
+  assert.equal(pendingQueue.body.counts.Approved, 0);
+
+  const invalidQueueFilter = await request('/admin/attendance-corrections?status=Unknown', adminToken);
+  assert.equal(invalidQueueFilter.status, 400);
+
   const duplicate = await request('/student/attendance-corrections', parentToken, { method: 'POST', body: payload });
   assert.equal(duplicate.status, 409);
   const unrelated = await request('/student/attendance-corrections', otherToken, { method: 'POST', body: payload });
