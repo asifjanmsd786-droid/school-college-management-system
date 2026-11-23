@@ -4,8 +4,20 @@ import{api}from'../services/api';
 import type{Student,AttendanceCorrectionRequest}from'../types';
 
 type Props={students:Student[]};
-const today=new Date().toISOString().slice(0,10);
-const minDate=(()=>{const d=new Date();d.setUTCDate(d.getUTCDate()-14);return d.toISOString().slice(0,10);})();
+
+// Keep the date picker aligned with the backend's Asia/Karachi school calendar.
+// UTC-based toISOString() can show yesterday during the first five local hours.
+const schoolToday=()=>{
+ const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+ const values=Object.fromEntries(parts.map(part=>[part.type,part.value]));
+ return values.year+'-'+values.month+'-'+values.day;
+};
+const today=schoolToday();
+const minDate=(()=>{
+ const d=new Date(today+'T00:00:00Z');
+ d.setUTCDate(d.getUTCDate()-14);
+ return d.toISOString().slice(0,10);
+})();
 const tone:Record<AttendanceCorrectionRequest['status'],string>={Pending:'bg-amber-50 text-amber-800',Approved:'bg-emerald-50 text-emerald-800',Rejected:'bg-rose-50 text-rose-800',Withdrawn:'bg-neutral-100 text-neutral-600'};
 export const AttendanceCorrectionsPanel:React.FC<Props>=({students})=>{
  const[rows,setRows]=useState<AttendanceCorrectionRequest[]>([]);
