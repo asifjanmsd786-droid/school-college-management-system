@@ -7,7 +7,8 @@ const tone:Record<AttendanceCorrectionRequest['status'],string>={Pending:'bg-amb
 type Filter='All'|AttendanceCorrectionRequest['status'];
 export const AdminAttendanceCorrections:React.FC=()=>{
  const[rows,setRows]=useState<AttendanceCorrectionRequest[]>([]),[filter,setFilter]=useState<Filter>('Pending');
- const[notes,setNotes]=useState<Record<string,string>>({}),[loading,setLoading]=useState(true),[actionId,setActionId]=useState<string|null>(null);\n const[auditRows,setAuditRows]=useState<Record<string,Array<{user_id:string;user_name:string;user_role:string;action:string;details:string;timestamp:string}>>>({}),[auditLoading,setAuditLoading]=useState<string|null>(null),[auditOpen,setAuditOpen]=useState<Record<string,boolean>>({});
+ const[notes,setNotes]=useState<Record<string,string>>({}),[loading,setLoading]=useState(true),[actionId,setActionId]=useState<string|null>(null);
+ const[auditRows,setAuditRows]=useState<Record<string,Array<{user_name:string;user_role:string;action:string;details:string;timestamp:string}>>>({}),[auditLoading,setAuditLoading]=useState<string|null>(null),[auditOpen,setAuditOpen]=useState<Record<string,boolean>>({});
  const[error,setError]=useState(''),[notice,setNotice]=useState('');
  const[page,setPage]=useState(1),[pagination,setPagination]=useState({page:1,page_size:20,total:0,total_pages:0});
  const[counts,setCounts]=useState<Record<'Pending'|'Approved'|'Rejected'|'Withdrawn',number>>({Pending:0,Approved:0,Rejected:0,Withdrawn:0});
