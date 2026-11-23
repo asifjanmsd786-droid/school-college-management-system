@@ -1608,6 +1608,15 @@ test('real MongoDB: live QR attendance tokens are ownership-scoped, short-lived,
     parent_user_id: parent.record_id,
     academic_status: 'Active',
   });
+  await UserModel.create({
+    record_id: 'QR-TEACHER-USER-1',
+    email: 'qr.teacher@example.test',
+    password_hash: 'integration-only-hash',
+    name: 'QR Integration Teacher',
+    role: 'teacher',
+    status: 'active',
+    linked_id: 'QR-TEACHER-1',
+  });
   await TeacherModel.create({
     record_id: 'QR-TEACHER-1',
     user_id: 'QR-TEACHER-USER-1',
