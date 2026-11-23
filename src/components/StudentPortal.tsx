@@ -2220,6 +2220,18 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
               </div>
             </div>
 
+            {student && (
+              <div className="print:hidden flex flex-col sm:flex-row items-center gap-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+                <StudentQrCode studentId={student.id} admissionNo={student.admission_no} size={112} />
+                <div className="text-center sm:text-left">
+                  <h4 className="text-sm font-bold text-emerald-950">Live QR Attendance</h4>
+                  <p className="mt-1 max-w-lg text-xs text-emerald-900">
+                    Show this live QR to your assigned teacher. It refreshes automatically, expires after 90 seconds, and can only be used once.
+                  </p>
+                </div>
+              </div>
+            )}
+
             {/* Attendance Filter Controls */}
             <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl bg-neutral-50 border border-neutral-200">
               <div className="flex items-center gap-2">
