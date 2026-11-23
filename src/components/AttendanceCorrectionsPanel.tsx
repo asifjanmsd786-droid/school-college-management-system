@@ -26,7 +26,11 @@ export const AttendanceCorrectionsPanel:React.FC<Props>=({students})=>{
  const[error,setError]=useState(''),[notice,setNotice]=useState('');
  const load=useCallback(async()=>{setLoading(true);setError('');try{const r=await api.getMyAttendanceCorrections();setRows(r.requests||[]);}catch(e:any){setError(e.message||'Unable to load attendance correction requests.');}finally{setLoading(false);}},[]);
  useEffect(()=>{void load();},[load]);
- useEffect(()=>{if(!form.student_id&&students[0]?.id)setForm(p=>({...p,student_id:students[0].id}));},[students,form.student_id]);
+ useEffect(()=>{
+  const stillLinked=students.some(student=>student.id===form.student_id);
+  if(stillLinked)return;
+  setForm(p=>({...p,student_id:students[0]?.id||''}));
+ },[students,form.student_id]);
  const submit=async(e:React.FormEvent)=>{e.preventDefault();setSaving(true);setError('');setNotice('');try{await api.createAttendanceCorrection(form);setForm(p=>({...p,reason:''}));setNotice('Attendance correction request submitted for admin review.');await load();}catch(e:any){setError(e.message||'Unable to submit correction request.');}finally{setSaving(false);}};
  const cancel=async(row:AttendanceCorrectionRequest)=>{setActionId(row.request_id);setError('');setNotice('');try{await api.cancelAttendanceCorrection(row.request_id);setNotice('Pending correction request withdrawn.');await load();}catch(e:any){setError(e.message||'Unable to withdraw request.');}finally{setActionId(null);}};
  return <section className="space-y-5">
