@@ -231,6 +231,26 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   assert.equal(crossRouteOverCapacity.status, 409, 'A second route must not exceed the shared vehicle capacity.');
   assert.equal(await TransportAssignmentModel.countDocuments({ status: 'Active', route_id: { $in: [route.body.route_id, secondRoute.body.route_id] } }), 1);
 
+  // Concurrent reservations on two different routes must serialize on the same vehicle.
+  const concurrentVehicle = await request('/transport/vehicles', adminToken, {
+    method: 'POST', body: { registration_no: 'RESOURCE-003', vehicle_type: 'Van', capacity: 1, driver_name: 'Concurrency Driver' },
+  });
+  assert.equal(concurrentVehicle.status, 201);
+  const concurrentRouteOne = await request('/transport/routes', adminToken, {
+    method: 'POST', body: { name: 'Concurrent Route One', area: 'North', vehicle_id: concurrentVehicle.body.vehicle_id, monthly_fee: 800, pickup_points: ['North Stop'] },
+  });
+  const concurrentRouteTwo = await request('/transport/routes', adminToken, {
+    method: 'POST', body: { name: 'Concurrent Route Two', area: 'South', vehicle_id: concurrentVehicle.body.vehicle_id, monthly_fee: 800, pickup_points: ['South Stop'] },
+  });
+  assert.equal(concurrentRouteOne.status, 201);
+  assert.equal(concurrentRouteTwo.status, 201);
+  const crossRouteRace = await Promise.all([
+    request('/transport/assignments', adminToken, { method: 'POST', body: { student_id: activeAssignment.body.student_id, route_id: concurrentRouteOne.body.route_id, pickup_point: 'North Stop' } }),
+    request('/transport/assignments', adminToken, { method: 'POST', body: { student_id: 'RESOURCE-STUDENT-C', route_id: concurrentRouteTwo.body.route_id, pickup_point: 'South Stop' } }),
+  ]);
+  assert.deepEqual(crossRouteRace.map(result => result.status).sort(), [201, 409], JSON.stringify(crossRouteRace));
+  assert.equal(await TransportAssignmentModel.countDocuments({ status: 'Active', route_id: { $in: [concurrentRouteOne.body.route_id, concurrentRouteTwo.body.route_id] } }), 1);
+
   // Assignment, route counter and audit record must roll back together.
   const spareVehicle = await request('/transport/vehicles', adminToken, {
     method: 'POST', body: { registration_no: 'RESOURCE-002', vehicle_type: 'Van', capacity: 2, driver_name: 'Second Driver' },
