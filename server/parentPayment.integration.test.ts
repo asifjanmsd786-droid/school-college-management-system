@@ -1697,11 +1697,12 @@ test('real MongoDB: live QR attendance tokens are ownership-scoped, short-lived,
   });
   assert.equal(replay.status, 409);
 
-  const concurrentIssue = await request('/student/resources/qr-token', parentToken, {
-    method: 'POST',
-    body: { student_id: 'QR-STUDENT-1' },
-  });
-  assert.equal(concurrentIssue.status, 201);
+  const simultaneousIssues = await Promise.all([
+    request('/student/resources/qr-token', parentToken, { method: 'POST', body: { student_id: 'QR-STUDENT-1' } }),
+    request('/student/resources/qr-token', parentToken, { method: 'POST', body: { student_id: 'QR-STUDENT-1' } }),
+  ]);
+  assert.deepEqual(simultaneousIssues.map(result => result.status).sort(), [201, 409]);
+  const concurrentIssue = simultaneousIssues.find(result => result.status === 201)!;
   const concurrentScans = await Promise.all([
     request('/teacher/attendance/qr-checkin', teacherToken, {
       method: 'POST',
