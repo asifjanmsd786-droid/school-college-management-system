@@ -750,6 +750,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
         receipt_attachment_url: payMethod === 'Bank Deposit' ? paySlipAttachmentUrl : undefined,
         parent_phone: payParentPhone,
         notes: payNotes,
+        idempotency_key: globalThis.crypto?.randomUUID?.() || `payment_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`,
       });
 
       const stillSamePortal = currentUserIdRef.current === actingUserId
