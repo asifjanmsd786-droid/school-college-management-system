@@ -51,3 +51,20 @@ PR base relationships and mergeability can change. Re-fetch each PR's current he
 - Do not use PR #1 as the conflict-resolution source for #21: PR #1 contains both already-merged finance code and unmerged residual changes. No merge precedence is approved for #21 until its parent chain is refreshed and its current-head CI and manual role/ownership checks pass.
 
 The PR graph and mergeability are time-sensitive. Re-fetch current refs, changed files, conflict state, and exact-head CI immediately before any future integration decision.
+
+
+## Verification update — 2026-11-23
+
+This update records code-review progress only. No PR was merged, no branch base was changed, and no production deployment or database operation was performed.
+
+- **#14 consolidation branch** now includes the stale-child-switching guards previously isolated in #54. Additional changes clear child-scoped library/transport and exam-pass state on account/child transitions, reload resource data when the selected child or linked-child list changes, and ignore stale notice-acknowledgement responses after an account switch. Latest reviewed head: `190d559e52b67b5a7327d625dfb8e2364bae543a`.
+- **#54** remains an open draft based on `main`, but its stale-child protections have been ported into #14. Do not merge both copies. Keep #54 open until its redundancy and final review disposition are explicitly decided.
+- **#11 QR attendance** remains superseded for integration purposes: its one-time live QR implementation was ported into #14. Do not merge #11 separately.
+- **#29 attendance corrections** has been hardened with Pakistan-local date-window validation, transactional submit/cancel/review operations, a partial unique pending-request index, and explicit production index rollout documentation. Runtime collection/index setup is now restricted to the isolated localhost integration-test database; the model disables automatic index creation in production so the unique-index rollout is preflighted and operator-controlled. Latest reviewed head: `81b8dd000c5f28c9a359a649e23b2192e88ed770`.
+- **CI blocker on #14 and #29:** recent workflow jobs terminate before runner assignment (`runner_id: 0`, empty runner name, zero steps, and no job logs). This is not evidence that the application tests failed; equally, it is not a passing verification. Do not repeatedly rerun identical empty jobs. Require a successful exact-head workflow run once GitHub assigns a runner.
+- **#57 profile-update atomicity** has a successful verify check on exact head `88980a87c68e12cb3b956ea91e36a4b0c3894401`; it remains a draft child of #40 and must be reviewed in parent-before-child order.
+- **#55/#56** remain dependent fixes on their respective feature branches. Refresh their exact-head checks and compare their base branches before integration; an earlier green run alone is not a final acceptance gate.
+
+### Current gate
+
+Keep #14 and #29 in draft. Before considering integration, obtain successful exact-head CI for both, review all parent dependencies, then run the combined test/type-check/build suite and role-based acceptance in an isolated non-production environment. No production Atlas preflight or index creation is authorized by this document.
