@@ -49,7 +49,7 @@ AttendanceCorrectionRequestSchema.index({ student_id: 1, date: 1, status: 1 });
 // A student/date may have only one active pending request. Historical reviewed rows remain allowed.
 AttendanceCorrectionRequestSchema.index(
   { student_id: 1, date: 1 },
-  { unique: true, partialFilterExpression: { status: 'Pending' } },
+  { unique: true, partialFilterExpression: { status: 'Pending' }, name: 'student_id_1_date_1_pending_unique' },
 );
 AttendanceCorrectionRequestSchema.index({ requested_by_user_id: 1, created_at: -1 });
 export const AttendanceCorrectionRequestModel = mongoose.models.AttendanceCorrectionRequest || mongoose.model<IAttendanceCorrectionRequest>('AttendanceCorrectionRequest', AttendanceCorrectionRequestSchema);
