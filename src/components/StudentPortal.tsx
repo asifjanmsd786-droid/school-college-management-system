@@ -475,7 +475,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         setLoading(false);
       }
     } else {
-      const targetId = selectedStudentId || 'std_01';
+      const targetId = (accountChanged ? '' : selectedStudentId) || 'std_01';
       setSelectedStudentId(targetId);
       loadPortalData(targetId);
     }
