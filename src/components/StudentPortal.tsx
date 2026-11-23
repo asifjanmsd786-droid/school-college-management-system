@@ -196,6 +196,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const [portalError, setPortalError] = useState<string | null>(null);
   const portalLoadVersionRef = useRef(0);
   const parentChildrenLoadVersionRef = useRef(0);
+  const parentActionVersionRef = useRef(0);
   const currentUserIdRef = useRef(user?.id);
   currentUserIdRef.current = user?.id;
   const selectedStudentIdRef = useRef(selectedStudentId);
@@ -445,6 +446,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     previousPortalUserIdRef.current = user?.id;
 
     if (accountChanged) {
+      // Invalidate pending parent actions so responses from the previous account cannot update this portal.
+      parentActionVersionRef.current += 1;
       // Remove the previous account's child records before starting the next account's load.
       portalLoadVersionRef.current += 1;
       setLinkedStudents([]);
@@ -510,20 +513,24 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
     }]);
   }, [user?.id, user?.role, selectedStudentId]);
 
+  const isCurrentParentAction = (actingUserId: string, actionVersion: number) =>
+    currentUserIdRef.current === actingUserId && parentActionVersionRef.current === actionVersion;
+
   const loadParentInquiries = async () => {
     const actingUserId = user?.id;
+    const actionVersion = parentActionVersionRef.current;
     if (!actingUserId || user?.role !== 'parent') return;
     setInquiriesLoading(true);
     setInquiriesError(null);
     try {
       const data = await api.getParentInquiries();
-      if (currentUserIdRef.current === actingUserId) setParentInquiries(data);
+      if (isCurrentParentAction(actingUserId, actionVersion)) setParentInquiries(data);
     } catch (err: any) {
-      if (currentUserIdRef.current === actingUserId) {
+      if (isCurrentParentAction(actingUserId, actionVersion)) {
         setInquiriesError(err.message || 'Failed to fetch inquiries.');
       }
     } finally {
-      if (currentUserIdRef.current === actingUserId) setInquiriesLoading(false);
+      if (isCurrentParentAction(actingUserId, actionVersion)) setInquiriesLoading(false);
     }
   };
 
@@ -536,6 +543,9 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
   const handleSubmitInquiry = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newInquiryMessage.trim()) return;
+    const actingUserId = user?.id;
+    if (!actingUserId || user?.role !== 'parent') return;
+    const actionVersion = parentActionVersionRef.current;
     setSubmittingInquiry(true);
     setInquiriesError(null);
     try {
@@ -553,14 +563,17 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
         message: inquiryMsg,
       });
 
+      if (!isCurrentParentAction(actingUserId, actionVersion)) return;
       setInquirySubmitSuccess(res.reference_no || 'Logged');
       setNewInquiryMessage('');
       setShowNewInquiryModal(false);
       await loadParentInquiries();
     } catch (err: any) {
-      setInquiriesError(err.message || 'Failed to submit inquiry.');
+      if (isCurrentParentAction(actingUserId, actionVersion)) {
+        setInquiriesError(err.message || 'Failed to submit inquiry.');
+      }
     } finally {
-      setSubmittingInquiry(false);
+      if (isCurrentParentAction(actingUserId, actionVersion)) setSubmittingInquiry(false);
     }
   };
 
@@ -584,6 +597,9 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
   // Find Child for linking
   const handleFindChild = async (e: React.FormEvent) => {
     e.preventDefault();
+    const actingUserId = user?.id;
+    if (!actingUserId || user?.role !== 'parent') return;
+    const actionVersion = parentActionVersionRef.current;
     if (!fatherName.trim() || !studentName.trim() || !className.trim() || !rollNo.trim()) {
       setLinkError(
         'Please fill in all required verification fields: Father/Guardian Name, Child Name, Class, and Roll Number.'
@@ -603,6 +619,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
         roll_no: rollNo.trim(),
       });
 
+      if (!isCurrentParentAction(actingUserId, actionVersion)) return;
       if (!res.matches || res.matches.length === 0) {
         setLinkError('Student could not be verified. Please check the information or contact school administration.');
         return;
@@ -617,17 +634,22 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
         setLinkStep('select_multiple');
       }
     } catch (err: any) {
-      setLinkError(
-        err.message ||
-          'Student could not be verified. Please check the information or contact school administration.'
-      );
+      if (isCurrentParentAction(actingUserId, actionVersion)) {
+        setLinkError(
+          err.message ||
+            'Student could not be verified. Please check the information or contact school administration.'
+        );
+      }
     } finally {
-      setLinkLoading(false);
+      if (isCurrentParentAction(actingUserId, actionVersion)) setLinkLoading(false);
     }
   };
 
   // Confirm and Link Child
   const handleConfirmLink = async (targetId?: string) => {
+    const actingUserId = user?.id;
+    if (!actingUserId || user?.role !== 'parent') return;
+    const actionVersion = parentActionVersionRef.current;
     const studentIdToLink = targetId || selectedCandidateId;
     if (!studentIdToLink) {
       setLinkError('Please select a student to link.');
@@ -642,6 +664,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
         student_id: studentIdToLink,
         father_name: fatherName.trim(),
       });
+      if (!isCurrentParentAction(actingUserId, actionVersion)) return;
 
       setLinkSuccess(`Successfully linked ${res.student.full_name} to your guardian account!`);
       setLinkedStudents(res.linked_students);
@@ -660,24 +683,30 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
         setSelectedCandidateId('');
       }, 1400);
     } catch (err: any) {
-      setLinkError(
-        err.message ||
-          'Student could not be verified. Please check the information or contact school administration.'
-      );
+      if (isCurrentParentAction(actingUserId, actionVersion)) {
+        setLinkError(
+          err.message ||
+            'Student could not be verified. Please check the information or contact school administration.'
+        );
+      }
     } finally {
-      setLinkLoading(false);
+      if (isCurrentParentAction(actingUserId, actionVersion)) setLinkLoading(false);
     }
   };
 
   // Unlink Child
   const handleUnlinkChild = async () => {
     if (!childToUnlink) return;
+    const actingUserId = user?.id;
+    if (!actingUserId || user?.role !== 'parent') return;
+    const actionVersion = parentActionVersionRef.current;
 
     setUnlinkLoading(true);
     setUnlinkError(null);
 
     try {
       const res = await api.unlinkChild(childToUnlink.id);
+      if (!isCurrentParentAction(actingUserId, actionVersion)) return;
       parentChildrenLoadVersionRef.current += 1;
       portalLoadVersionRef.current += 1;
       setUnlinkSuccess(res.message || `Successfully unlinked ${childToUnlink.full_name}.`);
@@ -698,9 +727,11 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
         setUnlinkSuccess(null);
       }, 1000);
     } catch (err: any) {
-      setUnlinkError(err.message || 'Failed to unlink child.');
+      if (isCurrentParentAction(actingUserId, actionVersion)) {
+        setUnlinkError(err.message || 'Failed to unlink child.');
+      }
     } finally {
-      setUnlinkLoading(false);
+      if (isCurrentParentAction(actingUserId, actionVersion)) setUnlinkLoading(false);
     }
   };
 
