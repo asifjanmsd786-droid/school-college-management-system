@@ -163,7 +163,7 @@ async function findOwnedStudent(
   if (mongoose.Types.ObjectId.isValid(studentId)) identity.push({ _id: studentId });
   if (!access.length) return null;
   const query = StudentModel.findOne({ $and: [{ $or: access }, { $or: identity }] })
-    .select('record_id full_name class_name section');
+    .select('record_id full_name class_name section admission_no');
   if (session) query.session(session);
   return query.lean();
 }
@@ -237,7 +237,15 @@ attendanceCorrectionRouter.post(
           throw new CorrectionRouteError(403, 'You may only request corrections for your own profile or a verified linked child.');
         }
         const canonicalId = String(student.record_id || student._id);
-        const existing = await AttendanceModel.findOne({ student_id: canonicalId, date }).session(session).lean();
+        const studentIdAliases = Array.from(new Set([
+          canonicalId,
+          String(student._id || ''),
+          String(student.admission_no || ''),
+        ].map(value => value.trim()).filter(Boolean)));
+        const existing = await AttendanceModel.findOne({
+          student_id: { $in: studentIdAliases },
+          date,
+        }).session(session).lean();
         const currentStatus = String(existing?.status || 'Missing');
         if (currentStatus === requested) {
           throw new CorrectionRouteError(409, 'The attendance record already has the requested status.');
@@ -434,8 +442,15 @@ attendanceCorrectionRouter.patch(
             .lean();
           if (!student) throw new CorrectionRouteError(409, 'Student record no longer exists; correction cannot be applied.');
 
+          const canonicalStudentId = String(student.record_id || student._id);
+          const attendanceStudentIds = Array.from(new Set([
+            canonicalStudentId,
+            String(student._id || ''),
+            String(student.admission_no || ''),
+            row.student_id,
+          ].map(value => value.trim()).filter(Boolean)));
           const latestAttendance = await AttendanceModel.findOne({
-            student_id: row.student_id,
+            student_id: { $in: attendanceStudentIds },
             date: row.date,
           }).session(session).lean();
           const latestStatus = String(latestAttendance?.status || 'Missing');
@@ -447,7 +462,7 @@ attendanceCorrectionRouter.patch(
           }
 
           const attendanceValues = {
-            student_id: row.student_id,
+            student_id: canonicalStudentId,
             student_name: String(student.full_name || row.student_name),
             class_name: String(student.class_name || row.class_name),
             section: String(student.section || row.section),
