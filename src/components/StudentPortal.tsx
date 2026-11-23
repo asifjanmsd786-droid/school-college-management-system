@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   User as UserIcon,
   Calendar,
@@ -185,6 +185,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const [examPassesError, setExamPassesError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [portalError, setPortalError] = useState<string | null>(null);
+  const portalLoadVersionRef = useRef(0);
+  const parentChildrenLoadVersionRef = useRef(0);
 
   // Print DMC and Fee Challan states
   const [printingResult, setPrintingResult] = useState<ResultRecord | null>(null);
@@ -210,13 +212,14 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const [payModalError, setPayModalError] = useState<string | null>(null);
   const [payModalSuccess, setPayModalSuccess] = useState<string | null>(null);
 
-  const loadPaymentData = async (targetStudentId?: string) => {
+  const loadPaymentData = async (targetStudentId?: string, requestVersion?: number) => {
     try {
       const [summary, settings, history] = await Promise.all([
         api.getFeeSummary(targetStudentId).catch(() => null),
         api.getPublicPaymentSettings().catch(() => null),
         api.getParentPaymentHistory().catch(() => []),
       ]);
+      if (requestVersion !== undefined && requestVersion !== portalLoadVersionRef.current) return;
       if (summary) setFeeSummary(summary);
       if (settings) setPaymentSettings(settings);
       setPaymentHistory(Array.isArray(history) ? history : []);
@@ -226,19 +229,20 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   };
 
   // Load Real MongoDB Notifications
-  const loadNotifications = async () => {
+  const loadNotifications = async (requestVersion?: number) => {
     try {
       setNotifLoading(true);
       const [notifs, unread] = await Promise.all([
         api.getNotifications().catch(() => []),
         api.getUnreadNotificationCount().catch(() => ({ unreadCount: 0 })),
       ]);
+      if (requestVersion !== undefined && requestVersion !== portalLoadVersionRef.current) return;
       setNotifications(Array.isArray(notifs) ? notifs : []);
       setUnreadCount(typeof unread?.unreadCount === 'number' ? unread.unreadCount : 0);
     } catch (err) {
       console.warn('Could not load notifications:', err);
     } finally {
-      setNotifLoading(false);
+      if (requestVersion === undefined || requestVersion === portalLoadVersionRef.current) setNotifLoading(false);
     }
   };
 
@@ -303,74 +307,104 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     return () => { cancelled = true; };
   }, [activeTab, student?.class_name]);
 
+  const clearStudentScopedData = () => {
+    setStudent(null);
+    setFees([]);
+    setResults([]);
+    setTimetable([]);
+    setAttendanceData(null);
+    setAnnouncements([]);
+    setNotifications([]);
+    setNotifLoading(false);
+    setUnreadCount(0);
+    setFeeSummary(null);
+    setPaymentHistory([]);
+  };
+
   const loadPortalData = async (targetStudentId: string) => {
+    const requestVersion = ++portalLoadVersionRef.current;
     if (!targetStudentId) {
+      clearStudentScopedData();
       setLoading(false);
       return;
     }
 
+    // Clear the previous child's records immediately while the selected child's data loads.
+    clearStudentScopedData();
     setLoading(true);
     setPortalError(null);
     try {
       const details = await api.getStudentById(targetStudentId);
+      if (requestVersion !== portalLoadVersionRef.current) return;
       setStudent(details.student);
       setFees(details.fees || []);
       setResults(details.results || []);
       setTimetable(details.timetable || []);
 
-      // Attendance summary & records
       try {
         const att = await api.getStudentAttendance(targetStudentId);
-        setAttendanceData(att);
+        if (requestVersion === portalLoadVersionRef.current) setAttendanceData(att);
       } catch (attErr: any) {
         console.warn('Attendance load notice:', attErr);
-        setPortalError(attErr?.message || 'Unable to load attendance summary.');
+        if (requestVersion === portalLoadVersionRef.current) setPortalError(attErr?.message || 'Unable to load attendance summary.');
       }
 
-      // Notices
       try {
         const anns = await api.getAnnouncements({ audience: 'Students' });
-        setAnnouncements(anns);
+        if (requestVersion === portalLoadVersionRef.current) setAnnouncements(anns);
       } catch (annErr) {
         console.warn('Notices load notice:', annErr);
       }
 
-      // Notifications & Fee Payments
-      await loadNotifications();
-      await loadPaymentData(targetStudentId);
+      await loadNotifications(requestVersion);
+      if (requestVersion !== portalLoadVersionRef.current) return;
+      await loadPaymentData(targetStudentId, requestVersion);
     } catch (err: any) {
       console.warn('Student portal details notice:', err);
-      setPortalError(err?.message || 'Unable to load student academic records at this time.');
+      if (requestVersion === portalLoadVersionRef.current) {
+        setPortalError(err?.message || 'Unable to load student academic records at this time.');
+      }
     } finally {
-      setLoading(false);
+      if (requestVersion === portalLoadVersionRef.current) setLoading(false);
     }
   };
 
   const loadParentChildren = async () => {
-    if (user?.role === 'parent') {
-      setPortalError(null);
-      try {
-        const myKids = await api.getMyStudents();
-        setLinkedStudents(myKids);
-        if (myKids.length > 0) {
-          const target =
-            selectedStudentId && myKids.some(k => k.id === selectedStudentId) ? selectedStudentId : myKids[0].id;
-          setSelectedStudentId(target);
-          await loadPortalData(target);
-        } else {
-          setStudent(null);
-          setLoading(false);
-        }
-      } catch (e: any) {
-        console.warn('Could not load parent children:', e);
-        setPortalError(e?.message || 'Unable to load linked children records.');
+    if (user?.role !== 'parent') return;
+    const requestVersion = ++parentChildrenLoadVersionRef.current;
+    setPortalError(null);
+    try {
+      const myKids = await api.getMyStudents();
+      if (requestVersion !== parentChildrenLoadVersionRef.current) return;
+      setLinkedStudents(myKids);
+      if (myKids.length > 0) {
+        const target =
+          selectedStudentId && myKids.some(k => k.id === selectedStudentId) ? selectedStudentId : myKids[0].id;
+        setSelectedStudentId(target);
+        await loadPortalData(target);
+      } else {
+        portalLoadVersionRef.current += 1;
+        setSelectedStudentId('');
+        clearStudentScopedData();
         setLoading(false);
       }
+    } catch (e: any) {
+      if (requestVersion !== parentChildrenLoadVersionRef.current) return;
+      console.warn('Could not load parent children:', e);
+      setPortalError(e?.message || 'Unable to load linked children records.');
+      portalLoadVersionRef.current += 1;
+      clearStudentScopedData();
+      setLoading(false);
     }
   };
 
   useEffect(() => {
+    parentChildrenLoadVersionRef.current += 1;
     if (!user) {
+      parentChildrenLoadVersionRef.current += 1;
+      portalLoadVersionRef.current += 1;
+      setLinkedStudents([]);
+      clearStudentScopedData();
       setLoading(false);
       return;
     }
@@ -383,10 +417,11 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         setSelectedStudentId(targetId);
         loadPortalData(targetId);
       } else {
+        portalLoadVersionRef.current += 1;
+        clearStudentScopedData();
         setLoading(false);
       }
     } else {
-      // Administrator or faculty inspecting portal
       const targetId = selectedStudentId || 'std_01';
       setSelectedStudentId(targetId);
       loadPortalData(targetId);
@@ -452,6 +487,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   };
 
   const handleSelectChild = (childId: string) => {
+    if (childId === selectedStudentId) return;
     setSelectedStudentId(childId);
     loadPortalData(childId);
   };
@@ -553,6 +589,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
 
     try {
       const res = await api.unlinkChild(childToUnlink.id);
+      parentChildrenLoadVersionRef.current += 1;
+      portalLoadVersionRef.current += 1;
       setUnlinkSuccess(res.message || `Successfully unlinked ${childToUnlink.full_name}.`);
       setLinkedStudents(res.linked_students);
       await refreshUser();
@@ -563,7 +601,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         await loadPortalData(nextId);
       } else {
         setSelectedStudentId('');
-        setStudent(null);
+        clearStudentScopedData();
       }
 
       setTimeout(() => {
