@@ -92,3 +92,11 @@ This update records the next PR #29 review pass. It does not authorize integrati
 - **Verification status:** the commit was fetched back and the new test sections plus prior unlink regression were confirmed in the branch file. No workflow run was returned for this new commit at the time of this update, so these tests are committed but not yet executed or passed.
 - **Safety:** no secrets, production Atlas data, production indexes, merges, or deployments were accessed or changed. Keep #29 draft/open until exact-head CI runs successfully and the dependent base chain is reviewed.
 
+## Verification update — 2026-11-23 (attendance cancellation/review race)
+
+- **#29 latest reviewed head:** `4f2c55bf9ef1baa365c4f3e468a46c44909f8b00`.
+- Added a real-Mongo integration scenario that races a requester's cancellation against an administrator's approval for the same pending correction. It asserts exactly one action succeeds and that the final request state agrees with the attendance record (Approved means the requested attendance status exists; Withdrawn means no attendance row was created).
+- The new test imports the correction model statically and was fetched back from the branch for source verification.
+- No workflow run was returned for this exact commit, so this test has not been executed or passed in CI.
+- No production data, secrets, index rollout, merge, or deployment was accessed or changed. Keep PR #29 draft/open pending exact-head CI and dependent-branch acceptance.
+
