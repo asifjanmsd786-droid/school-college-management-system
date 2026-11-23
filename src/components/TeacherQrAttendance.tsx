@@ -53,7 +53,7 @@ export const TeacherQrAttendance:React.FC<Props>=({className,section,date,onMark
  };
 
  return <section className="rounded-2xl border border-indigo-200 bg-indigo-50/50 p-5 space-y-4">
-  <div><h3 className="font-bold text-neutral-900">QR Smart Attendance</h3><p className="text-xs text-neutral-600 mt-1">Scan a student ID QR code. The QR should contain the admission number or SHW-STUDENT:admission-number.</p></div>
+  <div><h3 className="font-bold text-neutral-900">QR Smart Attendance</h3><p className="text-xs text-neutral-600 mt-1">Scan the student live QR from their portal. Live QR codes expire after 90 seconds and can only be used once.</p></div>
   <div className="flex flex-wrap gap-2">
    {!cameraActive?<button type="button" onClick={()=>void startCamera()} disabled={busy||!className} className="rounded-xl bg-indigo-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Start camera scanner</button>:<button type="button" onClick={stopCamera} className="rounded-xl bg-neutral-800 px-4 py-2 text-sm font-semibold text-white">Stop scanner</button>}
    <span className="self-center text-xs text-neutral-500">Class: {className||'Select a class'} · Section: {section||'A'} · {date}</span>
@@ -61,7 +61,7 @@ export const TeacherQrAttendance:React.FC<Props>=({className,section,date,onMark
   <video ref={videoRef} muted playsInline className={cameraActive?'w-full max-w-md rounded-xl bg-black aspect-video object-cover':'hidden'}/>
   {cameraError&&<p role="alert" className="text-sm text-amber-800">{cameraError}</p>}
   <form className="flex flex-col sm:flex-row gap-2" onSubmit={e=>{e.preventDefault();if(manualCode.trim())void checkIn(manualCode.trim());}}>
-   <input value={manualCode} onChange={e=>setManualCode(e.target.value)} placeholder="Manual admission number fallback" className="min-w-0 flex-1 rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm" aria-label="Student admission number"/>
+   <input value={manualCode} onChange={e=>setManualCode(e.target.value)} placeholder="Manual admission number (teacher-authorized fallback)" className="min-w-0 flex-1 rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm" aria-label="Student admission number"/>
    <button disabled={busy||!manualCode.trim()||!className} className="rounded-xl bg-neutral-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy?'Checking…':'Mark present'}</button>
   </form>
   {notice&&<p role={notice.type==='error'?'alert':'status'} className={`rounded-lg p-3 text-sm ${notice.type==='success'?'bg-emerald-100 text-emerald-800':'bg-rose-100 text-rose-800'}`}>{notice.text}</p>}
