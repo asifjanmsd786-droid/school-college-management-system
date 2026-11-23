@@ -31,3 +31,34 @@ db.attendancecorrectionrequests.aggregate([
 - Do not delete or auto-reject requests as part of a deployment migration.
 
 This repository change does not run the aggregation against production or modify any live records. CI verifies index creation and concurrent submission/review behavior only in its isolated MongoDB replica-set database.
+
+
+## Explicit production rollout steps
+
+Run these commands only after the read-only preflight above returns no duplicate pending groups, and only through an authorized database operator during the approved deployment window. The application does not create collections or indexes from API requests.
+
+```js
+db.createCollection("attendancecorrectionrequests");
+db.attendancecorrectionrequests.createIndex(
+  { request_id: 1 },
+  { unique: true, name: "request_id_1" }
+);
+db.attendancecorrectionrequests.createIndex(
+  { student_id: 1, date: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { status: "Pending" },
+    name: "student_id_1_date_1_pending_unique"
+  }
+);
+db.attendancecorrectionrequests.createIndex(
+  { student_id: 1, date: 1, status: 1 },
+  { name: "student_id_1_date_1_status_1" }
+);
+db.attendancecorrectionrequests.createIndex(
+  { requested_by_user_id: 1, created_at: -1 },
+  { name: "requested_by_user_id_1_created_at_-1" }
+);
+```
+
+The commands above are an operator-run migration, not an automated action. Verify the resulting indexes with `db.attendancecorrectionrequests.getIndexes()` before enabling the feature. If the collection already exists, do not run `createCollection` again; proceed with the index steps after checking existing index definitions.
