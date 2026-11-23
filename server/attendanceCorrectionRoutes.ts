@@ -112,8 +112,10 @@ async function getLiveParentOwnershipFilters(userId: string, session?: ClientSes
   }).select('record_id linked_id linked_student_ids');
   if (session) parentQuery = parentQuery.session(session);
   const parent = await parentQuery.lean();
-  if (!parent) return [];
+  if (!parent) return null;
 
+  // An active parent with no linked children is valid and should receive an
+  // empty history response. null is reserved for a missing/non-parent account.
   // Require both live sides of the relationship. The User document is updated
   // first during unlink, so stale JWT claims cannot preserve access while the
   // Student.parent_user_id cleanup is completing.
@@ -149,7 +151,7 @@ async function findOwnedStudent(
 ) {
   const access: Record<string, unknown>[] = [];
   if (req.user!.role === 'parent') {
-    access.push(...await getLiveParentOwnershipFilters(req.user!.id, session));
+    access.push(...(await getLiveParentOwnershipFilters(req.user!.id, session) || []));
   } else {
     const ids = [req.user!.id, req.user!.linked_id].filter((value): value is string => Boolean(value));
     for (const id of ids) {
@@ -176,9 +178,11 @@ attendanceCorrectionRouter.get(
       let ids: string[] = [];
       if (req.user!.role === 'parent') {
         const ownershipFilters = await getLiveParentOwnershipFilters(req.user!.id);
-        if (!ownershipFilters.length) return res.status(403).json({ error: 'An active parent account is required.' });
-        const children = await StudentModel.find({ $or: ownershipFilters }).select('record_id').lean();
-        ids = children.map(student => String(student.record_id || student._id));
+        if (ownershipFilters === null) return res.status(403).json({ error: 'An active parent account is required.' });
+        if (ownershipFilters.length) {
+          const children = await StudentModel.find({ $or: ownershipFilters }).select('record_id').lean();
+          ids = children.map(student => String(student.record_id || student._id));
+        }
       } else {
         const own = await findOwnedStudent(req, String(req.user!.linked_id || req.user!.id));
         if (!own) return res.status(403).json({ error: 'An active linked student profile is required.' });
