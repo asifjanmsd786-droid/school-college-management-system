@@ -95,6 +95,7 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   await StudentModel.create([
     { record_id: 'RESOURCE-STUDENT-A', user_id: studentUser.record_id, parent_user_id: parent.record_id, admission_no: 'RESOURCE-ADM-A', roll_no: 'R-01', full_name: 'Resource Student A', father_name: 'Resource Parent', gender: 'Male', class_name: 'Class 5', section: 'A', academic_status: 'Active' },
     { record_id: 'RESOURCE-STUDENT-B', admission_no: 'RESOURCE-ADM-B', roll_no: 'R-02', full_name: 'Resource Student B', father_name: 'Other Parent', gender: 'Female', class_name: 'Class 5', section: 'A', academic_status: 'Active' },
+    { record_id: 'RESOURCE-STUDENT-C', admission_no: 'RESOURCE-ADM-C', roll_no: 'R-03', full_name: 'Resource Student C', father_name: 'Other Parent', gender: 'Male', class_name: 'Class 5', section: 'A', academic_status: 'Active' },
   ]);
 
   const adminToken = token({ id: admin.record_id!, email: admin.email, role: 'admin', name: admin.name });
@@ -218,6 +219,39 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
     method: 'POST', body: { student_id: remainingStudentId, route_id: route.body.route_id, pickup_point: 'Main Stop' },
   });
   assert.equal(afterCancel.status, 201, JSON.stringify(afterCancel.body));
+
+  // A vehicle's capacity is shared by every active route using that vehicle.
+  const secondRoute = await request('/transport/routes', adminToken, {
+    method: 'POST', body: { name: 'Second Resource Route', area: 'Paharpur East', vehicle_id: vehicle.body.vehicle_id, monthly_fee: 1000, pickup_points: ['East Stop'] },
+  });
+  assert.equal(secondRoute.status, 201, JSON.stringify(secondRoute.body));
+  const crossRouteOverCapacity = await request('/transport/assignments', adminToken, {
+    method: 'POST', body: { student_id: 'RESOURCE-STUDENT-C', route_id: secondRoute.body.route_id, pickup_point: 'East Stop' },
+  });
+  assert.equal(crossRouteOverCapacity.status, 409, 'A second route must not exceed the shared vehicle capacity.');
+  assert.equal(await TransportAssignmentModel.countDocuments({ status: 'Active', route_id: { $in: [route.body.route_id, secondRoute.body.route_id] } }), 1);
+
+  // Assignment, route counter and audit record must roll back together.
+  const spareVehicle = await request('/transport/vehicles', adminToken, {
+    method: 'POST', body: { registration_no: 'RESOURCE-002', vehicle_type: 'Van', capacity: 2, driver_name: 'Second Driver' },
+  });
+  assert.equal(spareVehicle.status, 201);
+  const spareRoute = await request('/transport/routes', adminToken, {
+    method: 'POST', body: { name: 'Audit Failure Route', area: 'Paharpur West', vehicle_id: spareVehicle.body.vehicle_id, monthly_fee: 900, pickup_points: ['West Stop'] },
+  });
+  assert.equal(spareRoute.status, 201);
+  (AuditLogModel as any).create = async () => { throw new Error('simulated transport audit failure'); };
+  try {
+    const failedTransportAudit = await request('/transport/assignments', adminToken, {
+      method: 'POST', body: { student_id: 'RESOURCE-STUDENT-C', route_id: spareRoute.body.route_id, pickup_point: 'West Stop' },
+    });
+    assert.equal(failedTransportAudit.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+  assert.equal(await TransportAssignmentModel.countDocuments({ route_id: spareRoute.body.route_id, status: 'Active' }), 0, 'Failed transport audit must roll back the assignment.');
+  const spareRouteAfterFailure = await TransportRouteModel.findOne({ route_id: spareRoute.body.route_id }).lean();
+  assert.equal(spareRouteAfterFailure?.active_assignments_count, 0, 'Failed transport audit must roll back the route counter.');
 
   const studentResources = await request('/student/resources', studentToken);
   assert.equal(studentResources.status, 200);
