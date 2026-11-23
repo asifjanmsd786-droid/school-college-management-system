@@ -13,6 +13,7 @@ import { NotificationModel } from './models/Notification.ts';
 import { TeacherModel } from './models/Teacher.ts';
 import { TeacherAssignmentModel } from './models/TeacherAssignment.ts';
 import { AttendanceModel } from './models/Attendance.ts';
+import { QrAttendanceTokenModel } from './models/QrAttendanceToken.ts';
 import { ExamModel } from './models/Exam.ts';
 import { ResultModel } from './models/Result.ts';
 import { ExpenseModel } from './models/Expense.ts';
@@ -1574,4 +1575,156 @@ test('real MongoDB: finance reports, expense CRUD, and idempotent payroll paymen
   const concurrentStored = await PayrollModel.findOne({ record_id: concurrentId }).lean();
   assert.equal(concurrentStored?.paid_amount, 6000);
   assert.equal(concurrentStored?.payment_history.length, 1);
+});
+
+
+test('real MongoDB: live QR attendance tokens are ownership-scoped, short-lived, and single-use', async () => {
+  const parent = await UserModel.create({
+    record_id: 'QR-PARENT-1',
+    email: 'qr.parent@example.test',
+    password_hash: 'integration-only-hash',
+    name: 'QR Integration Parent',
+    role: 'parent',
+    status: 'active',
+    linked_student_ids: ['QR-STUDENT-1'],
+  });
+  const outsider = await UserModel.create({
+    record_id: 'QR-OUTSIDER-1',
+    email: 'qr.outsider@example.test',
+    password_hash: 'integration-only-hash',
+    name: 'QR Unrelated Parent',
+    role: 'parent',
+    status: 'active',
+  });
+  await StudentModel.create({
+    record_id: 'QR-STUDENT-1',
+    admission_no: 'ADM-QR-1',
+    roll_no: 'QR-01',
+    full_name: 'QR Integration Student',
+    father_name: parent.name,
+    gender: 'Male',
+    class_name: 'Class 5',
+    section: 'A',
+    parent_user_id: parent.record_id,
+    academic_status: 'Active',
+  });
+  await UserModel.create({
+    record_id: 'QR-TEACHER-USER-1',
+    email: 'qr.teacher@example.test',
+    password_hash: 'integration-only-hash',
+    name: 'QR Integration Teacher',
+    role: 'teacher',
+    status: 'active',
+    linked_id: 'QR-TEACHER-1',
+  });
+  await TeacherModel.create({
+    record_id: 'QR-TEACHER-1',
+    user_id: 'QR-TEACHER-USER-1',
+    name: 'QR Integration Teacher',
+    subject: 'General',
+    classes: ['Class 5'],
+    contact_no: '03000000000',
+    status: 'Active',
+  });
+  await TeacherAssignmentModel.create({
+    record_id: 'QR-ASSIGNMENT-1',
+    teacher_id: 'QR-TEACHER-1',
+    teacher_name: 'QR Integration Teacher',
+    class_name: 'Class 5',
+    section: 'A',
+    subject: 'General',
+    academic_session: '2026-2027',
+    assigned_date: '2026-11-23',
+  });
+
+  const parentToken = authToken({
+    id: parent.record_id!,
+    email: parent.email,
+    role: 'parent',
+    name: parent.name,
+    linked_student_ids: ['QR-STUDENT-1'],
+  });
+  const outsiderToken = authToken({
+    id: outsider.record_id!,
+    email: outsider.email,
+    role: 'parent',
+    name: outsider.name,
+  });
+  const teacherToken = authToken({
+    id: 'QR-TEACHER-USER-1',
+    email: 'qr.teacher@example.test',
+    role: 'teacher',
+    name: 'QR Integration Teacher',
+    linked_id: 'QR-TEACHER-1',
+  });
+
+  const deniedIssue = await request('/student/resources/qr-token', outsiderToken, {
+    method: 'POST',
+    body: { student_id: 'QR-STUDENT-1' },
+  });
+  assert.equal(deniedIssue.status, 403);
+
+  const issued = await request('/student/resources/qr-token', parentToken, {
+    method: 'POST',
+    body: { student_id: 'QR-STUDENT-1' },
+  });
+  assert.equal(issued.status, 201, JSON.stringify(issued.body));
+  assert.match(issued.body.qr_value, /^SHW-ATTENDANCE:[A-Za-z0-9_-]{40,64}$/);
+  assert.equal(issued.body.expires_in_seconds, 90);
+
+  const staticQr = await request('/teacher/attendance/qr-checkin', teacherToken, {
+    method: 'POST',
+    body: { qr_value: 'SHW-STUDENT:ADM-QR-1', date: '2026-11-23', class_name: 'Class 5', section: 'A' },
+  });
+  assert.equal(staticQr.status, 400);
+
+  const wrongClass = await request('/teacher/attendance/qr-checkin', teacherToken, {
+    method: 'POST',
+    body: { qr_value: issued.body.qr_value, date: '2026-11-23', class_name: 'Class 6', section: 'A' },
+  });
+  assert.equal(wrongClass.status, 403);
+
+  const checkedIn = await request('/teacher/attendance/qr-checkin', teacherToken, {
+    method: 'POST',
+    body: { qr_value: issued.body.qr_value, date: '2026-11-23', class_name: 'Class 5', section: 'A' },
+  });
+  assert.equal(checkedIn.status, 201, JSON.stringify(checkedIn.body));
+  assert.equal(checkedIn.body.record.student_id, 'QR-STUDENT-1');
+
+  const replay = await request('/teacher/attendance/qr-checkin', teacherToken, {
+    method: 'POST',
+    body: { qr_value: issued.body.qr_value, date: '2026-11-23', class_name: 'Class 5', section: 'A' },
+  });
+  assert.equal(replay.status, 409);
+
+  const concurrentIssue = await request('/student/resources/qr-token', parentToken, {
+    method: 'POST',
+    body: { student_id: 'QR-STUDENT-1' },
+  });
+  assert.equal(concurrentIssue.status, 201);
+  const concurrentScans = await Promise.all([
+    request('/teacher/attendance/qr-checkin', teacherToken, {
+      method: 'POST',
+      body: { qr_value: concurrentIssue.body.qr_value, date: '2026-11-24', class_name: 'Class 5', section: 'A' },
+    }),
+    request('/teacher/attendance/qr-checkin', teacherToken, {
+      method: 'POST',
+      body: { qr_value: concurrentIssue.body.qr_value, date: '2026-11-24', class_name: 'Class 5', section: 'A' },
+    }),
+  ]);
+  assert.deepEqual(concurrentScans.map(result => result.status).sort(), [201, 409]);
+
+  const expiredIssue = await request('/student/resources/qr-token', parentToken, {
+    method: 'POST',
+    body: { student_id: 'QR-STUDENT-1' },
+  });
+  assert.equal(expiredIssue.status, 201);
+  const rawExpiredToken = expiredIssue.body.qr_value.slice('SHW-ATTENDANCE:'.length);
+  const expiredHash = (await import('node:crypto')).createHash('sha256').update(rawExpiredToken).digest('hex');
+  await QrAttendanceTokenModel.updateOne({ token_hash: expiredHash }, { $set: { expires_at: new Date(Date.now() - 1000) } });
+  const expiredScan = await request('/teacher/attendance/qr-checkin', teacherToken, {
+    method: 'POST',
+    body: { qr_value: expiredIssue.body.qr_value, date: '2026-11-25', class_name: 'Class 5', section: 'A' },
+  });
+  assert.equal(expiredScan.status, 409);
 });
