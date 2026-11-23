@@ -18,4 +18,5 @@ const schema=new Schema<IStudentProfileUpdateRequest>({
  review_note:{type:String,default:'',maxlength:1000},reviewed_by_user_id:{type:String,default:''},reviewed_by_name:{type:String,default:''},reviewed_at:{type:Date}
 },{timestamps:{createdAt:'created_at',updatedAt:'updated_at'}});
 schema.index({student_id:1,created_at:-1});
+schema.index({student_id:1,requested_by_user_id:1},{unique:true,partialFilterExpression:{status:'Pending'}});
 export const StudentProfileUpdateRequestModel=mongoose.models.StudentProfileUpdateRequest||mongoose.model<IStudentProfileUpdateRequest>('StudentProfileUpdateRequest',schema);
