@@ -47,13 +47,26 @@ studentResourcesRouter.post('/qr-token', async (req: AuthenticatedRequest, res: 
     const expiresAt = new Date(Date.now() + 90_000);
     const canonicalStudentId = String(student.record_id || student._id);
 
-    await QrAttendanceTokenModel.deleteMany({ student_id: canonicalStudentId, used_at: { $exists: false } });
-    await QrAttendanceTokenModel.create({
-      token_hash: tokenHash,
-      student_id: canonicalStudentId,
-      issued_by_user_id: user.id,
-      expires_at: expiresAt,
-    });
+    // Replace the active token atomically. Without a transaction, two refreshes can
+    // interleave their delete/create steps and the earlier request may return a token
+    // that the later request has already deleted.
+    const session = await mongoose.startSession();
+    try {
+      await session.withTransaction(async () => {
+        await QrAttendanceTokenModel.deleteMany(
+          { student_id: canonicalStudentId, used_at: { $exists: false } },
+          { session },
+        );
+        await QrAttendanceTokenModel.create([{
+          token_hash: tokenHash,
+          student_id: canonicalStudentId,
+          issued_by_user_id: user.id,
+          expires_at: expiresAt,
+        }], { session });
+      });
+    } finally {
+      await session.endSession();
+    }
     return res.status(201).json({
       qr_value: `SHW-ATTENDANCE:${rawToken}`,
       expires_at: expiresAt.toISOString(),
