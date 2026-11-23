@@ -2200,6 +2200,17 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
 
   const invalidQueueFilter = await request('/admin/attendance-corrections?status=Unknown', adminToken);
   assert.equal(invalidQueueFilter.status, 400);
+  const cappedQueue = await request('/admin/attendance-corrections?page=1&page_size=1000&status=Pending', adminToken);
+  assert.equal(cappedQueue.status, 200);
+  assert.equal(cappedQueue.body.pagination.page_size, 50, 'Page size must be capped at 50.');
+  const outOfRangeQueue = await request('/admin/attendance-corrections?page=99&page_size=1&status=Pending', adminToken);
+  assert.equal(outOfRangeQueue.status, 200);
+  assert.equal(outOfRangeQueue.body.requests.length, 0);
+  assert.equal(outOfRangeQueue.body.pagination.total, 1);
+  const malformedPage = await request('/admin/attendance-corrections?page=1.5&page_size=1.5&status=Pending', adminToken);
+  assert.equal(malformedPage.status, 200);
+  assert.equal(malformedPage.body.pagination.page, 1);
+  assert.equal(malformedPage.body.pagination.page_size, 20);
 
   const duplicate = await request('/student/attendance-corrections', parentToken, { method: 'POST', body: payload });
   assert.equal(duplicate.status, 409);
