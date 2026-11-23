@@ -155,9 +155,9 @@ attendanceCorrectionRouter.post(
       return res.status(400).json({ error: 'Attendance corrections can only be requested within 14 days of the attendance date.' });
     }
 
-    await prepareTransactionCollections();
     const session = await mongoose.startSession();
     try {
+      await prepareTransactionCollections();
       let created: any = null;
       await session.withTransaction(async () => {
         const student = await findOwnedStudent(req, studentId, session);
@@ -216,9 +216,9 @@ attendanceCorrectionRouter.patch(
   requireExactRole(['student', 'parent']),
   async (req: AuthenticatedRequest, res: Response) => {
     if (!ready(res)) return;
-    await prepareTransactionCollections();
     const session = await mongoose.startSession();
     try {
+      await prepareTransactionCollections();
       let updated: any = null;
       await session.withTransaction(async () => {
         const requestId = clean(req.params.id, 120);
@@ -279,9 +279,9 @@ attendanceCorrectionRouter.patch(
     if (!id || !['Approved', 'Rejected'].includes(status)) return res.status(400).json({ error: 'Choose Approve or Reject.' });
     if (status === 'Rejected' && note.length < 3) return res.status(400).json({ error: 'A reason is required when rejecting a correction request.' });
 
-    await prepareTransactionCollections();
     const session = await mongoose.startSession();
     try {
+      await prepareTransactionCollections();
       let reviewed: any = null;
       await session.withTransaction(async () => {
         const row = await AttendanceCorrectionRequestModel.findOne({ request_id: id }).session(session);
