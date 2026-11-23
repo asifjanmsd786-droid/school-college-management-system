@@ -1,4 +1,4 @@
-import React,{useCallback,useEffect,useState}from'react';
+import React,{useCallback,useEffect,useRef,useState}from'react';
 import{Calendar,RefreshCw,Send,X}from'lucide-react';
 import{api}from'../services/api';
 import type{Student,AttendanceCorrectionRequest}from'../types';
@@ -24,8 +24,27 @@ export const AttendanceCorrectionsPanel:React.FC<Props>=({students})=>{
  const[form,setForm]=useState({student_id:students[0]?.id||'',date:today,requested_status:'Present' as AttendanceCorrectionRequest['requested_status'],reason:''});
  const[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[actionId,setActionId]=useState<string|null>(null);
  const[error,setError]=useState(''),[notice,setNotice]=useState('');
- const load=useCallback(async()=>{setLoading(true);setError('');try{const r=await api.getMyAttendanceCorrections();setRows(r.requests||[]);}catch(e:any){setError(e.message||'Unable to load attendance correction requests.');}finally{setLoading(false);}},[]);
- useEffect(()=>{void load();},[load]);
+ const loadVersion=useRef(0);
+ const load=useCallback(async()=>{
+  const version=++loadVersion.current;
+  setLoading(true);setError('');
+  try{
+   const r=await api.getMyAttendanceCorrections();
+   if(version===loadVersion.current)setRows(r.requests||[]);
+  }catch(e:any){
+   if(version===loadVersion.current)setError(e.message||'Unable to load attendance correction requests.');
+  }finally{
+   if(version===loadVersion.current)setLoading(false);
+  }
+ },[]);
+ const studentScopeKey=JSON.stringify(students.map(student=>student.id).sort());
+ useEffect(()=>{
+  setRows([]);
+  setError('');
+  if(!students.length){loadVersion.current+=1;setLoading(false);return;}
+  void load();
+  return()=>{loadVersion.current+=1;};
+ },[load,studentScopeKey]);
  useEffect(()=>{
   const stillLinked=students.some(student=>student.id===form.student_id);
   if(stillLinked)return;
