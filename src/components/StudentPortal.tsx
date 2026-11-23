@@ -2062,7 +2062,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                           <div><span className="block text-[9px] text-emerald-300">Admission No.</span><strong className="font-mono text-emerald-100">{student.admission_no}</strong></div>
                         </div>
                         <div className="shrink-0">
-                          <StudentQrCode admissionNo={student.admission_no} size={84} />
+                          <StudentQrCode studentId={student.id} admissionNo={student.admission_no} size={84} />
                         </div>
                       </div>
                       <div className="mt-4 flex items-center justify-between gap-2 border-t border-white/20 pt-3 text-[9px] text-emerald-200">
