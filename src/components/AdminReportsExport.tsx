@@ -9,7 +9,7 @@ const csvCell = (value: unknown) => {
   // Spreadsheet applications may execute untrusted text beginning with formula
   // operators, including when whitespace/control characters precede the operator.
   // Keep numeric values numeric, but force suspicious strings to text.
-  const safeText = typeof value === 'string' && /^[\\u0000-\\u0020]*[=+\\-@]/.test(text)
+  const safeText = typeof value === 'string' && /^[\s\x00-\x20]*[=+\-@]/.test(text)
     ? `'${text}`
     : text;
   return '"' + safeText.replace(/"/g, '""') + '"';
