@@ -913,7 +913,10 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
     }
   };
 
-  // Filter Attendance Records based on attendanceFilter
+  // Filter Attendance Records based on the browser's local calendar date.
+  const toLocalDateKey = (date: Date) =>
+    `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
   const getFilteredAttendance = () => {
     const allRecords = attendanceData?.records || [];
     if (attendanceFilter === 'all') {
@@ -923,16 +926,14 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
     const now = new Date();
 
     if (attendanceFilter === 'week') {
-      const sevenDaysAgo = new Date();
-      sevenDaysAgo.setDate(now.getDate() - 7);
-      const threshold = sevenDaysAgo.toISOString().split('T')[0];
+      const sevenDayWindowStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
+      const threshold = toLocalDateKey(sevenDayWindowStart);
       return allRecords.filter(r => r.date >= threshold);
     }
 
     if (attendanceFilter === 'month') {
-      const thirtyDaysAgo = new Date();
-      thirtyDaysAgo.setDate(now.getDate() - 30);
-      const threshold = thirtyDaysAgo.toISOString().split('T')[0];
+      const thirtyDayWindowStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29);
+      const threshold = toLocalDateKey(thirtyDayWindowStart);
       return allRecords.filter(r => r.date >= threshold);
     }
 
