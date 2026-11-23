@@ -15,17 +15,18 @@ jobs:
     services:
       mongodb:
         image: mongo:7
+        command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
         ports:
           - 27017:27017
         options: >-
-          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ ping: 1 }).ok' || exit 1"
+          --health-cmd "mongosh --quiet --eval 'try { rs.status().ok } catch (e) { rs.initiate({_id: \"rs0\", members: [{_id: 0, host: \"127.0.0.1:27017\"}]}).ok }' || exit 1"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 10
     env:
       NODE_ENV: test
       JWT_SECRET: integration-test-only-secret-with-at-least-32-characters
-      MONGODB_TEST_URI: mongodb://127.0.0.1:27017/school_management_integration_test
+      MONGODB_TEST_URI: mongodb://127.0.0.1:27017/school_management_integration_test?replicaSet=rs0
     steps:
       - name: Checkout
         uses: actions/checkout@v4
