@@ -40,10 +40,13 @@ const ready = (res: Response) => {
 let transactionCollectionsReady: Promise<void> | null = null;
 
 async function prepareTransactionCollections() {
+  // Collection/index creation is test-fixture setup only. Never perform DDL from
+  // an authenticated API request in a deployed environment; production rollout
+  // must follow docs/attendance-correction-index-rollout.md after its preflight.
+  if (process.env.NODE_ENV !== 'test') return;
+
   if (!transactionCollectionsReady) {
     transactionCollectionsReady = (async () => {
-      // MongoDB transactions cannot create collections on their first write.
-      // Use the native database handle before opening the transaction.
       const db = mongoose.connection.db;
       if (!db) throw new Error('MongoDB database connection is not ready.');
       const collectionNames = [
@@ -70,7 +73,6 @@ async function prepareTransactionCollections() {
     transactionCollectionsReady = null;
     throw error;
   }
-
 }
 
 async function audit(
