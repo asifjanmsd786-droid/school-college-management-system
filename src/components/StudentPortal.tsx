@@ -670,9 +670,12 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
       setLinkedStudents(res.linked_students);
       setSelectedStudentId(res.student.id);
       await loadPortalData(res.student.id);
+      if (!isCurrentParentAction(actingUserId, actionVersion)) return;
       await refreshUser();
+      if (!isCurrentParentAction(actingUserId, actionVersion)) return;
 
       setTimeout(() => {
+        if (!isCurrentParentAction(actingUserId, actionVersion)) return;
         setShowLinkModal(false);
         setLinkStep('search');
         setLinkSuccess(null);
@@ -712,6 +715,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
       setUnlinkSuccess(res.message || `Successfully unlinked ${childToUnlink.full_name}.`);
       setLinkedStudents(res.linked_students);
       await refreshUser();
+      if (!isCurrentParentAction(actingUserId, actionVersion)) return;
 
       if (res.linked_students.length > 0) {
         const nextId = res.active_child_id || res.linked_students[0].id;
@@ -723,6 +727,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
       }
 
       setTimeout(() => {
+        if (!isCurrentParentAction(actingUserId, actionVersion)) return;
         setChildToUnlink(null);
         setUnlinkSuccess(null);
       }, 1000);
