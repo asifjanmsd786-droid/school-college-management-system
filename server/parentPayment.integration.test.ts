@@ -2191,6 +2191,15 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
   const corrected = await AttendanceModel.findOne({ student_id: 'ATT-CORR-STUDENT', date }).lean();
   assert.equal(corrected?.status, 'Present');
   assert.match(String(corrected?.marked_by), /Admin Correction/);
+  const approvalAudit = await AuditLogModel.find({
+    target_type: 'AttendanceCorrectionRequest',
+    target_id: requestId,
+  }).lean();
+  assert.equal(approvalAudit.length, 2, 'Submission and approval must each create one audit entry.');
+  const approvalEntry = approvalAudit.find((entry: any) => entry.action === 'Reviewed attendance correction request');
+  assert.ok(approvalEntry, 'The approval decision must be audited.');
+  assert.equal(approvalEntry.user_id, admin.record_id);
+  assert.equal(approvalEntry.user_role, 'super_admin');
 
   const staleRequest = await request('/student/attendance-corrections', parentToken, {
     method: 'POST', body: { ...payload, date: staleDate },
@@ -2300,6 +2309,15 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
   const cancelled = await request('/student/attendance-corrections/' + encodeURIComponent(cancelledId) + '/cancel', parentToken, { method: 'PATCH' });
   assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
   assert.equal(cancelled.body.request.status, 'Withdrawn');
+  const cancellationAudit = await AuditLogModel.find({
+    target_type: 'AttendanceCorrectionRequest',
+    target_id: cancelledId,
+  }).lean();
+  assert.equal(cancellationAudit.length, 2, 'Submission and withdrawal must each create one audit entry.');
+  const cancellationEntry = cancellationAudit.find((entry: any) => entry.action === 'Cancelled attendance correction request');
+  assert.ok(cancellationEntry, 'The withdrawal decision must be audited.');
+  assert.equal(cancellationEntry.user_id, parent.record_id);
+  assert.equal(cancellationEntry.user_role, 'parent');
   const otherParentCancel = await request('/student/attendance-corrections/' + encodeURIComponent(cancelledId) + '/cancel', otherToken, { method: 'PATCH' });
   assert.equal(otherParentCancel.status, 404);
   const replacement = await request('/student/attendance-corrections', parentToken, {
