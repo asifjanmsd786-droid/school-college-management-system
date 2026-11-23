@@ -2,7 +2,7 @@ import express, { type Response } from 'express';
 import mongoose, { type ClientSession } from 'mongoose';
 import crypto from 'crypto';
 import { authenticateToken, requireExactRole, type AuthenticatedRequest } from './auth.ts';
-import { StudentModel, AttendanceModel, AttendanceCorrectionRequestModel, AuditLogModel } from './models/index.ts';
+import { UserModel, StudentModel, AttendanceModel, AttendanceCorrectionRequestModel, AuditLogModel } from './models/index.ts';
 
 export const attendanceCorrectionRouter = express.Router();
 const clean = (value: unknown, max: number) => String(value ?? '').trim().slice(0, max);
@@ -102,6 +102,27 @@ async function audit(
   await entry.save({ session });
 }
 
+async function getLiveParentOwnershipFilters(userId: string) {
+  const parentClauses: Record<string, unknown>[] = [{ record_id: userId }];
+  if (mongoose.Types.ObjectId.isValid(userId)) {
+    parentClauses.push({ _id: new mongoose.Types.ObjectId(userId) });
+  }
+  const parent = await UserModel.findOne({
+    $and: [{ $or: parentClauses }, { role: 'parent' }, { status: 'active' }],
+  }).select('record_id').lean();
+  if (!parent) return [];
+
+  // Student.parent_user_id is the live ownership claim updated by both parent
+  // and administrator unlink flows. Do not trust linked_student_ids from a JWT:
+  // tokens can outlive an unlink operation.
+  const parentIds = Array.from(new Set([
+    userId,
+    String(parent.record_id || ''),
+    String(parent._id || ''),
+  ].filter(Boolean)));
+  return [{ parent_user_id: { $in: parentIds } }];
+}
+
 async function findOwnedStudent(
   req: AuthenticatedRequest,
   studentId: string,
@@ -109,14 +130,7 @@ async function findOwnedStudent(
 ) {
   const access: Record<string, unknown>[] = [];
   if (req.user!.role === 'parent') {
-    access.push({ parent_user_id: req.user!.id });
-    const linked = Array.isArray(req.user!.linked_student_ids)
-      ? req.user!.linked_student_ids!.map(String).slice(0, 30)
-      : [];
-    for (const id of linked) {
-      access.push({ record_id: id });
-      if (mongoose.Types.ObjectId.isValid(id)) access.push({ _id: id });
-    }
+    access.push(...await getLiveParentOwnershipFilters(req.user!.id));
   } else {
     const ids = [req.user!.id, req.user!.linked_id].filter((value): value is string => Boolean(value));
     for (const id of ids) {
@@ -142,11 +156,10 @@ attendanceCorrectionRouter.get(
     try {
       let ids: string[] = [];
       if (req.user!.role === 'parent') {
-        ids = Array.isArray(req.user!.linked_student_ids)
-          ? req.user!.linked_student_ids!.map(String).slice(0, 30)
-          : [];
-        const children = await StudentModel.find({ parent_user_id: req.user!.id }).select('record_id').lean();
-        ids = Array.from(new Set([...ids, ...children.map(student => String(student.record_id || student._id))]));
+        const ownershipFilters = await getLiveParentOwnershipFilters(req.user!.id);
+        if (!ownershipFilters.length) return res.status(403).json({ error: 'An active parent account is required.' });
+        const children = await StudentModel.find({ $or: ownershipFilters }).select('record_id').lean();
+        ids = children.map(student => String(student.record_id || student._id));
       } else {
         const own = await findOwnedStudent(req, String(req.user!.linked_id || req.user!.id));
         if (!own) return res.status(403).json({ error: 'An active linked student profile is required.' });
