@@ -319,14 +319,53 @@ attendanceCorrectionRouter.get(
   '/admin/attendance-corrections',
   authenticateToken,
   requireExactRole(['admin', 'super_admin']),
-  async (_req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     if (!ready(res)) return;
     try {
-      const rows = await AttendanceCorrectionRequestModel.find({})
-        .sort({ status: 1, date: -1, created_at: -1 })
-        .limit(1000)
-        .lean();
-      return res.json({ requests: rows });
+      const requestedPage = Number.parseInt(String(req.query.page || '1'), 10);
+      const requestedPageSize = Number.parseInt(String(req.query.page_size || '20'), 10);
+      const page = Number.isFinite(requestedPage) ? Math.max(1, requestedPage) : 1;
+      const pageSize = Number.isFinite(requestedPageSize)
+        ? Math.min(50, Math.max(1, requestedPageSize))
+        : 20;
+      const status = clean(req.query.status, 20);
+      const allowedStatuses = ['Pending', 'Approved', 'Rejected', 'Withdrawn'];
+      if (status && status !== 'All' && !allowedStatuses.includes(status)) {
+        return res.status(400).json({ error: 'Invalid attendance correction status filter.' });
+      }
+
+      const filter: Record<string, unknown> = {};
+      if (status && status !== 'All') filter.status = status;
+      const [rows, total, groupedCounts] = await Promise.all([
+        AttendanceCorrectionRequestModel.find(filter)
+          .sort({ created_at: -1, _id: -1 })
+          .skip((page - 1) * pageSize)
+          .limit(pageSize)
+          .lean(),
+        AttendanceCorrectionRequestModel.countDocuments(filter),
+        AttendanceCorrectionRequestModel.aggregate([
+          { $group: { _id: '$status', count: { $sum: 1 } } },
+        ]),
+      ]);
+      const counts: Record<string, number> = {
+        Pending: 0,
+        Approved: 0,
+        Rejected: 0,
+        Withdrawn: 0,
+      };
+      for (const item of groupedCounts) {
+        if (allowedStatuses.includes(String(item._id))) counts[String(item._id)] = item.count;
+      }
+      return res.json({
+        requests: rows,
+        pagination: {
+          page,
+          page_size: pageSize,
+          total,
+          total_pages: Math.ceil(total / pageSize),
+        },
+        counts,
+      });
     } catch {
       return res.status(500).json({ error: 'Unable to load correction queue.' });
     }
