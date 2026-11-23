@@ -2309,6 +2309,40 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
     'Approving a missing-attendance correction must create exactly one canonical attendance row.',
   );
 
+  // Older attendance rows may still use the student's admission number instead
+  // of the canonical record_id. Requests and approvals must resolve that alias.
+  const legacyDate = daysAgo(9);
+  await AttendanceModel.create({
+    student_id: 'ATT-CORR-ADM',
+    student_name: 'Attendance Test Student',
+    class_name: 'Class 5',
+    section: 'B',
+    date: legacyDate,
+    status: 'Absent',
+    marked_by: 'Legacy Attendance Import',
+  });
+  const legacyRequest = await request('/student/attendance-corrections', parentToken, {
+    method: 'POST',
+    body: {
+      student_id: 'ATT-CORR-STUDENT',
+      date: legacyDate,
+      requested_status: 'Present',
+      reason: 'The legacy attendance row uses the admission number identifier.',
+    },
+  });
+  assert.equal(legacyRequest.status, 201, JSON.stringify(legacyRequest.body));
+  assert.equal(legacyRequest.body.request.current_status, 'Absent');
+  const legacyApproved = await request(
+    '/admin/attendance-corrections/' + encodeURIComponent(legacyRequest.body.request.request_id) + '/review',
+    adminToken,
+    { method: 'PATCH', body: { status: 'Approved', review_note: 'Legacy identifier verified.' } },
+  );
+  assert.equal(legacyApproved.status, 200, JSON.stringify(legacyApproved.body));
+  const canonicalizedLegacyAttendance = await AttendanceModel.findOne({ date: legacyDate }).lean();
+  assert.equal(canonicalizedLegacyAttendance?.student_id, 'ATT-CORR-STUDENT');
+  assert.equal(canonicalizedLegacyAttendance?.status, 'Present');
+  assert.equal(await AttendanceModel.countDocuments({ date: legacyDate }), 1);
+
   const history = await request('/student/attendance-corrections', parentToken);
   assert.ok(history.body.requests.some((row: any) => row.request_id === requestId));
   assert.ok(history.body.requests.some((row: any) => row.request_id === studentRequest.body.request.request_id),
