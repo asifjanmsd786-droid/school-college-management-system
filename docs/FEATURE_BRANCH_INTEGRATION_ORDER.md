@@ -80,3 +80,15 @@ This is a documentation-only status refresh. It does not authorize merges, rebas
 - **#29 regression coverage:** the integration test retains a stale parent token, removes the parent-side link first, and verifies that a new correction request is denied before the Student-side ownership cleanup completes. It then clears the Student-side claim and verifies that the old parent cannot retrieve correction history.
 - **#29 verification:** the exact-head `verify` job also exits before runner allocation (`runner_id: 0`, no steps). Vercel preview checks report the same deployment rate limit. The new regression test has been committed but has not been executed in CI.
 - **Integration decision:** keep #14 and #29 draft/open. Do not merge either branch until exact-head CI obtains a runner and passes, the dependent base chain is reviewed, and role-based acceptance is completed in an isolated non-production environment. No production Atlas data, credentials, indexes, or deployments were accessed or changed.
+
+## Verification update — 2026-11-23 (attendance correction review coverage)
+
+This update records the next PR #29 review pass. It does not authorize integration or production changes.
+
+- **#29 latest reviewed head:** `7e06cc4d69eb291c0aba283b8eb4369fc4c4b5d8`, branch `feature/attendance-correction-requests`, still based on `feature/student-authorized-pickup-contacts`.
+- **Attendance uniqueness:** `server/models/Attendance.ts` already declares a unique compound index on `{ student_id: 1, date: 1 }`. The correction approval path therefore relies on the existing model-level uniqueness rule when creating a missing attendance row; no new attendance index or production migration was added.
+- **New integration coverage committed:** non-admin queue access is denied; a student cannot review a request; rejection leaves the attendance row unchanged; the requester can withdraw a pending request; another parent cannot withdraw it; and a replacement request can be submitted after withdrawal releases the pending-only unique slot.
+- **Existing race/unlink coverage retained:** concurrent submissions and competing admin reviews, stale attendance status rejection, and stale-parent-token denial after unlink remain in the same integration test.
+- **Verification status:** the commit was fetched back and the new test sections plus prior unlink regression were confirmed in the branch file. No workflow run was returned for this new commit at the time of this update, so these tests are committed but not yet executed or passed.
+- **Safety:** no secrets, production Atlas data, production indexes, merges, or deployments were accessed or changed. Keep #29 draft/open until exact-head CI runs successfully and the dependent base chain is reviewed.
+
