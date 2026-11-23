@@ -249,7 +249,7 @@ const FeePaymentSchema = new Schema<IFeePayment>(
 
 FeePaymentSchema.index({ student_id: 1, date: -1 });
 FeePaymentSchema.index({ transaction_id: 1 }, { unique: true, sparse: true });
-FeePaymentSchema.index({ idempotency_key: 1 }, { unique: true, sparse: true });
+FeePaymentSchema.index({ idempotency_key: 1 }, { unique: true, sparse: true, name: 'fee_payment_idempotency_key_unique' });
 FeePaymentSchema.index({ receipt_no: 1 }, { sparse: true });
 FeePaymentSchema.index({ status: 1, created_at: -1 });
 
