@@ -14,6 +14,7 @@ import { TeacherModel } from './models/Teacher.ts';
 import { TeacherAssignmentModel } from './models/TeacherAssignment.ts';
 import { AttendanceModel } from './models/Attendance.ts';
 import { AttendanceCorrectionRequestModel } from './models/AttendanceCorrectionRequest.ts';
+import { AuditLogModel } from './models/AuditLog.ts';
 import { ExamModel } from './models/Exam.ts';
 import { ResultModel } from './models/Result.ts';
 import { ExpenseModel } from './models/Expense.ts';
