@@ -830,6 +830,93 @@ test('real MongoDB: concurrent duplicate deposit slip submissions return one suc
   assert.equal(fee?.payment_history.length, 0);
 });
 
+test('real MongoDB: repeated fee submission with the same idempotency key creates one payment without a slip reference', async () => {
+  const parent = await UserModel.create({
+    record_id: 'IDEMPOTENT-PAYMENT-PARENT',
+    email: 'idempotent.payment.parent@example.test',
+    password_hash: 'integration-only-hash',
+    name: 'Idempotent Payment Parent',
+    role: 'parent',
+    status: 'active',
+    linked_id: 'IDEMPOTENT-PAYMENT-STUDENT',
+    linked_student_ids: ['IDEMPOTENT-PAYMENT-STUDENT'],
+  });
+  await StudentModel.create({
+    record_id: 'IDEMPOTENT-PAYMENT-STUDENT',
+    admission_no: 'IDEMPOTENT-PAYMENT-ADM',
+    roll_no: 'IDEMP-01',
+    full_name: 'Idempotent Payment Student',
+    father_name: parent.name,
+    gender: 'Male',
+    class_name: 'Class 3',
+    section: 'A',
+    parent_user_id: parent.record_id,
+    academic_status: 'Active',
+  });
+  await FeeModel.create({
+    voucher_id: 'IDEMPOTENT-PAYMENT-VOUCHER',
+    student_id: 'IDEMPOTENT-PAYMENT-STUDENT',
+    student_name: 'Idempotent Payment Student',
+    class_name: 'Class 3',
+    fee_month: 'December',
+    year: 2026,
+    total_amount: 4000,
+    paid_amount: 0,
+    pending_amount: 4000,
+    due_date: '2026-12-31',
+    status: 'Unpaid',
+    payment_history: [],
+  });
+
+  const token = authToken({
+    id: parent.record_id!,
+    email: parent.email,
+    role: 'parent',
+    name: parent.name,
+    linked_student_ids: ['IDEMPOTENT-PAYMENT-STUDENT'],
+  });
+  const submit = () => request('/parent/payments/initiate', token, {
+    method: 'POST',
+    body: {
+      fee_id: 'IDEMPOTENT-PAYMENT-VOUCHER',
+      student_id: 'IDEMPOTENT-PAYMENT-STUDENT',
+      amount: 1200,
+      method: 'Bank Deposit',
+      bank_name: 'Integration Test Bank',
+      deposit_date: '2026-11-23',
+      idempotency_key: 'payment_request_idempotency_001',
+    },
+  });
+
+  const attempts = await Promise.all([submit(), submit()]);
+  assert.deepEqual(attempts.map(result => result.status).sort((a, b) => a - b), [200, 201]);
+  assert.ok(attempts.every(result => result.body?.payment?.id));
+  assert.equal(attempts[0].body.payment.id, attempts[1].body.payment.id);
+
+  const ledgerEntries = await FeePaymentModel.find({
+    idempotency_key: 'payment_request_idempotency_001',
+  }).lean();
+  assert.equal(ledgerEntries.length, 1);
+  assert.equal(ledgerEntries[0].status, 'Pending Verification');
+
+  const fee = await FeeModel.findOne({ voucher_id: 'IDEMPOTENT-PAYMENT-VOUCHER' }).lean();
+  assert.equal(fee?.paid_amount, 0);
+  assert.equal(fee?.pending_amount, 4000);
+  assert.equal(fee?.payment_history.length, 0);
+
+  const mismatchedReplay = await request('/parent/payments/initiate', token, {
+    method: 'POST',
+    body: {
+      fee_id: 'IDEMPOTENT-PAYMENT-VOUCHER',
+      student_id: 'IDEMPOTENT-PAYMENT-STUDENT',
+      amount: 1500,
+      method: 'Bank Deposit',
+      idempotency_key: 'payment_request_idempotency_001',
+    },
+  });
+  assert.equal(mismatchedReplay.status, 409);
+});
+
 test('real MongoDB: failed approval releases its lock and can be safely retried after voucher correction', async () => {
   const admin = await UserModel.findOne({ email: 'admin.integration@example.test' }).lean();
   const parent = await UserModel.findOne({ email: 'parent.integration@example.test' }).lean();
