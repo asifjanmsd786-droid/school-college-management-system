@@ -368,6 +368,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     setPayAmount('');
     setPayModalError(null);
     setPayModalSuccess(null);
+    setPayModalSubmitting(false);
     setViewingReceiptPayment(null);
     setPrintingFee(null);
     setPrintingResult(null);
@@ -792,7 +793,10 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
 
   const handleSubmitPayment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (paymentSubmissionLockRef.current || payModalSubmitting) return;
+    if (paymentSubmissionLockRef.current || payModalSubmitting) {
+      setPayModalError('A previous payment request is still processing. Please wait before submitting another payment.');
+      return;
+    }
     if (!payingFee) {
       setPayModalError('Please select a valid fee voucher to pay.');
       return;
