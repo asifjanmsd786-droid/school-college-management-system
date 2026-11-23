@@ -68,3 +68,15 @@ This update records code-review progress only. No PR was merged, no branch base 
 ### Current gate
 
 Keep #14 and #29 in draft. Before considering integration, obtain successful exact-head CI for both, review all parent dependencies, then run the combined test/type-check/build suite and role-based acceptance in an isolated non-production environment. No production Atlas preflight or index creation is authorized by this document.
+
+
+## Verification update — 2026-11-23 (continued)
+
+This is a documentation-only status refresh. It does not authorize merges, rebases, deployments, or production database changes.
+
+- **#14 Student Portal:** latest reviewed head is `6a44cb91925051fa6073749faf5296edff842739`. Recent changes guard parent inquiry/link/unlink actions across account changes, clear parent-only UI when the account changes, correct local-calendar attendance filter windows, and isolate payment modal/receipt/submitting state across student switches. The payment submission lock remains active until the in-flight request settles; attempts to submit another payment during that window receive a clear wait message.
+- **#14 verification:** the exact-head `verify` job still exits before runner allocation (`runner_id: 0`, no steps). Vercel preview deployment checks also report a deployment rate limit. Neither outcome establishes a passing application test/build.
+- **#29 Attendance Corrections:** latest reviewed head is `5f3d3bb1a77e70eec9524c0d63df2a701da2209a`, still based on `feature/student-authorized-pickup-contacts`. Parent authorization now checks both the live parent User document's current linked-child IDs and the student's current `parent_user_id` claim; JWT-linked-child claims are not trusted for attendance correction access or history. This closes the stale-token window after self-service or admin unlink begins.
+- **#29 regression coverage:** the integration test retains a stale parent token, removes the parent-side link first, and verifies that a new correction request is denied before the Student-side ownership cleanup completes. It then clears the Student-side claim and verifies that the old parent cannot retrieve correction history.
+- **#29 verification:** the exact-head `verify` job also exits before runner allocation (`runner_id: 0`, no steps). Vercel preview checks report the same deployment rate limit. The new regression test has been committed but has not been executed in CI.
+- **Integration decision:** keep #14 and #29 draft/open. Do not merge either branch until exact-head CI obtains a runner and passes, the dependent base chain is reviewed, and role-based acceptance is completed in an isolated non-production environment. No production Atlas data, credentials, indexes, or deployments were accessed or changed.
