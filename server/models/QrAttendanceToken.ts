@@ -22,6 +22,11 @@ const QrAttendanceTokenSchema = new Schema<IQrAttendanceToken>({
 
 QrAttendanceTokenSchema.index({ expires_at: 1 }, { expireAfterSeconds: 0 });
 QrAttendanceTokenSchema.index({ student_id: 1, used_at: 1, expires_at: 1 });
+// Only one unused QR token may exist per student; concurrent issuance is serialized by MongoDB.
+QrAttendanceTokenSchema.index(
+  { student_id: 1 },
+  { unique: true, partialFilterExpression: { used_at: { $exists: false } }, name: 'student_id_1_unused_qr_unique' },
+);
 
 export const QrAttendanceTokenModel =
   mongoose.models.QrAttendanceToken ||
