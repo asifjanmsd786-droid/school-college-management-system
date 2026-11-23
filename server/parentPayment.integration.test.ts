@@ -2295,6 +2295,11 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
 
   const history = await request('/student/attendance-corrections', parentToken);
   assert.ok(history.body.requests.some((row: any) => row.request_id === requestId));
+  assert.ok(history.body.requests.some((row: any) => row.request_id === studentRequest.body.request.request_id),
+    'A parent must be able to review correction requests submitted by their currently linked child.');
+  const studentHistory = await request('/student/attendance-corrections', studentToken);
+  assert.ok(studentHistory.body.requests.every((row: any) => row.requested_by_user_id === studentUser.record_id),
+    'A student must see only their own correction requests.');
   const adminQueue = await request('/admin/attendance-corrections', adminToken);
   assert.ok(adminQueue.body.requests.some((row: any) => row.request_id === requestId && row.status === 'Approved'));
 
