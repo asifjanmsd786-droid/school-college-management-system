@@ -2248,10 +2248,6 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
     { _id: parent._id },
     { $pull: { linked_student_ids: 'ATT-CORR-STUDENT' }, $set: { linked_id: '' } },
   );
-  await StudentModel.updateOne(
-    { record_id: 'ATT-CORR-STUDENT' },
-    { $set: { parent_user_id: '' } },
-  );
   const staleTokenAfterUnlink = await request('/student/attendance-corrections', parentToken, {
     method: 'POST',
     body: {
@@ -2262,6 +2258,12 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
     },
   });
   assert.equal(staleTokenAfterUnlink.status, 403, JSON.stringify(staleTokenAfterUnlink.body));
+  // The Student-side claim may still be present briefly; the live parent-side
+  // unlink must already deny access before that second cleanup completes.
+  await StudentModel.updateOne(
+    { record_id: 'ATT-CORR-STUDENT' },
+    { $set: { parent_user_id: '' } },
+  );
   const historyAfterUnlink = await request('/student/attendance-corrections', parentToken);
   assert.equal(historyAfterUnlink.status, 200);
   assert.equal(historyAfterUnlink.body.requests.length, 0);
