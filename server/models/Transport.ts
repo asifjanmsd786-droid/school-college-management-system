@@ -2,7 +2,7 @@ import mongoose, { Schema, type Document } from 'mongoose';
 
 export interface ITransportVehicle extends Document {
   vehicle_id: string; registration_no: string; vehicle_type: string; capacity: number;
-  driver_name: string; driver_phone: string; active: boolean; created_at: Date; updated_at: Date;
+  driver_name: string; driver_phone: string; active: boolean; capacity_lock: number; created_at: Date; updated_at: Date;
 }
 export interface ITransportRoute extends Document {
   route_id: string; name: string; area: string; pickup_points: string[]; monthly_fee: number;
