@@ -71,6 +71,7 @@ import {
   toSectionDto,
   SubjectModel,
   toSubjectDto,
+  QrAttendanceTokenModel,
   AttendanceModel,
   toAttendanceDto,
   type AttendanceDto,
