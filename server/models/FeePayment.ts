@@ -18,6 +18,7 @@ export interface IFeePayment extends Document {
   payment_reference: string;
   receipt_no?: string;
   transaction_id?: string;
+  idempotency_key?: string;
   date: string;
   amount: number;
   method: FeePaymentMethod;
@@ -111,6 +112,7 @@ const FeePaymentSchema = new Schema<IFeePayment>(
       default: '',
       trim: true,
     },
+    idempotency_key: { type: String, trim: true },
     transaction_id: {
       type: String,
       trim: true,
@@ -247,6 +249,7 @@ const FeePaymentSchema = new Schema<IFeePayment>(
 
 FeePaymentSchema.index({ student_id: 1, date: -1 });
 FeePaymentSchema.index({ transaction_id: 1 }, { unique: true, sparse: true });
+FeePaymentSchema.index({ idempotency_key: 1 }, { unique: true, sparse: true });
 FeePaymentSchema.index({ receipt_no: 1 }, { sparse: true });
 FeePaymentSchema.index({ status: 1, created_at: -1 });
 
