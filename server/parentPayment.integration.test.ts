@@ -2211,6 +2211,12 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
   });
   assert.equal(staleApproval.status, 409);
   assert.equal((await AttendanceModel.findOne({ student_id: 'ATT-CORR-STUDENT', date: staleDate }).lean())?.status, 'Late');
+  const staleApprovalAudit = await AuditLogModel.find({
+    target_type: 'AttendanceCorrectionRequest',
+    target_id: staleRequest.body.request.request_id,
+  }).lean();
+  assert.equal(staleApprovalAudit.length, 1, 'A rejected stale approval must not write a review audit entry.');
+  assert.equal(staleApprovalAudit[0].action, 'Submitted attendance correction request');
 
   const studentRequest = await request('/student/attendance-corrections', studentToken, {
     method: 'POST', body: { student_id: 'ATT-CORR-STUDENT', date: missingDate, requested_status: 'Leave', reason: 'I was on approved school leave for this date.' },
