@@ -372,6 +372,32 @@ attendanceCorrectionRouter.get(
   },
 );
 
+attendanceCorrectionRouter.get(
+  '/admin/attendance-corrections/:id/audit',
+  authenticateToken,
+  requireExactRole(['admin', 'super_admin']),
+  async (req: AuthenticatedRequest, res: Response) => {
+    if (!ready(res)) return;
+    try {
+      const id = clean(req.params.id, 120);
+      if (!id) return res.status(400).json({ error: 'A correction request ID is required.' });
+      const requestExists = await AttendanceCorrectionRequestModel.exists({ request_id: id });
+      if (!requestExists) return res.status(404).json({ error: 'Correction request not found.' });
+      const entries = await AuditLogModel.find({
+        target_type: 'AttendanceCorrectionRequest',
+        target_id: id,
+      })
+        .select('user_id user_name user_role action details timestamp')
+        .sort({ timestamp: -1, _id: -1 })
+        .limit(50)
+        .lean();
+      return res.json({ entries });
+    } catch {
+      return res.status(500).json({ error: 'Unable to load correction audit history.' });
+    }
+  },
+);
+
 attendanceCorrectionRouter.patch(
   '/admin/attendance-corrections/:id/review',
   authenticateToken,
