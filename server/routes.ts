@@ -7450,7 +7450,7 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
         parent_user_id: user.id,
       }).lean().catch(() => null);
       if (priorRequest) {
-        const currentFee = await FeeModel.findOne(buildFeeLookupFilter(cleanFeeId)).lean();
+        const currentFee = await FeeModel.findOne(buildFeeLookupFilter(cleanFeeId)).lean().catch(() => null);
         const canonicalFeeId = currentFee ? String(currentFee.voucher_id || currentFee._id) : '';
         const samePayment = canonicalFeeId === priorRequest.fee_id
           && priorRequest.student_id === String(currentFee?.student_id || '')
