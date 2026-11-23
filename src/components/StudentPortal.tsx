@@ -2062,7 +2062,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                           <div><span className="block text-[9px] text-emerald-300">Admission No.</span><strong className="font-mono text-emerald-100">{student.admission_no}</strong></div>
                         </div>
                         <div className="shrink-0">
-                          <StudentQrCode studentId={student.id} admissionNo={student.admission_no} size={84} />
+                          <StudentQrCode admissionNo={student.admission_no} size={84} />
                         </div>
                       </div>
                       <div className="mt-4 flex items-center justify-between gap-2 border-t border-white/20 pt-3 text-[9px] text-emerald-200">
@@ -2072,7 +2072,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                     </article>
                   </div>
                   <p className="mt-3 text-xs text-neutral-500">
-                    QR attendance payload contains only the admission number. Keep this card private and show it to authorized school staff for attendance check-in.
+                    This printed ID QR is for identity only. Use the live QR in the Attendance tab for attendance check-in.
                   </p>
                 </>
               )}
@@ -2109,6 +2109,18 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                 Filtered Rate: {filteredPercentage}% ({filteredPresentCount}/{filteredAttendance.length} days)
               </div>
             </div>
+
+            {student && (
+              <div className="print:hidden flex flex-col sm:flex-row items-center gap-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+                <StudentQrCode studentId={student.id} admissionNo={student.admission_no} size={112} />
+                <div className="text-center sm:text-left">
+                  <h4 className="text-sm font-bold text-emerald-950">Live QR Attendance</h4>
+                  <p className="mt-1 max-w-lg text-xs text-emerald-900">
+                    Show this live QR to your assigned teacher. It refreshes automatically, expires after 90 seconds, and can only be used once.
+                  </p>
+                </div>
+              </div>
+            )}
 
             {/* Attendance Filter Controls */}
             <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl bg-neutral-50 border border-neutral-200">
