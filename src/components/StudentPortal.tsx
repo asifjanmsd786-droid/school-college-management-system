@@ -79,10 +79,19 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const [timetableDayFilter, setTimetableDayFilter] = useState<string>('all');
 
   useEffect(() => {
-    if (user?.role !== 'student' && user?.role !== 'parent') return;
+    let cancelled = false;
+    setAcknowledgedNoticeIds(new Set());
+    if (user?.role !== 'student' && user?.role !== 'parent') {
+      return () => { cancelled = true; };
+    }
     api.getMyNoticeAcknowledgements()
-      .then(rows => setAcknowledgedNoticeIds(new Set(rows.map(row => row.announcement_id))))
-      .catch(error => console.warn('Notice acknowledgement history unavailable:', error));
+      .then(rows => {
+        if (!cancelled) setAcknowledgedNoticeIds(new Set(rows.map(row => row.announcement_id)));
+      })
+      .catch(error => {
+        if (!cancelled) console.warn('Notice acknowledgement history unavailable:', error);
+      });
+    return () => { cancelled = true; };
   }, [user?.id, user?.role]);
 
   // Real MongoDB Notifications state
@@ -283,13 +292,20 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   useEffect(() => {
     if (activeTab !== 'library' && activeTab !== 'transport') return;
     let cancelled = false;
+    setMyResources(null);
     setResourcesLoading(true);
     setResourcesError(null);
-    api.getMyStudentResources().then(data => { if (!cancelled) setMyResources(data); })
-      .catch((error: any) => { if (!cancelled) setResourcesError(error?.message || 'Unable to load your records.'); })
-      .finally(() => { if (!cancelled) setResourcesLoading(false); });
+    api.getMyStudentResources().then(data => {
+      if (!cancelled) setMyResources(data);
+    })
+      .catch((error: any) => {
+        if (!cancelled) setResourcesError(error?.message || 'Unable to load your records.');
+      })
+      .finally(() => {
+        if (!cancelled) setResourcesLoading(false);
+      });
     return () => { cancelled = true; };
-  }, [activeTab]);
+  }, [activeTab, user?.id, selectedStudentId, linkedStudents]);
 
   useEffect(() => {
     if (activeTab !== 'exampass' || !student?.class_name) return;
@@ -319,6 +335,12 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     setUnreadCount(0);
     setFeeSummary(null);
     setPaymentHistory([]);
+    setMyResources(null);
+    setResourcesError(null);
+    setResourcesLoading(false);
+    setExamPasses([]);
+    setExamPassesError(null);
+    setExamPassesLoading(false);
   };
 
   const loadPortalData = async (targetStudentId: string) => {
