@@ -362,6 +362,15 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     setExamPasses([]);
     setExamPassesError(null);
     setExamPassesLoading(false);
+    // Payment UI is scoped to the active student/account; never carry it across a portal switch.
+    setShowPayModal(false);
+    setPayingFee(null);
+    setPayAmount('');
+    setPayModalError(null);
+    setPayModalSuccess(null);
+    setViewingReceiptPayment(null);
+    setPrintingFee(null);
+    setPrintingResult(null);
   };
 
   const loadPortalData = async (targetStudentId: string) => {
@@ -859,8 +868,16 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
         setPayModalError(err.message || 'Failed to submit fee payment.');
       }
     } finally {
+      // Always release the global duplicate-submit lock, but do not mutate a different
+      // account/child's payment modal after the original request has completed.
       paymentSubmissionLockRef.current = false;
-      setPayModalSubmitting(false);
+      if (
+        currentUserIdRef.current === actingUserId
+        && selectedStudentIdRef.current === actingStudentId
+        && portalLoadVersionRef.current === requestVersion
+      ) {
+        setPayModalSubmitting(false);
+      }
     }
   };
 
