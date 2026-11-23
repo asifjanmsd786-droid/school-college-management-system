@@ -198,6 +198,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const parentChildrenLoadVersionRef = useRef(0);
   const currentUserIdRef = useRef(user?.id);
   currentUserIdRef.current = user?.id;
+  const selectedStudentIdRef = useRef(selectedStudentId);
+  selectedStudentIdRef.current = selectedStudentId;
   const paymentSubmissionLockRef = useRef(false);
 
   // Print DMC and Fee Challan states
@@ -716,7 +718,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
       });
 
       const stillSamePortal = currentUserIdRef.current === actingUserId
-        && selectedStudentId === actingStudentId
+        && selectedStudentIdRef.current === actingStudentId
         && portalLoadVersionRef.current === requestVersion;
       if (!stillSamePortal) return;
 
