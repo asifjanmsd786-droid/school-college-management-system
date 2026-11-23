@@ -322,10 +322,10 @@ attendanceCorrectionRouter.get(
   async (req: AuthenticatedRequest, res: Response) => {
     if (!ready(res)) return;
     try {
-      const requestedPage = Number.parseInt(String(req.query.page || '1'), 10);
-      const requestedPageSize = Number.parseInt(String(req.query.page_size || '20'), 10);
-      const page = Number.isFinite(requestedPage) ? Math.max(1, requestedPage) : 1;
-      const pageSize = Number.isFinite(requestedPageSize)
+      const requestedPage = Number(req.query.page ?? 1);
+      const requestedPageSize = Number(req.query.page_size ?? 20);
+      const page = Number.isSafeInteger(requestedPage) ? Math.max(1, requestedPage) : 1;
+      const pageSize = Number.isSafeInteger(requestedPageSize)
         ? Math.min(50, Math.max(1, requestedPageSize))
         : 20;
       const status = clean(req.query.status, 20);
