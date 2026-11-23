@@ -59,7 +59,10 @@ studentResourcesRouter.post('/qr-token', async (req: AuthenticatedRequest, res: 
       expires_at: expiresAt.toISOString(),
       expires_in_seconds: 90,
     });
-  } catch {
+  } catch (error: any) {
+    if (error?.code === 11000) {
+      return res.status(409).json({ error: 'A live attendance QR was generated in another request. Refresh and try again.' });
+    }
     return res.status(500).json({ error: 'Unable to generate a secure attendance QR code.' });
   }
 });
