@@ -56,6 +56,8 @@ before(async () => {
 
   await mongoose.connect(mongoUri);
   await mongoose.connection.db!.dropDatabase();
+  // The isolated test database was dropped above; rebuild the ledger's unique indexes before concurrency tests.
+  await FeePaymentModel.syncIndexes();
 
   const app = express();
   app.use(express.json());
