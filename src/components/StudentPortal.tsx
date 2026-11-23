@@ -201,6 +201,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const selectedStudentIdRef = useRef(selectedStudentId);
   selectedStudentIdRef.current = selectedStudentId;
   const paymentSubmissionLockRef = useRef(false);
+  const previousPortalUserIdRef = useRef(user?.id);
   const portalAiRequestVersionRef = useRef(0);
   const portalAiRequestLockRef = useRef(false);
 
@@ -409,7 +410,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     }
   };
 
-  const loadParentChildren = async () => {
+  const loadParentChildren = async (preserveCurrentSelection = true) => {
     if (user?.role !== 'parent') return;
     const requestVersion = ++parentChildrenLoadVersionRef.current;
     setPortalError(null);
@@ -419,7 +420,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
       setLinkedStudents(myKids);
       if (myKids.length > 0) {
         const target =
-          selectedStudentId && myKids.some(k => k.id === selectedStudentId) ? selectedStudentId : myKids[0].id;
+          preserveCurrentSelection && selectedStudentId && myKids.some(k => k.id === selectedStudentId) ? selectedStudentId : myKids[0].id;
         setSelectedStudentId(target);
         await loadPortalData(target);
       } else {
@@ -440,6 +441,18 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
 
   useEffect(() => {
     parentChildrenLoadVersionRef.current += 1;
+    const accountChanged = previousPortalUserIdRef.current !== user?.id;
+    previousPortalUserIdRef.current = user?.id;
+
+    if (accountChanged) {
+      // Remove the previous account's child records before starting the next account's load.
+      portalLoadVersionRef.current += 1;
+      setLinkedStudents([]);
+      clearStudentScopedData();
+      setSelectedStudentId(user?.role === 'student' ? (user.linked_id || studentProfile?.id || '') : '');
+      setLoading(Boolean(user));
+    }
+
     if (!user) {
       parentChildrenLoadVersionRef.current += 1;
       portalLoadVersionRef.current += 1;
@@ -450,7 +463,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     }
 
     if (user.role === 'parent') {
-      loadParentChildren();
+      loadParentChildren(!accountChanged);
     } else if (user.role === 'student') {
       const targetId = user.linked_id || studentProfile?.id || '';
       if (targetId) {
