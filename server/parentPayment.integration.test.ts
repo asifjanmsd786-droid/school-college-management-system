@@ -2242,4 +2242,27 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
   ]);
   assert.deepEqual(concurrentReviews.map(result => result.status).sort(), [200, 409], JSON.stringify(concurrentReviews));
   assert.equal(await AttendanceModel.countDocuments({ student_id: 'ATT-CORR-STUDENT', date: concurrentDate, status: 'Present' }), 1);
+
+  // A still-valid JWT must lose access immediately after the parent-child link is removed.
+  await UserModel.updateOne(
+    { _id: parent._id },
+    { $pull: { linked_student_ids: 'ATT-CORR-STUDENT' }, $set: { linked_id: '' } },
+  );
+  await StudentModel.updateOne(
+    { record_id: 'ATT-CORR-STUDENT' },
+    { $set: { parent_user_id: '' } },
+  );
+  const staleTokenAfterUnlink = await request('/student/attendance-corrections', parentToken, {
+    method: 'POST',
+    body: {
+      student_id: 'ATT-CORR-STUDENT',
+      date: daysAgo(6),
+      requested_status: 'Present',
+      reason: 'A stale parent token must not retain access after unlinking.',
+    },
+  });
+  assert.equal(staleTokenAfterUnlink.status, 403, JSON.stringify(staleTokenAfterUnlink.body));
+  const historyAfterUnlink = await request('/student/attendance-corrections', parentToken);
+  assert.equal(historyAfterUnlink.status, 200);
+  assert.equal(historyAfterUnlink.body.requests.length, 0);
 });
