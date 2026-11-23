@@ -2273,6 +2273,15 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
   assert.equal(rejected.status, 200, JSON.stringify(rejected.body));
   assert.equal(rejected.body.request.status, 'Rejected');
   assert.equal((await AttendanceModel.findOne({ student_id: 'ATT-CORR-STUDENT', date: rejectedDate }).lean()), null);
+  const rejectionAudit = await AuditLogModel.find({
+    target_type: 'AttendanceCorrectionRequest',
+    target_id: rejectedRequest.body.request.request_id,
+  }).lean();
+  assert.equal(rejectionAudit.length, 2);
+  assert.deepEqual(
+    new Set(rejectionAudit.map((entry: any) => entry.action)),
+    new Set(['Submitted attendance correction request', 'Reviewed attendance correction request']),
+  );
 
   // A requester may withdraw only their own pending request; the date can then be requested again.
   const cancelledDate = daysAgo(7);
@@ -2338,6 +2347,15 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
     assert.equal(finalCompetingRequest.status, 'Withdrawn');
     assert.equal(competingAttendance, null);
   }
+  const competingAudit = await AuditLogModel.find({
+    target_type: 'AttendanceCorrectionRequest',
+    target_id: cancelReviewId,
+  }).lean();
+  assert.equal(competingAudit.length, 2, 'Submission plus exactly one winning transition must be audited.');
+  assert.equal(
+    competingAudit.filter((entry: any) => entry.action === 'Cancelled attendance correction request' || entry.action === 'Reviewed attendance correction request').length,
+    1,
+  );
 
   // A still-valid JWT must lose access immediately after the parent-child link is removed.
   await UserModel.updateOne(
