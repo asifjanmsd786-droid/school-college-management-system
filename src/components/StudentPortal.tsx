@@ -81,6 +81,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   useEffect(() => {
     let cancelled = false;
     setAcknowledgedNoticeIds(new Set());
+    setAcknowledgingNoticeId(null);
     if (user?.role !== 'student' && user?.role !== 'parent') {
       return () => { cancelled = true; };
     }
