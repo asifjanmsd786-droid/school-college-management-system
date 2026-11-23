@@ -12,6 +12,19 @@ const validDate = (value: string) =>
   !Number.isNaN(Date.parse(value + 'T00:00:00Z')) &&
   new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) === value;
 
+// Attendance dates follow the school's Pakistan Standard Time calendar, not the
+// server's UTC date (which can still be yesterday during the local early morning).
+const schoolToday = () => {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Karachi',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  return values.year + '-' + values.month + '-' + values.day;
+};
+
 class CorrectionRouteError extends Error {
   constructor(public statusCode: number, message: string) {
     super(message);
@@ -154,7 +167,7 @@ attendanceCorrectionRouter.post(
     if (
       !studentId ||
       !validDate(date) ||
-      date > new Date().toISOString().slice(0, 10) ||
+      date > schoolToday() ||
       !statuses.includes(requested as typeof statuses[number]) ||
       reason.length < 10
     ) {
@@ -162,7 +175,7 @@ attendanceCorrectionRouter.post(
         error: 'Choose a linked student, past or current date, valid attendance status and reason of at least 10 characters.',
       });
     }
-    const daysOld = Math.floor((Date.now() - Date.parse(date + 'T00:00:00Z')) / 86400000);
+    const daysOld = Math.floor((Date.parse(schoolToday() + 'T00:00:00Z') - Date.parse(date + 'T00:00:00Z')) / 86400000);
     if (daysOld > 14) {
       return res.status(400).json({ error: 'Attendance corrections can only be requested within 14 days of the attendance date.' });
     }
