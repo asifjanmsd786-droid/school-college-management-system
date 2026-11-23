@@ -52,18 +52,23 @@ studentResourcesRouter.post('/qr-token', async (req: AuthenticatedRequest, res: 
     // that the later request has already deleted.
     const session = await mongoose.startSession();
     try {
-      await session.withTransaction(async () => {
-        await QrAttendanceTokenModel.deleteMany(
-          { student_id: canonicalStudentId, used_at: { $exists: false } },
-          { session },
-        );
-        await QrAttendanceTokenModel.create([{
-          token_hash: tokenHash,
-          student_id: canonicalStudentId,
-          issued_by_user_id: user.id,
-          expires_at: expiresAt,
-        }], { session });
-      });
+      // Do not use withTransaction's automatic callback retry here: retrying a
+      // competing refresh could let both overlapping requests report success.
+      session.startTransaction();
+      await QrAttendanceTokenModel.deleteMany(
+        { student_id: canonicalStudentId, used_at: { $exists: false } },
+        { session },
+      );
+      await QrAttendanceTokenModel.create([{
+        token_hash: tokenHash,
+        student_id: canonicalStudentId,
+        issued_by_user_id: user.id,
+        expires_at: expiresAt,
+      }], { session });
+      await session.commitTransaction();
+    } catch (transactionError) {
+      if (session.inTransaction()) await session.abortTransaction();
+      throw transactionError;
     } finally {
       await session.endSession();
     }
@@ -73,7 +78,7 @@ studentResourcesRouter.post('/qr-token', async (req: AuthenticatedRequest, res: 
       expires_in_seconds: 90,
     });
   } catch (error: any) {
-    if (error?.code === 11000) {
+    if (error?.code === 11000 || error?.code === 112 || error?.hasErrorLabel?.('TransientTransactionError')) {
       return res.status(409).json({ error: 'A live attendance QR was generated in another request. Refresh and try again.' });
     }
     return res.status(500).json({ error: 'Unable to generate a secure attendance QR code.' });
