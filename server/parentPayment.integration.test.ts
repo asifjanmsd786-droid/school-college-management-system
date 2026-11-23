@@ -2197,4 +2197,31 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
   assert.ok(history.body.requests.some((row: any) => row.request_id === requestId));
   const adminQueue = await request('/admin/attendance-corrections', adminToken);
   assert.ok(adminQueue.body.requests.some((row: any) => row.request_id === requestId && row.status === 'Approved'));
+
+  // Parallel submissions for one student/date must have exactly one pending winner.
+  const concurrentDate = daysAgo(4);
+  const concurrentPayload = {
+    student_id: 'ATT-CORR-STUDENT',
+    date: concurrentDate,
+    requested_status: 'Present',
+    reason: 'The student attended this school day and the register needs correction.',
+  };
+  const concurrentSubmissions = await Promise.all([
+    request('/student/attendance-corrections', parentToken, { method: 'POST', body: concurrentPayload }),
+    request('/student/attendance-corrections', parentToken, { method: 'POST', body: concurrentPayload }),
+  ]);
+  assert.deepEqual(concurrentSubmissions.map(result => result.status).sort(), [201, 409], JSON.stringify(concurrentSubmissions));
+  const winningRequestId = concurrentSubmissions.find(result => result.status === 201)!.body.request.request_id as string;
+
+  // Two administrators racing to review the same request must commit only one decision.
+  const concurrentReviews = await Promise.all([
+    request('/admin/attendance-corrections/' + encodeURIComponent(winningRequestId) + '/review', adminToken, {
+      method: 'PATCH', body: { status: 'Approved', review_note: 'Concurrent review A.' },
+    }),
+    request('/admin/attendance-corrections/' + encodeURIComponent(winningRequestId) + '/review', adminToken, {
+      method: 'PATCH', body: { status: 'Approved', review_note: 'Concurrent review B.' },
+    }),
+  ]);
+  assert.deepEqual(concurrentReviews.map(result => result.status).sort(), [200, 409], JSON.stringify(concurrentReviews));
+  assert.equal(await AttendanceModel.countDocuments({ student_id: 'ATT-CORR-STUDENT', date: concurrentDate, status: 'Present' }), 1);
 });
