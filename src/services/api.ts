@@ -560,6 +560,7 @@ export const api = {
     receipt_attachment_url?: string;
     notes?: string;
     parent_phone?: string;
+    idempotency_key?: string;
   }) =>
     request<{ message: string; payment: PaymentTransaction; fee: FeeRecord; receipt_no?: string }>('/parent/payments/initiate', {
       method: 'POST',
