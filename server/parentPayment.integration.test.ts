@@ -2188,6 +2188,16 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
   assert.equal(pendingQueue.body.counts.Pending, 1);
   assert.equal(pendingQueue.body.counts.Approved, 0);
 
+  const correctionAudit = await request('/admin/attendance-corrections/' + encodeURIComponent(requestId) + '/audit', adminToken);
+  assert.equal(correctionAudit.status, 200, JSON.stringify(correctionAudit.body));
+  assert.equal(correctionAudit.body.entries.length, 1);
+  assert.equal(correctionAudit.body.entries[0].action, 'Submitted attendance correction request');
+  assert.equal(correctionAudit.body.entries[0].user_role, 'parent');
+  const parentAuditDenied = await request('/admin/attendance-corrections/' + encodeURIComponent(requestId) + '/audit', parentToken);
+  assert.equal(parentAuditDenied.status, 403);
+  const missingAudit = await request('/admin/attendance-corrections/does-not-exist/audit', adminToken);
+  assert.equal(missingAudit.status, 404);
+
   const invalidQueueFilter = await request('/admin/attendance-corrections?status=Unknown', adminToken);
   assert.equal(invalidQueueFilter.status, 400);
 
