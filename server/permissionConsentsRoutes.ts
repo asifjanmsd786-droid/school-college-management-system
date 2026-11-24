@@ -2,9 +2,10 @@ import express, { type Response } from 'express';
 import mongoose, { type ClientSession } from 'mongoose';
 import crypto from 'crypto';
 import { authenticateToken, requireExactRole, type AuthenticatedRequest } from './auth.ts';
-import { StudentModel, PermissionConsentModel, AuditLogModel } from './models/index.ts';
+import { UserModel, StudentModel, PermissionConsentModel, AuditLogModel } from './models/index.ts';
 
 export const permissionConsentsRouter = express.Router();
+permissionConsentsRouter.use((_req,res,next)=>{res.set('Cache-Control','private, no-store');next();});
 const clean = (value: unknown, max: number) => String(value ?? '').trim().slice(0, max);
 const types = ['Trip', 'Activity', 'Media', 'Medical', 'Other'] as const;
 const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + 'T00:00:00Z')) && new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) === value;
@@ -36,16 +37,32 @@ function failure(res: Response, error: any, fallback: string) {
   return res.status(500).json({ error: fallback });
 }
 
-async function resolveParentStudent(req: AuthenticatedRequest, studentId: string, session?: ClientSession) {
-  const userId = req.user?.id || '';
-  const linked = Array.isArray(req.user?.linked_student_ids) ? req.user!.linked_student_ids!.map(String).slice(0, 30) : [];
-  const access: Record<string, unknown>[] = [{ parent_user_id: userId }];
-  for (const id of linked) access.push({ record_id: id }, ...(mongoose.Types.ObjectId.isValid(id) ? [{ _id: id }] : []));
-  const identity: Record<string, unknown>[] = [{ record_id: studentId }];
-  if (mongoose.Types.ObjectId.isValid(studentId)) identity.push({ _id: studentId });
-  let query = StudentModel.findOne({ $and: [{ $or: access }, { $or: identity }] })
+async function getLiveParentStudentFilters(userId:string,session?:ClientSession){
+  const parentIdentity:Record<string,unknown>[]=[{record_id:userId}];
+  if(mongoose.Types.ObjectId.isValid(userId))parentIdentity.push({_id:new mongoose.Types.ObjectId(userId)});
+  let parentQuery=UserModel.findOne({$and:[{$or:parentIdentity},{role:'parent'}]}).select('record_id linked_id linked_student_ids');
+  if(session)parentQuery=parentQuery.session(session);
+  const parent=await parentQuery.lean();
+  if(!parent)return null;
+  const parentIds=Array.from(new Set([userId,String(parent.record_id||''),String(parent._id||'')].filter(Boolean)));
+  const linkedIds=Array.from(new Set([
+    ...(Array.isArray(parent.linked_student_ids)?parent.linked_student_ids.map(String):[]),
+    String(parent.linked_id||''),
+  ].map(value=>value.trim()).filter(Boolean)));
+  if(!linkedIds.length)return [];
+  const studentIdentity:Record<string,unknown>[]=[{record_id:{$in:linkedIds}}];
+  const objectIds=linkedIds.filter(id=>mongoose.Types.ObjectId.isValid(id)).map(id=>new mongoose.Types.ObjectId(id));
+  if(objectIds.length)studentIdentity.push({_id:{$in:objectIds}});
+  return [{$and:[{parent_user_id:{$in:parentIds}},{$or:studentIdentity}]}];
+}
+async function resolveParentStudent(req:AuthenticatedRequest,studentId:string,session?:ClientSession){
+  const liveFilters=await getLiveParentStudentFilters(req.user!.id,session);
+  if(!liveFilters||!liveFilters.length)return null;
+  const identity:Record<string,unknown>[]=[{record_id:studentId}];
+  if(mongoose.Types.ObjectId.isValid(studentId))identity.push({_id:studentId});
+  let query=StudentModel.findOne({$and:[{$or:liveFilters},{$or:identity}]})
     .select('record_id full_name class_name section parent_user_id');
-  if (session) query = query.session(session);
+  if(session)query=query.session(session);
   return query.lean();
 }
 async function resolveStudentOwnProfile(req: AuthenticatedRequest) {
@@ -60,16 +77,24 @@ permissionConsentsRouter.get('/student/permission-consents', authenticateToken, 
   if (!ready(res)) return;
   try {
     if (req.user!.role === 'parent') {
-      const linked = Array.isArray(req.user!.linked_student_ids) ? req.user!.linked_student_ids!.map(String).slice(0, 30) : [];
-      const clauses: Record<string, unknown>[] = [{ parent_user_id: req.user!.id }];
-      if (linked.length) clauses.push({ student_id: { $in: linked } });
-      const rows = await PermissionConsentModel.find({ $or: clauses }).sort({ event_date: 1, created_at: -1 }).limit(300).lean();
-      return res.json({ consents: rows });
+      const liveFilters=await getLiveParentStudentFilters(req.user!.id);
+      if(liveFilters===null)return res.status(403).json({error:'An active parent account is required.'});
+      let studentIds:string[]=[];
+      if(liveFilters.length){
+        const children=await StudentModel.find({$or:liveFilters}).select('record_id').lean();
+        studentIds=children.map(s=>String(s.record_id||(s as any)._id));
+      }
+      const rows=await PermissionConsentModel.find({student_id:{$in:studentIds}})
+        .select('consent_id student_id student_name class_name section consent_type title description event_date due_date status parent_user_id parent_name parent_response_note responded_at created_at')
+        .sort({event_date:1,created_at:-1}).limit(300).lean();
+      return res.json({consents:rows});
     }
     const student = await resolveStudentOwnProfile(req);
     if (!student) return res.status(403).json({ error: 'An active linked student profile is required.' });
     const studentId = String(student.record_id || (student as any)._id);
-    const rows = await PermissionConsentModel.find({ student_id: studentId }).sort({ event_date: 1, created_at: -1 }).limit(200).lean();
+    const rows = await PermissionConsentModel.find({ student_id: studentId })
+      .select('consent_id student_id student_name class_name section consent_type title description event_date due_date status responded_at created_at')
+      .sort({ event_date: 1, created_at: -1 }).limit(200).lean();
     return res.json({ consents: rows });
   } catch { return res.status(500).json({ error: 'Unable to load permission requests.' }); }
 });
