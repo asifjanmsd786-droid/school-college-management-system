@@ -1,17 +1,20 @@
-import React,{useEffect,useMemo,useState} from 'react';
+import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
+import {useAuth} from '../context/AuthContext';
 import {api} from '../services/api';
 import {Student,TransportOverview} from '../types';
 type VehicleForm={registration_no:string;vehicle_type:string;capacity:string;driver_name:string;driver_phone:string};
 type RouteForm={name:string;area:string;vehicle_id:string;monthly_fee:string;pickup_points:string};
 export const AdminTransportManagement:React.FC=()=>{
+ const {user}=useAuth();
  const [data,setData]=useState<TransportOverview>({vehicles:[],routes:[],assignments:[]});
  const [students,setStudents]=useState<Student[]>([]);
  const [vehicle,setVehicle]=useState<VehicleForm>({registration_no:'',vehicle_type:'Coaster',capacity:'20',driver_name:'',driver_phone:''});
  const [route,setRoute]=useState<RouteForm>({name:'',area:'',vehicle_id:'',monthly_fee:'0',pickup_points:''});
  const [assignment,setAssignment]=useState({student_id:'',route_id:'',pickup_point:''});
  const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
- const refresh=async()=>{setLoading(true);setError('');try{const [overview,studentRows]=await Promise.all([api.getTransportOverview(),api.getStudents()]);setData(overview);setStudents(studentRows.filter(s=>s.academic_status==='Active'));}catch(e:any){setError(e?.message||'Unable to load transport records.');}finally{setLoading(false);}};
- useEffect(()=>{void refresh();},[]);
+ const loadVersion=useRef(0);
+ const refresh=useCallback(async()=>{const version=++loadVersion.current;setLoading(true);setError('');try{const [overview,studentRows]=await Promise.all([api.getTransportOverview(),api.getStudents()]);if(version===loadVersion.current){setData(overview);setStudents(studentRows.filter(s=>s.academic_status==='Active'));}}catch(e:any){if(version===loadVersion.current)setError(e?.message||'Unable to load transport records.');}finally{if(version===loadVersion.current)setLoading(false);}},[user?.id]);
+ useEffect(()=>{setData({vehicles:[],routes:[],assignments:[]});setStudents([]);void refresh();return()=>{loadVersion.current+=1;};},[refresh]);
  const selectedRoute=data.routes.find(r=>r.route_id===assignment.route_id);
  const counts=useMemo(()=>({vehicles:data.vehicles.length,routes:data.routes.length,students:data.assignments.length}),[data]);
  const submit=async(fn:()=>Promise<unknown>,reset:()=>void)=>{setSaving(true);setError('');setMessage('');try{await fn();reset();setMessage('Saved successfully.');await refresh();}catch(e:any){setError(e?.message||'Operation failed.');}finally{setSaving(false);}};
