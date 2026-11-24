@@ -61,6 +61,8 @@ test('real MongoDB: scheduled announcements stay hidden until due, then publish 
   const invalid = await request('/announcements', adminToken, { method: 'POST', body: { title: 'Scheduled notice', content: 'A valid notice body for testing.', scheduled_at: 'not-a-date' } });
   assert.equal(invalid.status, 400);
   assert.equal((await request('/announcements',adminToken,{method:'POST',body:{title:'Bad calendar date',content:'This date is invalid.',date:'2026-02-31'}})).status,400);
+  assert.equal((await request('/announcements',adminToken,{method:'POST',body:{title:'Bad month',content:'Invalid month.',date:'2026-13-01'}})).status,400);
+  assert.equal((await request('/announcements',adminToken,{method:'POST',body:{title:'Ambiguous schedule',content:'No timezone offset.',scheduled_at:'2026-11-24T09:00'}})).status,400);
   assert.equal((await request('/announcements',adminToken,{method:'POST',body:{title:'Bad publish flag',content:'Boolean validation test.',published:'false'}})).status,400);
   const originalAuditCreate=(AuditLogModel as any).create;
   (AuditLogModel as any).create=async()=>{throw new Error('simulated announcement create audit failure');};
