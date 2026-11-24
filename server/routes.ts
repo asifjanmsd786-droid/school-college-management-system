@@ -9038,13 +9038,14 @@ router.post(
     if (req.body.published !== undefined && typeof req.body.published !== 'boolean') return res.status(400).json({error:'Published must be a boolean.'});
     const requestedSchedule=req.body.scheduled_at;
     const hasSchedule=requestedSchedule!==undefined&&requestedSchedule!==null&&requestedSchedule!=='';
-    if(hasSchedule&&typeof requestedSchedule!=='string')return res.status(400).json({error:'Invalid scheduled publish date and time'});
+    if(hasSchedule&&(typeof requestedSchedule!=='string'||!/(?:Z|[+-]\\d{2}:\\d{2})$/i.test(requestedSchedule)))return res.status(400).json({error:'Scheduled publish time must include an explicit timezone offset.'});
     const scheduledAt=hasSchedule?new Date(requestedSchedule):null;
     if(hasSchedule&&(!scheduledAt||Number.isNaN(scheduledAt.getTime())))return res.status(400).json({error:'Invalid scheduled publish date and time'});
     const now=new Date();
     const isFutureSchedule=Boolean(scheduledAt&&scheduledAt.getTime()>now.getTime());
     const validCalendarDate=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&new Date(value+'T00:00:00.000Z').toISOString().slice(0,10)===value;
     const suppliedDate=typeof req.body.date==='string'?req.body.date.trim():'';
+    if(req.body.date!==undefined&&typeof req.body.date!=='string')return res.status(400).json({error:'Announcement date must be a valid calendar date.'});
     if(suppliedDate&&!validCalendarDate(suppliedDate))return res.status(400).json({error:'Announcement date must be a valid calendar date.'});
     const schoolDate=(value:Date)=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(value);
     const dateVal=suppliedDate||schoolDate(isFutureSchedule&&scheduledAt?scheduledAt:now);
@@ -9106,7 +9107,7 @@ router.put(
           if(isFutureSchedule&&scheduledAt){existing.scheduled_at=scheduledAt;existing.published=false;if(req.body.date===undefined)existing.date=schoolDate(scheduledAt);}
           else{existing.scheduled_at=undefined;if(scheduledAt){existing.published=true;if(req.body.date===undefined)existing.date=schoolDate(scheduledAt);}}
         }
-        if(req.body.published!==undefined){existing.published=isFutureSchedule?false:req.body.published;if(req.body.published===true)existing.scheduled_at=undefined;}
+        if(req.body.published!==undefined){existing.published=isFutureSchedule?false:req.body.published;if(req.body.published===true||(req.body.published===false&&!hasSchedule))existing.scheduled_at=undefined;}
         await existing.save({session});
         dto=toAnnouncementDto(existing);
         await recordMongoAudit(req.user!,isFutureSchedule?'Scheduled Announcement':'Updated Announcement','Announcement',dto.id,
