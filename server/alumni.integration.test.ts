@@ -23,7 +23,7 @@ async function request(path: string, auth: string, init: { method?: string; body
   const raw = await response.text();
   let body: any = null;
   try { body = raw ? JSON.parse(raw) : null; } catch { body = raw; }
-  return { status: response.status, body };
+  return { status: response.status, body, cacheControl: response.headers.get('cache-control') || '' };
 }
 before(async () => {
   if (!mongoUri) throw new Error('MONGODB_TEST_URI is required for the real MongoDB integration suite.');
@@ -51,20 +51,37 @@ test('real MongoDB: alumni records are admin-only, validated, consent-aware and 
   assert.equal(denied.status,403);
   const invalid = await request('/admin/alumni',adminToken,{method:'POST',body:{full_name:'A',graduation_year:1800,last_class:''}});
   assert.equal(invalid.status,400);
+  const originalAuditCreate=(AuditLogModel as any).create;
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated alumni creation audit failure');};
+  try{
+    const failedCreate=await request('/admin/alumni',adminToken,{method:'POST',body:{full_name:'Audit Alumni',graduation_year:2021,last_class:'Class 12'}});
+    assert.equal(failedCreate.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal(await AlumniRecordModel.countDocuments({full_name:'Audit Alumni'}),0,'Failed audit must roll back alumni creation.');
   const created = await request('/admin/alumni',adminToken,{method:'POST',body:{full_name:'Test Alumni',graduation_year:2020,last_class:'Class 12',contact_email:'alumni@example.test',contact_consent:false}});
   assert.equal(created.status,201,JSON.stringify(created.body));
+  assert.match(created.cacheControl,/no-store/i);
   const id = created.body.alumni.alumni_id;
   assert.ok(id);
   const listed = await request('/admin/alumni?search=Test',adminToken);
   assert.equal(listed.status,200);
+  assert.match(listed.cacheControl,/no-store/i);
   assert.equal(listed.body.alumni.length,1);
   assert.equal(listed.body.alumni[0].contact_consent,false);
+  const originalAuditForUpdate=(AuditLogModel as any).create;
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated alumni update audit failure');};
+  try{
+    const failedUpdate=await request('/admin/alumni/'+id,adminToken,{method:'PATCH',body:{status:'Inactive'}});
+    assert.equal(failedUpdate.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditForUpdate;}
+  assert.equal((await AlumniRecordModel.findOne({alumni_id:id}).lean())?.status,'Active','Failed audit must roll back alumni updates.');
   const updated = await request('/admin/alumni/'+id,adminToken,{method:'PATCH',body:{status:'Inactive',contact_consent:true,achievements:'University distinction'}});
   assert.equal(updated.status,200,JSON.stringify(updated.body));
+  assert.match(updated.cacheControl,/no-store/i);
   assert.equal(updated.body.alumni.status,'Inactive');
   const stored = await AlumniRecordModel.findOne({alumni_id:id}).lean();
   assert.equal(stored?.contact_consent,true);
   assert.equal(stored?.updated_by_user_id,admin.record_id);
   const audit = await mongoose.connection.collection('auditlogs').find({target_type:'AlumniRecord',target_id:id}).toArray();
-  assert.equal(audit.length,2);
+  assert.equal(audit.length,2,'Only committed create and update operations should be audited.');
 });
