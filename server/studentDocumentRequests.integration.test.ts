@@ -185,7 +185,9 @@ test('real MongoDB: document requests enforce ownership, role access, concurrenc
 
   const auditCount = await AuditLogModel.countDocuments({ target_type: 'StudentDocumentRequest' });
   assert.ok(auditCount >= 4, 'submission and review actions should be audited');
-  const parentCannotSeeStudentRequest = await request('/student/document-requests', parentToken);
+  const parentCanSeeChildRequest = await request('/student/document-requests', parentToken);
+  assert.ok(parentCanSeeChildRequest.body.requests.some((r: any) => r.request_id === studentId));
+  assert.equal(parentCanSeeChildRequest.body.requests.some((r: any) => r.student_id === 'DOC-STUDENT-B'), false);
   const parentCreatedAnother=await request('/student/document-requests',parentToken,{method:'POST',body:{...payload,document_type:'Other'}});
   assert.equal(parentCreatedAnother.status,201);
   await UserModel.updateOne({record_id:'DOC-PARENT-USER'},{$set:{linked_student_ids:[],linked_id:''}});
