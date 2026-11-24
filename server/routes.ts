@@ -95,6 +95,7 @@ import {
   AnnouncementAcknowledgementModel,
   toAnnouncementDto,
   SchoolEventModel,
+  EventRSVPModel,
   toSchoolEventDto,
   GalleryModel,
   toGalleryItemDto,
@@ -769,22 +770,12 @@ function sanitizeUnknownLegacyValue(val: unknown, depth = 0): { valid: boolean; 
 }
 
 async function recordMongoAudit(
-  user: { id: string; name: string; role: string },
-  action: string,
-  target_type: string,
-  target_id?: string,
-  details?: string
-): Promise<void> {
-  await AuditLogModel.create({
-    user_id: user.id || 'system',
-    user_name: user.name || 'System',
-    user_role: user.role || 'admin',
-    action,
-    target_type,
-    target_id: target_id || '',
-    details: details || '',
-    timestamp: new Date().toISOString(),
-  });
+  user:{id:string;name:string;role:string},
+  action:string,target_type:string,target_id?:string,details?:string,session?:mongoose.ClientSession
+):Promise<void>{
+  const entry={user_id:user.id||'system',user_name:user.name||'System',user_role:user.role||'admin',action,target_type,target_id:target_id||'',details:details||'',timestamp:new Date().toISOString()};
+  if(session)await AuditLogModel.create([entry],{session});
+  else await AuditLogModel.create(entry);
 }
 
 async function doesMongoSupportTransactions(): Promise<boolean> {
@@ -9221,26 +9212,27 @@ router.post(
         ? req.body.cover_image.trim()
         : '/src/assets/images/hero_school_campus_1790606578302.jpg';
 
-    try {
-      const recordId = `ev_${Date.now()}_${Math.floor(100 + Math.random() * 900)}`;
-      const created = await SchoolEventModel.create({
-        record_id: recordId,
-        title: cleanTitle,
-        description: req.body.description !== undefined ? sanitizePlainText(req.body.description, 5000) : '',
-        date: cleanDate,
-        time: req.body.time ? sanitizePlainText(req.body.time, 80) : '09:00 AM',
-        location: req.body.location ? sanitizePlainText(req.body.location, 250) : 'Campus Grounds, Paharpur',
-        cover_image: coverImage,
-        status: status as any,
-        category: req.body.category ? sanitizePlainText(req.body.category, 80) : 'General',
+    res.set('Cache-Control','private, no-store');
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)||new Date(cleanDate+'T00:00:00Z').toISOString().slice(0,10)!==cleanDate)return res.status(400).json({error:'Event date must be a valid calendar date.'});
+    const session=await mongoose.startSession();
+    try{
+      let dto:any=null;
+      await session.withTransaction(async()=>{
+        const recordId='ev_'+crypto.randomUUID();
+        const created=await SchoolEventModel.create([{
+          record_id:recordId,title:cleanTitle,
+          description:req.body.description!==undefined?sanitizePlainText(req.body.description,5000):'',
+          date:cleanDate,time:req.body.time?sanitizePlainText(req.body.time,80):'09:00 AM',
+          location:req.body.location?sanitizePlainText(req.body.location,250):'Campus Grounds, Paharpur',
+          cover_image:coverImage,status:status as any,
+          category:req.body.category?sanitizePlainText(req.body.category,80):'General',
+        }],{session});
+        dto=toSchoolEventDto(created[0]);
+        await recordMongoAudit(req.user!,'Created Event','Event',dto.id,'Created event "'+dto.title+'" ('+dto.date+')',session);
       });
-
-      const dto = toSchoolEventDto(created);
-      await recordMongoAudit(req.user!, 'Created Event', 'Event', dto.id, `Created event "${dto.title}" (${dto.date})`);
       return res.status(201).json(dto);
-    } catch (err: any) {
-      return res.status(500).json({ error: sanitizeErrorMessage(err?.message || 'Failed to create event') });
-    }
+    }catch(err:any){return res.status(500).json({error:sanitizeErrorMessage(err?.message||'Failed to create event. No changes were committed.')});}
+    finally{await session.endSession();}
   }
 );
 
@@ -9254,18 +9246,26 @@ router.delete(
       return res.status(400).json({ error: 'Invalid event ID format' });
     }
 
-    try {
-      const removed = await SchoolEventModel.findOneAndDelete(buildCmsRecordLookupFilter(req.params.id)).lean();
-      if (!removed) {
-        return res.status(404).json({ error: 'Event not found' });
-      }
-
-      const dto = toSchoolEventDto(removed);
-      await recordMongoAudit(req.user!, 'Deleted Event', 'Event', dto.id, `Deleted event "${dto.title}"`);
-      return res.json({ message: 'Event deleted', item: dto });
-    } catch (err: any) {
-      return res.status(500).json({ error: sanitizeErrorMessage(err?.message || 'Failed to delete event') });
-    }
+    res.set('Cache-Control','private, no-store');
+    const session=await mongoose.startSession();
+    try{
+      let dto:any=null;
+      await session.withTransaction(async()=>{
+        const current=await SchoolEventModel.findOne(buildCmsRecordLookupFilter(req.params.id)).session(session);
+        if(!current)throw Object.assign(new Error('Event not found'),{status:404});
+        const eventId=String(current.record_id||current._id);
+        const linkedRsvps=await EventRSVPModel.countDocuments({event_id:eventId}).session(session);
+        if(linkedRsvps>0)throw Object.assign(new Error('This event has RSVP records. Mark it Completed instead of deleting it so attendance intent history is preserved.'),{status:409});
+        const removed=await SchoolEventModel.findOneAndDelete({_id:current._id},{session}).lean();
+        if(!removed)throw Object.assign(new Error('Event was already removed.'),{status:409});
+        dto=toSchoolEventDto(removed);
+        await recordMongoAudit(req.user!,'Deleted Event','Event',dto.id,'Deleted event "'+dto.title+'"',session);
+      });
+      return res.json({message:'Event deleted',item:dto});
+    }catch(err:any){
+      if(err?.status)return res.status(err.status).json({error:err.message});
+      return res.status(500).json({error:sanitizeErrorMessage(err?.message||'Failed to delete event. No changes were committed.')});
+    }finally{await session.endSession();}
   }
 );
 
@@ -9282,58 +9282,35 @@ router.put(
       return res.status(400).json({ error: 'Valid event update payload is required' });
     }
 
-    try {
-      const existing = await SchoolEventModel.findOne(buildCmsRecordLookupFilter(req.params.id));
-      if (!existing) {
-        return res.status(404).json({ error: 'Event not found' });
-      }
-
-      if (req.body.title !== undefined) {
-        const cleanTitle = sanitizePlainText(req.body.title, 300);
-        if (!cleanTitle) return res.status(400).json({ error: 'Event title cannot be empty' });
-        existing.title = cleanTitle;
-      }
-      if (req.body.description !== undefined) {
-        existing.description = sanitizePlainText(req.body.description, 5000);
-      }
-      if (req.body.date !== undefined) {
-        const cleanDate = sanitizePlainText(req.body.date, 40);
-        if (!cleanDate) return res.status(400).json({ error: 'Event date cannot be empty' });
-        existing.date = cleanDate;
-      }
-      if (req.body.time !== undefined) {
-        const cleanTime = sanitizePlainText(req.body.time, 80);
-        if (cleanTime) existing.time = cleanTime;
-      }
-      if (req.body.location !== undefined) {
-        const cleanLoc = sanitizePlainText(req.body.location, 250);
-        if (cleanLoc) existing.location = cleanLoc;
-      }
-      if (req.body.cover_image !== undefined) {
-        if (!isSafeMediaOrWebUrl(req.body.cover_image, true)) {
-          return res.status(400).json({ error: 'Invalid or unsafe cover_image URL' });
+    res.set('Cache-Control','private, no-store');
+    const session=await mongoose.startSession();
+    try{
+      let dto:any=null;
+      await session.withTransaction(async()=>{
+        const existing=await SchoolEventModel.findOne(buildCmsRecordLookupFilter(req.params.id)).session(session);
+        if(!existing)throw Object.assign(new Error('Event not found'),{status:404});
+        const oldDate=existing.date;
+        if(req.body.title!==undefined){const value=sanitizePlainText(req.body.title,300);if(!value)throw Object.assign(new Error('Event title cannot be empty'),{status:400});existing.title=value;}
+        if(req.body.description!==undefined)existing.description=sanitizePlainText(req.body.description,5000);
+        if(req.body.date!==undefined){const value=sanitizePlainText(req.body.date,40);if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||new Date(value+'T00:00:00Z').toISOString().slice(0,10)!==value)throw Object.assign(new Error('Event date must be a valid calendar date.'),{status:400});existing.date=value;}
+        if(req.body.time!==undefined){const value=sanitizePlainText(req.body.time,80);if(value)existing.time=value;}
+        if(req.body.location!==undefined){const value=sanitizePlainText(req.body.location,250);if(value)existing.location=value;}
+        if(req.body.cover_image!==undefined){if(!isSafeMediaOrWebUrl(req.body.cover_image,true))throw Object.assign(new Error('Invalid or unsafe cover_image URL'),{status:400});const value=String(req.body.cover_image).trim();if(value)existing.cover_image=value;}
+        if(req.body.category!==undefined)existing.category=sanitizePlainText(req.body.category,80)||'General';
+        if(req.body.status!==undefined){const value=String(req.body.status).trim();if(!ALLOWED_EVENT_STATUSES.has(value))throw Object.assign(new Error('Invalid event status'),{status:400});existing.status=value as any;}
+        await existing.save({session});
+        const eventId=String(existing.record_id||existing._id);
+        if(existing.date!==oldDate){
+          await EventRSVPModel.updateMany({event_id:eventId},{$set:{event_date:existing.date,event_title:existing.title,event_location:existing.location}},{session});
         }
-        const trimmedImg = String(req.body.cover_image).trim();
-        if (trimmedImg) existing.cover_image = trimmedImg;
-      }
-      if (req.body.category !== undefined) {
-        existing.category = sanitizePlainText(req.body.category, 80) || 'General';
-      }
-      if (req.body.status !== undefined) {
-        const st = String(req.body.status).trim();
-        if (!ALLOWED_EVENT_STATUSES.has(st)) {
-          return res.status(400).json({ error: 'Invalid event status' });
-        }
-        existing.status = st as any;
-      }
-
-      await existing.save();
-      const dto = toSchoolEventDto(existing);
-      await recordMongoAudit(req.user!, 'Updated Event', 'Event', dto.id, `Updated event "${dto.title}"`);
+        dto=toSchoolEventDto(existing);
+        await recordMongoAudit(req.user!,'Updated Event','Event',dto.id,'Updated event "'+dto.title+'"',session);
+      });
       return res.json(dto);
-    } catch (err: any) {
-      return res.status(500).json({ error: sanitizeErrorMessage(err?.message || 'Failed to update event') });
-    }
+    }catch(err:any){
+      if(err?.status)return res.status(err.status).json({error:err.message});
+      return res.status(500).json({error:sanitizeErrorMessage(err?.message||'Failed to update event. No changes were committed.')});
+    }finally{await session.endSession();}
   }
 );
 
