@@ -49,7 +49,7 @@ StudentDocumentRequestSchema.index({ requested_by_user_id: 1, created_at: -1 });
 StudentDocumentRequestSchema.index({ student_id: 1, status: 1 });
 // Enforce one active request per requester/student/document even under concurrent submissions.
 StudentDocumentRequestSchema.index(
-  { requested_by_user_id: 1, student_id: 1, document_type: 1 },
-  { unique: true, partialFilterExpression: { status: { $in: ['Pending', 'Approved', 'Ready'] } } }
+  { student_id: 1, document_type: 1 },
+  { unique: true, partialFilterExpression: { status: { $in: ['Pending', 'Approved', 'Ready'] } }, name: 'student_id_1_document_type_1_active_unique' }
 );
 export const StudentDocumentRequestModel = mongoose.models.StudentDocumentRequest || mongoose.model<IStudentDocumentRequest>('StudentDocumentRequest', StudentDocumentRequestSchema);
