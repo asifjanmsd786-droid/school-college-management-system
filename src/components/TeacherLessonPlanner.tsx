@@ -1,11 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useAuth } from '../context/AuthContext';
 import { BookOpen, CalendarDays, Clock3, Plus, RefreshCw, CheckCircle2 } from 'lucide-react';
 import { api } from '../services/api';
 import type { LessonPlan } from '../types';
 
 interface Props { classes: string[]; subject: string; }
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 export const TeacherLessonPlanner: React.FC<Props> = ({ classes, subject }) => {
+  const {user}=useAuth();
   const [plans, setPlans] = useState<LessonPlan[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -14,8 +16,10 @@ export const TeacherLessonPlanner: React.FC<Props> = ({ classes, subject }) => {
   const [showForm, setShowForm] = useState(false);
   const [filter, setFilter] = useState('all');
   const [form, setForm] = useState({ class_name: classes[0] || '', section: 'A', subject: subject || '', lesson_date: today(), topic: '', learning_objectives: '', teaching_materials: '', activities: '', homework: '', duration_minutes: 40 });
-  const load = async () => { setLoading(true); setError(''); try { const result = await api.getTeacherLessonPlans(); setPlans(result.plans); } catch (e: any) { setError(e?.message || 'Unable to load lesson plans.'); } finally { setLoading(false); } };
-  useEffect(() => { void load(); }, []);
+  const loadVersion=useRef(0);
+  const load=useCallback(async()=>{const version=++loadVersion.current;setLoading(true);setError('');try{const result=await api.getTeacherLessonPlans();if(version===loadVersion.current)setPlans(result.plans||[]);}catch(e:any){if(version===loadVersion.current)setError(e?.message||'Unable to load lesson plans.');}finally{if(version===loadVersion.current)setLoading(false);}},[user?.id]);
+  useEffect(()=>{setPlans([]);void load();return()=>{loadVersion.current+=1;};},[load]);
+  useEffect(()=>{setForm(current=>({...current,class_name:classes.includes(current.class_name)?current.class_name:(classes[0]||''),subject:subject||''}));},[classes,subject]);
   const visible = useMemo(() => plans.filter(p => filter === 'all' || p.status === filter), [plans, filter]);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setSaving(true); setError(''); setMessage('');
@@ -49,7 +53,7 @@ export const TeacherLessonPlanner: React.FC<Props> = ({ classes, subject }) => {
       <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-xs font-semibold text-emerald-800">{plan.subject} · {plan.class_name} ({plan.section})</p><h3 className="mt-1 font-bold text-neutral-900">{plan.topic}</h3></div><span className="rounded-full bg-neutral-100 px-2.5 py-1 text-[11px] font-semibold">{plan.status}</span></div>
       <div className="flex flex-wrap gap-3 text-xs text-neutral-500"><span><CalendarDays className="mr-1 inline h-3.5 w-3.5"/>{plan.lesson_date}</span><span><Clock3 className="mr-1 inline h-3.5 w-3.5"/>{plan.duration_minutes} min</span></div>
       {plan.learning_objectives&&<p className="text-sm"><strong>Objectives:</strong> {plan.learning_objectives}</p>}{plan.teaching_materials&&<p className="text-sm"><strong>Materials:</strong> {plan.teaching_materials}</p>}{plan.activities&&<p className="text-sm whitespace-pre-wrap"><strong>Activities:</strong> {plan.activities}</p>}{plan.homework&&<p className="text-sm"><strong>Homework:</strong> {plan.homework}</p>}
-      <div className="flex flex-wrap gap-2 border-t pt-3">{plan.status!=='Planned'&&<button disabled={saving} onClick={()=>void updateStatus(plan,'Planned')} className="rounded-lg border px-3 py-1.5 text-xs font-semibold">Mark planned</button>}{plan.status!=='Taught'&&plan.lesson_date<=today()&&<button disabled={saving} onClick={()=>void updateStatus(plan,'Taught')} className="rounded-lg bg-emerald-900 px-3 py-1.5 text-xs font-semibold text-white"><CheckCircle2 className="mr-1 inline h-3.5 w-3.5"/>Mark taught</button>}</div>
+      <div className="flex flex-wrap gap-2 border-t pt-3">{plan.status==='Draft'&&<button disabled={saving} onClick={()=>void updateStatus(plan,'Planned')} className="rounded-lg border px-3 py-1.5 text-xs font-semibold">Mark planned</button>}{plan.status==='Planned'&&plan.lesson_date<=today()&&<button disabled={saving} onClick={()=>void updateStatus(plan,'Taught')} className="rounded-lg bg-emerald-900 px-3 py-1.5 text-xs font-semibold text-white"><CheckCircle2 className="mr-1 inline h-3.5 w-3.5"/>Mark taught</button>}</div>
     </article>)}</div>}
   </div>;
 };
