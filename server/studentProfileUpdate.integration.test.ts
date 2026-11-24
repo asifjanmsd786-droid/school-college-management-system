@@ -27,7 +27,7 @@ async function request(path: string, auth: string, init: { method?: string; body
   const raw = await response.text();
   let body: any = null;
   try { body = raw ? JSON.parse(raw) : null; } catch { body = raw; }
-  return { status: response.status, body };
+  return { status: response.status, body, cacheControl: response.headers.get('cache-control') || '' };
 }
 
 before(async () => {
@@ -78,6 +78,7 @@ test('real MongoDB: profile update requests enforce ownership, uniqueness, prese
   const denied = await request('/student/profile-update-requests', outsiderToken, { method: 'POST', body: { student_id: 'PROFILE-STUDENT-A', changes: { address: 'Other Address' }, reason: 'Correct my record please.' } });
   assert.equal(denied.status, 403, JSON.stringify(denied.body));
   const submitted = await request('/student/profile-update-requests', parentToken, { method: 'POST', body: { student_id: 'PROFILE-STUDENT-A', changes: { address: 'New Address' }, reason: 'Address changed recently.' } });
+  assert.match(submitted.cacheControl,/no-store/i);
   assert.equal(submitted.status, 201, JSON.stringify(submitted.body));
   const requestId = submitted.body.request.request_id;
   const approved = await request('/admin/profile-update-requests/' + requestId + '/review', adminToken, { method: 'PATCH', body: { status: 'Approved', review_note: '' } });
@@ -87,12 +88,23 @@ test('real MongoDB: profile update requests enforce ownership, uniqueness, prese
   assert.equal(student?.contact_no, 'OLD-CONTACT', 'Blank fields must never clear existing student data.');
   assert.equal(student?.emergency_contact, 'OLD-EMERGENCY');
 
+  const parentHistory=await request('/student/profile-update-requests',parentToken);
+  assert.equal(parentHistory.status,200);
+  assert.match(parentHistory.cacheControl,/no-store/i);
+  assert.ok(parentHistory.body.requests.some((row:any)=>row.request_id===requestId));
+  const studentHistory=await request('/student/profile-update-requests',studentToken);
+  assert.equal(studentHistory.status,200);
+  assert.match(studentHistory.cacheControl,/no-store/i);
+  assert.ok(studentHistory.body.requests.some((row:any)=>row.request_id===requestId),'Student can see parent-submitted requests for their own profile.');
   const duplicateAttempts = await Promise.all([
     request('/student/profile-update-requests', studentToken, { method: 'POST', body: { student_id: 'PROFILE-STUDENT-A', changes: { contact_no: 'NEW-CONTACT' }, reason: 'Update contact number.' } }),
     request('/student/profile-update-requests', studentToken, { method: 'POST', body: { student_id: 'PROFILE-STUDENT-A', changes: { emergency_contact: 'NEW-EMERGENCY' }, reason: 'Update emergency contact.' } }),
   ]);
   assert.deepEqual(duplicateAttempts.map(result => result.status).sort(), [201, 409], JSON.stringify(duplicateAttempts));
   const pending = await StudentProfileUpdateRequestModel.findOne({ student_id: 'PROFILE-STUDENT-A', status: 'Pending' }).lean();
+  const adminQueueResponse=await request('/admin/profile-update-requests',adminToken);
+  assert.equal(adminQueueResponse.status,200);
+  assert.match(adminQueueResponse.cacheControl,/no-store/i);
   assert.ok(pending);
 
   const originalAuditCreate = AuditLogModel.create;
@@ -105,7 +117,18 @@ test('real MongoDB: profile update requests enforce ownership, uniqueness, prese
   }
   student = await StudentModel.findOne({ record_id: 'PROFILE-STUDENT-A' }).lean();
   assert.equal(student?.contact_no, 'OLD-CONTACT');
+  await StudentModel.updateOne({record_id:'PROFILE-STUDENT-A'},{$set:{contact_no:'CHANGED-ELSEWHERE'}});
+  const staleApproval=await request('/admin/profile-update-requests/'+pending!.request_id+'/review',adminToken,{method:'PATCH',body:{status:'Approved',review_note:'Stale proposal'} });
+  assert.equal(staleApproval.status,409,'An outdated profile proposal must not overwrite newer student data.');
+  await StudentModel.updateOne({record_id:'PROFILE-STUDENT-A'},{$set:{contact_no:'OLD-CONTACT'}});
   assert.equal(student?.emergency_contact, 'OLD-EMERGENCY');
   const stillPending = await StudentProfileUpdateRequestModel.findOne({ request_id: pending!.request_id }).lean();
   assert.equal(stillPending?.status, 'Pending', 'Audit failure must roll back the review decision.');
+  await UserModel.updateOne({record_id:'PROFILE-PARENT'},{$set:{linked_student_ids:[],linked_id:''}});
+  await StudentModel.updateOne({record_id:'PROFILE-STUDENT-A'},{$set:{parent_user_id:''}});
+  const historyAfterUnlink=await request('/student/profile-update-requests',parentToken);
+  assert.equal(historyAfterUnlink.status,200);
+  assert.equal(historyAfterUnlink.body.requests.length,0);
+  const deniedAfterUnlink=await request('/student/profile-update-requests',parentToken,{method:'POST',body:{student_id:'PROFILE-STUDENT-A',changes:{address:'No access'},reason:'Should be denied.'}});
+  assert.equal(deniedAfterUnlink.status,403);
 });
