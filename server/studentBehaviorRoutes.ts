@@ -2,10 +2,11 @@ import express, { type Response } from 'express';
 import mongoose, { type ClientSession } from 'mongoose';
 import crypto from 'crypto';
 import { authenticateToken, requireExactRole, type AuthenticatedRequest } from './auth.ts';
-import { StudentModel, TeacherModel, StudentBehaviorRecordModel, AuditLogModel } from './models/index.ts';
+import { UserModel, StudentModel, TeacherModel, StudentBehaviorRecordModel, AuditLogModel } from './models/index.ts';
 import { getTeacherAssignmentScopes, isTeacherAssignedToClassSection } from './teacherHomeworkAccess.ts';
 
 export const studentBehaviorRouter = express.Router();
+studentBehaviorRouter.use((_req,res,next)=>{res.set('Cache-Control','private, no-store');next();});
 const clean = (value: unknown, max: number) => String(value ?? '').trim().slice(0, max);
 const categories = ['Merit', 'Discipline'] as const;
 const types = ['Achievement','Leadership','GoodConduct','Improvement','Warning','Misconduct','Bullying','Other'] as const;
@@ -49,13 +50,22 @@ async function teacherCanAccessStudent(req: AuthenticatedRequest, teacher: { id:
   const scopes = await getTeacherAssignmentScopes(ids, session);
   return isTeacherAssignedToClassSection(teacher.classes, scopes, String(student.class_name || ''), String(student.section || ''));
 }
-async function resolveParentStudent(req: AuthenticatedRequest, studentId: string) {
-  const linked = Array.isArray(req.user?.linked_student_ids) ? req.user!.linked_student_ids!.map(String).slice(0, 30) : [];
-  const access: Record<string, unknown>[] = [{ parent_user_id: req.user!.id }];
-  for (const id of linked) access.push({ record_id: id }, ...(mongoose.Types.ObjectId.isValid(id) ? [{ _id: id }] : []));
-  const identity: Record<string, unknown>[] = [{ record_id: studentId }];
-  if (mongoose.Types.ObjectId.isValid(studentId)) identity.push({ _id: studentId });
-  return StudentModel.findOne({ $and: [{ $or: access }, { $or: identity }] }).select('record_id').lean();
+async function getLiveParentStudentFilters(userId:string){
+  const parentIdentity:Record<string,unknown>[]=[{record_id:userId}];
+  if(mongoose.Types.ObjectId.isValid(userId))parentIdentity.push({_id:new mongoose.Types.ObjectId(userId)});
+  const parent=await UserModel.findOne({$and:[{$or:parentIdentity},{role:'parent'}]})
+    .select('record_id linked_id linked_student_ids').lean();
+  if(!parent)return null;
+  const parentIds=Array.from(new Set([userId,String(parent.record_id||''),String(parent._id||'')].filter(Boolean)));
+  const linkedIds=Array.from(new Set([
+    ...(Array.isArray(parent.linked_student_ids)?parent.linked_student_ids.map(String):[]),
+    String(parent.linked_id||''),
+  ].map(value=>value.trim()).filter(Boolean)));
+  if(!linkedIds.length)return [];
+  const studentIdentity:Record<string,unknown>[]=[{record_id:{$in:linkedIds}}];
+  const objectIds=linkedIds.filter(id=>mongoose.Types.ObjectId.isValid(id)).map(id=>new mongoose.Types.ObjectId(id));
+  if(objectIds.length)studentIdentity.push({_id:{$in:objectIds}});
+  return [{$and:[{parent_user_id:{$in:parentIds}},{$or:studentIdentity}]}];
 }
 
 studentBehaviorRouter.post('/teacher/behavior-records', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
@@ -146,11 +156,17 @@ studentBehaviorRouter.get('/student/behavior-records', authenticateToken, requir
   if (!dbReady(res)) return;
   try {
     if (req.user!.role === 'parent') {
-      const linked = Array.isArray(req.user!.linked_student_ids) ? req.user!.linked_student_ids!.map(String).slice(0, 30) : [];
-      const childRows = await StudentModel.find({ parent_user_id: req.user!.id }).select('record_id').lean();
-      const ids = Array.from(new Set([...linked, ...childRows.map(s => String(s.record_id || (s as any)._id))]));
-      const rows = ids.length ? await StudentBehaviorRecordModel.find({ student_id: { $in: ids }, status: 'Approved' }).sort({ record_date: -1, created_at: -1 }).limit(300).lean() : [];
-      return res.json({ records: rows });
+      const liveFilters=await getLiveParentStudentFilters(req.user!.id);
+      if(liveFilters===null)return res.status(403).json({error:'An active parent account is required.'});
+      let ids:string[]=[];
+      if(liveFilters.length){
+        const childRows=await StudentModel.find({$or:liveFilters}).select('record_id').lean();
+        ids=childRows.map(s=>String(s.record_id||(s as any)._id));
+      }
+      const rows=ids.length?await StudentBehaviorRecordModel.find({student_id:{$in:ids},status:'Approved'})
+        .select('record_id student_id student_name class_name section category record_type severity title description record_date teacher_name status reviewer_note reviewed_at created_at')
+        .sort({record_date:-1,created_at:-1}).limit(300).lean():[];
+      return res.json({records:rows});
     }
     const ids = [req.user!.id, req.user!.linked_id].filter((v): v is string => Boolean(v));
     const clauses: Record<string, unknown>[] = ids.flatMap(id => [{ user_id: id }, { record_id: id }]);
@@ -158,7 +174,9 @@ studentBehaviorRouter.get('/student/behavior-records', authenticateToken, requir
     const student = clauses.length ? await StudentModel.findOne({ $or: clauses }).select('record_id').lean() : null;
     if (!student) return res.status(403).json({ error: 'An active linked student profile is required.' });
     const studentId = String(student.record_id || (student as any)._id);
-    const rows = await StudentBehaviorRecordModel.find({ student_id: studentId, status: 'Approved' }).sort({ record_date: -1, created_at: -1 }).limit(200).lean();
+    const rows = await StudentBehaviorRecordModel.find({ student_id: studentId, status: 'Approved' })
+      .select('record_id student_id student_name class_name section category record_type severity title description record_date teacher_name status reviewer_note reviewed_at created_at')
+      .sort({ record_date: -1, created_at: -1 }).limit(200).lean();
     return res.json({ records: rows });
   } catch { return res.status(500).json({ error: 'Unable to load approved behavior records.' }); }
 });
