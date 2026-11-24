@@ -6,9 +6,11 @@ import { UserModel, StudentModel, StudentExitRequestModel, AuditLogModel } from 
 
 export const studentExitRouter=express.Router();
 studentExitRouter.use((_req,res,next)=>{res.set('Cache-Control','private, no-store');next();});
+studentExitRouter.use((_req,res,next)=>{res.set('Cache-Control','private, no-store');next();});
 const clean=(v:unknown,n:number)=>String(v??'').trim().slice(0,n);
 const types=['Transfer','Withdrawal'] as const;
 const departments=['finance','library','transport','academic'] as const;
+const schoolToday=()=>{const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const values=Object.fromEntries(parts.map(part=>[part.type,part.value]));return values.year+'-'+values.month+'-'+values.day;};
 const validDate=(v:string)=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
 const ready=(res:Response)=>{if(mongoose.connection.readyState===1)return true;res.status(503).json({error:'Student withdrawal and clearance service is temporarily unavailable.'});return false;};
 async function audit(req:AuthenticatedRequest,action:string,id:string,details:string){
@@ -72,7 +74,7 @@ studentExitRouter.post('/student/exit-requests',authenticateToken,requireExactRo
   if(!ready(res))return;
   const studentId=clean(req.body?.student_id,100),type=clean(req.body?.exit_type,20),date=clean(req.body?.effective_date,10);
   const destination=clean(req.body?.destination_school,200),reason=clean(req.body?.reason,1200);
-  if(!studentId||!types.includes(type as typeof types[number])||!validDate(date)||date<new Date().toISOString().slice(0,10)||reason.length<10)return res.status(400).json({error:'Choose a linked student, exit type, future effective date and provide a reason of at least 10 characters.'});
+  if(!studentId||!types.includes(type as typeof types[number])||!validDate(date)||date<schoolToday()||reason.length<10)return res.status(400).json({error:'Choose a linked student, exit type, future effective date and provide a reason of at least 10 characters.'});
   try{
     const student=await findOwnedStudent(req,studentId);
     if(!student)return res.status(403).json({error:'You may only request transfer or withdrawal for your own profile or a verified linked child.'});
