@@ -131,6 +131,12 @@ test('real MongoDB: profile update requests enforce ownership, uniqueness, prese
   assert.equal(staleApproval.status,409,'An outdated profile proposal must not overwrite newer student data.');
   await StudentModel.updateOne({record_id:'PROFILE-STUDENT-A'},{$set:{[staleField]:previousValue}});
   assert.equal(student?.emergency_contact, 'OLD-EMERGENCY');
+  await StudentModel.create({record_id:'PROFILE-STUDENT-INACTIVE',admission_no:'ADM-PROFILE-INACTIVE',roll_no:'03',full_name:'Inactive Profile Student',father_name:'Profile Parent',gender:'Male',class_name:'Class 7',section:'A',user_id:'PROFILE-INACTIVE-USER',parent_user_id:parent.record_id,academic_status:'Inactive',contact_no:'INACTIVE-OLD',address:'Inactive Address',emergency_contact:'INACTIVE-EMERGENCY'});
+  const inactiveRequest=await StudentProfileUpdateRequestModel.create({request_id:'profile_inactive_review',student_id:'PROFILE-STUDENT-INACTIVE',student_name:'Inactive Profile Student',class_name:'Class 7',section:'A',requested_by_user_id:parent.record_id,requested_by_name:parent.name,requested_by_role:'parent',changes:{address:'Must not apply'},original_values:{contact_no:'INACTIVE-OLD',address:'Inactive Address',emergency_contact:'INACTIVE-EMERGENCY'},reason:'Test inactive approval guard.',status:'Pending'});
+  const inactiveApproval=await request('/admin/profile-update-requests/'+inactiveRequest.request_id+'/review',adminToken,{method:'PATCH',body:{status:'Approved',review_note:'Attempt inactive approval'}});
+  assert.equal(inactiveApproval.status,409,'Inactive student profile changes must not be approved.');
+  assert.equal((await StudentModel.findOne({record_id:'PROFILE-STUDENT-INACTIVE'}).lean())?.address,'Inactive Address');
+  assert.equal((await StudentProfileUpdateRequestModel.findOne({request_id:inactiveRequest.request_id}).lean())?.status,'Pending');
   const stillPending = await StudentProfileUpdateRequestModel.findOne({ request_id: pending!.request_id }).lean();
   assert.equal(stillPending?.status, 'Pending', 'Audit failure must roll back the review decision.');
   await UserModel.updateOne({record_id:'PROFILE-PARENT'},{$set:{linked_student_ids:[],linked_id:''}});
