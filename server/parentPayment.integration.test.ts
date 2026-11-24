@@ -17,6 +17,7 @@ import { ExamModel } from './models/Exam.ts';
 import { ResultModel } from './models/Result.ts';
 import { ExpenseModel } from './models/Expense.ts';
 import { PayrollModel } from './models/Payroll.ts';
+import { StudentExitRequestModel } from './models/StudentExitRequest.ts';
 
 const TEST_DATABASE_NAME = 'school_management_integration_test';
 const mongoUri = process.env.MONGODB_TEST_URI || '';
@@ -57,6 +58,7 @@ before(async () => {
   await mongoose.connection.db!.dropDatabase();
   // Build the sparse unique transaction_id index before concurrent duplicate-slip tests start.
   await FeePaymentModel.createIndexes();
+  await StudentExitRequestModel.createIndexes();
 
   const app = express();
   app.use(express.json());
@@ -1995,10 +1997,14 @@ test('real MongoDB: student exit requests require all clearances before approval
     student_id: 'EXIT-STUDENT-1', exit_type: 'Transfer', effective_date: effectiveDate,
     destination_school: 'New Test School', reason: 'Family is relocating to another city next month.',
   };
-  const created = await request('/student/exit-requests', parentToken, { method: 'POST', body: payload });
-  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const concurrentSubmissions = await Promise.all([
+    request('/student/exit-requests', parentToken, { method: 'POST', body: payload }),
+    request('/student/exit-requests', parentToken, { method: 'POST', body: payload }),
+  ]);
+  assert.deepEqual(concurrentSubmissions.map(result => result.status).sort((a,b)=>a-b), [201,409], JSON.stringify(concurrentSubmissions));
+  const created = concurrentSubmissions.find(result => result.status === 201)!;
+  const duplicate = concurrentSubmissions.find(result => result.status === 409)!;
   const requestId = created.body.request.request_id as string;
-  const duplicate = await request('/student/exit-requests', parentToken, { method: 'POST', body: payload });
   assert.equal(duplicate.status, 409);
   const unrelated = await request('/student/exit-requests', otherToken, { method: 'POST', body: payload });
   assert.equal(unrelated.status, 403);
