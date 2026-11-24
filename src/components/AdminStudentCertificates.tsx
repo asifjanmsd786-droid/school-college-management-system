@@ -23,7 +23,7 @@ export const AdminStudentCertificates: React.FC<AdminStudentCertificatesProps> =
   const eligible = useMemo(() => students.filter(s => type === 'Bonafide' ? s.academic_status === 'Active' : s.academic_status !== 'Suspended'), [students,type]);
   const visible = useMemo(() => eligible.filter(s => [s.full_name, s.father_name, s.admission_no, s.roll_no, s.class_name].join(' ').toLowerCase().includes(query.toLowerCase())), [eligible, query]);
   const student = eligible.find(s => s.id === studentId);
-  useEffect(()=>{if(students.some(s=>s.id===studentId))return;setStudentId('');setLastClass('');},[students,user?.id]);
+  useEffect(()=>{if(eligible.some(s=>s.id===studentId))return;setStudentId('');setLastClass('');},[eligible,user?.id]);
   const printCertificate=()=>{if(!student||!issueDate)return;if(type==='Leaving'&&(!lastClass.trim()||!leavingDate)){window.alert('Enter the last class attended and leaving date before printing.');return;}window.print();};
   const dateText = issueDate ? new Intl.DateTimeFormat('en-PK',{timeZone:'Asia/Karachi',day:'numeric',month:'long',year:'numeric'}).format(new Date(issueDate+'T12:00:00+05:00')) : '________________';
   return <section className="space-y-5">
