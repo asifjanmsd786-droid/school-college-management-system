@@ -2,9 +2,10 @@ import express, { type Response } from 'express';
 import mongoose from 'mongoose';
 import crypto from 'crypto';
 import { authenticateToken, requireExactRole, type AuthenticatedRequest } from './auth.ts';
-import { StudentModel, StudentExitRequestModel, AuditLogModel } from './models/index.ts';
+import { UserModel, StudentModel, StudentExitRequestModel, AuditLogModel } from './models/index.ts';
 
 export const studentExitRouter=express.Router();
+studentExitRouter.use((_req,res,next)=>{res.set('Cache-Control','private, no-store');next();});
 const clean=(v:unknown,n:number)=>String(v??'').trim().slice(0,n);
 const types=['Transfer','Withdrawal'] as const;
 const departments=['finance','library','transport','academic'] as const;
@@ -13,12 +14,29 @@ const ready=(res:Response)=>{if(mongoose.connection.readyState===1)return true;r
 async function audit(req:AuthenticatedRequest,action:string,id:string,details:string){
   await AuditLogModel.create({user_id:req.user?.id||'unknown',user_name:req.user?.name||'User',user_role:req.user?.role||'unknown',action,target_type:'StudentExitRequest',target_id:id,details,timestamp:new Date().toISOString()});
 }
+async function getLiveParentStudentFilters(userId:string){
+  const parentIdentity:Record<string,unknown>[]=[{record_id:userId}];
+  if(mongoose.Types.ObjectId.isValid(userId))parentIdentity.push({_id:new mongoose.Types.ObjectId(userId)});
+  const parent=await UserModel.findOne({$and:[{$or:parentIdentity},{role:'parent'}]})
+    .select('record_id linked_id linked_student_ids').lean();
+  if(!parent)return null;
+  const parentIds=Array.from(new Set([userId,String(parent.record_id||''),String(parent._id||'')].filter(Boolean)));
+  const linkedIds=Array.from(new Set([
+    ...(Array.isArray(parent.linked_student_ids)?parent.linked_student_ids.map(String):[]),
+    String(parent.linked_id||''),
+  ].map(value=>value.trim()).filter(Boolean)));
+  if(!linkedIds.length)return [];
+  const studentIdentity:Record<string,unknown>[]=[{record_id:{$in:linkedIds}}];
+  const objectIds=linkedIds.filter(id=>mongoose.Types.ObjectId.isValid(id)).map(id=>new mongoose.Types.ObjectId(id));
+  if(objectIds.length)studentIdentity.push({_id:{$in:objectIds}});
+  return [{$and:[{parent_user_id:{$in:parentIds}},{$or:studentIdentity}]}];
+}
 async function findOwnedStudent(req:AuthenticatedRequest,studentId:string){
-  const access:Record<string,unknown>[]=[];
+  let access:Record<string,unknown>[]=[];
   if(req.user!.role==='parent'){
-    access.push({parent_user_id:req.user!.id});
-    const ids=Array.isArray(req.user!.linked_student_ids)?req.user!.linked_student_ids!.map(String).slice(0,30):[];
-    for(const id of ids)access.push({record_id:id},...(mongoose.Types.ObjectId.isValid(id)?[{_id:id}]:[]));
+    const liveFilters=await getLiveParentStudentFilters(req.user!.id);
+    if(!liveFilters||!liveFilters.length)return null;
+    access=liveFilters;
   }else{
     const ids=[req.user!.id,req.user!.linked_id].filter((v):v is string=>Boolean(v));
     for(const id of ids)access.push({user_id:id},{record_id:id},...(mongoose.Types.ObjectId.isValid(id)?[{_id:id}]:[]));
@@ -34,9 +52,12 @@ studentExitRouter.get('/student/exit-requests',authenticateToken,requireExactRol
   try{
     let ids:string[]=[];
     if(req.user!.role==='parent'){
-      ids=Array.isArray(req.user!.linked_student_ids)?req.user!.linked_student_ids!.map(String).slice(0,30):[];
-      const children=await StudentModel.find({parent_user_id:req.user!.id}).select('record_id').lean();
-      ids=Array.from(new Set([...ids,...children.map(s=>String(s.record_id||(s as any)._id))]));
+      const liveFilters=await getLiveParentStudentFilters(req.user!.id);
+      if(liveFilters===null)return res.status(403).json({error:'An active parent account is required.'});
+      if(liveFilters.length){
+        const children=await StudentModel.find({$or:liveFilters}).select('record_id').lean();
+        ids=children.map(s=>String(s.record_id||(s as any)._id));
+      }
     }else{
       const own=await findOwnedStudent(req,String(req.user!.linked_id||req.user!.id));
       if(!own)return res.status(403).json({error:'An active linked student profile is required.'});
