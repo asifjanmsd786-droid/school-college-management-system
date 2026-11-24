@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useAuth } from '../context/AuthContext';
 import { CalendarClock, Printer, WalletCards, AlertCircle } from 'lucide-react';
 import type { FeeRecord } from '../types';
 
@@ -9,13 +10,23 @@ interface AdminFeeInstallmentPlannerProps {
 const money = (amount: number) =>
   new Intl.NumberFormat('en-PK', { style: 'currency', currency: 'PKR', maximumFractionDigits: 0 }).format(amount);
 
-const addDays = (date: Date, days: number) => {
-  const next = new Date(date);
-  next.setDate(next.getDate() + days);
-  return next;
+const schoolToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const scheduledDate=(startDate:string,index:number,frequency:'weekly'|'biweekly'|'monthly')=>{
+  const base=new Date(startDate+'T12:00:00Z');
+  if(Number.isNaN(base.getTime()))return '';
+  if(frequency==='weekly'||frequency==='biweekly')base.setUTCDate(base.getUTCDate()+index*(frequency==='weekly'?7:14));
+  else{
+    const day=base.getUTCDate();
+    const target=new Date(Date.UTC(base.getUTCFullYear(),base.getUTCMonth()+index,1,12));
+    const lastDay=new Date(Date.UTC(target.getUTCFullYear(),target.getUTCMonth()+1,0)).getUTCDate();
+    target.setUTCDate(Math.min(day,lastDay));
+    return target.toISOString().slice(0,10);
+  }
+  return base.toISOString().slice(0,10);
 };
 
 export const AdminFeeInstallmentPlanner: React.FC<AdminFeeInstallmentPlannerProps> = ({ fees }) => {
+  const {user}=useAuth();
   const eligibleFees = useMemo(
     () => fees.filter(fee => Number(fee.pending_amount) > 0),
     [fees]
@@ -23,7 +34,7 @@ export const AdminFeeInstallmentPlanner: React.FC<AdminFeeInstallmentPlannerProp
   const [feeId, setFeeId] = useState('');
   const [count, setCount] = useState(3);
   const [frequency, setFrequency] = useState<'weekly' | 'biweekly' | 'monthly'>('monthly');
-  const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [startDate, setStartDate] = useState(schoolToday);
 
   useEffect(() => {
     if (!eligibleFees.some(fee => fee.id === feeId)) {
@@ -31,18 +42,19 @@ export const AdminFeeInstallmentPlanner: React.FC<AdminFeeInstallmentPlannerProp
     }
   }, [eligibleFees, feeId]);
 
+  const maxInstallments=Math.max(1,Math.min(12,Math.floor(Number(eligibleFees.find(fee=>fee.id===feeId)?.pending_amount||0))));
+  useEffect(()=>{if(count>maxInstallments)setCount(maxInstallments);},[count,maxInstallments]);
+
   const selectedFee = eligibleFees.find(fee => fee.id === feeId);
   const schedule = useMemo(() => {
     if (!selectedFee || !Number.isFinite(Number(selectedFee.pending_amount))) return [];
     const total = Math.max(0, Math.round(Number(selectedFee.pending_amount)));
     const base = Math.floor(total / count);
     const remainder = total - base * count;
-    const interval = frequency === 'weekly' ? 7 : frequency === 'biweekly' ? 14 : 30;
-    const start = new Date(`${startDate}T12:00:00`);
-    if (Number.isNaN(start.getTime())) return [];
+    if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(startDate)||startDate>schoolToday())return [];
     return Array.from({ length: count }, (_, index) => ({
       number: index + 1,
-      dueDate: addDays(start, interval * index).toISOString().slice(0, 10),
+      dueDate: scheduledDate(startDate,index,frequency),
       amount: base + (index < remainder ? 1 : 0),
     }));
   }, [selectedFee, count, frequency, startDate]);
@@ -51,7 +63,9 @@ export const AdminFeeInstallmentPlanner: React.FC<AdminFeeInstallmentPlannerProp
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {user?.role!=='admin'&&user?.role!=='super_admin'&&<section role="alert" className="rounded-xl border bg-white p-6 text-sm text-neutral-600">You do not have permission to plan fee installments.</section>}
+      {(user?.role==='admin'||user?.role==='super_admin')&&<>
+      <div className="no-print flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-xl sm:text-2xl font-bold text-neutral-900">Fee Installment Planner</h2>
           <p className="text-xs text-neutral-500 mt-1">Prepare a proposed payment schedule from an existing outstanding fee voucher.</p>
@@ -62,7 +76,7 @@ export const AdminFeeInstallmentPlanner: React.FC<AdminFeeInstallmentPlannerProp
         </button>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div className="no-print grid grid-cols-1 lg:grid-cols-3 gap-4">
         <section className="lg:col-span-2 rounded-2xl border border-neutral-200 bg-white p-4 sm:p-5 space-y-4">
           <div className="flex items-center gap-2 text-sm font-bold text-neutral-900"><CalendarClock className="w-4 h-4 text-emerald-700" /> Schedule settings</div>
           <div className="space-y-1.5">
@@ -78,19 +92,19 @@ export const AdminFeeInstallmentPlanner: React.FC<AdminFeeInstallmentPlannerProp
               <label htmlFor="installment-count" className="block text-xs font-semibold text-neutral-700">Number of installments</label>
               <select id="installment-count" value={count} onChange={event => setCount(Number(event.target.value))}
                 className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2.5 text-sm">
-                {[2, 3, 4, 5, 6, 8, 10, 12].map(value => <option key={value} value={value}>{value} installments</option>)}
+                {Array.from({length:maxInstallments},(_,index)=>index+1).map(value => <option key={value} value={value}>{value} installments</option>)}
               </select>
             </div>
             <div className="space-y-1.5">
               <label htmlFor="installment-frequency" className="block text-xs font-semibold text-neutral-700">Frequency</label>
               <select id="installment-frequency" value={frequency} onChange={event => setFrequency(event.target.value as typeof frequency)}
                 className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2.5 text-sm">
-                <option value="weekly">Weekly</option><option value="biweekly">Every 2 weeks</option><option value="monthly">Monthly (30 days)</option>
+                <option value="weekly">Weekly</option><option value="biweekly">Every 2 weeks</option><option value="monthly">Monthly (calendar date)</option>
               </select>
             </div>
             <div className="space-y-1.5">
               <label htmlFor="installment-start" className="block text-xs font-semibold text-neutral-700">First due date</label>
-              <input id="installment-start" type="date" value={startDate} onChange={event => setStartDate(event.target.value)}
+              <input id="installment-start" type="date" required min={schoolToday()} value={startDate} onChange={event => setStartDate(event.target.value)}
                 className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2.5 text-sm" />
             </div>
           </div>
@@ -115,7 +129,7 @@ export const AdminFeeInstallmentPlanner: React.FC<AdminFeeInstallmentPlannerProp
         </section>
       </div>
 
-      <section className="rounded-2xl border border-neutral-200 bg-white overflow-hidden">
+      <section className="installment-print rounded-2xl border border-neutral-200 bg-white overflow-hidden">
         <div className="p-4 sm:p-5 border-b border-neutral-100">
           <h3 className="text-sm font-bold text-neutral-900">Proposed installment schedule</h3>
           <p className="text-[11px] text-neutral-500 mt-1">Amounts are balanced automatically so the installments add up to the outstanding balance.</p>
@@ -134,7 +148,9 @@ export const AdminFeeInstallmentPlanner: React.FC<AdminFeeInstallmentPlannerProp
           <div className="p-8 text-center"><AlertCircle className="w-7 h-7 text-neutral-400 mx-auto mb-2" /><p className="text-sm font-semibold text-neutral-700">No outstanding fee vouchers</p><p className="text-xs text-neutral-500 mt-1">Create or load a fee voucher before planning installments.</p></div>
         )}
       </section>
-      <p className="text-[11px] text-neutral-500">Planning only: this preview does not change fee records, record payments, notify parents, or save an installment agreement. Confirm the schedule with the family and record each payment through the existing fee workflow.</p>
+      <p className="no-print text-[11px] text-neutral-500">Planning only: this preview does not change fee records, record payments, notify parents, or save an installment agreement. Confirm the schedule with the family and record each payment through the existing fee workflow.</p>
+      <style>{'@media print {@page{size:A4;margin:14mm}body *{visibility:hidden!important}.installment-print,.installment-print *{visibility:visible!important}.installment-print{position:absolute;left:0;top:0;width:100%;border:0!important;box-shadow:none!important}.no-print{display:none!important}}'}</style>
+      </>}
     </div>
   );
 };
