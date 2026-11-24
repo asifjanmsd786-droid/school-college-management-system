@@ -1,35 +1,40 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useAuth } from '../context/AuthContext';
 import { CalendarDays, ChevronLeft, ChevronRight, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { api } from '../services/api';
 import type { SchoolEvent } from '../types';
 
 type EventCategory = 'Academic' | 'Holiday' | 'Sports' | 'Meeting' | 'Activity' | 'Other';
 type EventForm = { title: string; description: string; date: string; time: string; location: string; category: EventCategory; status: SchoolEvent['status'] };
-const emptyForm = (): EventForm => ({ title: '', description: '', date: new Date().toISOString().slice(0, 10), time: '09:00 AM', location: 'Campus Grounds, Paharpur', category: 'Academic', status: 'Upcoming' });
+const schoolToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const schoolMonth=()=>{const [year,month]=schoolToday().split('-').map(Number);return new Date(year,month-1,1);};
+const emptyForm = (): EventForm => ({ title: '', description: '', date: schoolToday(), time: '09:00 AM', location: 'Campus Grounds, Paharpur', category: 'Academic', status: 'Upcoming' });
 const categoryOptions: EventCategory[] = ['Academic', 'Holiday', 'Sports', 'Meeting', 'Activity', 'Other'];
 
 function monthLabel(date: Date) { return date.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }); }
 function dateKey(date: Date) { return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-'); }
 
 export const AdminSchoolCalendar: React.FC = () => {
+  const {user}=useAuth();
   const [events, setEvents] = useState<SchoolEvent[]>([]);
-  const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  const [month, setMonth] = useState(schoolMonth);
   const [form, setForm] = useState<EventForm>(emptyForm);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [actionId,setActionId]=useState<string|null>(null);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  const loadEvents = useCallback(async () => {
-    setLoading(true); setError('');
-    try { const rows = await api.getEvents(); setEvents(Array.isArray(rows) ? rows : []); }
-    catch (err: any) { setError(err?.message || 'Unable to load school calendar.'); }
-    finally { setLoading(false); }
-  }, []);
-
-  useEffect(() => { void loadEvents(); }, [loadEvents]);
+  const loadVersion=useRef(0);
+  const loadEvents=useCallback(async()=>{
+    const version=++loadVersion.current;setLoading(true);setError('');
+    try{const rows=await api.getEvents();if(version===loadVersion.current)setEvents(Array.isArray(rows)?rows:[]);}
+    catch(err:any){if(version===loadVersion.current)setError(err?.message||'Unable to load school calendar.');}
+    finally{if(version===loadVersion.current)setLoading(false);}
+  },[user?.id]);
+  useEffect(()=>{setEvents([]);void loadEvents();return()=>{loadVersion.current+=1;};},[loadEvents]);
 
   const monthDays = useMemo(() => {
     const first = new Date(month.getFullYear(), month.getMonth(), 1);
@@ -44,7 +49,7 @@ export const AdminSchoolCalendar: React.FC = () => {
 
   const visibleEvents = useMemo(() => events.filter(event => event.date.startsWith(dateKey(month).slice(0, 7))).sort((a, b) => a.date.localeCompare(b.date)), [events, month]);
 
-  const startCreate = (date?: string) => { setEditingId(null); setForm({ ...emptyForm(), date: date || dateKey(new Date()) }); setShowForm(true); setError(''); setSuccess(''); };
+  const startCreate = (date?: string) => { setEditingId(null); setForm({ ...emptyForm(), date: date || schoolToday() }); setShowForm(true); setError(''); setSuccess(''); };
   const startEdit = (event: SchoolEvent) => {
     setEditingId(event.id);
     setForm({ title: event.title, description: event.description || '', date: event.date, time: event.time || '09:00 AM', location: event.location || '', category: (categoryOptions.includes(event.category as EventCategory) ? event.category : 'Other') as EventCategory, status: event.status || 'Upcoming' });
@@ -54,7 +59,8 @@ export const AdminSchoolCalendar: React.FC = () => {
   const saveEvent = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.title.trim() || !form.date) { setError('Event title and date are required.'); return; }
-    setSaving(true); setError('');
+    if(actionId)return;
+    setSaving(true);setActionId(editingId||'create');setError('');
     try {
       const payload = { ...form, title: form.title.trim(), description: form.description.trim(), location: form.location.trim(), category: form.category };
       if (editingId) await api.updateEvent(editingId, payload);
@@ -62,14 +68,15 @@ export const AdminSchoolCalendar: React.FC = () => {
       setShowForm(false); setEditingId(null); setForm(emptyForm()); setSuccess(editingId ? 'Calendar entry updated.' : 'Calendar entry created.');
       await loadEvents();
     } catch (err: any) { setError(err?.message || 'Could not save calendar entry.'); }
-    finally { setSaving(false); }
+    finally { setSaving(false);setActionId(null); }
   };
 
   const removeEvent = async (event: SchoolEvent) => {
-    if (!window.confirm('Delete this calendar entry?')) return;
-    setError(''); setSuccess('');
-    try { await api.deleteEvent(event.id); setEvents(current => current.filter(item => item.id !== event.id)); setSuccess('Calendar entry deleted.'); }
-    catch (err: any) { setError(err?.message || 'Could not delete calendar entry.'); }
+    if(actionId||saving||!window.confirm('Delete this calendar entry?'))return;
+    setActionId(event.id);setError('');setSuccess('');
+    try{await api.deleteEvent(event.id);setEvents(current=>current.filter(item=>item.id!==event.id));setSuccess('Calendar entry deleted.');}
+    catch(err:any){setError(err?.message||'Could not delete calendar entry.');}
+    finally{setActionId(null);}
   };
 
   return (
@@ -77,8 +84,8 @@ export const AdminSchoolCalendar: React.FC = () => {
       <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div><div className="flex items-center gap-2"><CalendarDays className="h-6 w-6 text-indigo-700" /><h2 className="text-2xl font-bold text-neutral-900">School Calendar</h2></div><p className="mt-1 text-sm text-neutral-500">Plan academic dates, holidays, sports, meetings and school activities in one shared calendar.</p></div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => void loadEvents()} className="inline-flex items-center gap-2 rounded-xl border border-neutral-200 bg-white px-3 py-2 text-sm font-semibold text-neutral-700"><RefreshCw className="h-4 w-4" /> Refresh</button>
-          <button type="button" onClick={() => startCreate(dateKey(new Date()))} className="inline-flex items-center gap-2 rounded-xl bg-indigo-700 px-4 py-2 text-sm font-semibold text-white"><Plus className="h-4 w-4" /> Add calendar entry</button>
+          <button type="button" onClick={() => void loadEvents()} disabled={loading||actionId!==null} className="inline-flex items-center gap-2 rounded-xl border border-neutral-200 bg-white px-3 py-2 text-sm font-semibold text-neutral-700"><RefreshCw className="h-4 w-4" /> Refresh</button>
+          <button type="button" onClick={() => startCreate(schoolToday())} disabled={saving||actionId!==null} className="inline-flex items-center gap-2 rounded-xl bg-indigo-700 px-4 py-2 text-sm font-semibold text-white"><Plus className="h-4 w-4" /> Add calendar entry</button>
         </div>
       </header>
 
@@ -92,7 +99,7 @@ export const AdminSchoolCalendar: React.FC = () => {
           <div className="grid grid-cols-7 gap-1">
             {monthDays.map((day, index) => {
               if (!day) return <div key={'blank-'+index} className="min-h-20 rounded-lg bg-neutral-50/60 sm:min-h-24" />;
-              const key = dateKey(day); const dayEvents = eventsByDate[key] || []; const today = key === dateKey(new Date());
+              const key = dateKey(day); const dayEvents = eventsByDate[key] || []; const today = key === schoolToday();
               return <div key={key} className={'min-h-20 rounded-lg border p-1.5 sm:min-h-24 ' + (today ? 'border-indigo-400 bg-indigo-50/50' : 'border-neutral-100 bg-white')}>
                 <div className="flex items-center justify-between"><span className={'text-xs font-semibold ' + (today ? 'text-indigo-700' : 'text-neutral-700')}>{day.getDate()}</span><button type="button" aria-label={'Add event on '+key} onClick={() => startCreate(key)} className="rounded p-0.5 text-neutral-400 hover:bg-neutral-100 hover:text-indigo-700"><Plus className="h-3.5 w-3.5" /></button></div>
                 <div className="mt-1 space-y-1">{dayEvents.slice(0, 2).map(event => <div key={event.id} title={event.title} className={'truncate rounded px-1 py-0.5 text-[10px] font-medium ' + (event.category === 'Holiday' ? 'bg-amber-100 text-amber-900' : 'bg-indigo-100 text-indigo-900')}>{event.title}</div>)}{dayEvents.length > 2 && <div className="text-[10px] text-neutral-500">+{dayEvents.length - 2} more</div>}</div>
@@ -104,7 +111,7 @@ export const AdminSchoolCalendar: React.FC = () => {
 
         <aside className="rounded-2xl border border-neutral-200 bg-white p-4 sm:p-6">
           <div className="mb-4 flex items-center justify-between"><div><h3 className="font-bold text-neutral-900">This month</h3><p className="text-xs text-neutral-500">{visibleEvents.length} calendar {visibleEvents.length === 1 ? 'entry' : 'entries'}</p></div></div>
-          {loading ? <p className="py-8 text-center text-sm text-neutral-500">Loading calendar…</p> : visibleEvents.length === 0 ? <div className="py-8 text-center text-sm text-neutral-500">No entries for this month yet.</div> : <div className="max-h-[620px] space-y-3 overflow-y-auto">{visibleEvents.map(event => <article key={event.id} className="rounded-xl border border-neutral-100 p-3"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="text-xs font-bold text-indigo-700">{new Date(event.date + 'T00:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span><span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[10px] font-semibold text-neutral-600">{event.category || 'General'}</span></div><h4 className="mt-1 font-semibold text-neutral-900">{event.title}</h4><p className="mt-1 text-xs text-neutral-500">{event.time} · {event.location}</p>{event.description && <p className="mt-2 text-xs leading-relaxed text-neutral-600">{event.description}</p>}</div><div className="flex shrink-0 gap-1"><button type="button" aria-label={'Edit '+event.title} onClick={() => startEdit(event)} className="rounded-lg p-2 text-neutral-500 hover:bg-neutral-100 hover:text-indigo-700"><Pencil className="h-4 w-4" /></button><button type="button" aria-label={'Delete '+event.title} onClick={() => void removeEvent(event)} className="rounded-lg p-2 text-neutral-500 hover:bg-rose-50 hover:text-rose-700"><Trash2 className="h-4 w-4" /></button></div></div></article>)}</div>}
+          {loading ? <p className="py-8 text-center text-sm text-neutral-500">Loading calendar…</p> : visibleEvents.length === 0 ? <div className="py-8 text-center text-sm text-neutral-500">No entries for this month yet.</div> : <div className="max-h-[620px] space-y-3 overflow-y-auto">{visibleEvents.map(event => <article key={event.id} className="rounded-xl border border-neutral-100 p-3"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="text-xs font-bold text-indigo-700">{new Intl.DateTimeFormat('en-PK',{timeZone:'Asia/Karachi',month:'short',day:'numeric'}).format(new Date(event.date+'T12:00:00+05:00'))}</span><span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[10px] font-semibold text-neutral-600">{event.category || 'General'}</span></div><h4 className="mt-1 font-semibold text-neutral-900">{event.title}</h4><p className="mt-1 text-xs text-neutral-500">{event.time} · {event.location}</p>{event.description && <p className="mt-2 text-xs leading-relaxed text-neutral-600">{event.description}</p>}</div><div className="flex shrink-0 gap-1"><button type="button" aria-label={'Edit '+event.title} onClick={() => startEdit(event)} disabled={actionId!==null} className="rounded-lg p-2 text-neutral-500 hover:bg-neutral-100 hover:text-indigo-700"><Pencil className="h-4 w-4" /></button><button type="button" aria-label={'Delete '+event.title} onClick={() => void removeEvent(event)} disabled={actionId!==null} className="rounded-lg p-2 text-neutral-500 hover:bg-rose-50 hover:text-rose-700"><Trash2 className="h-4 w-4" /></button></div></div></article>)}</div>}
         </aside>
       </div>
 
@@ -118,7 +125,7 @@ export const AdminSchoolCalendar: React.FC = () => {
           <label className="space-y-1 text-xs font-semibold text-neutral-700 sm:col-span-2">Location<input maxLength={250} value={form.location} onChange={e => setForm(v => ({...v,location:e.target.value}))} className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm" /></label>
           <label className="space-y-1 text-xs font-semibold text-neutral-700 sm:col-span-2">Description<textarea maxLength={5000} rows={3} value={form.description} onChange={e => setForm(v => ({...v,description:e.target.value}))} className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm" /></label>
         </div>
-        <div className="flex justify-end gap-2 border-t pt-4"><button type="button" onClick={() => setShowForm(false)} className="rounded-xl border px-4 py-2 text-sm font-semibold text-neutral-700">Cancel</button><button disabled={saving} type="submit" className="rounded-xl bg-indigo-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving ? 'Saving…' : editingId ? 'Save changes' : 'Create entry'}</button></div>
+        <div className="flex justify-end gap-2 border-t pt-4"><button type="button" onClick={() => setShowForm(false)} className="rounded-xl border px-4 py-2 text-sm font-semibold text-neutral-700">Cancel</button><button disabled={saving||actionId!==null} type="submit" className="rounded-xl bg-indigo-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving ? 'Saving…' : editingId ? 'Save changes' : 'Create entry'}</button></div>
       </form></div>}
     </section>
   );
