@@ -1,11 +1,12 @@
 import express, { type Response } from 'express';
-import mongoose from 'mongoose';
+import mongoose, { type ClientSession } from 'mongoose';
 import crypto from 'crypto';
 import { authenticateToken, requireExactRole, type AuthenticatedRequest } from './auth.ts';
 import { TeacherModel, LessonPlanModel, AuditLogModel } from './models/index.ts';
 import { canAssignTeacherHomework } from './teacherHomeworkAccess.ts';
 
 export const teacherLessonPlannerRouter = express.Router();
+teacherLessonPlannerRouter.use((_req,res,next)=>{res.set('Cache-Control','private, no-store');next();});
 teacherLessonPlannerRouter.use(authenticateToken, requireExactRole(['teacher']));
 const clean = (value: unknown, max: number) => String(value ?? '').trim().slice(0, max);
 const validDate = (value: string) => {
@@ -13,19 +14,26 @@ const validDate = (value: string) => {
   const date = new Date(value + 'T00:00:00.000Z');
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 };
-async function resolveTeacher(req: AuthenticatedRequest) {
+async function resolveTeacher(req: AuthenticatedRequest, session?: ClientSession) {
   const ids = [req.user?.id, req.user?.linked_id].filter((v): v is string => Boolean(v));
   const clauses: Record<string, unknown>[] = ids.flatMap(id => [{ user_id: id }, { record_id: id }]);
   if (req.user?.linked_id && mongoose.Types.ObjectId.isValid(req.user.linked_id)) clauses.push({ _id: req.user.linked_id });
   if (!clauses.length) return null;
-  const teacher = await TeacherModel.findOne({ $or: clauses, status: 'Active' }).lean();
+  let query=TeacherModel.findOne({ $or: clauses, status: 'Active' });
+  if(session)query=query.session(session);
+  const teacher = await query.lean();
   if (!teacher) return null;
   const id = String(teacher.record_id || teacher._id);
   return { id, name: String(teacher.name || ''), subject: String(teacher.subject || ''), classes: Array.isArray(teacher.classes) ? teacher.classes.map(String) : [] };
 }
-async function audit(req: AuthenticatedRequest, action: string, planId: string, details: string) {
-  await AuditLogModel.create({ user_id: req.user?.id || 'unknown', user_name: req.user?.name || 'Teacher', user_role: 'teacher', action, target_type: 'LessonPlan', target_id: planId, details, timestamp: new Date().toISOString() });
+async function audit(session:ClientSession,req:AuthenticatedRequest,action:string,planId:string,details:string){
+  await AuditLogModel.create([{user_id:req.user?.id||'unknown',user_name:req.user?.name||'Teacher',user_role:'teacher',action,target_type:'LessonPlan',target_id:planId,details,timestamp:new Date().toISOString()}],{session});
 }
+const pakistanToday=()=>{
+  const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+  const values=Object.fromEntries(parts.map(part=>[part.type,part.value]));
+  return values.year+'-'+values.month+'-'+values.day;
+};
 function dbReady(res: Response) {
   if (mongoose.connection.readyState === 1) return true;
   res.status(503).json({ error: 'Lesson planner is temporarily unavailable because the database is offline.' });
@@ -52,38 +60,60 @@ teacherLessonPlannerRouter.post('/', async (req: AuthenticatedRequest, res: Resp
   if (!className || !section || !subject || !validDate(lessonDate) || !topic || !Number.isSafeInteger(duration) || duration < 5 || duration > 240) {
     return res.status(400).json({ error: 'Class, section, subject, valid lesson date, topic and duration (5–240 minutes) are required.' });
   }
-  try {
-    const teacher = await resolveTeacher(req);
-    if (!teacher) return res.status(403).json({ error: 'An active linked teacher profile is required.' });
-    const teacherIds = Array.from(new Set([teacher.id, req.user?.id, req.user?.linked_id].filter((v): v is string => Boolean(v))));
-    const allowed = await canAssignTeacherHomework(teacher, teacherIds, className, section, subject);
-    if (!allowed) return res.status(403).json({ error: 'You may only plan lessons for your assigned class, section and subject.' });
-    const plan = await LessonPlanModel.create({
-      plan_id: 'lesson_' + crypto.randomUUID(), teacher_id: teacher.id, teacher_name: teacher.name,
-      class_name: className, section, subject, lesson_date: lessonDate, topic,
-      learning_objectives: objectives, teaching_materials: materials, activities, homework,
-      duration_minutes: duration, status: 'Draft',
+  const session=await mongoose.startSession();
+  try{
+    let plan:any=null;
+    await session.withTransaction(async()=>{
+      const teacher=await resolveTeacher(req,session);
+      if(!teacher)throw Object.assign(new Error('An active linked teacher profile is required.'),{status:403});
+      const teacherIds=Array.from(new Set([teacher.id,req.user?.id,req.user?.linked_id].filter((v):v is string=>Boolean(v))));
+      const allowed=await canAssignTeacherHomework(teacher,teacherIds,className,section,subject,session);
+      if(!allowed)throw Object.assign(new Error('You may only plan lessons for your assigned class, section and subject.'),{status:403});
+      const created=await LessonPlanModel.create([{
+        plan_id:'lesson_'+crypto.randomUUID(),teacher_id:teacher.id,teacher_name:teacher.name,
+        class_name:className,section,subject,lesson_date:lessonDate,topic,
+        learning_objectives:objectives,teaching_materials:materials,activities,homework,
+        duration_minutes:duration,status:'Draft',
+      }],{session});
+      plan=created[0];
+      await audit(session,req,'Created lesson plan',plan.plan_id,className+' · '+subject+' · '+topic);
     });
-    await audit(req, 'Created lesson plan', plan.plan_id, className + ' · ' + subject + ' · ' + topic);
-    return res.status(201).json({ success: true, plan });
-  } catch { return res.status(500).json({ error: 'Unable to create lesson plan.' }); }
+    return res.status(201).json({success:true,plan});
+  }catch(error:any){
+    if(error?.status)return res.status(error.status).json({error:error.message});
+    if(error?.code===11000)return res.status(409).json({error:'A matching lesson plan already exists.'});
+    return res.status(500).json({error:'Unable to create lesson plan. No changes were committed.'});
+  }finally{await session.endSession();}
 });
 
 teacherLessonPlannerRouter.patch('/:id', async (req: AuthenticatedRequest, res: Response) => {
   if (!dbReady(res)) return;
   const planId = clean(req.params.id, 100), status = String(req.body?.status || '');
   if (!planId || !['Draft', 'Planned', 'Taught'].includes(status)) return res.status(400).json({ error: 'A valid lesson plan and status are required.' });
-  try {
-    const teacher = await resolveTeacher(req);
-    if (!teacher) return res.status(403).json({ error: 'An active linked teacher profile is required.' });
-    const plan = await LessonPlanModel.findOne({ plan_id: planId, teacher_id: teacher.id });
-    if (!plan) return res.status(404).json({ error: 'Lesson plan not found.' });
-    if (status === 'Taught' && plan.lesson_date > new Date().toISOString().slice(0, 10)) return res.status(400).json({ error: 'A future lesson cannot be marked as taught.' });
-    const teacherIds = Array.from(new Set([teacher.id, req.user?.id, req.user?.linked_id].filter((v): v is string => Boolean(v))));
-    if (!await canAssignTeacherHomework(teacher, teacherIds, plan.class_name, plan.section, plan.subject)) return res.status(403).json({ error: 'Your teaching assignment no longer permits this lesson plan.' });
-    plan.status = status as 'Draft' | 'Planned' | 'Taught';
-    await plan.save();
-    await audit(req, 'Updated lesson plan status', plan.plan_id, plan.status);
-    return res.json({ success: true, plan });
-  } catch { return res.status(500).json({ error: 'Unable to update lesson plan.' }); }
+  const session=await mongoose.startSession();
+  try{
+    let updated:any=null;
+    await session.withTransaction(async()=>{
+      const teacher=await resolveTeacher(req,session);
+      if(!teacher)throw Object.assign(new Error('An active linked teacher profile is required.'),{status:403});
+      const current=await LessonPlanModel.findOne({plan_id:planId,teacher_id:teacher.id}).session(session);
+      if(!current)throw Object.assign(new Error('Lesson plan not found.'),{status:404});
+      const transitions:Record<string,string[]>={Draft:['Planned'],Planned:['Taught'],Taught:[]};
+      if(!transitions[current.status]?.includes(status))throw Object.assign(new Error('This lesson status transition is not allowed.'),{status:409});
+      if(status==='Taught'&&current.lesson_date>pakistanToday())throw Object.assign(new Error('A future lesson cannot be marked as taught.'),{status:400});
+      const teacherIds=Array.from(new Set([teacher.id,req.user?.id,req.user?.linked_id].filter((v):v is string=>Boolean(v))));
+      if(!await canAssignTeacherHomework(teacher,teacherIds,current.class_name,current.section,current.subject,session))throw Object.assign(new Error('Your teaching assignment no longer permits this lesson plan.'),{status:403});
+      updated=await LessonPlanModel.findOneAndUpdate(
+        {plan_id:planId,teacher_id:teacher.id,status:current.status},
+        {$set:{status}},
+        {new:true,session},
+      );
+      if(!updated)throw Object.assign(new Error('This lesson plan has already changed. Refresh and try again.'),{status:409});
+      await audit(session,req,'Updated lesson plan status',updated.plan_id,updated.status);
+    });
+    return res.json({success:true,plan:updated});
+  }catch(error:any){
+    if(error?.status)return res.status(error.status).json({error:error.message});
+    return res.status(500).json({error:'Unable to update lesson plan. No changes were committed.'});
+  }finally{await session.endSession();}
 });
