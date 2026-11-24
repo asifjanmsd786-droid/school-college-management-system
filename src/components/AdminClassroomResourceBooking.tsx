@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useAuth } from '../context/AuthContext';
 import { CalendarDays, Clock3, DoorOpen, Trash2, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import type { ClassItem, Teacher, TimetableEntry } from '../types';
 
@@ -30,6 +31,8 @@ const RESOURCES = [
 ];
 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const schoolToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const validDate=(value:string)=>/^\\d{4}-\\d{2}-\\d{2}$/.test(value)&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
 
 const overlaps = (startA: string, endA: string, startB: string, endB: string) =>
   startA < endB && startB < endA;
@@ -39,9 +42,10 @@ export const AdminClassroomResourceBooking: React.FC<AdminClassroomResourceBooki
   classes,
   teachers,
 }) => {
+  const {user}=useAuth();
   const [resource, setResource] = useState(RESOURCES[0]);
   const [purpose, setPurpose] = useState('');
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(schoolToday);
   const [startTime, setStartTime] = useState('10:00');
   const [endTime, setEndTime] = useState('11:00');
   const [className, setClassName] = useState('');
@@ -49,7 +53,9 @@ export const AdminClassroomResourceBooking: React.FC<AdminClassroomResourceBooki
   const [bookings, setBookings] = useState<BookingDraft[]>([]);
   const [message, setMessage] = useState('');
 
-  const dayName = date ? DAY_NAMES[new Date(`${date}T12:00:00`).getDay()] : '';
+  const dayName = validDate(date) ? DAY_NAMES[new Date(`${date}T12:00:00+05:00`).getUTCDay()] : '';
+  useEffect(()=>{setBookings([]);setResource(RESOURCES[0]);setPurpose('');setDate(schoolToday());setStartTime('10:00');setEndTime('11:00');setClassName('');setTeacherName('');setMessage('');},[user?.id]);
+  useEffect(()=>{setMessage('');},[resource,purpose,date,startTime,endTime,className,teacherName]);
   const conflict = useMemo(() => {
     if (!date || !startTime || !endTime || startTime >= endTime) return '';
     const sameDayTimetable = timetable.filter(entry => entry.day === dayName);
@@ -68,7 +74,9 @@ export const AdminClassroomResourceBooking: React.FC<AdminClassroomResourceBooki
       (item.resource === resource || (teacherName && item.teacher_name === teacherName)) &&
       overlaps(startTime, endTime, item.start_time, item.end_time)
     );
-    if (localConflict) return `${localConflict.resource} already has a booking from ${localConflict.start_time} to ${localConflict.end_time} on this date.`;
+    if (localConflict) return localConflict.resource===resource
+      ? `${resource} already has a booking from ${localConflict.start_time} to ${localConflict.end_time} on this date.`
+      : `${teacherName} already has another booking from ${localConflict.start_time} to ${localConflict.end_time} on this date.`;
     return '';
   }, [date, startTime, endTime, dayName, timetable, resource, teacherName, bookings]);
 
@@ -76,10 +84,13 @@ export const AdminClassroomResourceBooking: React.FC<AdminClassroomResourceBooki
     event.preventDefault();
     setMessage('');
     if (!purpose.trim()) return setMessage('Please enter the booking purpose.');
-    if (!date || startTime >= endTime) return setMessage('Please select a valid date and time range.');
+    if (!validDate(date) || date<schoolToday() || !/^\\d{2}:\\d{2}$/.test(startTime) || !/^\\d{2}:\\d{2}$/.test(endTime) || startTime >= endTime) return setMessage('Please select a valid future date and time range.');
+    if(bookings.length>=100)return setMessage('This planning session is limited to 100 bookings.');
+    if(className&&!classes.some(item=>item.name===className))return setMessage('Select a valid class.');
+    if(teacherName&&!teachers.some(item=>item.name===teacherName))return setMessage('Select a valid teacher.');
     if (conflict) return setMessage(conflict);
     setBookings(current => [...current, {
-      id: `booking-${Date.now()}`,
+      id: `booking-${crypto.randomUUID()}`,
       resource,
       purpose: purpose.trim(),
       date,
@@ -94,6 +105,8 @@ export const AdminClassroomResourceBooking: React.FC<AdminClassroomResourceBooki
 
   return (
     <div className="space-y-6">
+      {user?.role!=='admin'&&user?.role!=='super_admin'&&<section role="alert" className="rounded-xl border bg-white p-6 text-sm text-neutral-600">You do not have permission to plan classroom and resource bookings.</section>}
+      {(user?.role==='admin'||user?.role==='super_admin')&&<>
       <div>
         <h2 className="text-xl sm:text-2xl font-bold text-neutral-900">Classroom & Resource Booking</h2>
         <p className="mt-1 text-xs text-neutral-500">Plan shared school spaces and equipment while checking existing timetable conflicts.</p>
@@ -114,7 +127,7 @@ export const AdminClassroomResourceBooking: React.FC<AdminClassroomResourceBooki
             <input id="resource-booking-purpose" value={purpose} onChange={e => setPurpose(e.target.value)} maxLength={120} placeholder="e.g. Chemistry practical session" className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm" />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="space-y-1.5"><label htmlFor="resource-booking-date" className="text-xs font-semibold text-neutral-700">Date</label><input id="resource-booking-date" type="date" value={date} onChange={e => setDate(e.target.value)} className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm" /></div>
+            <div className="space-y-1.5"><label htmlFor="resource-booking-date" className="text-xs font-semibold text-neutral-700">Date</label><input id="resource-booking-date" type="date" min={schoolToday()} value={date} onChange={e => setDate(e.target.value)} className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm" /></div>
             <div className="space-y-1.5"><label htmlFor="resource-booking-start" className="text-xs font-semibold text-neutral-700">Start time</label><input id="resource-booking-start" type="time" value={startTime} onChange={e => setStartTime(e.target.value)} className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm" /></div>
             <div className="space-y-1.5"><label htmlFor="resource-booking-end" className="text-xs font-semibold text-neutral-700">End time</label><input id="resource-booking-end" type="time" value={endTime} onChange={e => setEndTime(e.target.value)} className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm" /></div>
           </div>
@@ -141,6 +154,7 @@ export const AdminClassroomResourceBooking: React.FC<AdminClassroomResourceBooki
         {bookings.length ? <div className="divide-y divide-neutral-100">{bookings.map(item => <div key={item.id} className="flex items-start justify-between gap-3 p-4"><div className="min-w-0"><p className="text-sm font-semibold text-neutral-900">{item.resource}</p><p className="mt-1 text-xs text-neutral-600">{item.purpose}</p><p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-neutral-500"><span className="inline-flex items-center gap-1"><CalendarDays className="w-3 h-3" />{item.date}</span><span className="inline-flex items-center gap-1"><Clock3 className="w-3 h-3" />{item.start_time}–{item.end_time}</span>{item.class_name && <span>{item.class_name}</span>}{item.teacher_name && <span>{item.teacher_name}</span>}</p></div><button type="button" aria-label={`Remove ${item.resource} booking`} onClick={() => setBookings(current => current.filter(booking => booking.id !== item.id))} className="rounded-lg p-2 text-neutral-500 hover:bg-rose-50 hover:text-rose-700"><Trash2 className="w-4 h-4" /></button></div>)}</div> : <div className="p-8 text-center"><CheckCircle2 className="mx-auto mb-2 h-7 w-7 text-neutral-300" /><p className="text-sm font-semibold text-neutral-700">No bookings planned yet</p><p className="mt-1 text-xs text-neutral-500">Add a room or resource booking to see it here.</p></div>}
       </section>
       <p className="text-[11px] text-neutral-500">Planning preview only: bookings are held in this browser session and are not saved to the school database or shared with other users. Timetable conflict checks use the currently loaded timetable.</p>
+      </>}
     </div>
   );
 };
