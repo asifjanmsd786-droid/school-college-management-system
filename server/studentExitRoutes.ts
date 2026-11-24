@@ -91,7 +91,7 @@ studentExitRouter.post('/student/exit-requests',authenticateToken,requireExactRo
     });
     await audit(req,'Submitted student exit request',row.request_id,type+' · '+row.student_name);
     return res.status(201).json({success:true,request:row});
-  }catch{return res.status(500).json({error:'Unable to submit exit request.'});}
+  }catch(error:any){if(error?.code===11000)return res.status(409).json({error:'An active transfer or withdrawal request already exists for this student.'});return res.status(500).json({error:'Unable to submit exit request.'});}
 });
 
 studentExitRouter.patch('/student/exit-requests/:id/cancel',authenticateToken,requireExactRole(['student','parent']),async(req:AuthenticatedRequest,res:Response)=>{
