@@ -242,10 +242,14 @@ attendanceCorrectionRouter.post(
           String(student._id || ''),
           String(student.admission_no || ''),
         ].map(value => value.trim()).filter(Boolean)));
-        const existing = await AttendanceModel.findOne({
+        const existingMatches = await AttendanceModel.find({
           student_id: { $in: studentIdAliases },
           date,
-        }).session(session).lean();
+        }).limit(2).session(session).lean();
+        if (existingMatches.length > 1) {
+          throw new CorrectionRouteError(409, 'Multiple attendance records match this student and date. Ask an administrator to reconcile the records before requesting a correction.');
+        }
+        const existing = existingMatches[0] || null;
         const currentStatus = String(existing?.status || 'Missing');
         if (currentStatus === requested) {
           throw new CorrectionRouteError(409, 'The attendance record already has the requested status.');
@@ -437,7 +441,7 @@ attendanceCorrectionRouter.patch(
           const studentClauses: Record<string, unknown>[] = [{ record_id: row.student_id }];
           if (mongoose.Types.ObjectId.isValid(row.student_id)) studentClauses.push({ _id: row.student_id });
           const student = await StudentModel.findOne({ $or: studentClauses })
-            .select('record_id full_name class_name section')
+            .select('record_id admission_no full_name class_name section')
             .session(session)
             .lean();
           if (!student) throw new CorrectionRouteError(409, 'Student record no longer exists; correction cannot be applied.');
@@ -449,10 +453,14 @@ attendanceCorrectionRouter.patch(
             String(student.admission_no || ''),
             row.student_id,
           ].map(value => value.trim()).filter(Boolean)));
-          const latestAttendance = await AttendanceModel.findOne({
+          const latestAttendanceMatches = await AttendanceModel.find({
             student_id: { $in: attendanceStudentIds },
             date: row.date,
-          }).session(session).lean();
+          }).limit(2).session(session).lean();
+          if (latestAttendanceMatches.length > 1) {
+            throw new CorrectionRouteError(409, 'Multiple attendance records match this student and date. Ask an administrator to reconcile the records before approving this correction.');
+          }
+          const latestAttendance = latestAttendanceMatches[0] || null;
           const latestStatus = String(latestAttendance?.status || 'Missing');
           if (latestStatus !== row.current_status) {
             throw new CorrectionRouteError(409, 'The attendance record changed after this request was submitted. Refresh and submit a new request if correction is still needed.');
