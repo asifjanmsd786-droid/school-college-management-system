@@ -2,20 +2,35 @@ import express, { type Response } from 'express';
 import mongoose from 'mongoose';
 import crypto from 'crypto';
 import { authenticateToken, requireExactRole, type AuthenticatedRequest } from './auth.ts';
-import { StudentModel, ResultModel, ExamResultRecheckRequestModel, AuditLogModel } from './models/index.ts';
+import { UserModel, StudentModel, ResultModel, ExamResultRecheckRequestModel, AuditLogModel } from './models/index.ts';
 
 export const examResultRecheckRouter=express.Router();
+examResultRecheckRouter.use((_req,res,next)=>{res.set('Cache-Control','private, no-store');next();});
 const clean=(v:unknown,n:number)=>String(v??'').trim().slice(0,n);
 const ready=(res:Response)=>{if(mongoose.connection.readyState===1)return true;res.status(503).json({error:'Exam result recheck service is temporarily unavailable.'});return false;};
-async function audit(req:AuthenticatedRequest,action:string,id:string,details:string){
-  await AuditLogModel.create({user_id:req.user?.id||'unknown',user_name:req.user?.name||'User',user_role:req.user?.role||'unknown',action,target_type:'ExamResultRecheckRequest',target_id:id,details,timestamp:new Date().toISOString()});
+async function audit(session:mongoose.ClientSession,req:AuthenticatedRequest,action:string,id:string,details:string){
+  await AuditLogModel.create([{user_id:req.user?.id||'unknown',user_name:req.user?.name||'User',user_role:req.user?.role||'unknown',action,target_type:'ExamResultRecheckRequest',target_id:id,details,timestamp:new Date().toISOString()}],{session});
 }
-async function findOwnedStudent(req:AuthenticatedRequest,studentId:string){
-  const access:Record<string,unknown>[]=[];
+async function liveParentFilters(userId:string,session?:mongoose.ClientSession){
+  const parentIdentity:Record<string,unknown>[]=[{record_id:userId}];
+  if(mongoose.Types.ObjectId.isValid(userId))parentIdentity.push({_id:new mongoose.Types.ObjectId(userId)});
+  let query=UserModel.findOne({$and:[{$or:parentIdentity},{role:'parent'}]}).select('record_id linked_id linked_student_ids');
+  if(session)query=query.session(session);
+  const parent=await query.lean();if(!parent)return null;
+  const parentIds=Array.from(new Set([userId,String(parent.record_id||''),String(parent._id||'')].filter(Boolean)));
+  const linked=Array.from(new Set([...(Array.isArray(parent.linked_student_ids)?parent.linked_student_ids.map(String):[]),String(parent.linked_id||'')].map(v=>v.trim()).filter(Boolean)));
+  if(!linked.length)return [];
+  const identity:Record<string,unknown>[]=[{record_id:{$in:linked}}];
+  const objectIds=linked.filter(v=>mongoose.Types.ObjectId.isValid(v)).map(v=>new mongoose.Types.ObjectId(v));
+  if(objectIds.length)identity.push({_id:{$in:objectIds}});
+  return [{$and:[{parent_user_id:{$in:parentIds}},{$or:identity}]}];
+}
+async function findOwnedStudent(req:AuthenticatedRequest,studentId:string,session?:mongoose.ClientSession){
+  let access:Record<string,unknown>[]=[];
   if(req.user!.role==='parent'){
-    access.push({parent_user_id:req.user!.id});
-    const linked=Array.isArray(req.user!.linked_student_ids)?req.user!.linked_student_ids!.map(String).slice(0,30):[];
-    for(const id of linked)access.push({record_id:id},...(mongoose.Types.ObjectId.isValid(id)?[{_id:id}]:[]));
+    const filters=await liveParentFilters(req.user!.id,session);
+    if(!filters||!filters.length)return null;
+    access=filters;
   }else{
     const ids=[req.user!.id,req.user!.linked_id].filter((v):v is string=>Boolean(v));
     for(const id of ids)access.push({user_id:id},{record_id:id},...(mongoose.Types.ObjectId.isValid(id)?[{_id:id}]:[]));
@@ -23,14 +38,18 @@ async function findOwnedStudent(req:AuthenticatedRequest,studentId:string){
   const identity:Record<string,unknown>[]=[{record_id:studentId},{admission_no:studentId}];
   if(mongoose.Types.ObjectId.isValid(studentId))identity.push({_id:studentId});
   if(!access.length)return null;
-  return StudentModel.findOne({$and:[{$or:access},{$or:identity}]}).select('record_id full_name class_name section').lean();
+  let query=StudentModel.findOne({$and:[{$or:access},{$or:identity}]}).select('record_id full_name class_name section');
+  if(session)query=query.session(session);
+  return query.lean();
 }
-async function findPublishedResult(resultId:string,studentId:string){
+async function findPublishedResult(resultId:string,studentId:string,session?:mongoose.ClientSession){
   const identity:Record<string,unknown>[]=[{record_id:resultId}];
   if(mongoose.Types.ObjectId.isValid(resultId))identity.push({_id:resultId});
   const studentIds=[studentId];
   if(mongoose.Types.ObjectId.isValid(studentId))studentIds.push(studentId);
-  return ResultModel.findOne({$and:[{$or:identity},{student_id:{$in:studentIds}},{published:{$ne:false}}]});
+  let query=ResultModel.findOne({$and:[{$or:identity},{student_id:{$in:studentIds}},{published:{$ne:false}}]});
+  if(session)query=query.session(session);
+  return query;
 }
 function subjectGrade(obtained:number,total:number){
   const pct=total>0?(obtained/total)*100:0;
@@ -45,9 +64,9 @@ examResultRecheckRouter.get('/student/result-rechecks',authenticateToken,require
   try{
     let ids:string[]=[];
     if(req.user!.role==='parent'){
-      ids=Array.isArray(req.user!.linked_student_ids)?req.user!.linked_student_ids!.map(String).slice(0,30):[];
-      const children=await StudentModel.find({parent_user_id:req.user!.id}).select('record_id').lean();
-      ids=Array.from(new Set([...ids,...children.map(s=>String(s.record_id||(s as any)._id))]));
+      const filters=await liveParentFilters(req.user!.id);
+      if(filters===null)return res.status(403).json({error:'An active parent account is required.'});
+      if(filters.length){const children=await StudentModel.find({$or:filters}).select('record_id').lean();ids=children.map(s=>String(s.record_id||(s as any)._id));}
     }else{
       const own=await findOwnedStudent(req,String(req.user!.linked_id||req.user!.id));
       if(!own)return res.status(403).json({error:'An active linked student profile is required.'});
@@ -62,39 +81,55 @@ examResultRecheckRouter.post('/student/result-rechecks',authenticateToken,requir
   if(!ready(res))return;
   const studentId=clean(req.body?.student_id,100),resultId=clean(req.body?.result_id,100),subjectName=clean(req.body?.subject_name,120),reason=clean(req.body?.reason,1200);
   if(!studentId||!resultId||!subjectName||reason.length<10)return res.status(400).json({error:'Choose a linked student and result subject, and provide a reason of at least 10 characters.'});
+  const session=await mongoose.startSession();
   try{
-    const student=await findOwnedStudent(req,studentId);
-    if(!student)return res.status(403).json({error:'You may only request a recheck for your own profile or a verified linked child.'});
-    const canonicalId=String(student.record_id||(student as any)._id);
-    const result=await findPublishedResult(resultId,canonicalId);
-    if(!result)return res.status(404).json({error:'Published exam result not found for this student.'});
-    const subject=result.subjects.find((s: { subject_name: string; total_marks: number; obtained_marks: number; grade: string })=>String(s.subject_name).toLowerCase()===subjectName.toLowerCase());
-    if(!subject)return res.status(404).json({error:'Subject not found in this published result.'});
-    const duplicate=await ExamResultRecheckRequestModel.findOne({result_id:String(result.record_id||result._id),subject_name:subject.subject_name,status:'Pending'}).lean();
-    if(duplicate)return res.status(409).json({error:'A pending recheck request already exists for this subject.'});
-    const row=await ExamResultRecheckRequestModel.create({
-      request_id:'recheck_'+crypto.randomUUID(),result_id:String(result.record_id||result._id),exam_id:result.exam_id,
-      exam_title:result.exam_title,student_id:canonicalId,student_name:String(student.full_name||result.student_name),
-      class_name:String(student.class_name||result.class_name),section:String(student.section||result.section||'A'),
-      subject_name:String(subject.subject_name),original_marks:Number(subject.obtained_marks),total_marks:Number(subject.total_marks),
-      reason,requested_by_user_id:req.user!.id,requested_by_name:req.user!.name||'Student/Parent',
-      requested_by_role:req.user!.role as 'student'|'parent',status:'Pending',
+    let row:any=null;
+    await session.withTransaction(async()=>{
+      const student=await findOwnedStudent(req,studentId,session);
+      if(!student)throw Object.assign(new Error('You may only request a recheck for your own profile or a verified linked child.'),{status:403});
+      const canonicalId=String(student.record_id||(student as any)._id);
+      const result=await findPublishedResult(resultId,canonicalId,session);
+      if(!result)throw Object.assign(new Error('Published exam result not found for this student.'),{status:404});
+      const subject=result.subjects.find((s:{subject_name:string;total_marks:number;obtained_marks:number;grade:string})=>String(s.subject_name).toLowerCase()===subjectName.toLowerCase());
+      if(!subject)throw Object.assign(new Error('Subject not found in this published result.'),{status:404});
+      const duplicate=await ExamResultRecheckRequestModel.findOne({result_id:String(result.record_id||result._id),subject_name:subject.subject_name,status:'Pending'}).session(session).lean();
+      if(duplicate)throw Object.assign(new Error('A pending recheck request already exists for this subject.'),{status:409});
+      const created=await ExamResultRecheckRequestModel.create([{
+        request_id:'recheck_'+crypto.randomUUID(),result_id:String(result.record_id||result._id),exam_id:result.exam_id,
+        exam_title:result.exam_title,student_id:canonicalId,student_name:String(student.full_name||result.student_name),
+        class_name:String(student.class_name||result.class_name),section:String(student.section||result.section||'A'),
+        subject_name:String(subject.subject_name),original_marks:Number(subject.obtained_marks),total_marks:Number(subject.total_marks),
+        reason,requested_by_user_id:req.user!.id,requested_by_name:req.user!.name||'Student/Parent',
+        requested_by_role:req.user!.role as 'student'|'parent',status:'Pending',
+      }],{session});
+      row=created[0];
+      await audit(session,req,'Submitted exam result recheck',row.request_id,row.exam_title+' · '+row.subject_name);
     });
-    await audit(req,'Submitted exam result recheck',row.request_id,row.exam_title+' · '+row.subject_name);
     return res.status(201).json({success:true,request:row});
-  }catch{return res.status(500).json({error:'Unable to submit result recheck request.'});}
+  }catch(error:any){
+    if(error?.status)return res.status(error.status).json({error:error.message});
+    if(error?.code===11000)return res.status(409).json({error:'A pending recheck request already exists for this subject.'});
+    return res.status(500).json({error:'Unable to submit result recheck request. No changes were committed.'});
+  }finally{await session.endSession();}
 });
 
 examResultRecheckRouter.patch('/student/result-rechecks/:id/cancel',authenticateToken,requireExactRole(['student','parent']),async(req:AuthenticatedRequest,res:Response)=>{
   if(!ready(res))return;
+  const session=await mongoose.startSession();
   try{
-    const row=await ExamResultRecheckRequestModel.findOne({request_id:clean(req.params.id,120),status:'Pending'});
-    if(!row)return res.status(404).json({error:'Pending recheck request not found.'});
-    const student=await findOwnedStudent(req,row.student_id);
-    if(!student)return res.status(403).json({error:'You no longer have access to this student record.'});
-    row.status='Withdrawn';await row.save();await audit(req,'Cancelled exam result recheck',row.request_id,row.subject_name);
-    return res.json({success:true,request:row});
-  }catch{return res.status(500).json({error:'Unable to cancel recheck request.'});}
+    let updated:any=null;
+    await session.withTransaction(async()=>{
+      const row=await ExamResultRecheckRequestModel.findOne({request_id:clean(req.params.id,120),status:'Pending'}).session(session);
+      if(!row)throw Object.assign(new Error('Pending recheck request not found.'),{status:404});
+      const student=await findOwnedStudent(req,row.student_id,session);
+      if(!student)throw Object.assign(new Error('You no longer have access to this student record.'),{status:403});
+      updated=await ExamResultRecheckRequestModel.findOneAndUpdate({request_id:row.request_id,status:'Pending'},{$set:{status:'Withdrawn'}},{new:true,session});
+      if(!updated)throw Object.assign(new Error('This recheck request has already changed.'),{status:409});
+      await audit(session,req,'Cancelled exam result recheck',updated.request_id,updated.subject_name);
+    });
+    return res.json({success:true,request:updated});
+  }catch(error:any){if(error?.status)return res.status(error.status).json({error:error.message});return res.status(500).json({error:'Unable to cancel recheck request. No changes were committed.'});}
+  finally{await session.endSession();}
 });
 
 examResultRecheckRouter.get('/admin/result-rechecks',authenticateToken,requireExactRole(['admin','super_admin']),async(_req:AuthenticatedRequest,res:Response)=>{
@@ -111,29 +146,40 @@ examResultRecheckRouter.patch('/admin/result-rechecks/:id/review',authenticateTo
   if(status==='Rejected'&&note.length<3)return res.status(400).json({error:'A reason is required when rejecting a recheck request.'});
   if(status==='Corrected'&&note.length<3)return res.status(400).json({error:'A review note is required when changing marks.'});
   if(status==='Corrected'&&(correctedRaw===undefined||!Number.isFinite(Number(correctedRaw))))return res.status(400).json({error:'Enter a valid corrected mark value.'});
+  const session=await mongoose.startSession();
   try{
-    const row=await ExamResultRecheckRequestModel.findOne({request_id:id});
-    if(!row)return res.status(404).json({error:'Recheck request not found.'});
-    if(row.status!=='Pending')return res.status(409).json({error:'Only pending recheck requests can be reviewed.'});
-    if(status==='Corrected'){
-      const corrected=Number(correctedRaw);
-      if(corrected<0||corrected>row.total_marks)return res.status(400).json({error:'Corrected marks must be between 0 and the subject total marks.'});
-      if(corrected===row.original_marks)return res.status(400).json({error:'Corrected marks must differ from the original marks. Choose Reviewed if no change is needed.'});
-      const result=await findPublishedResult(row.result_id,row.student_id);
-      if(!result)return res.status(409).json({error:'The published result is no longer available.'});
-      const subject=result.subjects.find((s: { subject_name: string; total_marks: number; obtained_marks: number; grade: string })=>String(s.subject_name).toLowerCase()===row.subject_name.toLowerCase());
-      if(!subject)return res.status(409).json({error:'The requested subject no longer exists in this result.'});
-      if(Number(subject.obtained_marks)!==row.original_marks)return res.status(409).json({error:'Marks changed after this recheck request was submitted. A fresh request is required.'});
-      subject.obtained_marks=corrected;subject.grade=subjectGrade(corrected,Number(subject.total_marks));
-      const totalMarks=result.subjects.reduce((sum: number,s: { total_marks: number })=>sum+Number(s.total_marks),0);
-      const obtainedMarks=result.subjects.reduce((sum: number,s: { obtained_marks: number })=>sum+Number(s.obtained_marks),0);
-      const percentage=totalMarks>0?Number(((obtainedMarks/totalMarks)*100).toFixed(1)):0;
-      result.total_marks=totalMarks;result.obtained_marks=obtainedMarks;result.percentage=percentage;result.overall_grade=overallGrade(percentage);
-      await result.save();row.corrected_marks=corrected;
-    }
-    row.status=status as 'Reviewed'|'Corrected'|'Rejected';row.review_note=note;
-    row.reviewed_by_user_id=req.user!.id;row.reviewed_by_name=req.user!.name||'School Admin';row.reviewed_at=new Date();
-    await row.save();await audit(req,'Reviewed exam result recheck',id,status+' · '+row.subject_name);
-    return res.json({success:true,request:row});
-  }catch{return res.status(500).json({error:'Unable to review result recheck request.'});}
+    let updated:any=null;
+    await session.withTransaction(async()=>{
+      const row=await ExamResultRecheckRequestModel.findOne({request_id:id,status:'Pending'}).session(session);
+      if(!row)throw Object.assign(new Error('Recheck request not found or already reviewed.'),{status:409});
+      if(status==='Corrected'){
+        const corrected=Number(correctedRaw);
+        if(corrected<0||corrected>row.total_marks)throw Object.assign(new Error('Corrected marks must be between 0 and the subject total marks.'),{status:400});
+        if(corrected===row.original_marks)throw Object.assign(new Error('Corrected marks must differ from the original marks. Choose Reviewed if no change is needed.'),{status:400});
+        const result=await findPublishedResult(row.result_id,row.student_id,session);
+        if(!result)throw Object.assign(new Error('The published result is no longer available.'),{status:409});
+        const subject=result.subjects.find((s:{subject_name:string;total_marks:number;obtained_marks:number;grade:string})=>String(s.subject_name).toLowerCase()===row.subject_name.toLowerCase());
+        if(!subject)throw Object.assign(new Error('The requested subject no longer exists in this result.'),{status:409});
+        if(Number(subject.obtained_marks)!==row.original_marks)throw Object.assign(new Error('Marks changed after this recheck request was submitted. A fresh request is required.'),{status:409});
+        subject.obtained_marks=corrected;subject.grade=subjectGrade(corrected,Number(subject.total_marks));
+        const totalMarks=result.subjects.reduce((sum:number,s:{total_marks:number})=>sum+Number(s.total_marks),0);
+        const obtainedMarks=result.subjects.reduce((sum:number,s:{obtained_marks:number})=>sum+Number(s.obtained_marks),0);
+        const percentage=totalMarks>0?Number(((obtainedMarks/totalMarks)*100).toFixed(1)):0;
+        result.total_marks=totalMarks;result.obtained_marks=obtainedMarks;result.percentage=percentage;result.overall_grade=overallGrade(percentage);
+        await result.save({session});
+        row.corrected_marks=corrected;
+      }
+      updated=await ExamResultRecheckRequestModel.findOneAndUpdate(
+        {request_id:id,status:'Pending'},
+        {$set:{status,review_note:note,reviewed_by_user_id:req.user!.id,reviewed_by_name:req.user!.name||'School Admin',reviewed_at:new Date(),...(status==='Corrected'?{corrected_marks:Number(correctedRaw)}:{})}},
+        {new:true,runValidators:true,session},
+      );
+      if(!updated)throw Object.assign(new Error('This recheck request has already been reviewed.'),{status:409});
+      await audit(session,req,'Reviewed exam result recheck',id,status+' · '+updated.subject_name);
+    });
+    return res.json({success:true,request:updated});
+  }catch(error:any){
+    if(error?.status)return res.status(error.status).json({error:error.message});
+    return res.status(500).json({error:'Unable to review result recheck request. No changes were committed.'});
+  }finally{await session.endSession();}
 });
