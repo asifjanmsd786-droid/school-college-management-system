@@ -19,6 +19,8 @@ export const AdminFacilityMaintenance:React.FC=()=>{
   const [notice,setNotice]=useState('');
   const [form,setForm]=useState({title:'',category:'Electrical',location:'',description:'',priority:'Medium' as FacilityMaintenanceRequest['priority'],assigned_to:''});
   const loadVersion=useRef(0);
+  const createLock=useRef(false);
+  const actionLock=useRef(false);
   const load=useCallback(async()=>{
     const version=++loadVersion.current;setLoading(true);setError('');
     try{const result=await api.getFacilityMaintenanceRequests();if(version===loadVersion.current)setRows(result.requests||[]);}
@@ -28,20 +30,21 @@ export const AdminFacilityMaintenance:React.FC=()=>{
   useEffect(()=>{setRows([]);void load();return()=>{loadVersion.current+=1;};},[load]);
   const visible=useMemo(()=>rows.filter(row=>(filter==='All'||row.status===filter)&&[row.title,row.category,row.location,row.description,row.assigned_to,row.reported_by].join(' ').toLowerCase().includes(query.toLowerCase())),[rows,filter,query]);
   const submit=async(event:React.FormEvent)=>{
-    event.preventDefault();setSaving(true);setError('');setNotice('');
+    event.preventDefault();if(createLock.current||actionLock.current)return;createLock.current=true;setSaving(true);setError('');setNotice('');
     try{await api.createFacilityMaintenanceRequest(form);setForm({title:'',category:'Electrical',location:'',description:'',priority:'Medium',assigned_to:''});setNotice('Maintenance request created.');await load();}
     catch(e:any){setError(e.message||'Unable to create maintenance request.');}
-    finally{setSaving(false);}
+    finally{createLock.current=false;setSaving(false);}
   };
   const update=async(row:FacilityMaintenanceRequest,status:FacilityMaintenanceRequest['status'])=>{
-    if(actionId)return;
+    if(actionLock.current||createLock.current)return;
+    actionLock.current=true;
     const resolution_note=status==='Completed'?window.prompt('Enter the work completed / resolution note:')||'':'';
-    if(status==='Completed'&&resolution_note.trim().length<3){setError('A resolution note is required before completing the request.');return;}
+    if(status==='Completed'&&resolution_note.trim().length<3){setError('A resolution note is required before completing the request.');actionLock.current=false;return;}
     const assigned_to=status==='InProgress'?window.prompt('Assign this task to:',row.assigned_to||'')??row.assigned_to:row.assigned_to;
     setActionId(row.request_id);setError('');setNotice('');
     try{await api.updateFacilityMaintenanceRequest(row.request_id,{status,assigned_to,resolution_note});setNotice('Maintenance request updated.');await load();}
     catch(e:any){setError(e.message||'Unable to update maintenance request.');}
-    finally{setActionId(null);}
+    finally{actionLock.current=false;setActionId(null);}
   };
   return <section className="space-y-5">
     <header><h2 className="text-xl font-bold text-neutral-900">Facility Maintenance</h2><p className="mt-1 text-sm text-neutral-500">Log repairs, prioritize facility issues, assign work and track completion.</p></header>
