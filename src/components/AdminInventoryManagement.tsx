@@ -1,9 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useAuth } from '../context/AuthContext';
 import { Archive, Boxes, Plus, RefreshCw, Search, TrendingDown, TrendingUp } from 'lucide-react';
 import { api } from '../services/api';
 import type { InventoryItem, InventoryMovement } from '../types';
 
 export const AdminInventoryManagement: React.FC = () => {
+  const {user}=useAuth();
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [movements, setMovements] = useState<InventoryMovement[]>([]);
   const [search, setSearch] = useState('');
@@ -16,13 +18,14 @@ export const AdminInventoryManagement: React.FC = () => {
   const [form, setForm] = useState({ name: '', category: 'Stationery', unit: 'pcs', quantity_on_hand: 0, reorder_level: 5, location: '', description: '' });
   const [movement, setMovement] = useState({ movement_type: 'Stock In' as 'Stock In' | 'Stock Out', quantity: 1, reason: '', reference: '' });
 
-  const load = async () => {
-    setLoading(true); setError('');
-    try { const [rows, logs] = await Promise.all([api.getInventoryItems(), api.getInventoryMovements()]); setItems(rows); setMovements(logs); }
-    catch (e: any) { setError(e?.message || 'Unable to load inventory.'); }
-    finally { setLoading(false); }
-  };
-  useEffect(() => { void load(); }, []);
+  const loadVersion=useRef(0);
+  const load=useCallback(async()=>{
+    const version=++loadVersion.current;setLoading(true);setError('');
+    try{const [rows,logs]=await Promise.all([api.getInventoryItems(),api.getInventoryMovements()]);if(version===loadVersion.current){setItems(rows);setMovements(logs);}}
+    catch(e:any){if(version===loadVersion.current)setError(e?.message||'Unable to load inventory.');}
+    finally{if(version===loadVersion.current)setLoading(false);}
+  },[user?.id]);
+  useEffect(()=>{setItems([]);setMovements([]);void load();return()=>{loadVersion.current+=1;};},[load]);
   const filtered = useMemo(() => { const q = search.trim().toLowerCase(); return items.filter(item => !q || [item.name, item.category, item.location].some(v => String(v || '').toLowerCase().includes(q))); }, [items, search]);
   const lowStock = items.filter(item => item.quantity_on_hand <= item.reorder_level);
   const totalUnits = items.reduce((sum, item) => sum + item.quantity_on_hand, 0);
@@ -48,7 +51,7 @@ export const AdminInventoryManagement: React.FC = () => {
   };
 
   return <div className="space-y-6">
-    <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-bold text-neutral-900">School Inventory & Stock</h2><p className="text-sm text-neutral-500">Track stationery, laboratory supplies, sports equipment and other school assets.</p></div><div className="flex gap-2"><button onClick={() => void load()} className="rounded-xl border border-neutral-200 px-3 py-2 text-xs font-semibold"><RefreshCw className="mr-1 inline h-3.5 w-3.5" />Refresh</button><button onClick={() => setShowItemForm(v => !v)} className="rounded-xl bg-emerald-900 px-3 py-2 text-xs font-semibold text-white"><Plus className="mr-1 inline h-3.5 w-3.5" />Add Item</button></div></div>
+    <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-bold text-neutral-900">School Inventory & Stock</h2><p className="text-sm text-neutral-500">Track stationery, laboratory supplies, sports equipment and other school assets.</p></div><div className="flex gap-2"><button onClick={() => void load()} disabled={loading} className="rounded-xl border border-neutral-200 px-3 py-2 text-xs font-semibold"><RefreshCw className="mr-1 inline h-3.5 w-3.5" />Refresh</button><button onClick={() => setShowItemForm(v => !v)} disabled={saving} className="rounded-xl bg-emerald-900 px-3 py-2 text-xs font-semibold text-white"><Plus className="mr-1 inline h-3.5 w-3.5" />Add Item</button></div></div>
     <div className="grid gap-3 sm:grid-cols-3"><div className="rounded-xl border bg-white p-4"><p className="text-xs text-neutral-500">Active items</p><p className="mt-1 text-2xl font-bold">{items.length}</p></div><div className="rounded-xl border bg-white p-4"><p className="text-xs text-neutral-500">Total units in stock</p><p className="mt-1 text-2xl font-bold">{totalUnits.toLocaleString()}</p></div><div className="rounded-xl border border-amber-200 bg-amber-50 p-4"><p className="text-xs text-amber-800">Low-stock items</p><p className="mt-1 text-2xl font-bold text-amber-900">{lowStock.length}</p></div></div>
     {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}{notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
     {showItemForm && <form onSubmit={saveItem} className="grid gap-3 rounded-xl border bg-white p-4 sm:grid-cols-2"><h3 className="font-bold sm:col-span-2">New inventory item</h3>
