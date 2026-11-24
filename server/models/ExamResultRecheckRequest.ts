@@ -53,5 +53,6 @@ const ExamResultRecheckRequestSchema = new Schema<IExamResultRecheckRequest>({
 }, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
 
 ExamResultRecheckRequestSchema.index({ result_id: 1, subject_name: 1, status: 1 });
+ExamResultRecheckRequestSchema.index({ result_id: 1, subject_name: 1 }, { unique: true, partialFilterExpression: { status: 'Pending' }, name: 'result_id_1_subject_name_1_pending_unique' });
 ExamResultRecheckRequestSchema.index({ student_id: 1, created_at: -1 });
 export const ExamResultRecheckRequestModel = mongoose.models.ExamResultRecheckRequest || mongoose.model<IExamResultRecheckRequest>('ExamResultRecheckRequest', ExamResultRecheckRequestSchema);
