@@ -5,6 +5,7 @@ import { authenticateToken, requireRole, type AuthenticatedRequest } from './aut
 import { InventoryItemModel, InventoryMovementModel, AuditLogModel } from './models/index.ts';
 
 export const inventoryRouter = express.Router();
+inventoryRouter.use((_req,res,next)=>{res.set('Cache-Control','private, no-store');next();});
 inventoryRouter.use(authenticateToken, requireRole(['super_admin', 'admin']));
 
 const clean = (value: unknown, max = 160) => String(value ?? '').trim().slice(0, max);
