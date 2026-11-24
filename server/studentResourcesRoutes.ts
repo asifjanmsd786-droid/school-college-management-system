@@ -40,6 +40,7 @@ studentResourcesRouter.post('/qr-token', async (req: AuthenticatedRequest, res: 
     let ownershipFilters:Record<string,unknown>[]=[];
     if(user.role==='student'){
       ownershipFilters.push({user_id:user.id});
+      if(user.linked_id){ownershipFilters.push({record_id:user.linked_id});if(mongoose.Types.ObjectId.isValid(user.linked_id))ownershipFilters.push({_id:new mongoose.Types.ObjectId(user.linked_id)});}
     }else if(user.role==='parent'){
       const liveFilters=await getLiveParentStudentFilters(user.id);
       if(liveFilters===null)return res.status(403).json({error:'An active parent account is required.'});
@@ -112,6 +113,7 @@ studentResourcesRouter.get('/', async (req: AuthenticatedRequest, res: Response)
     let ownershipFilters:Record<string,unknown>[]=[];
     if(user.role==='student'){
       ownershipFilters.push({user_id:user.id});
+      if(user.linked_id){ownershipFilters.push({record_id:user.linked_id});if(mongoose.Types.ObjectId.isValid(user.linked_id))ownershipFilters.push({_id:new mongoose.Types.ObjectId(user.linked_id)});}
     }else{
       const liveFilters=await getLiveParentStudentFilters(user.id);
       if(liveFilters===null)return res.status(403).json({error:'An active parent account is required.'});
