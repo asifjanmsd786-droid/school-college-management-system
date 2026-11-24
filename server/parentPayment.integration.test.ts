@@ -2204,7 +2204,10 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
 
 test('real MongoDB: school calendar changes are atomic and preserve RSVP snapshots', async () => {
   const admin=await UserModel.create({record_id:'CALENDAR-ADMIN',email:'calendar.admin@example.test',password_hash:'test-only',name:'Calendar Admin',role:'super_admin',status:'active'});
+  const teacher=await UserModel.create({record_id:'CALENDAR-TEACHER',email:'calendar.teacher@example.test',password_hash:'test-only',name:'Calendar Teacher',role:'teacher',status:'active'});
   const adminToken=authToken({id:admin.record_id!,email:admin.email,role:'super_admin',name:admin.name});
+  const teacherToken=authToken({id:teacher.record_id!,email:teacher.email,role:'teacher',name:teacher.name});
+  assert.equal((await request('/events',teacherToken,{method:'POST',body:{title:'Forbidden event',date,time:'10:00 AM'}})).status,403,'Teachers must not manage school calendar entries.');
   const date=new Date(Date.now()+14*86400000).toISOString().slice(0,10);
   const originalAuditCreate=(AuditLogModel as any).create;
   (AuditLogModel as any).create=async()=>{throw new Error('simulated calendar audit failure');};
