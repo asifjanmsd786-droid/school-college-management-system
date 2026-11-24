@@ -18,6 +18,7 @@ import { ResultModel } from './models/Result.ts';
 import { SchoolEventModel } from './models/Event.ts';
 import { ExpenseModel } from './models/Expense.ts';
 import { PayrollModel } from './models/Payroll.ts';
+import { EventRSVPModel } from './models/EventRSVP.ts';
 
 const TEST_DATABASE_NAME = 'school_management_integration_test';
 const mongoUri = process.env.MONGODB_TEST_URI || '';
@@ -2291,6 +2292,7 @@ test('real MongoDB: exam result rechecks enforce parent ownership and recalculat
 
 
 test('real MongoDB: event RSVPs enforce linked-student ownership and update in place', async () => {
+  await EventRSVPModel.createIndexes();
   const parent = await UserModel.create({
     record_id: 'RSVP-PARENT-1', email: 'rsvp.parent@example.test',
     password_hash: 'integration-only-hash', name: 'RSVP Parent', role: 'parent',
@@ -2329,8 +2331,16 @@ test('real MongoDB: event RSVPs enforce linked-student ownership and update in p
   const adminToken = authToken({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
   const otherToken = authToken({ id: otherParent.record_id!, email: otherParent.email, role: 'parent', name: otherParent.name });
   const payload = { student_id: 'RSVP-STUDENT-1', event_id: event.record_id!, response: 'Attending', note: 'Will arrive with family.' };
+  const originalAuditCreate=(AuditLogModel as any).create;
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated event RSVP audit failure');};
+  try{
+    const failedSave=await request('/student/event-rsvps',parentToken,{method:'POST',body:payload});
+    assert.equal(failedSave.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal(await EventRSVPModel.countDocuments({event_id:'RSVP-EVENT-1',student_id:'RSVP-STUDENT-1'}),0,'Failed audit must roll back RSVP.');
   const created = await request('/student/event-rsvps', parentToken, { method: 'POST', body: payload });
   assert.equal(created.status, 200, JSON.stringify(created.body));
+  assert.match(created.cacheControl,/no-store/i);
   const rsvpId = created.body.rsvp.rsvp_id as string;
   assert.equal(created.body.rsvp.response, 'Attending');
 
@@ -2349,14 +2359,23 @@ test('real MongoDB: event RSVPs enforce linked-student ownership and update in p
   assert.equal(completed.status, 409);
 
   const parentHistory = await request('/student/event-rsvps', parentToken);
+  assert.match(parentHistory.cacheControl,/no-store/i);
   assert.ok(parentHistory.body.rsvps.some((row: any) => row.rsvp_id === rsvpId));
   const studentHistory = await request('/student/event-rsvps', studentToken);
   assert.ok(studentHistory.body.rsvps.some((row: any) => row.rsvp_id === rsvpId));
 
   const report = await request('/admin/event-rsvps?event_id=' + encodeURIComponent(event.record_id!), adminToken);
   assert.equal(report.status, 200);
+  assert.match(report.cacheControl,/no-store/i);
   assert.equal(report.body.counts.Attending, 0);
   assert.equal(report.body.counts.NotAttending, 1);
   assert.equal(report.body.rsvps.length, 1);
   assert.equal(report.body.rsvps[0].student_name, 'RSVP Test Student');
+  await UserModel.updateOne({record_id:'RSVP-PARENT-1'},{$set:{linked_student_ids:[],linked_id:''}});
+  await StudentModel.updateOne({record_id:'RSVP-STUDENT-1'},{$set:{parent_user_id:''}});
+  const historyAfterUnlink=await request('/student/event-rsvps',parentToken);
+  assert.equal(historyAfterUnlink.status,200);
+  assert.equal(historyAfterUnlink.body.rsvps.length,0);
+  const submitAfterUnlink=await request('/student/event-rsvps',parentToken,{method:'POST',body:payload});
+  assert.equal(submitAfterUnlink.status,403);
 });
