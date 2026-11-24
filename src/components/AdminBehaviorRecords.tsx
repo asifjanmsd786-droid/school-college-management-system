@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Award, Check, RefreshCw, ShieldAlert, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
@@ -7,7 +7,7 @@ import type { Student, StudentBehaviorRecord } from '../types';
 type Props = { students: Student[] };
 const meritTypes: StudentBehaviorRecord['record_type'][] = ['Achievement','Leadership','GoodConduct','Improvement'];
 const disciplineTypes: StudentBehaviorRecord['record_type'][] = ['Warning','Misconduct','Bullying','Other'];
-const today = new Date().toISOString().slice(0,10);
+const today = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const emptyForm = { student_id: '', category: 'Merit' as StudentBehaviorRecord['category'], record_type: 'Achievement' as StudentBehaviorRecord['record_type'], severity: 'Low' as StudentBehaviorRecord['severity'], title: '', description: '', record_date: today };
 
 export const AdminBehaviorRecords: React.FC<Props> = ({ students }) => {
@@ -22,18 +22,20 @@ export const AdminBehaviorRecords: React.FC<Props> = ({ students }) => {
   const [actionId, setActionId] = useState<string|null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const loadVersion=useRef(0);
   const load = useCallback(async () => {
+    const version=++loadVersion.current;
     setLoading(true); setError('');
-    try { const result = isTeacher ? await api.getTeacherBehaviorRecords() : await api.getAdminBehaviorRecords(); setRows(result.records || []); }
-    catch (e:any) { setError(e.message || 'Unable to load behavior records.'); }
-    finally { setLoading(false); }
-  }, [isTeacher]);
-  useEffect(() => { void load(); }, [load]);
+    try { const result = isTeacher ? await api.getTeacherBehaviorRecords() : await api.getAdminBehaviorRecords(); if(version===loadVersion.current)setRows(result.records || []); }
+    catch (e:any) { if(version===loadVersion.current)setError(e.message || 'Unable to load behavior records.'); }
+    finally { if(version===loadVersion.current)setLoading(false); }
+  }, [isTeacher,user?.id]);
+  useEffect(() => { setRows([]); void load(); return()=>{loadVersion.current+=1;}; }, [load]);
   const create = async (e: React.FormEvent) => {
     e.preventDefault(); setSaving(true); setError(''); setNotice('');
     try {
       await api.createTeacherBehaviorRecord(form);
-      setForm({...emptyForm, record_date: new Date().toISOString().slice(0,10)});
+      setForm({...emptyForm, record_date: today});
       setNotice('Record submitted for school administration review.');
       await load();
     } catch (e:any) { setError(e.message || 'Unable to submit record.'); }
@@ -68,7 +70,7 @@ export const AdminBehaviorRecords: React.FC<Props> = ({ students }) => {
     <div className="flex flex-wrap gap-2">{(['PendingReview','Approved','Dismissed','All'] as const).map(s=><button type="button" key={s} onClick={()=>setFilter(s)} className={'rounded-full px-3 py-1.5 text-sm font-semibold '+(filter===s?'bg-neutral-900 text-white':'border bg-white text-neutral-600')}>{s==='PendingReview'?'Pending Review':s}</button>)}</div>
     {loading?<p className="py-8 text-center text-sm text-neutral-500">Loading records...</p>:visible.length===0?<p className="rounded-xl border border-dashed bg-white p-8 text-center text-sm text-neutral-500">No {filter==='All'?'':filter.toLowerCase()} records found.</p>:<div className="space-y-3">{visible.map(row=><article key={row.record_id} className="rounded-xl border bg-white p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wide text-neutral-500">{row.category} · {row.record_type} · {row.severity}</p><h3 className="mt-1 font-bold text-neutral-900">{row.title}</h3><p className="text-xs text-neutral-500">{row.student_name} · {row.class_name} {row.section} · {row.record_date}</p><p className="mt-2 whitespace-pre-wrap text-sm text-neutral-700">{row.description}</p><p className="mt-2 text-xs text-neutral-500">Recorded by {row.created_by_name}</p></div><span className="rounded-full bg-neutral-100 px-3 py-1 text-xs font-bold">{row.status==='PendingReview'?'Pending Review':row.status}</span></div>
       {row.reviewer_note&&<p className="mt-3 rounded-lg bg-neutral-50 p-3 text-sm text-neutral-600">Review note: {row.reviewer_note}</p>}
-      {!isTeacher&&row.status==='PendingReview'&&<div className="mt-4 space-y-2"><label className="block text-xs font-semibold text-neutral-600">Admin note / dismissal reason<textarea rows={2} maxLength={800} value={notes[row.record_id]||''} onChange={e=>setNotes(p=>({...p,[row.record_id]:e.target.value}))} className="mt-1 w-full rounded-lg border p-2 text-sm" placeholder="Required only when dismissing"/></label><div className="flex flex-wrap gap-2"><button type="button" disabled={actionId===row.record_id} onClick={()=>void review(row,'Approved')} className="inline-flex items-center gap-1 rounded-lg bg-emerald-800 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"><Check className="h-4 w-4"/>Approve</button><button type="button" disabled={actionId===row.record_id} onClick={()=>void review(row,'Dismissed')} className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-3 py-2 text-sm font-semibold text-rose-700 disabled:opacity-50"><X className="h-4 w-4"/>Dismiss</button></div></div>}
+      {!isTeacher&&row.status==='PendingReview'&&<div className="mt-4 space-y-2"><label className="block text-xs font-semibold text-neutral-600">Admin note / dismissal reason<textarea rows={2} maxLength={800} value={notes[row.record_id]||''} onChange={e=>setNotes(p=>({...p,[row.record_id]:e.target.value}))} className="mt-1 w-full rounded-lg border p-2 text-sm" placeholder="Required only when dismissing"/></label><div className="flex flex-wrap gap-2"><button type="button" disabled={actionId!==null} onClick={()=>void review(row,'Approved')} className="inline-flex items-center gap-1 rounded-lg bg-emerald-800 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"><Check className="h-4 w-4"/>Approve</button><button type="button" disabled={actionId!==null} onClick={()=>void review(row,'Dismissed')} className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-3 py-2 text-sm font-semibold text-rose-700 disabled:opacity-50"><X className="h-4 w-4"/>Dismiss</button></div></div>}
     </article>)}</div>}
   </section>;
 };
