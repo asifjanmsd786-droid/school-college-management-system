@@ -96,6 +96,13 @@ test('real MongoDB: profile update requests enforce ownership, uniqueness, prese
   assert.equal(studentHistory.status,200);
   assert.match(studentHistory.cacheControl,/no-store/i);
   assert.ok(studentHistory.body.requests.some((row:any)=>row.request_id===requestId),'Student can see parent-submitted requests for their own profile.');
+  const originalAuditForSubmit=(AuditLogModel as any).create;
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated profile submission audit failure');};
+  try{
+    const failedSubmit=await request('/student/profile-update-requests',studentToken,{method:'POST',body:{student_id:'PROFILE-STUDENT-A',changes:{emergency_contact:'FAILED-CONTACT'},reason:'Audit rollback submission.'}});
+    assert.equal(failedSubmit.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditForSubmit;}
+  assert.equal(await StudentProfileUpdateRequestModel.countDocuments({student_id:'PROFILE-STUDENT-A',status:'Pending'}),0,'Failed audit must roll back request creation.');
   const duplicateAttempts = await Promise.all([
     request('/student/profile-update-requests', studentToken, { method: 'POST', body: { student_id: 'PROFILE-STUDENT-A', changes: { contact_no: 'NEW-CONTACT' }, reason: 'Update contact number.' } }),
     request('/student/profile-update-requests', studentToken, { method: 'POST', body: { student_id: 'PROFILE-STUDENT-A', changes: { emergency_contact: 'NEW-EMERGENCY' }, reason: 'Update emergency contact.' } }),
@@ -117,10 +124,12 @@ test('real MongoDB: profile update requests enforce ownership, uniqueness, prese
   }
   student = await StudentModel.findOne({ record_id: 'PROFILE-STUDENT-A' }).lean();
   assert.equal(student?.contact_no, 'OLD-CONTACT');
-  await StudentModel.updateOne({record_id:'PROFILE-STUDENT-A'},{$set:{contact_no:'CHANGED-ELSEWHERE'}});
-  const staleApproval=await request('/admin/profile-update-requests/'+pending!.request_id+'/review',adminToken,{method:'PATCH',body:{status:'Approved',review_note:'Stale proposal'} });
+  const staleField=pending!.changes.contact_no?'contact_no':'emergency_contact';
+  const previousValue=String((await StudentModel.findOne({record_id:'PROFILE-STUDENT-A'}).lean())?.[staleField]||'');
+  await StudentModel.updateOne({record_id:'PROFILE-STUDENT-A'},{$set:{[staleField]:'CHANGED-ELSEWHERE'}});
+  const staleApproval=await request('/admin/profile-update-requests/'+pending!.request_id+'/review',adminToken,{method:'PATCH',body:{status:'Approved',review_note:'Stale proposal'}});
   assert.equal(staleApproval.status,409,'An outdated profile proposal must not overwrite newer student data.');
-  await StudentModel.updateOne({record_id:'PROFILE-STUDENT-A'},{$set:{contact_no:'OLD-CONTACT'}});
+  await StudentModel.updateOne({record_id:'PROFILE-STUDENT-A'},{$set:{[staleField]:previousValue}});
   assert.equal(student?.emergency_contact, 'OLD-EMERGENCY');
   const stillPending = await StudentProfileUpdateRequestModel.findOne({ request_id: pending!.request_id }).lean();
   assert.equal(stillPending?.status, 'Pending', 'Audit failure must roll back the review decision.');
