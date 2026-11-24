@@ -236,7 +236,7 @@ export interface Announcement {
   title: string;
   content: string;
   category: 'General' | 'Exam' | 'Admission' | 'Holiday' | 'Event' | 'Academic';
-  audience: 'All' | 'Students' | 'Teachers' | 'Public';
+  audience: 'All' | 'Students' | 'Parents' | 'Teachers' | 'Public';
   date: string;
   priority: 'Normal' | 'High' | 'Urgent';
   author: string;
