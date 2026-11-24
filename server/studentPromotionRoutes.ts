@@ -37,7 +37,6 @@ studentPromotionRouter.post('/admin/student-promotions',authenticateToken,requir
    const created=await StudentPromotionModel.create([{
     promotion_id:id,student_id:canonical,student_name:student.full_name,from_class:student.class_name,from_section:student.section||'A',
     to_class:toClass,to_section:toSection,from_academic_year:fromYear,to_academic_year:toYear,decision:'Pending',notes,
-    decided_by_name:req.user!.name||'School Admin',
    }],{session});
    promotion=created[0];
    await audit(session,req,'Created student promotion plan',id,student.full_name+' · '+student.class_name+' → '+toClass+' · '+toYear);
