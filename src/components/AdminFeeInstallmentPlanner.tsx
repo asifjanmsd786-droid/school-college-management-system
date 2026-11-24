@@ -133,6 +133,8 @@ export const AdminFeeInstallmentPlanner: React.FC<AdminFeeInstallmentPlannerProp
         <div className="p-4 sm:p-5 border-b border-neutral-100">
           <h3 className="text-sm font-bold text-neutral-900">Proposed installment schedule</h3>
           <p className="text-[11px] text-neutral-500 mt-1">Amounts are balanced automatically so the installments add up to the outstanding balance.</p>
+          {selectedFee&&<div className="mt-3 grid gap-2 text-xs sm:grid-cols-3"><p><span className="text-neutral-500">Student:</span> <strong>{selectedFee.student_name}</strong></p><p><span className="text-neutral-500">Class / voucher:</span> <strong>{selectedFee.class_name} · {selectedFee.fee_month} {selectedFee.year}</strong></p><p><span className="text-neutral-500">Outstanding:</span> <strong>{money(selectedFee.pending_amount)}</strong></p></div>}
+          <p className="mt-2 text-[10px] font-semibold text-amber-800">PROPOSED PLAN ONLY — not an approved installment agreement or payment receipt.</p>
         </div>
         {schedule.length > 0 ? (
           <div className="overflow-x-auto">
