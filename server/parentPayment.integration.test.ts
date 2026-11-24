@@ -17,6 +17,8 @@ import { ExamModel } from './models/Exam.ts';
 import { ResultModel } from './models/Result.ts';
 import { ExpenseModel } from './models/Expense.ts';
 import { PayrollModel } from './models/Payroll.ts';
+import { ExamResultRecheckRequestModel } from './models/ExamResultRecheckRequest.ts';
+import { AuditLogModel } from './models/AuditLog.ts';
 
 const TEST_DATABASE_NAME = 'school_management_integration_test';
 const mongoUri = process.env.MONGODB_TEST_URI || '';
@@ -2201,6 +2203,7 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
 
 
 test('real MongoDB: exam result rechecks enforce parent ownership and recalculate marks', async () => {
+  await ExamResultRecheckRequestModel.createIndexes();
   const parent = await UserModel.create({
     record_id: 'RECHECK-PARENT-1', email: 'recheck.parent@example.test',
     password_hash: 'integration-only-hash', name: 'Recheck Parent', role: 'parent',
@@ -2241,14 +2244,32 @@ test('real MongoDB: exam result rechecks enforce parent ownership and recalculat
   const otherToken = authToken({ id: otherParent.record_id!, email: otherParent.email, role: 'parent', name: otherParent.name });
 
   const payload = { student_id: 'RECHECK-STUDENT-1', result_id: result.record_id!, subject_name: 'Mathematics', reason: 'Please recheck the calculation of question four in my answer sheet.' };
-  const created = await request('/student/result-rechecks', parentToken, { method: 'POST', body: payload });
-  assert.equal(created.status, 201, JSON.stringify(created.body));
-  const requestId = created.body.request.request_id as string;
+  const originalAuditCreate=(AuditLogModel as any).create;
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated result recheck submission audit failure');};
+  try{
+    const failedCreate=await request('/student/result-rechecks',parentToken,{method:'POST',body:{...payload,subject_name:'English'}});
+    assert.equal(failedCreate.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal(await ExamResultRecheckRequestModel.countDocuments({subject_name:'English',status:'Pending'}),0,'Failed audit must roll back result recheck submission.');
+  const concurrentCreates=await Promise.all([
+    request('/student/result-rechecks',parentToken,{method:'POST',body:payload}),
+    request('/student/result-rechecks',studentToken,{method:'POST',body:payload}),
+  ]);
+  assert.deepEqual(concurrentCreates.map(result=>result.status).sort((a,b)=>a-b),[201,409],JSON.stringify(concurrentCreates));
+  const created=concurrentCreates.find(result=>result.status===201)!;
+  assert.match(created.cacheControl,/no-store/i);
+  const requestId=created.body.request.request_id as string;
   const duplicate = await request('/student/result-rechecks', parentToken, { method: 'POST', body: payload });
   assert.equal(duplicate.status, 409);
   const unrelated = await request('/student/result-rechecks', otherToken, { method: 'POST', body: payload });
   assert.equal(unrelated.status, 403);
 
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated result recheck review audit failure');};
+  try{
+    const failedReview=await request('/admin/result-rechecks/'+encodeURIComponent(requestId)+'/review',adminToken,{method:'PATCH',body:{status:'Reviewed',review_note:'Audit rollback test.'}});
+    assert.equal(failedReview.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal((await ExamResultRecheckRequestModel.findOne({request_id:requestId}).lean())?.status,'Pending','Failed audit must roll back review status.');
   const reviewed = await request('/admin/result-rechecks/' + encodeURIComponent(requestId) + '/review', adminToken, {
     method: 'PATCH', body: { status: 'Reviewed', review_note: 'Rechecked the answer sheet; original marks are correct.' },
   });
@@ -2258,6 +2279,13 @@ test('real MongoDB: exam result rechecks enforce parent ownership and recalculat
   const correctionRequest = await request('/student/result-rechecks', parentToken, { method: 'POST', body: payload });
   assert.equal(correctionRequest.status, 201);
   const correctionId = correctionRequest.body.request.request_id as string;
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated result correction audit failure');};
+  try{
+    const failedCorrection=await request('/admin/result-rechecks/'+encodeURIComponent(correctionId)+'/review',adminToken,{method:'PATCH',body:{status:'Corrected',corrected_marks:45,review_note:'Audit rollback correction test.'}});
+    assert.equal(failedCorrection.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal((await ResultModel.findOne({record_id:'RECHECK-RESULT-1'}).lean())?.subjects[0].obtained_marks,40,'Failed audit must roll back corrected marks.');
+  assert.equal((await ExamResultRecheckRequestModel.findOne({request_id:correctionId}).lean())?.status,'Pending');
   const corrected = await request('/admin/result-rechecks/' + encodeURIComponent(correctionId) + '/review', adminToken, {
     method: 'PATCH', body: { status: 'Corrected', corrected_marks: 45, review_note: 'Question four was under-marked; marks corrected after verification.' },
   });
@@ -2281,9 +2309,21 @@ test('real MongoDB: exam result rechecks enforce parent ownership and recalculat
   assert.equal((await ResultModel.findOne({ record_id: 'RECHECK-RESULT-1' }).lean())?.subjects[1].obtained_marks, 37);
 
   const parentHistory = await request('/student/result-rechecks', parentToken);
+  assert.match(parentHistory.cacheControl,/no-store/i);
   assert.ok(parentHistory.body.requests.some((row: any) => row.request_id === requestId));
   const studentHistory = await request('/student/result-rechecks', studentToken);
+  assert.match(studentHistory.cacheControl,/no-store/i);
   assert.ok(studentHistory.body.requests.some((row: any) => row.request_id === requestId));
   const adminQueue = await request('/admin/result-rechecks', adminToken);
+  assert.match(adminQueue.cacheControl,/no-store/i);
   assert.ok(adminQueue.body.requests.some((row: any) => row.request_id === correctionId && row.status === 'Corrected'));
+  await UserModel.updateOne({record_id:'RECHECK-PARENT-1'},{$set:{linked_student_ids:[],linked_id:''}});
+  await StudentModel.updateOne({record_id:'RECHECK-STUDENT-1'},{$set:{parent_user_id:''}});
+  const historyAfterUnlink=await request('/student/result-rechecks',parentToken);
+  assert.equal(historyAfterUnlink.status,200);
+  assert.equal(historyAfterUnlink.body.requests.length,0);
+  const submitAfterUnlink=await request('/student/result-rechecks',parentToken,{method:'POST',body:payload});
+  assert.equal(submitAfterUnlink.status,403);
+  const cancelAfterUnlink=await request('/student/result-rechecks/'+encodeURIComponent(staleRequest.body.request.request_id)+'/cancel',parentToken,{method:'PATCH'});
+  assert.equal(cancelAfterUnlink.status,403);
 });
