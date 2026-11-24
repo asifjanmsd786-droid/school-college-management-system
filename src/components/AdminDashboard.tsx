@@ -6639,11 +6639,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   className="w-full text-xs py-2 px-3 border border-neutral-300 rounded-lg"
                   required
                 >
-                  <option value="Students">Students &amp; Parents only</option>
+                  <option value="Students">Students only</option>
+                  <option value="Parents">Parents only</option>
                   <option value="Teachers">Teachers only</option>
                   <option value="All">Everyone (Students, Parents &amp; Teachers)</option>
                 </select>
-                <p className="text-[11px] text-neutral-500 mt-1">Choose the intended audience. Student/parent notices are not shown in the teacher portal.</p>
+                <p className="text-[11px] text-neutral-500 mt-1">Choose the intended audience. Parent-only notices are visible only to parent accounts.</p>
               </div>
 
               <div>
