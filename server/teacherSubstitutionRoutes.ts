@@ -6,6 +6,7 @@ import { TeacherModel, TeacherLeaveRequestModel, TeacherSubstitutionModel, Audit
 import { canAssignTeacherHomework } from './teacherHomeworkAccess.ts';
 
 export const teacherSubstitutionRouter = express.Router();
+teacherSubstitutionRouter.use((_req,res,next)=>{res.set('Cache-Control','private, no-store');next();});
 const clean=(v:unknown,n:number)=>String(v??'').trim().slice(0,n);
 const validDate=(v:string)=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
 const validTime=(v:string)=>/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v);
