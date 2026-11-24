@@ -29,7 +29,7 @@ async function request(path: string, auth: string, init: { method?: string; body
   const raw = await response.text();
   let body: any = null;
   try { body = raw ? JSON.parse(raw) : null; } catch { body = raw; }
-  return { status: response.status, body };
+  return { status: response.status, body, cacheControl: response.headers.get('cache-control') || '' };
 }
 
 before(async () => {
@@ -121,6 +121,14 @@ test('real MongoDB: student ownership, overlapping request races, teacher scope,
   const tooLong = await request('/student/leave-requests', studentToken, { method: 'POST', body: payload(day(0), day(30)) });
   assert.equal(tooLong.status, 400);
 
+  const originalAuditCreate=(AuditLogModel as any).create;
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated leave submission audit failure');};
+  try{
+    const failedCreate=await request('/student/leave-requests',studentToken,{method:'POST',body:payload(day(5),day(5),'Audit rollback test')});
+    assert.equal(failedCreate.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal(await LeaveRequestModel.countDocuments({student_id:'LEAVE-STUDENT',from_date:day(5)}),0,'Failed audit must roll back leave submission.');
+
   const initial = await request('/student/leave-requests', studentToken, { method: 'POST', body: payload(day(0), day(2)) });
   assert.equal(initial.status, 201, JSON.stringify(initial.body));
   const duplicateOverlap = await request('/student/leave-requests', studentToken, { method: 'POST', body: payload(day(2), day(3), 'Overlapping days') });
@@ -138,6 +146,7 @@ test('real MongoDB: student ownership, overlapping request races, teacher scope,
   assert.equal(otherStudentHistory.body.requests.length, 0);
   const teacherHistory = await request('/teacher/leave-requests', teacherToken);
   assert.equal(teacherHistory.status, 200);
+  assert.match(teacherHistory.cacheControl,/no-store/i);
   assert.ok(teacherHistory.body.requests.every((row: any) => row.class_name === 'Class 5' && row.section === 'A'));
   const otherTeacherHistory = await request('/teacher/leave-requests', otherTeacherToken);
   assert.equal(otherTeacherHistory.status, 200);
@@ -148,6 +157,15 @@ test('real MongoDB: student ownership, overlapping request races, teacher scope,
     method: 'PATCH', body: { status: 'Approved' },
   });
   assert.equal(unauthorizedReview.status, 403);
+
+  const originalAuditForReview=(AuditLogModel as any).create;
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated leave review audit failure');};
+  try{
+    const failedReview=await request('/teacher/leave-requests/'+initial.body.request.request_id+'/review',teacherToken,{method:'PATCH',body:{status:'Approved',review_note:'Audit rollback'}});
+    assert.equal(failedReview.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditForReview;}
+  const pendingAfterFailedAudit=await LeaveRequestModel.findOne({request_id:initial.body.request.request_id}).lean();
+  assert.equal(pendingAfterFailedAudit?.status,'Pending','Failed audit must roll back the review decision.');
 
   // Two teachers cannot race two different decisions onto the same Pending request.
   const reviewRace = await Promise.all([
@@ -162,6 +180,7 @@ test('real MongoDB: student ownership, overlapping request races, teacher scope,
 
   const history = await request('/student/leave-requests/mine', studentToken);
   assert.equal(history.status, 200);
+  assert.match(history.cacheControl,/no-store/i);
   assert.ok(history.body.requests.every((row: any) => row.student_id === 'LEAVE-STUDENT'));
   const audits = await AuditLogModel.find({ target_type: 'LeaveRequest' }).lean();
   assert.ok(audits.some(row => row.action === 'Submitted Leave Request'));
