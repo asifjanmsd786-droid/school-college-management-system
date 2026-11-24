@@ -2038,10 +2038,31 @@ test('real MongoDB: student exit requests require all clearances before approval
   assert.equal(finalApproval.body.request.status, 'Approved');
 
   const parentHistory = await request('/student/exit-requests', parentToken);
+  assert.match(parentHistory.cacheControl, /no-store/i);
   assert.ok(parentHistory.body.requests.some((row: any) => row.request_id === requestId));
   const studentHistory = await request('/student/exit-requests', studentToken);
+  assert.match(studentHistory.cacheControl, /no-store/i);
   assert.ok(studentHistory.body.requests.some((row: any) => row.request_id === requestId));
   const adminHistory = await request('/admin/student-exit-requests', adminToken);
+  assert.match(adminHistory.cacheControl, /no-store/i);
   assert.ok(adminHistory.body.requests.some((row: any) => row.request_id === requestId));
   assert.equal((await StudentModel.findOne({ record_id: 'EXIT-STUDENT-1' }).lean())?.academic_status, 'Active');
+
+  const secondRequest = await request('/student/exit-requests', parentToken, {
+    method: 'POST',
+    body: { ...payload, exit_type: 'Withdrawal', effective_date: (() => { const d = new Date(); d.setUTCDate(d.getUTCDate()+10); return d.toISOString().slice(0,10); })() },
+  });
+  assert.equal(secondRequest.status, 201, JSON.stringify(secondRequest.body));
+  await UserModel.updateOne({ _id: parent._id }, { $set: { linked_student_ids: [], linked_id: '' } });
+  await StudentModel.updateOne({ record_id: 'EXIT-STUDENT-1' }, { $set: { parent_user_id: '' } });
+  const historyAfterUnlink = await request('/student/exit-requests', parentToken);
+  assert.equal(historyAfterUnlink.status, 200);
+  assert.equal(historyAfterUnlink.body.requests.length, 0);
+  const submitAfterUnlink = await request('/student/exit-requests', parentToken, {
+    method: 'POST',
+    body: { ...payload, effective_date: (() => { const d = new Date(); d.setUTCDate(d.getUTCDate()+12); return d.toISOString().slice(0,10); })() },
+  });
+  assert.equal(submitAfterUnlink.status, 403);
+  const cancelAfterUnlink = await request('/student/exit-requests/' + encodeURIComponent(secondRequest.body.request.request_id) + '/cancel', parentToken, { method: 'PATCH' });
+  assert.equal(cancelAfterUnlink.status, 403);
 });
