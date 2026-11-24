@@ -5,6 +5,7 @@ import { authenticateToken, requireExactRole, type AuthenticatedRequest } from '
 import { TeacherModel, TeacherLeaveRequestModel, AuditLogModel } from './models/index.ts';
 
 export const teacherLeaveRouter = express.Router();
+teacherLeaveRouter.use((_req,res,next)=>{res.set('Cache-Control','private, no-store');next();});
 const clean = (value: unknown, max: number) => String(value ?? '').trim().slice(0, max);
 const leaveTypes = ['Sick','Casual','Emergency','Other'] as const;
 const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value+'T00:00:00Z')) && new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
