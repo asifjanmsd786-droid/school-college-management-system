@@ -2343,6 +2343,81 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
   assert.equal(canonicalizedLegacyAttendance?.status, 'Present');
   assert.equal(await AttendanceModel.countDocuments({ date: legacyDate }), 1);
 
+  // If canonical and legacy aliases both exist for one school date, neither
+  // submission nor approval may choose an arbitrary row.
+  const ambiguousDate = daysAgo(10);
+  await AttendanceModel.create({
+    student_id: 'ATT-CORR-STUDENT',
+    student_name: 'Attendance Test Student',
+    class_name: 'Class 5',
+    section: 'B',
+    date: ambiguousDate,
+    status: 'Absent',
+    marked_by: 'Canonical Attendance Import',
+  });
+  const ambiguousRequest = await request('/student/attendance-corrections', parentToken, {
+    method: 'POST',
+    body: {
+      student_id: 'ATT-CORR-STUDENT',
+      date: ambiguousDate,
+      requested_status: 'Present',
+      reason: 'The original attendance record needs a verified correction.',
+    },
+  });
+  assert.equal(ambiguousRequest.status, 201, JSON.stringify(ambiguousRequest.body));
+  await AttendanceModel.create({
+    student_id: 'ATT-CORR-ADM',
+    student_name: 'Attendance Test Student',
+    class_name: 'Class 5',
+    section: 'B',
+    date: ambiguousDate,
+    status: 'Absent',
+    marked_by: 'Legacy Attendance Import',
+  });
+  const ambiguousApproval = await request(
+    '/admin/attendance-corrections/' + encodeURIComponent(ambiguousRequest.body.request.request_id) + '/review',
+    adminToken,
+    { method: 'PATCH', body: { status: 'Approved' } },
+  );
+  assert.equal(ambiguousApproval.status, 409);
+  assert.equal(
+    (await AttendanceCorrectionRequestModel.findOne({ request_id: ambiguousRequest.body.request.request_id }).lean())?.status,
+    'Pending',
+  );
+  assert.equal(await AttendanceModel.countDocuments({ date: ambiguousDate }), 2);
+  assert.equal(await AttendanceModel.countDocuments({ date: ambiguousDate, status: 'Absent' }), 2);
+
+  const ambiguousSubmissionDate = daysAgo(11);
+  await AttendanceModel.create({
+    student_id: 'ATT-CORR-STUDENT',
+    student_name: 'Attendance Test Student',
+    class_name: 'Class 5',
+    section: 'B',
+    date: ambiguousSubmissionDate,
+    status: 'Absent',
+    marked_by: 'Canonical Attendance Import',
+  });
+  await AttendanceModel.create({
+    student_id: 'ATT-CORR-ADM',
+    student_name: 'Attendance Test Student',
+    class_name: 'Class 5',
+    section: 'B',
+    date: ambiguousSubmissionDate,
+    status: 'Absent',
+    marked_by: 'Legacy Attendance Import',
+  });
+  const ambiguousSubmission = await request('/student/attendance-corrections', parentToken, {
+    method: 'POST',
+    body: {
+      student_id: 'ATT-CORR-STUDENT',
+      date: ambiguousSubmissionDate,
+      requested_status: 'Present',
+      reason: 'Multiple matching attendance rows must be reconciled first.',
+    },
+  });
+  assert.equal(ambiguousSubmission.status, 409);
+  assert.equal(await AttendanceCorrectionRequestModel.countDocuments({ date: ambiguousSubmissionDate }), 0);
+
   const history = await request('/student/attendance-corrections', parentToken);
   assert.ok(history.body.requests.some((row: any) => row.request_id === requestId));
   assert.ok(history.body.requests.some((row: any) => row.request_id === studentRequest.body.request.request_id),
