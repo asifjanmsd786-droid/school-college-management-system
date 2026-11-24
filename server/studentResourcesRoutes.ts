@@ -2,10 +2,30 @@ import express, { type Response } from 'express';
 import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import { authenticateToken, requireRole, type AuthenticatedRequest } from './auth.ts';
-import { StudentModel, LibraryLoanModel, TransportAssignmentModel, QrAttendanceTokenModel } from './models/index.ts';
+import { UserModel, StudentModel, LibraryLoanModel, TransportAssignmentModel, QrAttendanceTokenModel } from './models/index.ts';
 
 export const studentResourcesRouter = express.Router();
+studentResourcesRouter.use((_req,res,next)=>{res.set('Cache-Control','private, no-store');next();});
 studentResourcesRouter.use(authenticateToken, requireRole(['student', 'parent']));
+
+async function getLiveParentStudentFilters(userId:string){
+  const parentIdentity:Record<string,unknown>[]=[{record_id:userId}];
+  if(mongoose.Types.ObjectId.isValid(userId))parentIdentity.push({_id:new mongoose.Types.ObjectId(userId)});
+  const parent=await UserModel.findOne({$and:[{$or:parentIdentity},{role:'parent'}]})
+    .select('record_id linked_id linked_student_ids').lean();
+  if(!parent)return null;
+  const parentIds=Array.from(new Set([userId,String(parent.record_id||''),String(parent._id||'')].filter(Boolean)));
+  const linkedIds=Array.from(new Set([
+    ...(Array.isArray(parent.linked_student_ids)?parent.linked_student_ids.map(String):[]),
+    String(parent.linked_id||''),
+  ].map(value=>value.trim()).filter(Boolean)));
+  if(!linkedIds.length)return [];
+  const studentIdentity:Record<string,unknown>[]=[{record_id:{$in:linkedIds}}];
+  const objectIds=linkedIds.filter(id=>mongoose.Types.ObjectId.isValid(id)).map(id=>new mongoose.Types.ObjectId(id));
+  if(objectIds.length)studentIdentity.push({_id:{$in:objectIds}});
+  return [{$and:[{parent_user_id:{$in:parentIds}},{$or:studentIdentity}]}];
+}
+
 
 
 studentResourcesRouter.post('/qr-token', async (req: AuthenticatedRequest, res: Response) => {
@@ -17,18 +37,13 @@ studentResourcesRouter.post('/qr-token', async (req: AuthenticatedRequest, res: 
   if (!user || !studentId) return res.status(400).json({ error: 'A student ID is required.' });
 
   try {
-    const ownershipFilters: Record<string, unknown>[] = [];
-    if (user.role === 'student') {
-      ownershipFilters.push({ user_id: user.id });
-    } else if (user.role === 'parent') {
-      ownershipFilters.push({ parent_user_id: user.id });
-      const linkedIds = Array.isArray(user.linked_student_ids)
-        ? user.linked_student_ids.map(value => String(value).trim()).filter(Boolean).slice(0, 20)
-        : [];
-      for (const linkedId of linkedIds) {
-        ownershipFilters.push({ record_id: linkedId });
-        if (mongoose.Types.ObjectId.isValid(linkedId)) ownershipFilters.push({ _id: linkedId });
-      }
+    let ownershipFilters:Record<string,unknown>[]=[];
+    if(user.role==='student'){
+      ownershipFilters.push({user_id:user.id});
+    }else if(user.role==='parent'){
+      const liveFilters=await getLiveParentStudentFilters(user.id);
+      if(liveFilters===null)return res.status(403).json({error:'An active parent account is required.'});
+      ownershipFilters=liveFilters;
     }
     const student = ownershipFilters.length
       ? await StudentModel.findOne({
@@ -94,18 +109,13 @@ studentResourcesRouter.get('/', async (req: AuthenticatedRequest, res: Response)
   if (!user) return res.status(401).json({ error: 'Authentication required.' });
 
   try {
-    const ownershipFilters: Record<string, unknown>[] = [];
-    if (user.role === 'student') {
-      ownershipFilters.push({ user_id: user.id });
-    } else {
-      ownershipFilters.push({ parent_user_id: user.id });
-      const linkedIds = Array.isArray(user.linked_student_ids)
-        ? user.linked_student_ids.map(value => String(value).trim()).filter(Boolean).slice(0, 20)
-        : [];
-      for (const linkedId of linkedIds) {
-        ownershipFilters.push({ record_id: linkedId });
-        if (mongoose.Types.ObjectId.isValid(linkedId)) ownershipFilters.push({ _id: linkedId });
-      }
+    let ownershipFilters:Record<string,unknown>[]=[];
+    if(user.role==='student'){
+      ownershipFilters.push({user_id:user.id});
+    }else{
+      const liveFilters=await getLiveParentStudentFilters(user.id);
+      if(liveFilters===null)return res.status(403).json({error:'An active parent account is required.'});
+      ownershipFilters=liveFilters;
     }
 
     if (!ownershipFilters.length) {
