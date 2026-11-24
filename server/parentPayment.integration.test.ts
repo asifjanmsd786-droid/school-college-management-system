@@ -1884,8 +1884,10 @@ test('real MongoDB: teacher leave requests enforce teacher ownership and admin r
   assert.equal(adminReview.body.request.status, 'Approved');
 
   const teacherHistory = await request('/teacher/leave-requests', teacherToken);
+  assert.match(teacherHistory.cacheControl, /no-store/i);
   assert.ok(teacherHistory.body.requests.some((row: any) => row.request_id === requestId && row.status === 'Approved'));
   const adminHistory = await request('/admin/teacher-leave-requests', adminToken);
+  assert.match(adminHistory.cacheControl, /no-store/i);
   assert.ok(adminHistory.body.requests.some((row: any) => row.request_id === requestId));
   assert.equal((await TeacherModel.findOne({ record_id: 'LEAVE-TEACHER-1' }).lean())?.status, 'Active');
 });
