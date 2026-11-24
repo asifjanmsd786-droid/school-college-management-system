@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, X, RefreshCw, ShieldCheck } from 'lucide-react';
 import { api } from '../services/api';
 import type { Student, PermissionConsent } from '../types';
@@ -16,13 +16,17 @@ export const PermissionConsentsPanel: React.FC<Props> = ({ students, role }) => 
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const loadVersion=useRef(0);
   const load = useCallback(async () => {
+    const version=++loadVersion.current;
     setLoading(true); setError('');
-    try { const result = await api.getMyPermissionConsents(); setRows(result.consents || []); }
-    catch (e: any) { setError(e.message || 'Unable to load permission requests.'); }
-    finally { setLoading(false); }
+    try { const result = await api.getMyPermissionConsents(); if(version===loadVersion.current)setRows(result.consents || []); }
+    catch (e: any) { if(version===loadVersion.current)setError(e.message || 'Unable to load permission requests.'); }
+    finally { if(version===loadVersion.current)setLoading(false); }
   }, []);
-  useEffect(() => { void load(); }, [load]);
+  const studentScopeKey=JSON.stringify(students.map(student=>student.id).sort());
+  useEffect(() => { setRows([]);setError('');if(!students.length){loadVersion.current+=1;setLoading(false);return;}void load();return()=>{loadVersion.current+=1;}; }, [load,studentScopeKey]);
+  const visibleRows=rows.filter(row=>students.some(student=>student.id===row.student_id));
   const respond = async (row: PermissionConsent, response: 'Granted' | 'Declined') => {
     setSaving(row.consent_id); setError(''); setNotice('');
     try {
@@ -41,8 +45,8 @@ export const PermissionConsentsPanel: React.FC<Props> = ({ students, role }) => 
     {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
     {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
     {loading ? <p className="py-8 text-center text-sm text-neutral-500">Loading consent requests...</p> :
-      rows.length === 0 ? <p className="rounded-xl border border-dashed bg-white p-8 text-center text-sm text-neutral-500">There are no permission requests for your profile yet.</p> :
-      <div className="space-y-3">{rows.map(row => <article key={row.consent_id} className="rounded-xl border bg-white p-4 shadow-sm">
+      visibleRows.length === 0 ? <p className="rounded-xl border border-dashed bg-white p-8 text-center text-sm text-neutral-500">There are no permission requests for your profile yet.</p> :
+      <div className="space-y-3">{visibleRows.map(row => <article key={row.consent_id} className="rounded-xl border bg-white p-4 shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0">
           <p className="text-xs font-bold uppercase tracking-wide text-neutral-500">{row.consent_type} · {row.student_name}</p>
           <h3 className="mt-1 font-bold text-neutral-900">{row.title}</h3>
