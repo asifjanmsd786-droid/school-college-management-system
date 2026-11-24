@@ -9193,9 +9193,11 @@ router.post(
 
     const cleanTitle = sanitizePlainText(req.body.title, 300);
     const cleanDate = typeof req.body.date === 'string' ? sanitizePlainText(req.body.date, 40) : '';
-    if (!cleanTitle || !cleanDate) {
-      return res.status(400).json({ error: 'Title and date are required' });
+    if (!cleanTitle || !cleanDate || !/^\\d{4}-\\d{2}-\\d{2}$/.test(cleanDate) || new Date(cleanDate+'T00:00:00Z').toISOString().slice(0,10)!==cleanDate) {
+      return res.status(400).json({ error: 'A valid event title and calendar date are required' });
     }
+    const cleanTime=req.body.time?sanitizePlainText(req.body.time,80):'09:00 AM';
+    if(!/^(0?[1-9]|1[0-2]):[0-5]\\d\\s?(AM|PM)$/i.test(cleanTime))return res.status(400).json({error:'Event time must use a valid 12-hour time such as 09:00 AM.'});
 
     const status = req.body.status ? String(req.body.status).trim() : 'Upcoming';
     if (!ALLOWED_EVENT_STATUSES.has(status)) {
@@ -9221,7 +9223,7 @@ router.post(
         const created=await SchoolEventModel.create([{
           record_id:recordId,title:cleanTitle,
           description:req.body.description!==undefined?sanitizePlainText(req.body.description,5000):'',
-          date:cleanDate,time:req.body.time?sanitizePlainText(req.body.time,80):'09:00 AM',
+          date:cleanDate,time:cleanTime,
           location:req.body.location?sanitizePlainText(req.body.location,250):'Campus Grounds, Paharpur',
           cover_image:coverImage,status:status as any,
           category:req.body.category?sanitizePlainText(req.body.category,80):'General',
@@ -9292,16 +9294,14 @@ router.put(
         if(req.body.title!==undefined){const value=sanitizePlainText(req.body.title,300);if(!value)throw Object.assign(new Error('Event title cannot be empty'),{status:400});existing.title=value;}
         if(req.body.description!==undefined)existing.description=sanitizePlainText(req.body.description,5000);
         if(req.body.date!==undefined){const value=sanitizePlainText(req.body.date,40);if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||new Date(value+'T00:00:00Z').toISOString().slice(0,10)!==value)throw Object.assign(new Error('Event date must be a valid calendar date.'),{status:400});existing.date=value;}
-        if(req.body.time!==undefined){const value=sanitizePlainText(req.body.time,80);if(value)existing.time=value;}
+        if(req.body.time!==undefined){const value=sanitizePlainText(req.body.time,80);if(!/^(0?[1-9]|1[0-2]):[0-5]\\d\\s?(AM|PM)$/i.test(value))throw Object.assign(new Error('Event time must use a valid 12-hour time such as 09:00 AM.'),{status:400});existing.time=value;}
         if(req.body.location!==undefined){const value=sanitizePlainText(req.body.location,250);if(value)existing.location=value;}
         if(req.body.cover_image!==undefined){if(!isSafeMediaOrWebUrl(req.body.cover_image,true))throw Object.assign(new Error('Invalid or unsafe cover_image URL'),{status:400});const value=String(req.body.cover_image).trim();if(value)existing.cover_image=value;}
         if(req.body.category!==undefined)existing.category=sanitizePlainText(req.body.category,80)||'General';
         if(req.body.status!==undefined){const value=String(req.body.status).trim();if(!ALLOWED_EVENT_STATUSES.has(value))throw Object.assign(new Error('Invalid event status'),{status:400});existing.status=value as any;}
         await existing.save({session});
         const eventId=String(existing.record_id||existing._id);
-        if(existing.date!==oldDate){
-          await mongoose.connection.collection('eventrsvps').updateMany({event_id:eventId},{$set:{event_date:existing.date,event_title:existing.title,event_location:existing.location}},{session});
-        }
+        await mongoose.connection.collection('eventrsvps').updateMany({event_id:eventId},{$set:{event_date:existing.date,event_title:existing.title,event_location:existing.location}},{session});
         dto=toSchoolEventDto(existing);
         await recordMongoAudit(req.user!,'Updated Event','Event',dto.id,'Updated event "'+dto.title+'"',session);
       });
