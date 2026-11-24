@@ -30,7 +30,7 @@ async function request(path: string, auth: string, init: { method?: string; body
   const raw = await response.text();
   let body: any = null;
   try { body = raw ? JSON.parse(raw) : null; } catch { body = raw; }
-  return { status: response.status, body };
+  return { status: response.status, body, cacheControl: response.headers.get('cache-control') || '' };
 }
 
 before(async () => {
@@ -190,9 +190,11 @@ test('real MongoDB: parent ownership, teacher authorization, duplicate races, ap
 
   const parentHistory = await request('/parent/meetings', parentAToken);
   assert.equal(parentHistory.status, 200);
+  assert.match(parentHistory.cacheControl,/no-store/i);
   assert.ok(parentHistory.body.meetings.every((meeting: any) => meeting.parent_user_id === parentA.record_id));
   const teacherHistory = await request('/teacher/meetings', teacherToken);
   assert.equal(teacherHistory.status, 200);
+  assert.match(teacherHistory.cacheControl,/no-store/i);
   assert.ok(teacherHistory.body.meetings.every((meeting: any) => meeting.teacher_id === 'PTM-TEACHER'));
 
   const auditRows = await AuditLogModel.find({ target_type: 'ParentTeacherMeeting' }).lean();
@@ -203,4 +205,16 @@ test('real MongoDB: parent ownership, teacher authorization, duplicate races, ap
     keys.parent_user_id === 1 && keys.student_id === 1 && options.unique === true
   );
   assert.ok(duplicateIndex, 'A compound unique index must protect concurrent duplicate active requests.');
+
+  const pendingAfterHistory=await request('/parent/meetings',parentAToken,{method:'POST',body:payload('PTM-STUDENT-A','15:00','Parent unlink access test')});
+  assert.equal(pendingAfterHistory.status,201);
+  await UserModel.updateOne({record_id:'PTM-PARENT-A'},{$set:{linked_student_ids:[],linked_id:''}});
+  await StudentModel.updateOne({record_id:'PTM-STUDENT-A'},{$set:{parent_user_id:''}});
+  const historyAfterUnlink=await request('/parent/meetings',parentAToken);
+  assert.equal(historyAfterUnlink.status,200);
+  assert.equal(historyAfterUnlink.body.meetings.length,0);
+  const createAfterUnlink=await request('/parent/meetings',parentAToken,{method:'POST',body:payload('PTM-STUDENT-A','16:00','Must be denied after unlink')});
+  assert.equal(createAfterUnlink.status,403);
+  const cancelAfterUnlink=await request('/parent/meetings/'+pendingAfterHistory.body.meeting.meeting_id+'/cancel',parentAToken,{method:'PATCH'});
+  assert.equal(cancelAfterUnlink.status,403);
 });
