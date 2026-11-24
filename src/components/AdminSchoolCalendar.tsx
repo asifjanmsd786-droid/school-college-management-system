@@ -35,6 +35,8 @@ export const AdminSchoolCalendar: React.FC = () => {
     finally{if(version===loadVersion.current)setLoading(false);}
   },[user?.id]);
   useEffect(()=>{setEvents([]);void loadEvents();return()=>{loadVersion.current+=1;};},[loadEvents]);
+  useEffect(()=>{setShowForm(false);setEditingId(null);setForm(emptyForm());setError('');setSuccess('');setActionId(null);},[user?.id]);
+  const actionLock=useRef(false);
 
   const monthDays = useMemo(() => {
     const first = new Date(month.getFullYear(), month.getMonth(), 1);
@@ -59,8 +61,8 @@ export const AdminSchoolCalendar: React.FC = () => {
   const saveEvent = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.title.trim() || !form.date) { setError('Event title and date are required.'); return; }
-    if(actionId)return;
-    setSaving(true);setActionId(editingId||'create');setError('');
+    if(actionLock.current)return;
+    actionLock.current=true;setSaving(true);setActionId(editingId||'create');setError('');
     try {
       const payload = { ...form, title: form.title.trim(), description: form.description.trim(), location: form.location.trim(), category: form.category };
       if (editingId) await api.updateEvent(editingId, payload);
@@ -68,15 +70,15 @@ export const AdminSchoolCalendar: React.FC = () => {
       setShowForm(false); setEditingId(null); setForm(emptyForm()); setSuccess(editingId ? 'Calendar entry updated.' : 'Calendar entry created.');
       await loadEvents();
     } catch (err: any) { setError(err?.message || 'Could not save calendar entry.'); }
-    finally { setSaving(false);setActionId(null); }
+    finally { actionLock.current=false;setSaving(false);setActionId(null); }
   };
 
   const removeEvent = async (event: SchoolEvent) => {
-    if(actionId||saving||!window.confirm('Delete this calendar entry?'))return;
-    setActionId(event.id);setError('');setSuccess('');
+    if(actionLock.current||!window.confirm('Delete this calendar entry?'))return;
+    actionLock.current=true;setActionId(event.id);setError('');setSuccess('');
     try{await api.deleteEvent(event.id);setEvents(current=>current.filter(item=>item.id!==event.id));setSuccess('Calendar entry deleted.');}
     catch(err:any){setError(err?.message||'Could not delete calendar entry.');}
-    finally{setActionId(null);}
+    finally{actionLock.current=false;setActionId(null);}
   };
 
   return (
@@ -116,7 +118,7 @@ export const AdminSchoolCalendar: React.FC = () => {
       </div>
 
       {showForm && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3" role="dialog" aria-modal="true" aria-labelledby="calendar-form-title"><form onSubmit={saveEvent} className="max-h-[92vh] w-full max-w-xl space-y-4 overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:p-6">
-        <div className="flex items-center justify-between"><h3 id="calendar-form-title" className="text-lg font-bold text-neutral-900">{editingId ? 'Edit calendar entry' : 'Add calendar entry'}</h3><button type="button" aria-label="Close form" onClick={() => setShowForm(false)} className="rounded-lg p-2 hover:bg-neutral-100"><X className="h-4 w-4" /></button></div>
+        <div className="flex items-center justify-between"><h3 id="calendar-form-title" className="text-lg font-bold text-neutral-900">{editingId ? 'Edit calendar entry' : 'Add calendar entry'}</h3><button type="button" aria-label="Close form" onClick={() => setShowForm(false)} disabled={saving} className="rounded-lg p-2 hover:bg-neutral-100 disabled:opacity-50"><X className="h-4 w-4" /></button></div>
         <div className="grid gap-3 sm:grid-cols-2"><label className="space-y-1 text-xs font-semibold text-neutral-700 sm:col-span-2">Title<input required maxLength={300} value={form.title} onChange={e => setForm(v => ({...v,title:e.target.value}))} className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm" placeholder="e.g. Mid-term examinations" /></label>
           <label className="space-y-1 text-xs font-semibold text-neutral-700">Date<input required type="date" value={form.date} onChange={e => setForm(v => ({...v,date:e.target.value}))} className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm" /></label>
           <label className="space-y-1 text-xs font-semibold text-neutral-700">Category<select value={form.category} onChange={e => setForm(v => ({...v,category:e.target.value as EventCategory}))} className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm">{categoryOptions.map(option => <option key={option}>{option}</option>)}</select></label>
@@ -125,7 +127,7 @@ export const AdminSchoolCalendar: React.FC = () => {
           <label className="space-y-1 text-xs font-semibold text-neutral-700 sm:col-span-2">Location<input maxLength={250} value={form.location} onChange={e => setForm(v => ({...v,location:e.target.value}))} className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm" /></label>
           <label className="space-y-1 text-xs font-semibold text-neutral-700 sm:col-span-2">Description<textarea maxLength={5000} rows={3} value={form.description} onChange={e => setForm(v => ({...v,description:e.target.value}))} className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm" /></label>
         </div>
-        <div className="flex justify-end gap-2 border-t pt-4"><button type="button" onClick={() => setShowForm(false)} className="rounded-xl border px-4 py-2 text-sm font-semibold text-neutral-700">Cancel</button><button disabled={saving||actionId!==null} type="submit" className="rounded-xl bg-indigo-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving ? 'Saving…' : editingId ? 'Save changes' : 'Create entry'}</button></div>
+        <div className="flex justify-end gap-2 border-t pt-4"><button type="button" onClick={() => setShowForm(false)} disabled={saving} className="rounded-xl border px-4 py-2 text-sm font-semibold text-neutral-700 disabled:opacity-50">Cancel</button><button disabled={saving||actionId!==null} type="submit" className="rounded-xl bg-indigo-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving ? 'Saving…' : editingId ? 'Save changes' : 'Create entry'}</button></div>
       </form></div>}
     </section>
   );
