@@ -13048,7 +13048,9 @@ router.post('/student/leave-requests', authenticateToken, requireExactRole(['stu
   try{
     let leaveRequest:any=null;
     await session.withTransaction(async()=>{
-      const studentDoc=(req.user?.linked_id?await findStudentByAnyId(req.user.linked_id):null)||await StudentModel.findOne({user_id:req.user!.id}).session(session).lean();
+      const studentClauses:Record<string,unknown>[]=[{user_id:req.user!.id}];
+      if(req.user?.linked_id){studentClauses.push({record_id:req.user.linked_id},{admission_no:req.user.linked_id});if(mongoose.Types.ObjectId.isValid(req.user.linked_id))studentClauses.push({_id:new mongoose.Types.ObjectId(req.user.linked_id)});}
+      const studentDoc=await StudentModel.findOne({$or:studentClauses}).session(session).lean();
       if(!studentDoc||studentDoc.academic_status!=='Active')throw Object.assign(new Error('An active linked student profile is required.'),{status:403});
       const studentId=String(studentDoc.record_id||studentDoc._id);
       const overlapping=await LeaveRequestModel.findOne({student_id:studentId,status:'Pending',pending_day_keys:{$in:pendingDayKeys}}).session(session).select('_id').lean();
