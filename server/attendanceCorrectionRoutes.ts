@@ -5,6 +5,10 @@ import { authenticateToken, requireExactRole, type AuthenticatedRequest } from '
 import { UserModel, StudentModel, AttendanceModel, AttendanceCorrectionRequestModel, AuditLogModel } from './models/index.ts';
 
 export const attendanceCorrectionRouter = express.Router();
+attendanceCorrectionRouter.use((_req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  next();
+});
 const clean = (value: unknown, max: number) => String(value ?? '').trim().slice(0, max);
 const statuses = ['Present', 'Absent', 'Late', 'Leave'] as const;
 const validDate = (value: string) =>
