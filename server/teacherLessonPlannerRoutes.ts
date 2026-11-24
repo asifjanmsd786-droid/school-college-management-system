@@ -7,6 +7,7 @@ import { canAssignTeacherHomework } from './teacherHomeworkAccess.ts';
 
 export const teacherLessonPlannerRouter = express.Router();
 teacherLessonPlannerRouter.use((_req,res,next)=>{res.set('Cache-Control','private, no-store');next();});
+teacherLessonPlannerRouter.use((_req,res,next)=>{res.set('Cache-Control','private, no-store');next();});
 teacherLessonPlannerRouter.use(authenticateToken, requireExactRole(['teacher']));
 const clean = (value: unknown, max: number) => String(value ?? '').trim().slice(0, max);
 const validDate = (value: string) => {
