@@ -4,6 +4,7 @@ import { authenticateToken, requireRole, type AuthenticatedRequest } from './aut
 import { LibraryBookModel, LibraryLoanModel, StudentModel, AuditLogModel } from './models/index.ts';
 
 export const libraryRouter = express.Router();
+libraryRouter.use((_req,res,next)=>{res.set('Cache-Control','private, no-store');next();});
 libraryRouter.use(authenticateToken, requireRole(['super_admin', 'admin']));
 
 const clean = (value: unknown, max = 160) => String(value ?? '').trim().slice(0, max);
@@ -13,6 +14,7 @@ const validDate = (value: string) => {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 };
 const makeId = (prefix: string) => `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+const schoolToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 
 class LibraryOperationError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -149,7 +151,7 @@ libraryRouter.get('/loans', async (req: AuthenticatedRequest, res: Response) => 
     const filter: Record<string, any> = {};
     if (req.query.status === 'Issued' || req.query.status === 'Returned') filter.status = req.query.status;
     const rows = await LibraryLoanModel.find(filter).sort({ created_at: -1 }).limit(3000).lean();
-    const today = new Date().toISOString().slice(0, 10);
+    const today = schoolToday();
     return res.json(rows.map(row => ({
       ...row, id: row.loan_id,
       display_status: row.status === 'Returned' ? 'Returned' : row.due_date < today ? 'Overdue' : 'Issued',
