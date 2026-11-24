@@ -2,6 +2,7 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import mongoose from 'mongoose';
+import crypto from 'node:crypto';
 import { router } from './routes.ts';
 import { generateToken } from './auth.ts';
 import { UserModel } from './models/User.ts';
@@ -257,7 +258,11 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   assert.equal(parentQr.status,201,JSON.stringify(parentQr.body));
   assert.match(parentQr.cacheControl,/no-store/i);
   assert.equal(await QrAttendanceTokenModel.countDocuments({student_id:'RESOURCE-STUDENT-A',used_at:{$exists:false}}),1);
-  assert.equal(await QrAttendanceTokenModel.countDocuments({token_hash:parentQr.body.qr_value}),0,'Only a one-way hash may be stored; never persist the raw QR token.');
+  const rawQr=String(parentQr.body.qr_value).replace('SHW-ATTENDANCE:','');
+  const qrHash=crypto.createHash('sha256').update(rawQr).digest('hex');
+  const storedQr=await QrAttendanceTokenModel.findOne({token_hash:qrHash}).lean();
+  assert.ok(storedQr,'The SHA-256 token hash must be stored.');
+  assert.notEqual(storedQr?.token_hash,rawQr,'Never persist the raw QR token.');
 
   const qrCheckin = await request('/teacher/attendance/qr-checkin', teacherToken, {
     method: 'POST', body: { qr_value: 'SHW-STUDENT:RESOURCE-ADM-A', date: today, class_name: 'Class 5', section: 'A' },
