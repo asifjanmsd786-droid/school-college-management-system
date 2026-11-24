@@ -118,8 +118,8 @@ test('real MongoDB: feedback submission enforces linked-student ownership and ad
   assert.equal(underReview.status, 200, JSON.stringify(underReview.body));
   assert.equal(underReview.body.feedback.status, 'UnderReview');
 
-  const adminQueue=await request('/admin/feedback',adminToken);
-  assert.match(adminQueue.cacheControl,/no-store/i);
+  const adminQueueBeforeResolution=await request('/admin/feedback',adminToken);
+  assert.match(adminQueueBeforeResolution.cacheControl,/no-store/i);
   const resolved = await request(`/admin/feedback/${feedbackId}/review`, adminToken, { method: 'PATCH', body: { status: 'Resolved', admin_response: 'The gate duty schedule has been reviewed.' } });
   assert.equal(resolved.status, 200, JSON.stringify(resolved.body));
   assert.equal(resolved.body.feedback.status, 'Resolved');
