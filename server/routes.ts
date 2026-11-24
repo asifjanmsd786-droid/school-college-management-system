@@ -9193,11 +9193,11 @@ router.post(
 
     const cleanTitle = sanitizePlainText(req.body.title, 300);
     const cleanDate = typeof req.body.date === 'string' ? sanitizePlainText(req.body.date, 40) : '';
-    if (!cleanTitle || !cleanDate || !/^\\d{4}-\\d{2}-\\d{2}$/.test(cleanDate) || new Date(cleanDate+'T00:00:00Z').toISOString().slice(0,10)!==cleanDate) {
+    if (!cleanTitle || !cleanDate || !/^\d{4}-\d{2}-\d{2}$/.test(cleanDate) || new Date(cleanDate+'T00:00:00Z').toISOString().slice(0,10)!==cleanDate) {
       return res.status(400).json({ error: 'A valid event title and calendar date are required' });
     }
     const cleanTime=req.body.time?sanitizePlainText(req.body.time,80):'09:00 AM';
-    if(!/^(0?[1-9]|1[0-2]):[0-5]\\d\\s?(AM|PM)$/i.test(cleanTime))return res.status(400).json({error:'Event time must use a valid 12-hour time such as 09:00 AM.'});
+    if(!/^(0?[1-9]|1[0-2]):[0-5]\d\s?(AM|PM)$/i.test(cleanTime))return res.status(400).json({error:'Event time must use a valid 12-hour time such as 09:00 AM.'});
 
     const status = req.body.status ? String(req.body.status).trim() : 'Upcoming';
     if (!ALLOWED_EVENT_STATUSES.has(status)) {
@@ -9294,7 +9294,7 @@ router.put(
         if(req.body.title!==undefined){const value=sanitizePlainText(req.body.title,300);if(!value)throw Object.assign(new Error('Event title cannot be empty'),{status:400});existing.title=value;}
         if(req.body.description!==undefined)existing.description=sanitizePlainText(req.body.description,5000);
         if(req.body.date!==undefined){const value=sanitizePlainText(req.body.date,40);if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||new Date(value+'T00:00:00Z').toISOString().slice(0,10)!==value)throw Object.assign(new Error('Event date must be a valid calendar date.'),{status:400});existing.date=value;}
-        if(req.body.time!==undefined){const value=sanitizePlainText(req.body.time,80);if(!/^(0?[1-9]|1[0-2]):[0-5]\\d\\s?(AM|PM)$/i.test(value))throw Object.assign(new Error('Event time must use a valid 12-hour time such as 09:00 AM.'),{status:400});existing.time=value;}
+        if(req.body.time!==undefined){const value=sanitizePlainText(req.body.time,80);if(!/^(0?[1-9]|1[0-2]):[0-5]\d\s?(AM|PM)$/i.test(value))throw Object.assign(new Error('Event time must use a valid 12-hour time such as 09:00 AM.'),{status:400});existing.time=value;}
         if(req.body.location!==undefined){const value=sanitizePlainText(req.body.location,250);if(value)existing.location=value;}
         if(req.body.cover_image!==undefined){if(!isSafeMediaOrWebUrl(req.body.cover_image,true))throw Object.assign(new Error('Invalid or unsafe cover_image URL'),{status:400});const value=String(req.body.cover_image).trim();if(value)existing.cover_image=value;}
         if(req.body.category!==undefined)existing.category=sanitizePlainText(req.body.category,80)||'General';
@@ -12524,7 +12524,7 @@ router.post('/teacher/ai/query', aiRateLimiter, authenticateToken, requireExactR
       const unrestrictedSections = classAssignments.length === 0 ||
         classAssignments.some(assignment => !String(assignment.section || '').trim());
       const classPattern = new RegExp(
-        '^(?:(?:class|grade)\\s*[-:]?\\s*)?' +
+        '^(?:(?:class|grade)\s*[-:]?\s*)?' +
         escapeRegexLiteral(normalizeClassAccessLabel(className)) + '$',
         'i'
       );
@@ -12532,7 +12532,7 @@ router.post('/teacher/ai/query', aiRateLimiter, authenticateToken, requireExactR
       const sectionPatterns = Array.from(new Set(classAssignments.map(assignment =>
         String(assignment.section || '').trim().replace(/^section\s*/i, '')
       ).filter(Boolean))).map(section =>
-        new RegExp('^(?:section\\s*)?' + escapeRegexLiteral(section) + '$', 'i')
+        new RegExp('^(?:section\s*)?' + escapeRegexLiteral(section) + '$', 'i')
       );
       return sectionPatterns.length
         ? [{ class_name: { $regex: classPattern }, section: { $in: sectionPatterns } }]
@@ -12684,7 +12684,7 @@ router.post('/teacher/ai/query', aiRateLimiter, authenticateToken, requireExactR
     if (lower.includes('timetable') || lower.includes('schedule') || lower.includes('period') || lower.includes('next class')) {
       const ttDocs = await TimetableModel.find({
         teacher_name: {
-          $regex: new RegExp('^\\s*' + escapeRegexLiteral(teacher.name) + '\\s*$', 'i'),
+          $regex: new RegExp('^\s*' + escapeRegexLiteral(teacher.name) + '\s*$', 'i'),
         },
       }).sort({ created_at: 1, _id: 1 }).lean();
       const teacherTimetable = ttDocs.map(toTimetableDto).filter(t =>
