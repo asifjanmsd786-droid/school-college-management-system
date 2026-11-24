@@ -2101,9 +2101,14 @@ test('real MongoDB: authorized pickup contacts require parent link and admin app
   });
   assert.equal(approved.status, 200, JSON.stringify(approved.body));
   const studentList = await request('/student/pickup-contacts', studentToken);
+  assert.match(studentList.cacheControl, /no-store/i);
   assert.ok(studentList.body.contacts.some((row: any) => row.contact_id === contactId));
+  assert.equal(studentList.body.contacts[0].created_by_user_id, undefined);
+  assert.equal(studentList.body.contacts[0].note, undefined);
   const parentList = await request('/student/pickup-contacts', parentToken);
+  assert.match(parentList.cacheControl, /no-store/i);
   assert.ok(parentList.body.contacts.some((row: any) => row.contact_id === contactId));
+  assert.equal(parentList.body.contacts[0].created_by_user_id, undefined);
 
   const revoked = await request('/parent/pickup-contacts/' + encodeURIComponent(contactId) + '/revoke', parentToken, { method: 'PATCH' });
   assert.equal(revoked.status, 200);
