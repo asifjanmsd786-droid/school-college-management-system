@@ -17,6 +17,8 @@ import { ExamModel } from './models/Exam.ts';
 import { ResultModel } from './models/Result.ts';
 import { ExpenseModel } from './models/Expense.ts';
 import { PayrollModel } from './models/Payroll.ts';
+import { SchoolEventModel } from './models/Event.ts';
+import { AuditLogModel } from './models/AuditLog.ts';
 
 const TEST_DATABASE_NAME = 'school_management_integration_test';
 const mongoUri = process.env.MONGODB_TEST_URI || '';
@@ -2197,4 +2199,54 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
   assert.ok(history.body.requests.some((row: any) => row.request_id === requestId));
   const adminQueue = await request('/admin/attendance-corrections', adminToken);
   assert.ok(adminQueue.body.requests.some((row: any) => row.request_id === requestId && row.status === 'Approved'));
+});
+
+
+test('real MongoDB: school calendar changes are atomic and preserve RSVP snapshots', async () => {
+  const admin=await UserModel.create({record_id:'CALENDAR-ADMIN',email:'calendar.admin@example.test',password_hash:'test-only',name:'Calendar Admin',role:'super_admin',status:'active'});
+  const adminToken=authToken({id:admin.record_id!,email:admin.email,role:'super_admin',name:admin.name});
+  const date=new Date(Date.now()+14*86400000).toISOString().slice(0,10);
+  const originalAuditCreate=(AuditLogModel as any).create;
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated calendar audit failure');};
+  try{
+    const failedCreate=await request('/events',adminToken,{method:'POST',body:{title:'Audit rollback event',date,time:'10:00 AM'}});
+    assert.equal(failedCreate.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal(await SchoolEventModel.countDocuments({title:'Audit rollback event'}),0,'Failed audit must roll back calendar creation.');
+  const invalidDate=await request('/events',adminToken,{method:'POST',body:{title:'Invalid date',date:'2026-02-31',time:'10:00 AM'}});
+  assert.equal(invalidDate.status,400);
+  const invalidTime=await request('/events',adminToken,{method:'POST',body:{title:'Invalid time',date,time:'25:90'}});
+  assert.equal(invalidTime.status,400);
+  const created=await request('/events',adminToken,{method:'POST',body:{title:'Calendar RSVP event',description:'School event for calendar tests.',date,time:'10:00 AM',location:'Main Hall',category:'Academic'}});
+  assert.equal(created.status,201,JSON.stringify(created.body));
+  assert.match(created.cacheControl,/no-store/i);
+  const eventId=created.body.id as string;
+  await mongoose.connection.collection('eventrsvps').insertOne({rsvp_id:'CALENDAR-RSVP-1',event_id:eventId,event_title:created.body.title,event_date:created.body.date,event_location:created.body.location});
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated calendar update audit failure');};
+  try{
+    const failedUpdate=await request('/events/'+encodeURIComponent(eventId),adminToken,{method:'PUT',body:{description:'This update must roll back.'}});
+    assert.equal(failedUpdate.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal((await SchoolEventModel.findOne({record_id:eventId}).lean())?.description,'School event for calendar tests.');
+  const updated=await request('/events/'+encodeURIComponent(eventId),adminToken,{method:'PUT',body:{title:'Updated calendar RSVP event',date:new Date(Date.now()+21*86400000).toISOString().slice(0,10),location:'Auditorium'}});
+  assert.equal(updated.status,200,JSON.stringify(updated.body));
+  assert.match(updated.cacheControl,/no-store/i);
+  const rsvp=await mongoose.connection.collection('eventrsvps').findOne({rsvp_id:'CALENDAR-RSVP-1'});
+  assert.equal(rsvp?.event_title,'Updated calendar RSVP event');
+  assert.equal(rsvp?.event_date,updated.body.date);
+  assert.equal(rsvp?.event_location,'Auditorium');
+  const protectedDelete=await request('/events/'+encodeURIComponent(eventId),adminToken,{method:'DELETE'});
+  assert.equal(protectedDelete.status,409,'Events with RSVP history must not be deleted.');
+  const deletable=await request('/events',adminToken,{method:'POST',body:{title:'No RSVP event',date,time:'11:00 AM'}});
+  assert.equal(deletable.status,201);
+  const deleteId=deletable.body.id as string;
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated calendar delete audit failure');};
+  try{
+    const failedDelete=await request('/events/'+encodeURIComponent(deleteId),adminToken,{method:'DELETE'});
+    assert.equal(failedDelete.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.ok(await SchoolEventModel.findOne({record_id:deleteId}).lean(),'Failed audit must roll back calendar deletion.');
+  const deleted=await request('/events/'+encodeURIComponent(deleteId),adminToken,{method:'DELETE'});
+  assert.equal(deleted.status,200);
+  assert.match(deleted.cacheControl,/no-store/i);
 });
