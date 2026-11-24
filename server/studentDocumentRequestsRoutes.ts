@@ -2,9 +2,10 @@ import express, { type Response } from 'express';
 import mongoose, { type ClientSession } from 'mongoose';
 import crypto from 'crypto';
 import { authenticateToken, requireExactRole, type AuthenticatedRequest } from './auth.ts';
-import { StudentModel, StudentDocumentRequestModel, AuditLogModel } from './models/index.ts';
+import { UserModel, StudentModel, StudentDocumentRequestModel, AuditLogModel } from './models/index.ts';
 
 export const studentDocumentRequestsRouter = express.Router();
+studentDocumentRequestsRouter.use((_req,res,next)=>{res.set('Cache-Control','private, no-store');next();});
 const clean = (value: unknown, max: number) => String(value ?? '').trim().slice(0, max);
 const allowedTypes = ['Bonafide Certificate', 'Character Certificate', 'Fee Certificate', 'Academic Transcript', 'Transfer Certificate', 'Other'] as const;
 const allowedStatuses = ['Approved', 'Rejected', 'Ready', 'Issued'] as const;
@@ -31,36 +32,63 @@ function failure(res: Response, error: any, fallback: string) {
   return res.status(500).json({ error: fallback });
 }
 
-async function resolveOwnedStudent(req: AuthenticatedRequest, studentId: string, session?: ClientSession) {
-  const user = req.user;
-  if (!user) return null;
-  const clauses: Record<string, unknown>[] = [];
-  if (user.role === 'student') {
-    clauses.push({ user_id: user.id });
-    if (user.linked_id) clauses.push({ record_id: user.linked_id });
-  } else if (user.role === 'parent') {
-    clauses.push({ parent_user_id: user.id });
-    const linkedIds = Array.isArray(user.linked_student_ids) ? user.linked_student_ids.map(String).slice(0, 20) : [];
-    for (const id of linkedIds) {
-      clauses.push({ record_id: id });
-      if (mongoose.Types.ObjectId.isValid(id)) clauses.push({ _id: id });
-    }
+async function getLiveParentStudentFilters(userId:string,session?:ClientSession){
+  const parentIdentity:Record<string,unknown>[]=[{record_id:userId}];
+  if(mongoose.Types.ObjectId.isValid(userId))parentIdentity.push({_id:new mongoose.Types.ObjectId(userId)});
+  let parentQuery=UserModel.findOne({$and:[{$or:parentIdentity},{role:'parent'}]}).select('record_id linked_id linked_student_ids');
+  if(session)parentQuery=parentQuery.session(session);
+  const parent=await parentQuery.lean();
+  if(!parent)return null;
+  const parentIds=Array.from(new Set([userId,String(parent.record_id||''),String(parent._id||'')].filter(Boolean)));
+  const linkedIds=Array.from(new Set([
+    ...(Array.isArray(parent.linked_student_ids)?parent.linked_student_ids.map(String):[]),
+    String(parent.linked_id||''),
+  ].map(value=>value.trim()).filter(Boolean)));
+  if(!linkedIds.length)return [];
+  const studentIdentity:Record<string,unknown>[]=[{record_id:{$in:linkedIds}}];
+  const objectIds=linkedIds.filter(id=>mongoose.Types.ObjectId.isValid(id)).map(id=>new mongoose.Types.ObjectId(id));
+  if(objectIds.length)studentIdentity.push({_id:{$in:objectIds}});
+  return [{$and:[{parent_user_id:{$in:parentIds}},{$or:studentIdentity}]}];
+}
+async function resolveOwnedStudent(req:AuthenticatedRequest,studentId:string,session?:ClientSession){
+  const user=req.user;if(!user)return null;
+  let access:Record<string,unknown>[]=[];
+  if(user.role==='parent'){
+    const liveFilters=await getLiveParentStudentFilters(user.id,session);
+    if(!liveFilters||!liveFilters.length)return null;
+    access=liveFilters;
+  }else if(user.role==='student'){
+    const ids=[user.id,user.linked_id].filter((v):v is string=>Boolean(v));
+    for(const id of ids)access.push({user_id:id},{record_id:id},...(mongoose.Types.ObjectId.isValid(id)?[{_id:id}]:[]));
   }
-  if (!clauses.length) return null;
-  const idClauses: Record<string, unknown>[] = [{ record_id: studentId }];
-  if (mongoose.Types.ObjectId.isValid(studentId)) idClauses.push({ _id: studentId });
-  let query = StudentModel.findOne({ $and: [{ $or: clauses }, { $or: idClauses }] })
+  if(!access.length)return null;
+  const idClauses:Record<string,unknown>[]=[{record_id:studentId},{admission_no:studentId}];
+  if(mongoose.Types.ObjectId.isValid(studentId))idClauses.push({_id:studentId});
+  let query=StudentModel.findOne({$and:[{$or:access},{$or:idClauses}]})
     .select('record_id full_name class_name section user_id parent_user_id');
-  if (session) query = query.session(session);
+  if(session)query=query.session(session);
   return query.lean();
 }
 
 studentDocumentRequestsRouter.get('/student/document-requests', authenticateToken, requireExactRole(['student', 'parent']), async (req: AuthenticatedRequest, res: Response) => {
   if (!dbReady(res)) return;
   try {
-    const rows = await StudentDocumentRequestModel.find({ requested_by_user_id: req.user!.id })
-      .sort({ created_at: -1 }).limit(100).lean();
-    return res.json({ requests: rows });
+    let studentIds:string[]=[];
+    if(req.user!.role==='parent'){
+      const liveFilters=await getLiveParentStudentFilters(req.user!.id);
+      if(liveFilters===null)return res.status(403).json({error:'An active parent account is required.'});
+      if(liveFilters.length){
+        const children=await StudentModel.find({$or:liveFilters}).select('record_id').lean();
+        studentIds=children.map(student=>String(student.record_id||(student as any)._id));
+      }
+    }else{
+      const student=await resolveOwnedStudent(req,String(req.user!.linked_id||req.user!.id));
+      if(!student)return res.status(403).json({error:'An active linked student profile is required.'});
+      studentIds=[String(student.record_id||(student as any)._id)];
+    }
+    const rows=await StudentDocumentRequestModel.find({student_id:{$in:studentIds}})
+      .sort({created_at:-1}).limit(100).lean();
+    return res.json({requests:rows});
   } catch { return res.status(500).json({ error: 'Unable to load your document requests.' }); }
 });
 
@@ -82,7 +110,7 @@ studentDocumentRequestsRouter.post('/student/document-requests', authenticateTok
       if (!student) throw new DocumentRequestError(403, 'You may only request documents for your own profile or a verified linked child.');
       const canonicalStudentId = String(student.record_id || student._id);
       const duplicate = await StudentDocumentRequestModel.findOne({
-        requested_by_user_id: req.user!.id, student_id: canonicalStudentId,
+        student_id: canonicalStudentId,
         document_type: documentType, status: { $in: ['Pending', 'Approved', 'Ready'] },
       }).session(session).select('_id').lean();
       if (duplicate) throw new DocumentRequestError(409, 'An active request for this document already exists.');
