@@ -51,7 +51,7 @@ export const AdminFeeInstallmentPlanner: React.FC<AdminFeeInstallmentPlannerProp
     const total = Math.max(0, Math.round(Number(selectedFee.pending_amount)));
     const base = Math.floor(total / count);
     const remainder = total - base * count;
-    if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(startDate)||startDate<schoolToday())return [];
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(startDate)||startDate<schoolToday())return [];
     return Array.from({ length: count }, (_, index) => ({
       number: index + 1,
       dueDate: scheduledDate(startDate,index,frequency),
