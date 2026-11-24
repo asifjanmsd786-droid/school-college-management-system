@@ -1947,6 +1947,7 @@ test('real MongoDB: class cover requires approved leave and assigned replacement
   assert.equal(conflict.status, 409);
 
   const substituteList = await request('/teacher/substitutions', substituteToken);
+  assert.match(substituteList.cacheControl, /no-store/i);
   assert.ok(substituteList.body.substitutions.some((row: any) => row.substitution_id === substitutionId));
   const absentList = await request('/teacher/substitutions', absentToken);
   assert.equal(absentList.body.substitutions.some((row: any) => row.substitution_id === substitutionId), false);
@@ -1962,6 +1963,7 @@ test('real MongoDB: class cover requires approved leave and assigned replacement
   assert.equal(completed.body.substitution.status, 'Completed');
 
   const adminList = await request('/admin/substitutions', adminToken);
+  assert.match(adminList.cacheControl, /no-store/i);
   assert.ok(adminList.body.substitutions.some((row: any) => row.substitution_id === substitutionId && row.status === 'Completed'));
 });
 
