@@ -16,6 +16,7 @@ export * from './Timetable.ts';
 export * from './Announcement.ts';
 export * from './AnnouncementAcknowledgement.ts';
 export * from './Event.ts';
+export * from './EventRSVP.ts';
 export * from './Gallery.ts';
 export * from './ContactMessage.ts';
 export * from './Notification.ts';
