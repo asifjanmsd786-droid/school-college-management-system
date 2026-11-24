@@ -60,6 +60,7 @@ before(async () => {
   await mongoose.connect(parsed.toString());
   // Build the sparse unique transaction_id index before concurrent duplicate-slip tests start.
   await FeePaymentModel.createIndexes();
+  await StudentSupportRequestModel.createIndexes();
 
   const app = express();
   app.use(express.json());
@@ -1818,8 +1819,10 @@ test('real MongoDB: scholarship and fee concession requests enforce ownership an
   assert.equal(adminReview.body.request.status, 'Approved');
 
   const parentHistory = await request('/student/support-requests', parentToken);
+  assert.match(parentHistory.cacheControl, /no-store/i);
   assert.ok(parentHistory.body.requests.some((row: any) => row.request_id === approvedId));
   const adminList = await request('/admin/support-requests', adminToken);
+  assert.match(adminList.cacheControl, /no-store/i);
   assert.ok(adminList.body.requests.some((row: any) => row.request_id === approvedId));
   assert.equal(await FeeModel.countDocuments({ student_id: 'SUPPORT-STUDENT-1' }), 0);
 
@@ -1829,7 +1832,24 @@ test('real MongoDB: scholarship and fee concession requests enforce ownership an
   });
   assert.equal(studentApplication.status, 201, JSON.stringify(studentApplication.body));
   const studentHistory = await request('/student/support-requests', studentToken);
+  assert.match(studentHistory.cacheControl, /no-store/i);
   assert.ok(studentHistory.body.requests.some((row: any) => row.request_id === studentApplication.body.request.request_id));
+  assert.ok(parentHistory.body.requests.some((row: any) => row.request_id === studentApplication.body.request.request_id), 'A parent must see support requests submitted by their currently linked child.');
+
+  const parentPendingAfter = await request('/student/support-requests', parentToken, {
+    method: 'POST',
+    body: { ...payload, request_type: 'Scholarship', academic_year: '2027-2028' },
+  });
+  assert.equal(parentPendingAfter.status, 201, JSON.stringify(parentPendingAfter.body));
+  await UserModel.updateOne({ record_id: parent.record_id }, { $set: { linked_student_ids: [], linked_id: '' } });
+  await StudentModel.updateOne({ record_id: 'SUPPORT-STUDENT-1' }, { $set: { parent_user_id: '' } });
+  const parentHistoryAfterUnlink = await request('/student/support-requests', parentToken);
+  assert.equal(parentHistoryAfterUnlink.status, 200);
+  assert.equal(parentHistoryAfterUnlink.body.requests.length, 0);
+  const parentSubmitAfterUnlink = await request('/student/support-requests', parentToken, { method: 'POST', body: payload });
+  assert.equal(parentSubmitAfterUnlink.status, 403);
+  const parentWithdrawAfterUnlink = await request('/student/support-requests/' + encodeURIComponent(parentPendingAfter.body.request.request_id) + '/withdraw', parentToken, { method: 'PATCH' });
+  assert.equal(parentWithdrawAfterUnlink.status, 403);
 });
 
 
