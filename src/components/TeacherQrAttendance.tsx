@@ -15,6 +15,7 @@ export const TeacherQrAttendance:React.FC<Props>=({className,section,date,onMark
  const streamRef=useRef<MediaStream|null>(null);
  const timerRef=useRef<number|null>(null);
  const busyRef=useRef(false);
+ const scopeVersionRef=useRef(0);
 
  const stopCamera=()=>{
   if(timerRef.current!==null){window.clearInterval(timerRef.current);timerRef.current=null;}
@@ -22,25 +23,28 @@ export const TeacherQrAttendance:React.FC<Props>=({className,section,date,onMark
   if(videoRef.current)videoRef.current.srcObject=null;
   setCameraActive(false);
  };
- useEffect(()=>{stopCamera();setManualCode('');setNotice(null);setBusy(false);return()=>stopCamera();},[user?.id,className,section,date]);
+ useEffect(()=>{scopeVersionRef.current+=1;busyRef.current=false;stopCamera();setManualCode('');setNotice(null);setBusy(false);return()=>stopCamera();},[user?.id,className,section,date]);
 
  const checkIn=async(value:string)=>{
   if(busyRef.current)return;
+  const scopeVersion=scopeVersionRef.current;
   busyRef.current=true;setBusy(true);setNotice(null);
   try{
    const result=await api.teacherQrAttendance({qr_value:value,date,class_name:className,section});
-   setNotice({type:'success',text:result.message});setManualCode('');onMarked();
-  }catch(e:any){setNotice({type:'error',text:e?.message||'QR attendance check-in failed.'});}
-  finally{busyRef.current=false;setBusy(false);}
+   if(scopeVersion===scopeVersionRef.current){setNotice({type:'success',text:result.message});setManualCode('');onMarked();}
+  }catch(e:any){if(scopeVersion===scopeVersionRef.current)setNotice({type:'error',text:e?.message||'QR attendance check-in failed.'});}
+  finally{busyRef.current=false;if(scopeVersion===scopeVersionRef.current)setBusy(false);}
  };
 
  const startCamera=async()=>{
+  const scopeVersion=scopeVersionRef.current;
   setCameraError('');setNotice(null);
   if(!navigator.mediaDevices?.getUserMedia){setCameraError('Camera access is not available in this browser. Use manual admission code below.');return;}
   const Detector=(window as any).BarcodeDetector;
   if(!Detector){setCameraError('This browser does not support QR scanning. Try Chrome on Android or use manual admission code.');return;}
   try{
    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+   if(scopeVersion!==scopeVersionRef.current){stream.getTracks().forEach(track=>track.stop());return;}
    streamRef.current=stream;
    if(videoRef.current){videoRef.current.srcObject=stream;await videoRef.current.play();}
    const detector=new Detector({formats:['qr_code']});
@@ -51,7 +55,7 @@ export const TeacherQrAttendance:React.FC<Props>=({className,section,date,onMark
     try{const codes=await detector.detect(video);const value=String(codes?.[0]?.rawValue||'').trim();if(value){stopCamera();await checkIn(value);}}
     catch{/* Ignore individual frame decode errors. */}
    },450);
-  }catch(e:any){stopCamera();setCameraError(e?.name==='NotAllowedError'?'Camera permission was denied. Allow camera access or use manual entry.':'Could not start the camera. Use manual admission code.');}
+  }catch(e:any){stopCamera();if(scopeVersion===scopeVersionRef.current)setCameraError(e?.name==='NotAllowedError'?'Camera permission was denied. Allow camera access or use manual entry.':'Could not start the camera. Use manual admission code.');}
  };
 
  return <section className="rounded-2xl border border-indigo-200 bg-indigo-50/50 p-5 space-y-4">
