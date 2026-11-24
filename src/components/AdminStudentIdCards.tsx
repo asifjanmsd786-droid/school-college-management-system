@@ -41,8 +41,8 @@ export const AdminStudentIdCards: React.FC<AdminStudentIdCardsProps> = ({ studen
         @page { size: A4; margin: 12mm; }
         body * { visibility: hidden !important; }
         .id-card-print-grid, .id-card-print-grid * { visibility: visible !important; }
-        .id-card-print-grid { position: absolute; left: 0; top: 0; width: 100%; display: grid !important; grid-template-columns: repeat(2,minmax(0,1fr)) !important; gap: 8mm !important; }
-        .student-id-card { break-inside: avoid; page-break-inside: avoid; box-shadow: none !important; border: 1px solid #555 !important; }
+        .id-card-print-grid { position: absolute; left: 0; top: 0; width: 100%; display: grid !important; grid-template-columns: repeat(2,85.6mm) !important; justify-content: start !important; align-content: start !important; gap: 6mm !important; }
+        .student-id-card { box-sizing: border-box !important; width: 85.6mm !important; height: 54mm !important; min-height: 54mm !important; max-height: 54mm !important; overflow: hidden !important; break-inside: avoid; page-break-inside: avoid; box-shadow: none !important; border: 1px solid #555 !important; }
         .no-print { display: none !important; }
       }
     `}</style>
