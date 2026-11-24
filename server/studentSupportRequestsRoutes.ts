@@ -2,9 +2,10 @@ import express, { type Response } from 'express';
 import mongoose, { type ClientSession } from 'mongoose';
 import crypto from 'crypto';
 import { authenticateToken, requireExactRole, type AuthenticatedRequest } from './auth.ts';
-import { StudentModel, StudentSupportRequestModel, AuditLogModel } from './models/index.ts';
+import { UserModel, StudentModel, StudentSupportRequestModel, AuditLogModel } from './models/index.ts';
 
 export const studentSupportRequestsRouter = express.Router();
+studentSupportRequestsRouter.use((_req,res,next)=>{res.set('Cache-Control','private, no-store');next();});
 const clean = (value: unknown, max: number) => String(value ?? '').trim().slice(0, max);
 const types = ['Scholarship','FeeConcession'] as const;
 const validAcademicYear = (value: string) => /^20\d{2}-20\d{2}$/.test(value) && Number(value.slice(5)) === Number(value.slice(0,4)) + 1;
@@ -24,21 +25,39 @@ function failure(res: Response, error: any, fallback: string) {
   if (error?.code === 11000) return res.status(409).json({error:'An active request of this type already exists for this student and academic year.'});
   return res.status(500).json({error:fallback});
 }
+async function getLiveParentStudentFilters(userId:string,session?:ClientSession){
+  const parentIdentity:Record<string,unknown>[]=[{record_id:userId}];
+  if(mongoose.Types.ObjectId.isValid(userId))parentIdentity.push({_id:new mongoose.Types.ObjectId(userId)});
+  let parentQuery=UserModel.findOne({$and:[{$or:parentIdentity},{role:'parent'}]}).select('record_id linked_id linked_student_ids');
+  if(session)parentQuery=parentQuery.session(session);
+  const parent=await parentQuery.lean();
+  if(!parent)return null;
+  const parentIds=Array.from(new Set([userId,String(parent.record_id||''),String(parent._id||'')].filter(Boolean)));
+  const linkedIds=Array.from(new Set([
+    ...(Array.isArray(parent.linked_student_ids)?parent.linked_student_ids.map(String):[]),
+    String(parent.linked_id||''),
+  ].map(value=>value.trim()).filter(Boolean)));
+  if(!linkedIds.length)return [];
+  const studentIdentity:Record<string,unknown>[]=[{record_id:{$in:linkedIds}}];
+  const objectIds=linkedIds.filter(id=>mongoose.Types.ObjectId.isValid(id)).map(id=>new mongoose.Types.ObjectId(id));
+  if(objectIds.length)studentIdentity.push({_id:{$in:objectIds}});
+  return [{$and:[{parent_user_id:{$in:parentIds}},{$or:studentIdentity}]}];
+}
 async function findOwnedStudent(req: AuthenticatedRequest, studentId: string, session?: ClientSession) {
-  const ids = Array.isArray(req.user?.linked_student_ids) ? req.user!.linked_student_ids!.map(String).slice(0,30) : [];
-  const access: Record<string, unknown>[] = [];
-  if (req.user!.role === 'parent') {
-    access.push({ parent_user_id: req.user!.id });
-    for (const id of ids) access.push({ record_id:id }, ...(mongoose.Types.ObjectId.isValid(id)?[{_id:id}]:[]));
-  } else {
-    const ownIds = [req.user!.id, req.user!.linked_id].filter((v): v is string => Boolean(v));
-    for (const id of ownIds) access.push({ user_id:id }, { record_id:id }, ...(mongoose.Types.ObjectId.isValid(id)?[{_id:id}]:[]));
+  let access:Record<string,unknown>[]=[];
+  if(req.user!.role==='parent'){
+    const liveFilters=await getLiveParentStudentFilters(req.user!.id,session);
+    if(!liveFilters||!liveFilters.length)return null;
+    access=liveFilters;
+  }else{
+    const ownIds=[req.user!.id,req.user!.linked_id].filter((v):v is string=>Boolean(v));
+    for(const id of ownIds)access.push({user_id:id},{record_id:id},...(mongoose.Types.ObjectId.isValid(id)?[{_id:id}]:[]));
   }
-  const identity: Record<string, unknown>[] = [{record_id:studentId},{admission_no:studentId}];
-  if (mongoose.Types.ObjectId.isValid(studentId)) identity.push({_id:studentId});
-  if (!access.length) return null;
-  let query = StudentModel.findOne({$and:[{$or:access},{$or:identity}]}).select('record_id full_name class_name section');
-  if (session) query = query.session(session);
+  const identity:Record<string,unknown>[]=[{record_id:studentId},{admission_no:studentId}];
+  if(mongoose.Types.ObjectId.isValid(studentId))identity.push({_id:studentId});
+  if(!access.length)return null;
+  let query=StudentModel.findOne({$and:[{$or:access},{$or:identity}]}).select('record_id full_name class_name section');
+  if(session)query=query.session(session);
   return query.lean();
 }
 
@@ -46,10 +65,14 @@ studentSupportRequestsRouter.get('/student/support-requests', authenticateToken,
   if (!ready(res)) return;
   try {
     if (req.user!.role === 'parent') {
-      const ids = Array.isArray(req.user!.linked_student_ids) ? req.user!.linked_student_ids!.map(String).slice(0,30) : [];
-      const children = await StudentModel.find({parent_user_id:req.user!.id}).select('record_id').lean();
-      const studentIds = Array.from(new Set([...ids,...children.map(s=>String(s.record_id||(s as any)._id))]));
-      const rows = await StudentSupportRequestModel.find({student_id:{$in:studentIds},requested_by_user_id:req.user!.id}).sort({created_at:-1}).limit(100).lean();
+      const liveFilters=await getLiveParentStudentFilters(req.user!.id);
+      if(liveFilters===null)return res.status(403).json({error:'An active parent account is required.'});
+      let studentIds:string[]=[];
+      if(liveFilters.length){
+        const children=await StudentModel.find({$or:liveFilters}).select('record_id').lean();
+        studentIds=children.map(s=>String(s.record_id||(s as any)._id));
+      }
+      const rows=await StudentSupportRequestModel.find({student_id:{$in:studentIds}}).sort({created_at:-1}).limit(100).lean();
       return res.json({requests:rows});
     }
     const student = await findOwnedStudent(req, String(req.user!.linked_id || req.user!.id));
