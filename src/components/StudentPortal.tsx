@@ -2470,7 +2470,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
 
             {student && (
               <div className="print:hidden flex flex-col sm:flex-row items-center gap-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
-                <StudentQrCode studentId={student.id} admissionNo={student.admission_no} size={112} />
+                <StudentQrCode studentId={student.id} admissionNo={student.admission_no} userId={user?.id} size={112} />
                 <div className="text-center sm:text-left">
                   <h4 className="text-sm font-bold text-emerald-950">Live QR Attendance</h4>
                   <p className="mt-1 max-w-lg text-xs text-emerald-900">
