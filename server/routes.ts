@@ -775,9 +775,10 @@ async function recordMongoAudit(
   action: string,
   target_type: string,
   target_id?: string,
-  details?: string
+  details?: string,
+  session?: mongoose.ClientSession
 ): Promise<void> {
-  await AuditLogModel.create({
+  const entry = {
     user_id: user.id || 'system',
     user_name: user.name || 'System',
     user_role: user.role || 'admin',
@@ -786,7 +787,9 @@ async function recordMongoAudit(
     target_id: target_id || '',
     details: details || '',
     timestamp: new Date().toISOString(),
-  });
+  };
+  if(session)await AuditLogModel.create([entry],{session});
+  else await AuditLogModel.create(entry);
 }
 
 async function doesMongoSupportTransactions(): Promise<boolean> {
@@ -8960,6 +8963,7 @@ const ALLOWED_EVENT_STATUSES = new Set(['Upcoming', 'Ongoing', 'Completed']);
 const ALLOWED_GALLERY_CATEGORIES = new Set(['Campus', 'Academics', 'Sports', 'Events', 'Laboratories']);
 
 router.get('/announcements', async (req: Request, res: Response) => {
+  res.set('Cache-Control','private, no-store');
   if (!ensureMongoReady(res)) return;
 
   const { category, audience } = req.query;
@@ -9018,77 +9022,53 @@ router.post(
   requireRole(['super_admin', 'admin']),
   async (req: AuthenticatedRequest, res: Response) => {
     if (!ensureMongoReady(res)) return;
-
+    res.set('Cache-Control','private, no-store');
     if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
       return res.status(400).json({ error: 'Valid announcement payload is required' });
     }
-
     const cleanTitle = sanitizePlainText(req.body.title, 300);
     const cleanContent = sanitizePlainText(req.body.content, 8000);
-    if (!cleanTitle || !cleanContent) {
-      return res.status(400).json({ error: 'Title and content are required' });
-    }
-
+    if (!cleanTitle || !cleanContent) return res.status(400).json({ error: 'Title and content are required' });
     const category = req.body.category ? String(req.body.category).trim() : 'General';
     const audience = req.body.audience ? String(req.body.audience).trim() : 'All';
     const priority = req.body.priority ? String(req.body.priority).trim() : 'Normal';
-
-    if (!ALLOWED_ANNOUNCEMENT_CATEGORIES.has(category)) {
-      return res.status(400).json({ error: 'Invalid announcement category' });
-    }
-    if (!ALLOWED_ANNOUNCEMENT_AUDIENCES.has(audience)) {
-      return res.status(400).json({ error: 'Invalid announcement audience' });
-    }
-    if (!ALLOWED_ANNOUNCEMENT_PRIORITIES.has(priority)) {
-      return res.status(400).json({ error: 'Invalid announcement priority' });
-    }
-
-    const requestedSchedule = req.body.scheduled_at;
-    const scheduledAt = requestedSchedule === undefined || requestedSchedule === null || requestedSchedule === ''
-      ? null
-      : new Date(requestedSchedule);
-    if (requestedSchedule && (typeof requestedSchedule !== 'string' || !scheduledAt || Number.isNaN(scheduledAt.getTime()))) {
-      return res.status(400).json({ error: 'Invalid scheduled publish date and time' });
-    }
-    const isFutureSchedule = Boolean(scheduledAt && scheduledAt.getTime() > Date.now());
-    const dateVal =
-      typeof req.body.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.body.date.trim())
-        ? req.body.date.trim()
-        : (isFutureSchedule && scheduledAt ? scheduledAt : new Date()).toISOString().split('T')[0];
-
-    try {
-      const recordId = `ann_${Date.now()}_${Math.floor(100 + Math.random() * 900)}`;
-      const created = await AnnouncementModel.create({
-        record_id: recordId,
-        title: cleanTitle,
-        content: cleanContent,
-        category: category as any,
-        audience: audience as any,
-        date: dateVal,
-        priority: priority as any,
-        author: sanitizePlainText(req.user?.name || 'Administration', 120) || 'Administration',
-        published: isFutureSchedule ? false : (req.body.published !== undefined ? Boolean(req.body.published) : true),
-        ...(isFutureSchedule && scheduledAt ? { scheduled_at: scheduledAt } : {}),
+    if (!ALLOWED_ANNOUNCEMENT_CATEGORIES.has(category)) return res.status(400).json({ error: 'Invalid announcement category' });
+    if (!ALLOWED_ANNOUNCEMENT_AUDIENCES.has(audience)) return res.status(400).json({ error: 'Invalid announcement audience' });
+    if (!ALLOWED_ANNOUNCEMENT_PRIORITIES.has(priority)) return res.status(400).json({ error: 'Invalid announcement priority' });
+    if (req.body.published !== undefined && typeof req.body.published !== 'boolean') return res.status(400).json({error:'Published must be a boolean.'});
+    const requestedSchedule=req.body.scheduled_at;
+    const hasSchedule=requestedSchedule!==undefined&&requestedSchedule!==null&&requestedSchedule!=='';
+    if(hasSchedule&&typeof requestedSchedule!=='string')return res.status(400).json({error:'Invalid scheduled publish date and time'});
+    const scheduledAt=hasSchedule?new Date(requestedSchedule):null;
+    if(hasSchedule&&(!scheduledAt||Number.isNaN(scheduledAt.getTime())))return res.status(400).json({error:'Invalid scheduled publish date and time'});
+    const now=new Date();
+    const isFutureSchedule=Boolean(scheduledAt&&scheduledAt.getTime()>now.getTime());
+    const validCalendarDate=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&new Date(value+'T00:00:00.000Z').toISOString().slice(0,10)===value;
+    const suppliedDate=typeof req.body.date==='string'?req.body.date.trim():'';
+    if(suppliedDate&&!validCalendarDate(suppliedDate))return res.status(400).json({error:'Announcement date must be a valid calendar date.'});
+    const schoolDate=(value:Date)=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(value);
+    const dateVal=suppliedDate||schoolDate(isFutureSchedule&&scheduledAt?scheduledAt:now);
+    const session=await mongoose.startSession();
+    try{
+      let dto:any=null;
+      await session.withTransaction(async()=>{
+        const recordId='ann_'+crypto.randomUUID();
+        const created=await AnnouncementModel.create([{
+          record_id:recordId,title:cleanTitle,content:cleanContent,category:category as any,audience:audience as any,
+          date:dateVal,priority:priority as any,
+          author:sanitizePlainText(req.user?.name||'Administration',120)||'Administration',
+          published:isFutureSchedule?false:(req.body.published!==undefined?req.body.published:true),
+          ...(isFutureSchedule&&scheduledAt?{scheduled_at:scheduledAt}:{})
+        }],{session});
+        dto=toAnnouncementDto(created[0]);
+        await recordMongoAudit(req.user!,isFutureSchedule?'Scheduled Announcement':'Created Announcement','Announcement',dto.id,
+          isFutureSchedule?`Scheduled announcement "${cleanTitle}" for ${scheduledAt!.toISOString()}`:`Published announcement "${cleanTitle}" (${category} / ${audience})`,session);
       });
-
-      const dto = toAnnouncementDto(created);
-      await recordMongoAudit(
-        req.user!,
-        isFutureSchedule ? 'Scheduled Announcement' : 'Created Announcement',
-        'Announcement',
-        dto.id,
-        isFutureSchedule
-          ? `Scheduled announcement "${cleanTitle}" for ${scheduledAt!.toISOString()}`
-          : `Published announcement "${cleanTitle}" (${category} / ${audience})`
-      );
-
       return res.status(201).json(dto);
-    } catch (err: any) {
-      return res.status(500).json({ error: sanitizeErrorMessage(err?.message || 'Failed to create announcement') });
-    }
+    }catch(err:any){return res.status(500).json({error:sanitizeErrorMessage(err?.message||'Failed to create announcement. No changes were committed.')});}
+    finally{await session.endSession();}
   }
 );
-
 router.put(
   '/announcements/:id',
   authenticateToken,
