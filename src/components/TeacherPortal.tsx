@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   User as UserIcon,
   Calendar,
@@ -186,6 +186,8 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
   const [homeworkReviewMarks, setHomeworkReviewMarks] = useState<Record<string, string>>({});
   const [homeworkReviewFeedback, setHomeworkReviewFeedback] = useState<Record<string, string>>({});
   const [homeworkReviewingId, setHomeworkReviewingId] = useState<string | null>(null);
+  const homeworkSubmissionScopeRef=useRef(0);
+  useEffect(()=>{homeworkSubmissionScopeRef.current+=1;setHomeworkSubmissions({});setHomeworkSubmissionsLoading(null);setHomeworkReviewMarks({});setHomeworkReviewFeedback({});setHomeworkReviewingId(null);},[user?.id]);
 
   const handleUpdateTaskStatus = async (taskId: string, newStatus: 'Pending' | 'In Progress' | 'Completed') => {
     setTaskUpdatingId(taskId);
@@ -239,15 +241,14 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
   };
 
   const handleLoadHomeworkSubmissions = async (homeworkId: string) => {
+    const scopeVersion=homeworkSubmissionScopeRef.current;
     setHomeworkSubmissionsLoading(homeworkId);
-    try {
-      const result = await api.getHomeworkSubmissions(homeworkId);
-      setHomeworkSubmissions(prev => ({ ...prev, [homeworkId]: result.submissions || [] }));
-    } catch (error: any) {
-      setHomeworkMsg({ type: 'error', text: error?.message || 'Unable to load submissions.' });
-    } finally {
-      setHomeworkSubmissionsLoading(null);
-    }
+    try{
+      const result=await api.getHomeworkSubmissions(homeworkId);
+      if(scopeVersion===homeworkSubmissionScopeRef.current)setHomeworkSubmissions(prev=>({...prev,[homeworkId]:result.submissions||[]}));
+    }catch(error:any){
+      if(scopeVersion===homeworkSubmissionScopeRef.current)setHomeworkMsg({type:'error',text:error?.message||'Unable to load submissions.'});
+    }finally{if(scopeVersion===homeworkSubmissionScopeRef.current)setHomeworkSubmissionsLoading(null);}
   };
 
   const handleReviewHomeworkSubmission = async (submission: HomeworkSubmission, maxMarks: number) => {
@@ -261,23 +262,24 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
       setHomeworkMsg({ type: 'error', text: `Enter marks between 0 and ${maxMarks}.` });
       return;
     }
+    const scopeVersion=homeworkSubmissionScopeRef.current;
     setHomeworkReviewingId(submission.submission_id);
     try {
       const result = await api.reviewHomeworkSubmission(submission.submission_id, {
         marks_awarded: marks,
         teacher_feedback: homeworkReviewFeedback[submission.submission_id] || '',
       });
-      setHomeworkSubmissions(prev => ({
+      if(scopeVersion===homeworkSubmissionScopeRef.current)setHomeworkSubmissions(prev => ({
         ...prev,
         [submission.homework_id]: (prev[submission.homework_id] || []).map(item =>
           item.submission_id === submission.submission_id ? result.submission : item
         ),
       }));
-      setHomeworkMsg({ type: 'success', text: 'Submission reviewed and marks saved.' });
+      if(scopeVersion===homeworkSubmissionScopeRef.current)setHomeworkMsg({ type: 'success', text: 'Submission reviewed and marks saved.' });
     } catch (error: any) {
-      setHomeworkMsg({ type: 'error', text: error?.message || 'Unable to save review.' });
+      if(scopeVersion===homeworkSubmissionScopeRef.current)setHomeworkMsg({ type: 'error', text: error?.message || 'Unable to save review.' });
     } finally {
-      setHomeworkReviewingId(null);
+      if(scopeVersion===homeworkSubmissionScopeRef.current)setHomeworkReviewingId(null);
     }
   };
 
@@ -2784,7 +2786,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
                       </div>
 
                       <div className="space-y-2 border-t border-neutral-100 pt-3">
-                        <button type="button" onClick={() => handleLoadHomeworkSubmissions(hw.homework_id || hw.id)} disabled={homeworkSubmissionsLoading === (hw.homework_id || hw.id)} className="rounded-lg border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 disabled:opacity-50">
+                        <button type="button" onClick={() => handleLoadHomeworkSubmissions(hw.homework_id || hw.id)} disabled={homeworkSubmissionsLoading !== null} className="rounded-lg border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 disabled:opacity-50">
                           {homeworkSubmissionsLoading === (hw.homework_id || hw.id) ? 'Loading...' : 'View student submissions'}
                         </button>
                         {homeworkSubmissions[hw.homework_id || hw.id] && (
@@ -2796,7 +2798,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
                                 {submission.status === 'Reviewed' ? <div className="text-xs text-emerald-800"><strong>Reviewed: {submission.marks_awarded}/{hw.total_marks || 10}</strong><p>{submission.teacher_feedback || 'No feedback provided.'}</p></div> : <div className="space-y-2">
                                   <input type="number" min="0" max={hw.total_marks || 10} step="0.5" value={homeworkReviewMarks[submission.submission_id] ?? ''} onChange={e => setHomeworkReviewMarks(prev => ({ ...prev, [submission.submission_id]: e.target.value }))} placeholder={`Marks / ${hw.total_marks || 10}`} className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-xs" />
                                   <textarea value={homeworkReviewFeedback[submission.submission_id] || ''} onChange={e => setHomeworkReviewFeedback(prev => ({ ...prev, [submission.submission_id]: e.target.value }))} maxLength={3000} rows={2} placeholder="Feedback for student..." className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-xs" />
-                                  <button type="button" disabled={homeworkReviewingId === submission.submission_id} onClick={() => handleReviewHomeworkSubmission(submission, hw.total_marks || 10)} className="rounded-lg bg-emerald-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{homeworkReviewingId === submission.submission_id ? 'Saving...' : 'Save review'}</button>
+                                  <button type="button" disabled={homeworkReviewingId !== null} onClick={() => handleReviewHomeworkSubmission(submission, hw.total_marks || 10)} className="rounded-lg bg-emerald-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{homeworkReviewingId === submission.submission_id ? 'Saving...' : 'Save review'}</button>
                                 </div>}
                               </div>
                             ))}
