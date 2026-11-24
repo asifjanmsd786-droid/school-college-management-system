@@ -1,9 +1,11 @@
 import React,{useEffect,useRef,useState} from 'react';
+import {useAuth} from '../context/AuthContext';
 import {api} from '../services/api';
 
 interface Props { className:string; section:string; date:string; onMarked:()=>void; }
 
 export const TeacherQrAttendance:React.FC<Props>=({className,section,date,onMarked})=>{
+ const {user}=useAuth();
  const [cameraActive,setCameraActive]=useState(false);
  const [cameraError,setCameraError]=useState('');
  const [manualCode,setManualCode]=useState('');
@@ -20,7 +22,7 @@ export const TeacherQrAttendance:React.FC<Props>=({className,section,date,onMark
   if(videoRef.current)videoRef.current.srcObject=null;
   setCameraActive(false);
  };
- useEffect(()=>()=>stopCamera(),[]);
+ useEffect(()=>{stopCamera();setManualCode('');setNotice(null);setBusy(false);return()=>stopCamera();},[user?.id,className,section,date]);
 
  const checkIn=async(value:string)=>{
   if(busyRef.current)return;
