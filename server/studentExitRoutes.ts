@@ -101,8 +101,14 @@ studentExitRouter.patch('/student/exit-requests/:id/cancel',authenticateToken,re
     if(!row)return res.status(404).json({error:'Active exit request not found.'});
     const student=await findOwnedStudent(req,row.student_id);
     if(!student)return res.status(403).json({error:'You no longer have access to this student record.'});
-    row.status='Cancelled';await row.save();await audit(req,'Cancelled student exit request',row.request_id,row.exit_type);
-    return res.json({success:true,request:row});
+    const updated=await StudentExitRequestModel.findOneAndUpdate(
+      {_id:row._id,status:{$in:['PendingClearance','ReadyForApproval']}},
+      {$set:{status:'Cancelled'}},
+      {new:true},
+    );
+    if(!updated)return res.status(409).json({error:'This exit request has already been finalized or cancelled.'});
+    await audit(req,'Cancelled student exit request',updated.request_id,updated.exit_type);
+    return res.json({success:true,request:updated});
   }catch{return res.status(500).json({error:'Unable to cancel exit request.'});}
 });
 
@@ -118,14 +124,30 @@ studentExitRouter.patch('/admin/student-exit-requests/:id/clearance',authenticat
   if(!id||!departments.includes(department as typeof departments[number])||!['Cleared','Waived'].includes(status))return res.status(400).json({error:'Choose a valid department and mark it Cleared or Waived.'});
   if(status==='Waived'&&note.length<3)return res.status(400).json({error:'A reason is required when a department clearance is waived.'});
   try{
-    const row=await StudentExitRequestModel.findOne({request_id:id});
-    if(!row)return res.status(404).json({error:'Exit request not found.'});
-    if(!['PendingClearance','ReadyForApproval'].includes(row.status))return res.status(409).json({error:'Clearances cannot be changed after a final decision.'});
-    row.clearances[department as typeof departments[number]]={status:status as 'Cleared'|'Waived',note,updated_by_user_id:req.user!.id,updated_by_name:req.user!.name||'School Admin',updated_at:new Date()};
-    const allComplete=departments.every(key=>row.clearances[key].status!=='Pending');
-    row.status=allComplete?'ReadyForApproval':'PendingClearance';
-    await row.save();await audit(req,'Updated student exit clearance',id,department+' · '+status);
-    return res.json({success:true,request:row});
+    const clearancePath='clearances.'+department;
+    const updated=await StudentExitRequestModel.findOneAndUpdate(
+      {request_id:id,status:{$in:['PendingClearance','ReadyForApproval']},[clearancePath+'.status']:'Pending'},
+      {$set:{[clearancePath]:{status,note,updated_by_user_id:req.user!.id,updated_by_name:req.user!.name||'School Admin',updated_at:new Date()}}},
+      {new:true},
+    );
+    if(!updated){
+      const existing=await StudentExitRequestModel.findOne({request_id:id}).select('status').lean();
+      if(!existing)return res.status(404).json({error:'Exit request not found.'});
+      return res.status(409).json({error:'This department clearance is already complete or the request has been finalized.'});
+    }
+    const allComplete=departments.every(key=>updated.clearances[key].status!=='Pending');
+    let finalRow=updated;
+    if(allComplete){
+      const completionFilter:Record<string,unknown>={request_id:id,status:{$in:['PendingClearance','ReadyForApproval']}};
+      for(const key of departments)completionFilter['clearances.'+key+'.status']={$in:['Cleared','Waived']};
+      finalRow=await StudentExitRequestModel.findOneAndUpdate(
+        completionFilter,
+        {$set:{status:'ReadyForApproval'}},
+        {new:true},
+      )||await StudentExitRequestModel.findOne({request_id:id})||updated;
+    }
+    await audit(req,'Updated student exit clearance',id,department+' · '+status);
+    return res.json({success:true,request:finalRow});
   }catch{return res.status(500).json({error:'Unable to update clearance.'});}
 });
 
@@ -135,12 +157,19 @@ studentExitRouter.patch('/admin/student-exit-requests/:id/decision',authenticate
   if(!id||!['Approved','Rejected'].includes(status))return res.status(400).json({error:'Choose Approve or Reject.'});
   if(status==='Rejected'&&note.length<3)return res.status(400).json({error:'A reason is required when rejecting.'});
   try{
-    const row=await StudentExitRequestModel.findOne({request_id:id});
-    if(!row)return res.status(404).json({error:'Exit request not found.'});
-    if(row.status!=='ReadyForApproval'&&status==='Approved')return res.status(409).json({error:'All four department clearances must be completed before final approval.'});
-    if(!['PendingClearance','ReadyForApproval'].includes(row.status))return res.status(409).json({error:'This request has already received a final decision.'});
-    row.status=status as 'Approved'|'Rejected';row.decision_note=note;row.decided_by_user_id=req.user!.id;row.decided_by_name=req.user!.name||'School Admin';row.decided_at=new Date();
-    await row.save();await audit(req,'Finalized student exit request',id,status+' · '+row.student_name);
-    return res.json({success:true,request:row});
+    const allowedStatus=status==='Approved'?'ReadyForApproval':{$in:['PendingClearance','ReadyForApproval']};
+    const updated=await StudentExitRequestModel.findOneAndUpdate(
+      {request_id:id,status:allowedStatus},
+      {$set:{status,decision_note:note,decided_by_user_id:req.user!.id,decided_by_name:req.user!.name||'School Admin',decided_at:new Date()}},
+      {new:true},
+    );
+    if(!updated){
+      const existing=await StudentExitRequestModel.findOne({request_id:id}).select('status').lean();
+      if(!existing)return res.status(404).json({error:'Exit request not found.'});
+      if(status==='Approved'&&existing.status!=='ReadyForApproval')return res.status(409).json({error:'All four department clearances must be completed before final approval.'});
+      return res.status(409).json({error:'This request has already received a final decision.'});
+    }
+    await audit(req,'Finalized student exit request',id,status+' · '+updated.student_name);
+    return res.json({success:true,request:updated});
   }catch{return res.status(500).json({error:'Unable to finalize exit request.'});}
 });
