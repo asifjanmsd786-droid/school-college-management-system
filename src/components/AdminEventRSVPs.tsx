@@ -1,4 +1,4 @@
-import React,{useCallback,useEffect,useState}from'react';
+import React,{useCallback,useEffect,useRef,useState}from'react';
 import{Calendar,RefreshCw}from'lucide-react';
 import{api}from'../services/api';
 import type{SchoolEvent,EventRSVP}from'../types';
@@ -7,8 +7,9 @@ export const AdminEventRSVPs:React.FC=()=>{
  const[events,setEvents]=useState<SchoolEvent[]>([]),[rows,setRows]=useState<EventRSVP[]>([]),[eventId,setEventId]=useState('');
  const[counts,setCounts]=useState<Record<string,number>>({Attending:0,NotAttending:0});
  const[loading,setLoading]=useState(true),[error,setError]=useState('');
- const load=useCallback(async()=>{setLoading(true);setError('');try{const[e,r]=await Promise.all([api.getEvents(),api.getAdminEventRSVPs(eventId||undefined)]);setEvents(e||[]);setRows(r.rsvps||[]);setCounts(r.counts||{Attending:0,NotAttending:0});}catch(e:any){setError(e.message||'Unable to load event RSVP report.');}finally{setLoading(false);}},[eventId]);
- useEffect(()=>{void load();},[load]);
+ const loadVersion=useRef(0);
+ const load=useCallback(async()=>{const version=++loadVersion.current;setLoading(true);setError('');try{const[e,r]=await Promise.all([api.getEvents(),api.getAdminEventRSVPs(eventId||undefined)]);if(version===loadVersion.current){setEvents(e||[]);setRows(r.rsvps||[]);setCounts(r.counts||{Attending:0,NotAttending:0});}}catch(e:any){if(version===loadVersion.current)setError(e.message||'Unable to load event RSVP report.');}finally{if(version===loadVersion.current)setLoading(false);}},[eventId]);
+ useEffect(()=>{setRows([]);void load();return()=>{loadVersion.current+=1;};},[load]);
  const selected=events.find(e=>e.id===eventId);
  return <section className="space-y-5">
   <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="flex items-center gap-2 text-xl font-bold text-neutral-900"><Calendar className="h-5 w-5"/> Event Participation Report</h2><p className="mt-1 text-sm text-neutral-500">View student participation responses by event.</p></div><button type="button" onClick={()=>void load()} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm font-semibold"><RefreshCw className={'h-4 w-4 '+(loading?'animate-spin':'')}/>Refresh</button></div>
