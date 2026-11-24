@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { useAuth } from '../context/AuthContext';
 import { Download, FileSpreadsheet, Search } from 'lucide-react';
 import type { AttendanceRecord, FeeRecord, ResultRecord, Student } from '../types';
 
@@ -19,10 +20,12 @@ const downloadCsv = (filename: string, headers: string[], rows: unknown[][]) => 
   const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
-  link.href = url; link.download = filename; link.click();
-  URL.revokeObjectURL(url);
+  link.href = url; link.download = filename;
+  document.body.appendChild(link); link.click(); link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 export const AdminReportsExport: React.FC<Props> = ({ students, fees, attendance, results }) => {
+  const {user}=useAuth();
   const [report, setReport] = useState<ReportKey>('students');
   const [query, setQuery] = useState('');
   const [classFilter, setClassFilter] = useState('all');
@@ -33,13 +36,14 @@ export const AdminReportsExport: React.FC<Props> = ({ students, fees, attendance
   const filteredResults = useMemo(() => results.filter(r => (classFilter === 'all' || r.class_name === classFilter) && [r.student_name, r.exam_title, r.overall_grade].some(v => String(v || '').toLowerCase().includes(query.toLowerCase()))), [results, classFilter, query]);
   const count = report === 'students' ? filteredStudents.length : report === 'fees' ? filteredFees.length : report === 'attendance' ? filteredAttendance.length : filteredResults.length;
   const exportReport = () => {
-    const stamp = new Date().toISOString().slice(0, 10);
+    const stamp = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
     if (report === 'students') downloadCsv('students-' + stamp + '.csv', ['Admission No','Student Name','Father Name','Class','Section','Roll No','Contact','Academic Status'], filteredStudents.map(s => [s.admission_no,s.full_name,s.father_name,s.class_name,s.section,s.roll_no,s.contact_no,s.academic_status]));
     if (report === 'fees') downloadCsv('fees-' + stamp + '.csv', ['Student','Class','Month','Year','Total','Paid','Pending','Due Date','Status'], filteredFees.map(f => [f.student_name,f.class_name,f.fee_month,f.year,f.total_amount,f.paid_amount,f.pending_amount,f.due_date,f.status]));
     if (report === 'attendance') downloadCsv('attendance-' + stamp + '.csv', ['Student','Class','Section','Date','Status','Remarks'], filteredAttendance.map(a => [a.student_name,a.class_name,a.section,a.date,a.status,a.remarks]));
     if (report === 'results') downloadCsv('results-' + stamp + '.csv', ['Student','Exam','Class','Section','Total Marks','Obtained Marks','Percentage','Grade','Published'], filteredResults.map(r => [r.student_name,r.exam_title,r.class_name,r.section,r.total_marks,r.obtained_marks,r.percentage,r.overall_grade,r.published ? 'Yes' : 'No']));
   };
   const labels: Record<ReportKey,string> = { students:'Student Directory', fees:'Fee Records', attendance:'Attendance Register', results:'Exam Results' };
+  if(user?.role!=='admin'&&user?.role!=='super_admin')return <section role="alert" className="rounded-xl border bg-white p-6 text-sm text-neutral-600">You do not have permission to export school reports.</section>;
   return <section className="space-y-6">
     <div><h2 className="text-2xl font-bold text-neutral-900">Reports Export Center</h2><p className="mt-1 text-sm text-neutral-500">Filter existing school records and export a CSV spreadsheet. No records are changed.</p></div>
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">{(Object.keys(labels) as ReportKey[]).map(key => <button key={key} type="button" onClick={() => setReport(key)} className={'rounded-xl border p-4 text-left transition ' + (report === key ? 'border-blue-600 bg-blue-50 text-blue-900' : 'border-neutral-200 bg-white hover:border-neutral-300')}><FileSpreadsheet className="mb-2 h-5 w-5" /><span className="text-sm font-semibold">{labels[key]}</span></button>)}</div>
