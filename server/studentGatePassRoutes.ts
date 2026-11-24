@@ -57,6 +57,7 @@ studentGatePassRouter.patch('/admin/gate-passes/:id/return',authenticateToken,re
 });
 studentGatePassRouter.patch('/admin/gate-passes/:id/cancel',authenticateToken,requireExactRole(['admin','super_admin']),async(req:AuthenticatedRequest,res:Response)=>{
  if(!ready(res))return;
+ const reason=clean(req.body?.reason,500);if(reason.length<3)return res.status(400).json({error:'A cancellation reason of at least 3 characters is required.'});
  const session=await mongoose.startSession();
  try{
   let pass:any=null;
