@@ -8962,7 +8962,7 @@ router.patch('/results/:id/publish', authenticateToken, requireRole(['super_admi
 // ==========================================
 
 const ALLOWED_ANNOUNCEMENT_CATEGORIES = new Set(['General', 'Exam', 'Admission', 'Holiday', 'Event', 'Academic']);
-const ALLOWED_ANNOUNCEMENT_AUDIENCES = new Set(['All', 'Students', 'Teachers', 'Public']);
+const ALLOWED_ANNOUNCEMENT_AUDIENCES = new Set(['All', 'Students', 'Parents', 'Teachers', 'Public']);
 const ALLOWED_ANNOUNCEMENT_PRIORITIES = new Set(['Normal', 'High', 'Urgent']);
 const ALLOWED_EVENT_STATUSES = new Set(['Upcoming', 'Ongoing', 'Completed']);
 const ALLOWED_GALLERY_CATEGORIES = new Set(['Campus', 'Academics', 'Sports', 'Events', 'Laboratories']);
@@ -8982,6 +8982,8 @@ router.get('/announcements', async (req: Request, res: Response) => {
     const optionalUser = await tryResolveOptionalUser(req);
     const isAdminCaller = optionalUser?.role === 'super_admin' || optionalUser?.role === 'admin';
     const isTeacherCaller = optionalUser?.role === 'teacher';
+    const isParentCaller = optionalUser?.role === 'parent';
+    const isStudentCaller = optionalUser?.role === 'student';
 
     const filter: Record<string, any> = {};
     if (!isAdminCaller) {
@@ -9002,10 +9004,13 @@ router.get('/announcements', async (req: Request, res: Response) => {
       if (audience === 'Teachers' && !isAdminCaller && !isTeacherCaller) {
         return res.status(403).json({ error: 'Access denied to internal staff announcements' });
       }
+      if (audience === 'Parents' && !isAdminCaller && !isParentCaller) {
+        return res.status(403).json({ error: 'Access denied to parent-only announcements' });
+      }
       filter.audience = { $in: ['All', audience] };
     } else if (!isAdminCaller && !isTeacherCaller) {
-      // Unauthenticated public callers and student/parent callers do not receive internal staff-only circulars
-      filter.audience = { $in: ['All', 'Public', 'Students'] };
+      // Public/student accounts never receive parent-only notices; parents receive both student and parent notices.
+      filter.audience = { $in: isParentCaller ? ['All', 'Public', 'Students', 'Parents'] : ['All', 'Public', 'Students'] };
     }
 
     const docs = await AnnouncementModel.find(filter).sort({ created_at: -1, _id: -1 }).lean();
