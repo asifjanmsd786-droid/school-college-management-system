@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useAuth } from '../context/AuthContext';
 import { Award, Printer, Search, UserRound } from 'lucide-react';
 import type { Student } from '../types';
 
@@ -7,6 +8,7 @@ interface AdminStudentCertificatesProps { students: Student[]; }
 const labels: Record<CertificateType, string> = { Bonafide: 'Bonafide Certificate', Character: 'Character Certificate', Leaving: 'School Leaving Certificate' };
 
 export const AdminStudentCertificates: React.FC<AdminStudentCertificatesProps> = ({ students }) => {
+  const {user}=useAuth();
   const [query, setQuery] = useState('');
   const [studentId, setStudentId] = useState('');
   const [type, setType] = useState<CertificateType>('Bonafide');
@@ -18,12 +20,14 @@ export const AdminStudentCertificates: React.FC<AdminStudentCertificatesProps> =
   const [lastClass, setLastClass] = useState('');
   const [remarks, setRemarks] = useState('');
   const [signatory, setSignatory] = useState('Principal');
-  const eligible = useMemo(() => students.filter(s => s.academic_status !== 'Suspended'), [students]);
+  const eligible = useMemo(() => students.filter(s => type === 'Bonafide' ? s.academic_status === 'Active' : s.academic_status !== 'Suspended'), [students,type]);
   const visible = useMemo(() => eligible.filter(s => [s.full_name, s.father_name, s.admission_no, s.roll_no, s.class_name].join(' ').toLowerCase().includes(query.toLowerCase())), [eligible, query]);
   const student = eligible.find(s => s.id === studentId);
-  const dateText = issueDate ? new Date(issueDate + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : '________________';
+  useEffect(()=>{if(students.some(s=>s.id===studentId))return;setStudentId('');setLastClass('');},[students,user?.id]);
+  const printCertificate=()=>{if(!student||!issueDate)return;if(type==='Leaving'&&(!lastClass.trim()||!leavingDate)){window.alert('Enter the last class attended and leaving date before printing.');return;}window.print();};
+  const dateText = issueDate ? new Intl.DateTimeFormat('en-PK',{timeZone:'Asia/Karachi',day:'numeric',month:'long',year:'numeric'}).format(new Date(issueDate+'T12:00:00+05:00')) : '________________';
   return <section className="space-y-5">
-    <header className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="flex items-center gap-2 text-xl font-bold text-neutral-900"><Award className="h-6 w-6 text-indigo-700"/>Student Certificate Generator</h2><p className="mt-1 text-sm text-neutral-500">Prepare print-ready bonafide, character and school leaving certificates.</p></div><button type="button" onClick={() => student && issueDate && window.print()} disabled={!student || !issueDate} className="inline-flex items-center gap-2 rounded-xl bg-indigo-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40"><Printer className="h-4 w-4"/>Print certificate</button></header>
+    <header className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="flex items-center gap-2 text-xl font-bold text-neutral-900"><Award className="h-6 w-6 text-indigo-700"/>Student Certificate Generator</h2><p className="mt-1 text-sm text-neutral-500">Prepare print-ready bonafide, character and school leaving certificates.</p></div><button type="button" onClick={printCertificate} disabled={!student || !issueDate} className="inline-flex items-center gap-2 rounded-xl bg-indigo-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40"><Printer className="h-4 w-4"/>Print certificate</button></header>
     <div className="no-print grid gap-4 rounded-2xl border bg-white p-4 md:grid-cols-2"><div className="space-y-3">
       <label className="block space-y-1 text-xs font-semibold">Certificate type<select value={type} onChange={e=>setType(e.target.value as CertificateType)} className="w-full rounded-xl border px-3 py-2.5 text-sm"><option value="Bonafide">Bonafide Certificate</option><option value="Character">Character Certificate</option><option value="Leaving">School Leaving Certificate</option></select></label>
       <label className="block space-y-1 text-xs font-semibold">Find student<div className="relative"><Search className="absolute left-3 top-3 h-4 w-4 text-neutral-400"/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Name, admission or roll number" className="w-full rounded-xl border py-2.5 pl-9 pr-3 text-sm"/></div></label>
@@ -39,8 +43,8 @@ export const AdminStudentCertificates: React.FC<AdminStudentCertificatesProps> =
       <div className="mt-8 flex justify-between gap-2 text-sm"><span>Ref: {reference.trim() || '________________'}</span><span>Date: {dateText}</span></div>
       <div className="mt-12 space-y-6 text-justify text-base leading-9">
         {type==='Bonafide' && <p>This is to certify that <strong>{student.full_name}</strong>, son/daughter of <strong>{student.father_name}</strong>, admission number <strong>{student.admission_no}</strong>, roll number <strong>{student.roll_no || '—'}</strong>, is a student of this institution in class <strong>{student.class_name}{student.section ? ' ('+student.section+')' : ''}</strong>. {purpose.trim() ? 'This certificate is issued upon request for: '+purpose.trim()+'.' : 'This certificate is issued upon request for official purposes.'}</p>}
-        {type==='Character' && <p>This is to certify that <strong>{student.full_name}</strong>, son/daughter of <strong>{student.father_name}</strong>, bearing admission number <strong>{student.admission_no}</strong>, was/is a student of Shawan School & College in class <strong>{student.class_name}</strong>. According to the assessment entered by the school, the student's conduct is <strong>{conduct}</strong>. We wish the student success in future endeavors.</p>}
-        {type==='Leaving' && <><p>This is to certify that <strong>{student.full_name}</strong>, son/daughter of <strong>{student.father_name}</strong>, bearing admission number <strong>{student.admission_no}</strong>, was enrolled at Shawan School & College.</p><p>Last class attended: <strong>{lastClass || '________________'}</strong>. Date of leaving: <strong>{leavingDate ? new Date(leavingDate+'T00:00:00').toLocaleDateString(undefined,{day:'numeric',month:'long',year:'numeric'}) : '________________'}</strong>.</p>{remarks.trim() && <p>Remarks: {remarks.trim()}</p>}<p>This certificate is issued based on the information available in the school record.</p></>}
+        {type==='Character' && <p>This is to certify that <strong>{student.full_name}</strong>, son/daughter of <strong>{student.father_name}</strong>, bearing admission number <strong>{student.admission_no}</strong>, {student.academic_status==='Active'?'is':'was'} a student of Shawan School & College in class <strong>{student.class_name}</strong>. According to the assessment entered by the school, the student's conduct is <strong>{conduct}</strong>. We wish the student success in future endeavors.</p>}
+        {type==='Leaving' && <><p>This is to certify that <strong>{student.full_name}</strong>, son/daughter of <strong>{student.father_name}</strong>, bearing admission number <strong>{student.admission_no}</strong>, was enrolled at Shawan School & College.</p><p>Last class attended: <strong>{lastClass || '________________'}</strong>. Date of leaving: <strong>{leavingDate ? new Intl.DateTimeFormat('en-PK',{timeZone:'Asia/Karachi',day:'numeric',month:'long',year:'numeric'}).format(new Date(leavingDate+'T12:00:00+05:00')) : '________________'}</strong>.</p>{remarks.trim() && <p>Remarks: {remarks.trim()}</p>}<p>This certificate is issued based on the information available in the school record.</p></>}
       </div><div className="mt-20 flex justify-between gap-8 text-center text-sm"><div className="w-44 border-t border-neutral-700 pt-2">School stamp</div><div className="w-52 border-t border-neutral-700 pt-2"><strong>{signatory.trim() || 'Authorized Signatory'}</strong><br/>Signature</div></div><p className="mt-16 text-center text-[10px] text-neutral-500">Computer-generated preview · Verify and authorize before official use</p></article>}
     <style>{'@media print {@page{size:A4;margin:0}body *{visibility:hidden!important}.certificate-print,.certificate-print *{visibility:visible!important}.certificate-print{position:absolute;left:0;top:0;width:210mm;min-height:297mm;max-width:none;margin:0;padding:18mm!important;border:3px double #555!important;box-shadow:none!important;break-inside:avoid}.no-print{display:none!important}}'}</style>
   </section>;
