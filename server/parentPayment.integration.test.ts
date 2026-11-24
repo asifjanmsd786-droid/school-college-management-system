@@ -2419,6 +2419,7 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
   assert.equal(await AttendanceCorrectionRequestModel.countDocuments({ date: ambiguousSubmissionDate }), 0);
 
   const history = await request('/student/attendance-corrections', parentToken);
+  assert.match(history.cacheControl, /no-store/i);
   assert.ok(history.body.requests.some((row: any) => row.request_id === requestId));
   assert.ok(history.body.requests.some((row: any) => row.request_id === studentRequest.body.request.request_id),
     'A parent must be able to review correction requests submitted by their currently linked child.');
@@ -2426,6 +2427,7 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
   assert.ok(studentHistory.body.requests.every((row: any) => row.requested_by_user_id === studentUser.record_id),
     'A student must see only their own correction requests.');
   const adminQueue = await request('/admin/attendance-corrections', adminToken);
+  assert.match(adminQueue.cacheControl, /no-store/i);
   assert.ok(adminQueue.body.requests.some((row: any) => row.request_id === requestId && row.status === 'Approved'));
 
   // Parallel submissions for one student/date must have exactly one pending winner.
