@@ -6,7 +6,7 @@ import { UserModel, StudentModel, StudentExitRequestModel, AuditLogModel } from 
 
 export const studentExitRouter=express.Router();
 studentExitRouter.use((_req,res,next)=>{res.set('Cache-Control','private, no-store');next();});
-studentExitRouter.use((_req,res,next)=>{res.set('Cache-Control','private, no-store');next();});
+
 const clean=(v:unknown,n:number)=>String(v??'').trim().slice(0,n);
 const types=['Transfer','Withdrawal'] as const;
 const departments=['finance','library','transport','academic'] as const;
