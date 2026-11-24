@@ -95,7 +95,6 @@ import {
   AnnouncementAcknowledgementModel,
   toAnnouncementDto,
   SchoolEventModel,
-  EventRSVPModel,
   toSchoolEventDto,
   GalleryModel,
   toGalleryItemDto,
@@ -9254,7 +9253,7 @@ router.delete(
         const current=await SchoolEventModel.findOne(buildCmsRecordLookupFilter(req.params.id)).session(session);
         if(!current)throw Object.assign(new Error('Event not found'),{status:404});
         const eventId=String(current.record_id||current._id);
-        const linkedRsvps=await EventRSVPModel.countDocuments({event_id:eventId}).session(session);
+        const linkedRsvps=await mongoose.connection.collection('eventrsvps').countDocuments({event_id:eventId},{session});
         if(linkedRsvps>0)throw Object.assign(new Error('This event has RSVP records. Mark it Completed instead of deleting it so attendance intent history is preserved.'),{status:409});
         const removed=await SchoolEventModel.findOneAndDelete({_id:current._id},{session}).lean();
         if(!removed)throw Object.assign(new Error('Event was already removed.'),{status:409});
@@ -9301,7 +9300,7 @@ router.put(
         await existing.save({session});
         const eventId=String(existing.record_id||existing._id);
         if(existing.date!==oldDate){
-          await EventRSVPModel.updateMany({event_id:eventId},{$set:{event_date:existing.date,event_title:existing.title,event_location:existing.location}},{session});
+          await mongoose.connection.collection('eventrsvps').updateMany({event_id:eventId},{$set:{event_date:existing.date,event_title:existing.title,event_location:existing.location}},{session});
         }
         dto=toSchoolEventDto(existing);
         await recordMongoAudit(req.user!,'Updated Event','Event',dto.id,'Updated event "'+dto.title+'"',session);
