@@ -2110,4 +2110,35 @@ test('real MongoDB: authorized pickup contacts require parent link and admin app
   assert.equal(revoked.body.contact.status, 'Revoked');
   const afterRevoke = await request('/student/pickup-contacts', studentToken);
   assert.equal(afterRevoke.body.contacts.some((row: any) => row.contact_id === contactId), false);
+
+  const secondContact = await request('/parent/pickup-contacts', parentToken, {
+    method: 'POST',
+    body: { ...payload, contact_name: 'Sara Khan', phone: '03007654321' },
+  });
+  assert.equal(secondContact.status, 201, JSON.stringify(secondContact.body));
+  const secondApproved = await request('/admin/pickup-contacts/' + encodeURIComponent(secondContact.body.contact.contact_id) + '/review', adminToken, {
+    method: 'PATCH', body: { status: 'Approved' },
+  });
+  assert.equal(secondApproved.status, 200);
+
+  // A previously issued parent token must not retain pickup history or write
+  // access after the live parent-child relationship is removed.
+  await UserModel.updateOne(
+    { _id: parent._id },
+    { $set: { linked_student_ids: [], linked_id: '' } },
+  );
+  await StudentModel.updateOne(
+    { record_id: 'PICKUP-STUDENT-1' },
+    { $set: { parent_user_id: '' } },
+  );
+  const pickupHistoryAfterUnlink = await request('/student/pickup-contacts', parentToken);
+  assert.equal(pickupHistoryAfterUnlink.status, 200);
+  assert.equal(pickupHistoryAfterUnlink.body.contacts.length, 0);
+  const pickupSubmitAfterUnlink = await request('/parent/pickup-contacts', parentToken, {
+    method: 'POST',
+    body: { ...payload, phone: '03001112223' },
+  });
+  assert.equal(pickupSubmitAfterUnlink.status, 403);
+  const pickupRevokeAfterUnlink = await request('/parent/pickup-contacts/' + encodeURIComponent(secondContact.body.contact.contact_id) + '/revoke', parentToken, { method: 'PATCH' });
+  assert.equal(pickupRevokeAfterUnlink.status, 403);
 });
