@@ -26,7 +26,7 @@ async function request(path: string, auth: string, init: { method?: string; body
   const raw = await response.text();
   let body: any = null;
   try { body = raw ? JSON.parse(raw) : null; } catch { body = raw; }
-  return { status: response.status, body };
+  return { status: response.status, body, cacheControl: response.headers.get('cache-control') || '' };
 }
 
 before(async () => {
@@ -77,16 +77,26 @@ test('real MongoDB: feedback submission enforces linked-student ownership and ad
   const denied = await request('/student/feedback', outsiderToken, { method: 'POST', body: { student_id: 'FEEDBACK-STUDENT-A', category: 'Safety', subject: 'Safety concern', message: 'This is a sufficiently long message.' } });
   assert.equal(denied.status, 403);
 
+  const originalAuditCreate=(AuditLogModel as any).create;
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated feedback submission audit failure');};
+  try{
+    const failedSubmit=await request('/student/feedback',parentToken,{method:'POST',body:{student_id:'FEEDBACK-STUDENT-A',category:'Academic',subject:'Audit rollback',message:'This message must not persist when audit fails.'}});
+    assert.equal(failedSubmit.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal(await StudentFeedbackModel.countDocuments({subject:'Audit rollback'}),0,'Failed audit must roll back feedback submission.');
   const submitted = await request('/student/feedback', parentToken, { method: 'POST', body: { student_id: 'FEEDBACK-STUDENT-A', category: 'Safety', subject: 'Gate safety concern', message: 'Please review the school gate safety arrangements.' } });
   assert.equal(submitted.status, 201, JSON.stringify(submitted.body));
+  assert.match(submitted.cacheControl,/no-store/i);
   const feedbackId = submitted.body.feedback.feedback_id;
   assert.ok(feedbackId);
 
   const studentHistory = await request('/student/feedback', studentToken);
   assert.equal(studentHistory.status, 200);
-  assert.equal(studentHistory.body.feedback.length, 0, 'submissions are private to the submitting account');
+  assert.match(studentHistory.cacheControl,/no-store/i);
+  assert.equal(studentHistory.body.feedback.length, 1, 'students can see feedback attached to their own record even when a parent submitted it.');
   const parentHistory = await request('/student/feedback', parentToken);
   assert.equal(parentHistory.status, 200);
+  assert.match(parentHistory.cacheControl,/no-store/i);
   assert.equal(parentHistory.body.feedback.length, 1);
 
   const teacherQueue = await request('/admin/feedback', teacherToken);
@@ -97,10 +107,19 @@ test('real MongoDB: feedback submission enforces linked-student ownership and ad
   const resolveWithoutResponse = await request(`/admin/feedback/${feedbackId}/review`, adminToken, { method: 'PATCH', body: { status: 'Resolved', admin_response: '' } });
   assert.equal(resolveWithoutResponse.status, 400);
 
+  const originalAuditForReview=(AuditLogModel as any).create;
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated feedback review audit failure');};
+  try{
+    const failedReview=await request('/admin/feedback/'+feedbackId+'/review',adminToken,{method:'PATCH',body:{status:'UnderReview',admin_response:'Should roll back.'}});
+    assert.equal(failedReview.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditForReview;}
+  assert.equal((await StudentFeedbackModel.findOne({feedback_id:feedbackId}).lean())?.status,'Submitted','Failed audit must roll back feedback review.');
   const underReview = await request(`/admin/feedback/${feedbackId}/review`, adminToken, { method: 'PATCH', body: { status: 'UnderReview', admin_response: 'The school is reviewing this report.' } });
   assert.equal(underReview.status, 200, JSON.stringify(underReview.body));
   assert.equal(underReview.body.feedback.status, 'UnderReview');
 
+  const adminQueue=await request('/admin/feedback',adminToken);
+  assert.match(adminQueue.cacheControl,/no-store/i);
   const resolved = await request(`/admin/feedback/${feedbackId}/review`, adminToken, { method: 'PATCH', body: { status: 'Resolved', admin_response: 'The gate duty schedule has been reviewed.' } });
   assert.equal(resolved.status, 200, JSON.stringify(resolved.body));
   assert.equal(resolved.body.feedback.status, 'Resolved');
@@ -116,4 +135,11 @@ test('real MongoDB: feedback submission enforces linked-student ownership and ad
   const adminQueue = await request('/admin/feedback', adminToken);
   assert.equal(adminQueue.status, 200);
   assert.equal(adminQueue.body.feedback.length, 1);
+  await UserModel.updateOne({record_id:'FEEDBACK-PARENT'},{$set:{linked_student_ids:[],linked_id:''}});
+  await StudentModel.updateOne({record_id:'FEEDBACK-STUDENT-A'},{$set:{parent_user_id:''}});
+  const parentHistoryAfterUnlink=await request('/student/feedback',parentToken);
+  assert.equal(parentHistoryAfterUnlink.status,200);
+  assert.equal(parentHistoryAfterUnlink.body.feedback.length,0);
+  const submitAfterUnlink=await request('/student/feedback',parentToken,{method:'POST',body:{student_id:'FEEDBACK-STUDENT-A',category:'Safety',subject:'After unlink',message:'This must be denied after unlinking.'}});
+  assert.equal(submitAfterUnlink.status,403);
 });
