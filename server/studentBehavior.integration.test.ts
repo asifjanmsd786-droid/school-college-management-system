@@ -107,6 +107,8 @@ test('real MongoDB: teacher scope, pending privacy, admin review races and audit
   const recordId = created.body.record.record_id;
   assert.equal(created.body.record.status, 'PendingReview');
   assert.equal((await request('/admin/behavior-records', teacher)).status, 403);
+  const adminQueue=await request('/admin/behavior-records',adminA);
+  assert.match(adminQueue.cacheControl,/no-store/i);
 
   const studentBefore = await request('/student/behavior-records', student);
   const parentBefore = await request('/student/behavior-records', parent);
@@ -144,7 +146,14 @@ test('real MongoDB: teacher scope, pending privacy, admin review races and audit
   const otherParentAfter = await request('/student/behavior-records', otherParent);
   assert.ok(studentAfter.body.records.some((row: any) => row.record_id === recordId));
   assert.ok(parentAfter.body.records.some((row: any) => row.record_id === recordId));
+  assert.equal(studentAfter.body.records[0].created_by_user_id, undefined);
+  assert.equal(parentAfter.body.records[0].created_by_user_id, undefined);
   assert.equal(otherParentAfter.body.records.some((row: any) => row.record_id === recordId), false);
+  await UserModel.updateOne({record_id:'BEHAV-PARENT'},{$set:{linked_student_ids:[],linked_id:''}});
+  await StudentModel.updateOne({record_id:'BEHAV-STUDENT-A'},{$set:{parent_user_id:''}});
+  const parentAfterUnlink=await request('/student/behavior-records',parent);
+  assert.equal(parentAfterUnlink.status,200);
+  assert.equal(parentAfterUnlink.body.records.length,0);
 
   const dismissed = await request('/teacher/behavior-records', teacher);
   assert.equal(dismissed.status, 200);
