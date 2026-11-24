@@ -9008,7 +9008,10 @@ router.get('/announcements', async (req: Request, res: Response) => {
         return res.status(403).json({ error: 'Access denied to parent-only announcements' });
       }
       filter.audience = { $in: ['All', audience] };
-    } else if (!isAdminCaller && !isTeacherCaller) {
+    } else if (!isAdminCaller && isTeacherCaller) {
+      // Teachers may see school/student/staff notices, but never parent-only notices.
+      filter.audience = { $in: ['All', 'Public', 'Students', 'Teachers'] };
+    } else if (!isAdminCaller) {
       // Public/student accounts never receive parent-only notices; parents receive both student and parent notices.
       filter.audience = { $in: isParentCaller ? ['All', 'Public', 'Students', 'Parents'] : ['All', 'Public', 'Students'] };
     }
