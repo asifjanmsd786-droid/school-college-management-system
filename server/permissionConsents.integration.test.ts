@@ -27,7 +27,7 @@ async function request(path: string, auth: string, init: { method?: string; body
   const raw = await response.text();
   let body: any = null;
   try { body = raw ? JSON.parse(raw) : null; } catch { body = raw; }
-  return { status: response.status, body };
+  return { status: response.status, body, cacheControl: response.headers.get('cache-control') || '' };
 }
 
 before(async () => {
@@ -110,11 +110,16 @@ test('real MongoDB: consent ownership, unique requests, concurrent responses, au
 
   const parentView = await request('/student/permission-consents', parentToken);
   assert.equal(parentView.status, 200);
+  assert.match(parentView.cacheControl,/no-store/i);
   assert.ok(parentView.body.consents.some((row: any) => row.consent_id === consentId));
   const studentView = await request('/student/permission-consents', studentToken);
   assert.equal(studentView.status, 200);
+  assert.match(studentView.cacheControl,/no-store/i);
   assert.ok(studentView.body.consents.some((row: any) => row.consent_id === consentId));
   assert.equal((await request('/admin/permission-consents', parentToken)).status, 403);
+  const adminView=await request('/admin/permission-consents',adminToken);
+  assert.match(adminView.cacheControl,/no-store/i);
+  assert.equal(studentView.body.consents[0].parent_response_note,undefined);
 
   const unrelatedParent = await request('/parent/permission-consents/' + consentId + '/respond', otherParentToken, { method: 'POST', body: { response: 'Granted' } });
   assert.equal(unrelatedParent.status, 403);
@@ -163,4 +168,12 @@ test('real MongoDB: consent ownership, unique requests, concurrent responses, au
     keys.student_id === 1 && keys.title === 1 && keys.event_date === 1 && options.unique === true
   );
   assert.ok(uniqueIndex, 'A partial unique index must prevent duplicate active consent requests.');
+
+  await UserModel.updateOne({record_id:'CONSENT-PARENT-A'},{$set:{linked_student_ids:[],linked_id:''}});
+  await StudentModel.updateOne({record_id:'CONSENT-STUDENT-A'},{$set:{parent_user_id:''}});
+  const parentAfterUnlink=await request('/student/permission-consents',parentToken);
+  assert.equal(parentAfterUnlink.status,200);
+  assert.equal(parentAfterUnlink.body.consents.length,0);
+  const respondAfterUnlink=await request('/parent/permission-consents/'+auditRollbackId+'/respond',parentToken,{method:'POST',body:{response:'Granted'}});
+  assert.equal(respondAfterUnlink.status,403);
 });
