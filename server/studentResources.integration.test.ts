@@ -11,6 +11,7 @@ import { TeacherAssignmentModel } from './models/TeacherAssignment.ts';
 import { AttendanceModel } from './models/Attendance.ts';
 import { LibraryBookModel, LibraryLoanModel } from './models/Library.ts';
 import { TransportVehicleModel, TransportRouteModel, TransportAssignmentModel } from './models/Transport.ts';
+import { QrAttendanceTokenModel } from './models/QrAttendanceToken.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
 
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
@@ -32,7 +33,7 @@ async function request(path: string, auth: string, init: { method?: string; body
   const raw = await response.text();
   let body: any = null;
   try { body = raw ? JSON.parse(raw) : null; } catch { body = raw; }
-  return { status: response.status, body };
+  return { status: response.status, body, cacheControl: response.headers.get('cache-control') || '' };
 }
 
 before(async () => {
@@ -221,12 +222,20 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
 
   const studentResources = await request('/student/resources', studentToken);
   assert.equal(studentResources.status, 200);
+  assert.match(studentResources.cacheControl,/no-store/i);
   assert.equal(studentResources.body.students.length, 1);
   assert.equal(studentResources.body.students[0].id, 'RESOURCE-STUDENT-A');
   assert.ok(studentResources.body.loans.every((row: any) => row.loan_id === issued.body.loan_id));
   const parentResources = await request('/student/resources', parentToken);
   assert.equal(parentResources.status, 200);
+  assert.match(parentResources.cacheControl,/no-store/i);
   assert.deepEqual(parentResources.body.students.map((row: any) => row.id), ['RESOURCE-STUDENT-A']);
+
+  const parentQr=await request('/student/resources/qr-token',parentToken,{method:'POST',body:{student_id:'RESOURCE-STUDENT-A'}});
+  assert.equal(parentQr.status,201,JSON.stringify(parentQr.body));
+  assert.match(parentQr.cacheControl,/no-store/i);
+  assert.equal(await QrAttendanceTokenModel.countDocuments({student_id:'RESOURCE-STUDENT-A',used_at:{$exists:false}}),1);
+  assert.equal(await QrAttendanceTokenModel.countDocuments({token_hash:parentQr.body.qr_value}),0,'Only a one-way hash may be stored; never persist the raw QR token.');
 
   const qrCheckin = await request('/teacher/attendance/qr-checkin', teacherToken, {
     method: 'POST', body: { qr_value: 'SHW-STUDENT:RESOURCE-ADM-A', date: today, class_name: 'Class 5', section: 'A' },
@@ -248,4 +257,12 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   assert.ok(audits.some(row => row.action === 'TRANSPORT_STUDENT_ASSIGNED'));
   assert.ok(audits.some(row => row.action === 'TRANSPORT_ASSIGNMENT_CANCELLED'));
   assert.ok(audits.some(row => row.action === 'QR Attendance Check-in'));
+
+  await UserModel.updateOne({record_id:'RESOURCE-PARENT'},{$set:{linked_student_ids:[],linked_id:''}});
+  await StudentModel.updateOne({record_id:'RESOURCE-STUDENT-A'},{$set:{parent_user_id:''}});
+  const resourcesAfterUnlink=await request('/student/resources',parentToken);
+  assert.equal(resourcesAfterUnlink.status,200);
+  assert.equal(resourcesAfterUnlink.body.students.length,0);
+  const qrAfterUnlink=await request('/student/resources/qr-token',parentToken,{method:'POST',body:{student_id:'RESOURCE-STUDENT-A'}});
+  assert.equal(qrAfterUnlink.status,403);
 });
