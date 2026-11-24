@@ -27,7 +27,7 @@ async function request(path: string, auth: string, init: { method?: string; body
   const raw = await response.text();
   let body: any = null;
   try { body = raw ? JSON.parse(raw) : null; } catch { body = raw; }
-  return { status: response.status, body };
+  return { status: response.status, body, cacheControl: response.headers.get('cache-control') || '' };
 }
 
 before(async () => {
@@ -156,6 +156,7 @@ test('real MongoDB: admin access, opening stock ledger, atomic stock-out guard, 
 
   const history = await request('/inventory/movements?item_id=' + encodeURIComponent(itemId), adminToken);
   assert.equal(history.status, 200);
+  assert.match(history.cacheControl,/no-store/i);
   assert.equal(history.body.length, 3);
   assert.ok(history.body.every((movement: any) => movement.item_id === itemId));
 
@@ -163,6 +164,7 @@ test('real MongoDB: admin access, opening stock ledger, atomic stock-out guard, 
   assert.equal(archived.status, 200);
   const activeItems = await request('/inventory/items', adminToken);
   assert.equal(activeItems.status, 200);
+  assert.match(activeItems.cacheControl,/no-store/i);
   assert.equal(activeItems.body.some((item: any) => item.item_id === itemId), false);
   const historyAfterArchive = await request('/inventory/movements?item_id=' + encodeURIComponent(itemId), adminToken);
   assert.equal(historyAfterArchive.body.length, 3, 'Archiving must preserve movement history.');
