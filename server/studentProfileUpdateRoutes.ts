@@ -119,6 +119,7 @@ studentProfileUpdateRouter.patch('/admin/profile-update-requests/:id/review',aut
     if(mongoose.Types.ObjectId.isValid(row.student_id))identity.push({_id:new mongoose.Types.ObjectId(row.student_id)});
     const student=await StudentModel.findOne({$or:identity}).session(session);
     if(!student)throw Object.assign(new Error('Student record was not found; no changes were applied.'),{status:404});
+    if(student.academic_status!=='Active')throw Object.assign(new Error('Only an active student profile can be updated. No changes were applied.'),{status:409});
     const original=row.original_values||{};
     for(const key of Object.keys(row.changes||{}) as Array<'contact_no'|'address'|'emergency_contact'>){
      if(String((student as any)[key]||'')!==String((original as any)[key]||''))throw Object.assign(new Error('The student '+key.replaceAll('_',' ')+' changed after this request was submitted. Ask for a fresh request.'),{status:409});
