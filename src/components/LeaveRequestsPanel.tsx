@@ -1,9 +1,12 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useAuth } from '../context/AuthContext';
 import { CalendarDays, CheckCircle2, Clock3, RefreshCw, Send, XCircle } from 'lucide-react';
 import { api } from '../services/api';
 import type { LeaveRequest } from '../types';
 
 type Props = { mode: 'student' | 'teacher' };
+
+const schoolToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 
 const dateLabel = (value: string) => {
   if (!value) return '—';
@@ -12,6 +15,7 @@ const dateLabel = (value: string) => {
 };
 
 export const LeaveRequestsPanel: React.FC<Props> = ({ mode }) => {
+  const {user}=useAuth();
   const [requests, setRequests] = useState<LeaveRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -23,20 +27,20 @@ export const LeaveRequestsPanel: React.FC<Props> = ({ mode }) => {
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [reviewingId, setReviewingId] = useState<string | null>(null);
 
+  const loadVersion=useRef(0);
   const load = useCallback(async () => {
-    setLoading(true);
-    setError('');
+    const version=++loadVersion.current;
+    setLoading(true);setError('');
     try {
-      const result = mode === 'student' ? await api.getMyLeaveRequests() : await api.getTeacherLeaveRequests();
-      setRequests(result.requests || []);
-    } catch (err: any) {
-      setError(err?.message || 'Unable to load leave requests.');
+      const result=mode==='student'?await api.getMyLeaveRequests():await api.getTeacherLeaveRequests();
+      if(version===loadVersion.current)setRequests(result.requests||[]);
+    } catch(err:any) {
+      if(version===loadVersion.current)setError(err?.message||'Unable to load leave requests.');
     } finally {
-      setLoading(false);
+      if(version===loadVersion.current)setLoading(false);
     }
-  }, [mode]);
-
-  useEffect(() => { void load(); }, [load]);
+  },[mode,user?.id]);
+  useEffect(()=>{setRequests([]);void load();return()=>{loadVersion.current+=1;};},[load]);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -92,7 +96,7 @@ export const LeaveRequestsPanel: React.FC<Props> = ({ mode }) => {
 
       {mode === 'student' && (
         <form onSubmit={submit} className="grid gap-3 rounded-xl bg-neutral-50 p-4 sm:grid-cols-2">
-          <label className="text-xs font-semibold text-neutral-700">From date<input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} className="mt-1 block w-full rounded-lg border border-neutral-200 bg-white p-2.5 text-sm" required /></label>
+          <label className="text-xs font-semibold text-neutral-700">From date<input type="date" min={schoolToday()} value={fromDate} onChange={e => setFromDate(e.target.value)} className="mt-1 block w-full rounded-lg border border-neutral-200 bg-white p-2.5 text-sm" required /></label>
           <label className="text-xs font-semibold text-neutral-700">To date<input type="date" min={fromDate || undefined} value={toDate} onChange={e => setToDate(e.target.value)} className="mt-1 block w-full rounded-lg border border-neutral-200 bg-white p-2.5 text-sm" required /></label>
           <label className="text-xs font-semibold text-neutral-700 sm:col-span-2">Reason<textarea value={reason} onChange={e => setReason(e.target.value)} maxLength={1000} rows={3} placeholder="Explain why you need leave..." className="mt-1 block w-full rounded-lg border border-neutral-200 bg-white p-2.5 text-sm" required /></label>
           <div className="flex items-center justify-between gap-3 sm:col-span-2"><span className="text-xs text-neutral-500">{reason.length}/1000 characters</span><button type="submit" disabled={saving} className="inline-flex items-center gap-2 rounded-xl bg-emerald-900 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"><Send className="h-3.5 w-3.5" /> {saving ? 'Submitting...' : 'Submit Request'}</button></div>
@@ -115,7 +119,7 @@ export const LeaveRequestsPanel: React.FC<Props> = ({ mode }) => {
               <div className="space-y-2 border-t border-neutral-100 pt-3">
                 <textarea value={reviewNotes[request.request_id] || ''} onChange={e => setReviewNotes(prev => ({ ...prev, [request.request_id]: e.target.value }))} rows={2} maxLength={1000} placeholder="Optional note for the student..." className="w-full rounded-lg border border-neutral-200 p-2.5 text-sm" />
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" disabled={reviewingId === request.request_id} onClick={() => void review(request.request_id, 'Approved')} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"><CheckCircle2 className="h-3.5 w-3.5" /> Approve</button>
+                  <button type="button" disabled={reviewingId !== null} onClick={() => void review(request.request_id, 'Approved')} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"><CheckCircle2 className="h-3.5 w-3.5" /> Approve</button>
                   <button type="button" disabled={reviewingId === request.request_id} onClick={() => void review(request.request_id, 'Rejected')} className="inline-flex items-center gap-1.5 rounded-lg bg-rose-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"><XCircle className="h-3.5 w-3.5" /> Reject</button>
                   {reviewingId === request.request_id && <span className="inline-flex items-center gap-1 text-xs text-neutral-500"><Clock3 className="h-3.5 w-3.5" /> Saving...</span>}
                 </div>
