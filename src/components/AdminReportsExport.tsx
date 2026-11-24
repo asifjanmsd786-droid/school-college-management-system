@@ -7,7 +7,11 @@ type ReportKey = 'students' | 'fees' | 'attendance' | 'results';
 interface Props { students: Student[]; fees: FeeRecord[]; attendance: AttendanceRecord[]; results: ResultRecord[]; }
 const csvCell = (value: unknown) => {
   const text = value === null || value === undefined ? '' : String(value);
-  return '"' + text.replace(/"/g, '""') + '"';
+  // Treat untrusted strings beginning with spreadsheet formula operators as text.
+  const safeText = typeof value === 'string' && /^[\\s\\x00-\\x20]*[=+\\-@]/.test(text)
+    ? "'" + text
+    : text;
+  return '"' + safeText.replace(/"/g, '""') + '"';
 };
 const downloadCsv = (filename: string, headers: string[], rows: unknown[][]) => {
   const csv = [headers, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n');
