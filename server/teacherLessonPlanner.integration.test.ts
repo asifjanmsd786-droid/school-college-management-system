@@ -142,12 +142,8 @@ test('real MongoDB: teacher lesson plan ownership, assignment scope, validation,
   assert.equal(taught.status, 200, JSON.stringify(taught.body));
   assert.equal(taught.body.plan.status, 'Taught');
 
-  // A change to the teacher's assigned classes must revoke further writes to an existing plan.
-  await TeacherModel.updateOne({ record_id: 'LESSON-TEACHER' }, { $set: { classes: ['Class 6'] } });
   const reverseTransition = await request('/teacher/lesson-plans/' + futurePlan.body.plan.plan_id, teacherToken, { method: 'PATCH', body: { status: 'Draft' } });
   assert.equal(reverseTransition.status,409);
-  const revokedAssignmentUpdate = await request('/teacher/lesson-plans/' + futurePlan.body.plan.plan_id, teacherToken, { method: 'PATCH', body: { status: 'Draft' } });
-  assert.equal(revokedAssignmentUpdate.status, 403);
 
   const auditStatusPlan=await request('/teacher/lesson-plans',teacherToken,{method:'POST',body:payload(futureDate,'Audit rollback status')});
   assert.equal(auditStatusPlan.status,201);
@@ -158,6 +154,11 @@ test('real MongoDB: teacher lesson plan ownership, assignment scope, validation,
   }finally{(AuditLogModel as any).create=originalAuditCreate;}
   const unchangedPlan=await LessonPlanModel.findOne({plan_id:auditStatusPlan.body.plan.plan_id}).lean();
   assert.equal(unchangedPlan?.status,'Draft','Failed status audit must roll back the lesson transition.');
+
+  // A change to the teacher's assigned classes must revoke further writes to an existing plan.
+  await TeacherModel.updateOne({ record_id: 'LESSON-TEACHER' }, { $set: { classes: ['Class 6'] } });
+  const revokedAssignmentUpdate = await request('/teacher/lesson-plans/' + futurePlan.body.plan.plan_id, teacherToken, { method: 'PATCH', body: { status: 'Draft' } });
+  assert.equal(revokedAssignmentUpdate.status, 403);
 
   const audits = await AuditLogModel.find({ target_type: 'LessonPlan' }).lean();
   assert.ok(audits.some(row => row.action === 'Created lesson plan'));
