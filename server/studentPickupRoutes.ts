@@ -5,6 +5,7 @@ import { authenticateToken, requireExactRole, type AuthenticatedRequest } from '
 import { UserModel, StudentModel, StudentPickupContactModel, AuditLogModel } from './models/index.ts';
 
 export const studentPickupRouter=express.Router();
+studentPickupRouter.use((_req,res,next)=>{res.set('Cache-Control','private, no-store');next();});
 const clean=(v:unknown,n:number)=>String(v??'').trim().slice(0,n);
 const ready=(res:Response)=>{if(mongoose.connection.readyState===1)return true;res.status(503).json({error:'Authorized pickup contact service is temporarily unavailable.'});return false;};
 async function audit(req:AuthenticatedRequest,action:string,id:string,details:string){
@@ -55,13 +56,15 @@ studentPickupRouter.get('/student/pickup-contacts',authenticateToken,requireExac
         const children=await StudentModel.find({$or:liveFilters}).select('record_id').lean();
         ids=children.map(s=>String(s.record_id||(s as any)._id));
       }
-      const rows=await StudentPickupContactModel.find({student_id:{$in:ids},created_by_user_id:req.user!.id}).sort({created_at:-1}).limit(100).lean();
+      const rows=await StudentPickupContactModel.find({student_id:{$in:ids},created_by_user_id:req.user!.id}).select('contact_id student_id student_name class_name section contact_name relationship phone note status review_note created_at')
+        .sort({created_at:-1}).limit(100).lean();
       return res.json({contacts:rows});
     }
     const own=await findOwnedStudent(req,String(req.user!.linked_id||req.user!.id));
     if(!own)return res.status(403).json({error:'An active linked student profile is required.'});
     const studentId=String(own.record_id||(own as any)._id);
-    const rows=await StudentPickupContactModel.find({student_id:studentId,status:'Approved'}).sort({created_at:-1}).limit(100).lean();
+    const rows=await StudentPickupContactModel.find({student_id:studentId,status:'Approved'}).select('contact_id student_id student_name class_name section contact_name relationship phone status created_at')
+      .sort({created_at:-1}).limit(100).lean();
     return res.json({contacts:rows});
   }catch{return res.status(500).json({error:'Unable to load pickup contacts.'});}
 });
