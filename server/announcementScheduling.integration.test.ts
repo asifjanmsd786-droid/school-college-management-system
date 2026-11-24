@@ -37,6 +37,9 @@ before(async () => {
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error('A dedicated 32+ character test JWT_SECRET must be provided by CI.');
   await mongoose.connect(mongoUri);
   await mongoose.connection.db!.dropDatabase();
+  await AnnouncementModel.createCollection();
+  await AnnouncementModel.init();
+  await AuditLogModel.createCollection();
   const app = express();
   app.use(express.json());
   app.use(router);
