@@ -12,7 +12,7 @@ declare global {
 const QR_SCRIPT_ID = 'shawan-local-qr-generator';
 const QR_SCRIPT_URL = 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';
 
-interface StudentQrCodeProps { admissionNo: string; studentId?: string; size?: number; }
+interface StudentQrCodeProps { admissionNo: string; studentId?: string; userId?: string; size?: number; }
 
 function ensureQrLibrary(): Promise<void> {
   if (window.QRCode) return Promise.resolve();
@@ -37,7 +37,7 @@ function ensureQrLibrary(): Promise<void> {
   });
 }
 
-export const StudentQrCode: React.FC<StudentQrCodeProps> = ({ admissionNo, studentId, size = 112 }) => {
+export const StudentQrCode: React.FC<StudentQrCodeProps> = ({ admissionNo, studentId, userId, size = 112 }) => {
   const targetRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [message, setMessage] = useState('');
@@ -59,6 +59,7 @@ export const StudentQrCode: React.FC<StudentQrCodeProps> = ({ admissionNo, stude
         if (!studentId) throw new Error('Student portal authentication is required for a live attendance QR.');
         const result = await api.getStudentAttendanceQrToken(studentId);
         await renderCode(result.qr_value);
+        if(cancelled)return;
         setMessage('Live attendance QR · refreshes automatically');
         if (!cancelled) refreshTimer = window.setTimeout(() => { void loadLiveToken(); }, 60_000);
       } catch (error: any) {
@@ -69,14 +70,14 @@ export const StudentQrCode: React.FC<StudentQrCodeProps> = ({ admissionNo, stude
       void loadLiveToken();
     } else {
       void renderCode(`SHW-STUDENT:${admissionNo}`)
-        .then(() => setMessage('Printed ID QR · identity only'))
+        .then(() => { if(!cancelled)setMessage('Printed ID QR · identity only'); })
         .catch((error: any) => { if (!cancelled) { setStatus('error'); setMessage(error?.message || 'QR library unavailable.'); } });
     }
     return () => {
       cancelled = true;
       if (refreshTimer !== null) window.clearTimeout(refreshTimer);
     };
-  }, [admissionNo, studentId, size]);
+  }, [admissionNo, studentId, userId, size]);
 
   return (
     <div className="flex flex-col items-center gap-1.5 rounded-lg bg-white p-2 text-center">
