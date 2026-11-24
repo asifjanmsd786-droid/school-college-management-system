@@ -31,7 +31,7 @@ async function request(path: string, auth: string, init: { method?: string; body
   const raw = await response.text();
   let body: any = null;
   try { body = raw ? JSON.parse(raw) : null; } catch { body = raw; }
-  return { status: response.status, body };
+  return { status: response.status, body, cacheControl: response.headers.get('cache-control') || '' };
 }
 
 before(async () => {
@@ -99,6 +99,8 @@ test('real MongoDB: document requests enforce ownership, role access, concurrenc
 
   const duplicate = await request('/student/document-requests', studentToken, { method: 'POST', body: payload });
   assert.equal(duplicate.status, 409);
+  const crossRequesterDuplicate=await request('/student/document-requests',parentToken,{method:'POST',body:payload});
+  assert.equal(crossRequesterDuplicate.status,409);
 
   const parentCreate = await request('/student/document-requests', parentToken, { method: 'POST', body: { ...payload, document_type: 'Fee Certificate' } });
   assert.equal(parentCreate.status, 201, JSON.stringify(parentCreate.body));
@@ -124,14 +126,20 @@ test('real MongoDB: document requests enforce ownership, role access, concurrenc
 
   const studentHistory = await request('/student/document-requests', studentToken);
   assert.equal(studentHistory.status, 200);
-  assert.ok(studentHistory.body.requests.every((r: any) => r.requested_by_user_id === 'DOC-STUDENT-USER'));
+  assert.match(studentHistory.cacheControl,/no-store/i);
+  assert.ok(studentHistory.body.requests.every((r: any) => r.student_id === 'DOC-STUDENT-A'));
+  assert.ok(studentHistory.body.requests.some((r: any) => r.request_id === parentCreate.body.request.request_id));
   const parentHistory = await request('/student/document-requests', parentToken);
   assert.equal(parentHistory.status, 200);
-  assert.ok(parentHistory.body.requests.every((r: any) => r.requested_by_user_id === 'DOC-PARENT-USER'));
+  assert.match(parentHistory.cacheControl,/no-store/i);
+  assert.ok(parentHistory.body.requests.every((r: any) => r.student_id === 'DOC-STUDENT-A'));
+  assert.ok(parentHistory.body.requests.some((r: any) => r.request_id === studentId));
 
   assert.equal((await request('/admin/document-requests', teacherToken)).status, 403);
   assert.equal((await request('/admin/document-requests', parentToken)).status, 403);
-  assert.equal((await request('/admin/document-requests', adminToken)).status, 200);
+  const adminQueue=await request('/admin/document-requests',adminToken);
+  assert.equal(adminQueue.status,200);
+  assert.match(adminQueue.cacheControl,/no-store/i);
   assert.equal((await request('/admin/document-requests/' + studentId, studentToken, { method: 'PATCH', body: { status: 'Approved' } })).status, 403);
 
   const rejectWithoutReason = await request('/admin/document-requests/' + studentId, adminToken, { method: 'PATCH', body: { status: 'Rejected' } });
@@ -178,5 +186,11 @@ test('real MongoDB: document requests enforce ownership, role access, concurrenc
   const auditCount = await AuditLogModel.countDocuments({ target_type: 'StudentDocumentRequest' });
   assert.ok(auditCount >= 4, 'submission and review actions should be audited');
   const parentCannotSeeStudentRequest = await request('/student/document-requests', parentToken);
-  assert.ok(parentCannotSeeStudentRequest.body.requests.every((r: any) => r.requested_by_user_id !== 'DOC-STUDENT-USER'));
+  const parentCreatedAnother=await request('/student/document-requests',parentToken,{method:'POST',body:{...payload,document_type:'Other'}});
+  assert.equal(parentCreatedAnother.status,201);
+  await UserModel.updateOne({record_id:'DOC-PARENT-USER'},{$set:{linked_student_ids:[],linked_id:''}});
+  await StudentModel.updateOne({record_id:'DOC-STUDENT-A'},{$set:{parent_user_id:''}});
+  const parentHistoryAfterUnlink=await request('/student/document-requests',parentToken);
+  assert.equal(parentHistoryAfterUnlink.status,200);
+  assert.equal(parentHistoryAfterUnlink.body.requests.length,0);
 });
