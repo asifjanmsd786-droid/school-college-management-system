@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, RefreshCw, X, FileText } from 'lucide-react';
 import { api } from '../services/api';
 import type { StudentDocumentRequest } from '../types';
@@ -15,8 +15,9 @@ export const AdminDocumentRequests: React.FC = () => {
   const [saving,setSaving]=useState<string|null>(null);
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
-  const load=useCallback(async()=>{setLoading(true);setError('');try{const r=await api.getAdminDocumentRequests();setRows(r.requests||[]);}catch(e:any){setError(e.message||'Unable to load requests.');}finally{setLoading(false);}},[]);
-  useEffect(()=>{void load();},[load]);
+  const loadVersion=useRef(0);
+  const load=useCallback(async()=>{const version=++loadVersion.current;setLoading(true);setError('');try{const r=await api.getAdminDocumentRequests();if(version===loadVersion.current)setRows(r.requests||[]);}catch(e:any){if(version===loadVersion.current)setError(e.message||'Unable to load requests.');}finally{if(version===loadVersion.current)setLoading(false);}},[]);
+  useEffect(()=>{void load();return()=>{loadVersion.current+=1;};},[load]);
   const update=async(row:StudentDocumentRequest,status:StudentDocumentRequest['status'])=>{const note=(notes[row.request_id]||'').trim();if(status==='Rejected'&&note.length<3){setError('Rejection reason must contain at least 3 characters.');return;}setSaving(row.request_id);setError('');setNotice('');try{await api.updateAdminDocumentRequest(row.request_id,status,note);setNotice(row.document_type+' request updated to '+status+'.');await load();}catch(e:any){setError(e.message||'Unable to update request.');}finally{setSaving(null);}};
   const visible=rows.filter(r=>filter==='All'||r.status===filter);
   const counts=rows.reduce((a,r)=>({...a,[r.status]:(a[r.status]||0)+1}),{} as Record<string,number>);
@@ -27,7 +28,7 @@ export const AdminDocumentRequests: React.FC = () => {
     <div className="flex flex-wrap gap-2">{(['Pending','Approved','Ready','Issued','Rejected','All'] as const).map(s=><button key={s} onClick={()=>setFilter(s)} className={'rounded-full px-3 py-1.5 text-sm font-semibold '+(filter===s?'bg-neutral-900 text-white':'border bg-white text-neutral-600')}>{s}</button>)}</div>
     {loading?<p className="py-8 text-center text-sm text-neutral-500">Loading requests...</p>:visible.length===0?<p className="rounded-xl border border-dashed bg-white p-8 text-center text-sm text-neutral-500">No {filter.toLowerCase()} document requests.</p>:<div className="space-y-3">{visible.map(row=><article key={row.request_id} className="rounded-xl border bg-white p-4 shadow-sm"><div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold text-neutral-900">{row.document_type}</h3><p className="text-sm text-neutral-600">{row.student_name} · {row.class_name} {row.section}</p><p className="mt-1 text-xs text-neutral-500">Requested by {row.requested_by_name} ({row.requested_by_role}) · {row.copies} copies</p><p className="mt-2 text-sm text-neutral-700">Purpose: {row.purpose}</p></div><span className="rounded-full bg-neutral-100 px-3 py-1 text-xs font-bold">{row.status}</span></div>
       {row.admin_note&&<p className="mt-3 rounded-lg bg-neutral-50 p-3 text-sm text-neutral-600">Previous note: {row.admin_note}</p>}
-      {nextActions[row.status].length>0&&<div className="mt-4 space-y-2"><label className="block text-xs font-semibold text-neutral-600">Admin note / rejection reason<textarea value={notes[row.request_id]||''} onChange={e=>setNotes(p=>({...p,[row.request_id]:e.target.value}))} maxLength={1000} rows={2} className="mt-1 w-full rounded-lg border p-2 text-sm" placeholder="Optional note; required when rejecting"/></label><div className="flex flex-wrap gap-2">{nextActions[row.status].map(status=><button key={status} disabled={saving===row.request_id} onClick={()=>void update(row,status)} className={'inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-semibold disabled:opacity-50 '+(status==='Rejected'?'border border-rose-200 text-rose-700':'bg-emerald-800 text-white')}>{status==='Rejected'?<X className="h-4 w-4"/>:<Check className="h-4 w-4"/>}{saving===row.request_id?'Saving...':status}</button>)}</div></div>}
+      {nextActions[row.status].length>0&&<div className="mt-4 space-y-2"><label className="block text-xs font-semibold text-neutral-600">Admin note / rejection reason<textarea value={notes[row.request_id]||''} onChange={e=>setNotes(p=>({...p,[row.request_id]:e.target.value}))} maxLength={1000} rows={2} className="mt-1 w-full rounded-lg border p-2 text-sm" placeholder="Optional note; required when rejecting"/></label><div className="flex flex-wrap gap-2">{nextActions[row.status].map(status=><button key={status} disabled={saving!==null} onClick={()=>void update(row,status)} className={'inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-semibold disabled:opacity-50 '+(status==='Rejected'?'border border-rose-200 text-rose-700':'bg-emerald-800 text-white')}>{status==='Rejected'?<X className="h-4 w-4"/>:<Check className="h-4 w-4"/>}{saving===row.request_id?'Saving...':status}</button>)}</div></div>}
     </article>)}</div>}
   </section>;
 };
