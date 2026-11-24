@@ -69,6 +69,10 @@ test('real MongoDB: alumni records are admin-only, validated, consent-aware and 
   assert.match(listed.cacheControl,/no-store/i);
   assert.equal(listed.body.alumni.length,1);
   assert.equal(listed.body.alumni[0].contact_consent,false);
+  assert.equal((await request('/admin/alumni?status=Unknown',adminToken)).status,400,'Unknown status filters must be rejected.');
+  assert.equal((await request('/admin/alumni?search=%5B.*%5D',adminToken)).status,200,'Search metacharacters must be treated as literal text.');
+  assert.equal((await request('/admin/alumni/'+id,adminToken,{method:'PATCH',body:{contact_phone:'abc'}})).status,400,'Invalid phone values must be rejected.');
+  assert.equal((await request('/admin/alumni/'+id,adminToken,{method:'PATCH',body:{}})).status,400,'Empty updates must be rejected.');
   const originalAuditForUpdate=(AuditLogModel as any).create;
   (AuditLogModel as any).create=async()=>{throw new Error('simulated alumni update audit failure');};
   try{
