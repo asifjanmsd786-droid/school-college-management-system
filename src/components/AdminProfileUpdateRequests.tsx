@@ -1,14 +1,17 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
+import{useAuth}from'../context/AuthContext';
 import {Check,RefreshCw,X,UserRound} from 'lucide-react';
 import {api} from '../services/api';
 import type {StudentProfileUpdateRequest} from '../types';
 export const AdminProfileUpdateRequests:React.FC=()=>{
+ const{user}=useAuth();
+ const scopeRef=useRef(user?.id||'');scopeRef.current=user?.id||'';
  const [rows,setRows]=useState<StudentProfileUpdateRequest[]>([]),[filter,setFilter]=useState<'All'|'Pending'|'Approved'|'Rejected'>('Pending');
  const [notes,setNotes]=useState<Record<string,string>>({}),[loading,setLoading]=useState(true),[busy,setBusy]=useState<string|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const loadVersion=useRef(0);
- const load=useCallback(async()=>{const version=++loadVersion.current;setLoading(true);setError('');try{const r=await api.getAdminProfileUpdateRequests();if(version===loadVersion.current)setRows(r.requests||[]);}catch(e:any){if(version===loadVersion.current)setError(e.message||'Unable to load requests.');}finally{if(version===loadVersion.current)setLoading(false);}},[]);
- useEffect(()=>{setRows([]);void load();return()=>{loadVersion.current+=1;};},[load]);
- const review=async(row:StudentProfileUpdateRequest,status:'Approved'|'Rejected')=>{const note=(notes[row.request_id]||'').trim();if(status==='Rejected'&&note.length<3){setError('Rejection reason must contain at least 3 characters.');return;}setBusy(row.request_id);setError('');try{await api.reviewProfileUpdateRequest(row.request_id,status,note);setNotice(status==='Approved'?'Requested profile fields updated successfully.':'Request rejected.');await load();}catch(e:any){setError(e.message||'Unable to review request.');}finally{setBusy(null);}};
+ const load=useCallback(async()=>{const version=++loadVersion.current;setLoading(true);setError('');try{const r=await api.getAdminProfileUpdateRequests();if(version===loadVersion.current)setRows(r.requests||[]);}catch(e:any){if(version===loadVersion.current)setError(e.message||'Unable to load requests.');}finally{if(version===loadVersion.current)setLoading(false);}},[user?.id]);
+ useEffect(()=>{setRows([]);setNotes({});setBusy(null);setError('');setNotice('');void load();return()=>{loadVersion.current+=1;};},[load]);
+ const review=async(row:StudentProfileUpdateRequest,status:'Approved'|'Rejected')=>{if(busy)return;const scope=scopeRef.current;const note=(notes[row.request_id]||'').trim();if(status==='Rejected'&&note.length<3){setError('Rejection reason must contain at least 3 characters.');return;}setBusy(row.request_id);setError('');try{await api.reviewProfileUpdateRequest(row.request_id,status,note);if(scopeRef.current===scope){setNotice(status==='Approved'?'Requested profile fields updated successfully.':'Request rejected.');await load();}}catch(e:any){if(scopeRef.current===scope)setError(e.message||'Unable to review request.');}finally{if(scopeRef.current===scope)setBusy(null);}};
  const visible=rows.filter(r=>filter==='All'||r.status===filter);
  const counts=rows.reduce((a,r)=>({...a,[r.status]:(a[r.status]||0)+1}),{} as Record<string,number>);
  return <section className="space-y-5">
