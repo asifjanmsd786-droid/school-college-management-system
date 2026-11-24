@@ -9290,7 +9290,6 @@ router.put(
       await session.withTransaction(async()=>{
         const existing=await SchoolEventModel.findOne(buildCmsRecordLookupFilter(req.params.id)).session(session);
         if(!existing)throw Object.assign(new Error('Event not found'),{status:404});
-        const oldDate=existing.date;
         if(req.body.title!==undefined){const value=sanitizePlainText(req.body.title,300);if(!value)throw Object.assign(new Error('Event title cannot be empty'),{status:400});existing.title=value;}
         if(req.body.description!==undefined)existing.description=sanitizePlainText(req.body.description,5000);
         if(req.body.date!==undefined){const value=sanitizePlainText(req.body.date,40);if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||new Date(value+'T00:00:00Z').toISOString().slice(0,10)!==value)throw Object.assign(new Error('Event date must be a valid calendar date.'),{status:400});existing.date=value;}
