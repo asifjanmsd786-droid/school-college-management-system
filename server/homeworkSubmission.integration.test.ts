@@ -30,7 +30,7 @@ async function request(path: string, auth: string, init: { method?: string; body
   const raw = await response.text();
   let body: any = null;
   try { body = raw ? JSON.parse(raw) : null; } catch { body = raw; }
-  return { status: response.status, body };
+  return { status: response.status, body, cacheControl: response.headers.get('cache-control') || '' };
 }
 
 before(async () => {
@@ -116,6 +116,7 @@ test('real MongoDB: student ownership, unique submissions, teacher scope, atomic
     { homework_id: 'HW-MATH-LATE', title: 'Late Algebra', description: 'Late work check', class_name: 'Class 5', section: 'A', subject: 'Math', teacher_id: 'HW-TEACHER', teacher_name: 'Homework Teacher', assigned_date: pastDate, due_date: pastDate, total_marks: 10 },
     { homework_id: 'HW-SCIENCE-1', title: 'Science', description: 'Science work', class_name: 'Class 9', section: 'B', subject: 'Science', teacher_id: 'HW-OTHER-TEACHER', teacher_name: 'Other Homework Teacher', assigned_date: pastDate, due_date: futureDate, total_marks: 20 },
     { homework_id: 'HW-MATH-RACE', title: 'Concurrency', description: 'Concurrent submissions', class_name: 'Class 5', section: 'A', subject: 'Math', teacher_id: 'HW-TEACHER', teacher_name: 'Homework Teacher', assigned_date: pastDate, due_date: futureDate, total_marks: 10 },
+    { homework_id: 'HW-MATH-AUDIT', title: 'Audit rollback', description: 'Audit failure test', class_name: 'Class 5', section: 'A', subject: 'Math', teacher_id: 'HW-TEACHER', teacher_name: 'Homework Teacher', assigned_date: pastDate, due_date: futureDate, total_marks: 10 },
   ]);
 
   const parentBlocked = await request('/student/homework/HW-MATH-1/submit', parentToken, { method: 'POST', body: { answer_text: 'Not allowed' } });
@@ -127,9 +128,18 @@ test('real MongoDB: student ownership, unique submissions, teacher scope, atomic
   const wrongStudent = await request('/student/homework/HW-MATH-1/submit', otherStudentToken, { method: 'POST', body: { answer_text: 'Another student' } });
   assert.equal(wrongStudent.status, 404);
 
+  const originalAuditCreate=(AuditLogModel as any).create;
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated homework submission audit failure');};
+  try{
+    const failedSubmit=await request('/student/homework/HW-MATH-AUDIT/submit',studentToken,{method:'POST',body:{answer_text:'Must roll back'}});
+    assert.equal(failedSubmit.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal(await HomeworkSubmissionModel.countDocuments({homework_id:'HW-MATH-AUDIT'}),0,'Failed audit must roll back homework submission.');
+
   const first = await request('/student/homework/HW-MATH-1/submit', studentToken, { method: 'POST', body: { answer_text: 'Initial answer' } });
   assert.equal(first.status, 200, JSON.stringify(first.body));
   assert.equal(first.body.submission.status, 'Submitted');
+  assert.match(first.cacheControl,/no-store/i);
   const updated = await request('/student/homework/HW-MATH-1/submit', studentToken, { method: 'POST', body: { answer_text: 'Updated answer before review' } });
   assert.equal(updated.status, 200, JSON.stringify(updated.body));
   assert.equal(updated.body.submission.submission_id, first.body.submission.submission_id);
@@ -150,6 +160,7 @@ test('real MongoDB: student ownership, unique submissions, teacher scope, atomic
 
   const teacherList = await request('/teacher/homework/HW-MATH-1/submissions', teacherToken);
   assert.equal(teacherList.status, 200);
+  assert.match(teacherList.cacheControl,/no-store/i);
   assert.equal(teacherList.body.submissions.length, 1);
   const unauthorizedList = await request('/teacher/homework/HW-MATH-1/submissions', otherTeacherToken);
   assert.equal(unauthorizedList.status, 404);
@@ -167,6 +178,15 @@ test('real MongoDB: student ownership, unique submissions, teacher scope, atomic
     method: 'PATCH', body: { teacher_feedback: 'Marks missing' },
   });
   assert.equal(missingMarks.status, 400);
+
+  const originalAuditForReview=(AuditLogModel as any).create;
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated homework review audit failure');};
+  try{
+    const failedReview=await request('/teacher/homework-submissions/'+submissionId+'/review',teacherToken,{method:'PATCH',body:{marks_awarded:8,teacher_feedback:'Audit rollback'}});
+    assert.equal(failedReview.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditForReview;}
+  const pendingAfterAuditFailure=await HomeworkSubmissionModel.findOne({submission_id:submissionId}).lean();
+  assert.equal(pendingAfterAuditFailure?.status,'Submitted','Failed review audit must roll back review status.');
 
   const reviews = await Promise.all([
     request('/teacher/homework-submissions/' + submissionId + '/review', teacherToken, { method: 'PATCH', body: { marks_awarded: 8, teacher_feedback: 'Good work' } }),
