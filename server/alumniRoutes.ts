@@ -20,13 +20,15 @@ alumniRouter.get('/admin/alumni', authenticateToken, requireExactRole(['admin','
   if (!ready(res)) return;
   try {
     const search = clean(req.query.search, 100);
+    const status = clean(req.query.status, 20);
+    if (status && !['Active','Inactive'].includes(status)) return res.status(400).json({error:'Invalid alumni status filter.'});
     const filter: Record<string, unknown> = {};
-    if (req.query.status === 'Active' || req.query.status === 'Inactive') filter.status = req.query.status;
+    if (status) filter.status = status;
     if (search) filter.$or = [
       { full_name: { $regex: search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' } },
       { last_class: { $regex: search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' } },
     ];
-    const rows = await AlumniRecordModel.find(filter).sort({ graduation_year: -1, full_name: 1 }).limit(1000).lean();
+    const rows = await AlumniRecordModel.find(filter).sort({ graduation_year: -1, full_name: 1, _id: 1 }).limit(1000).lean();
     return res.json({ alumni: rows });
   } catch { return res.status(500).json({ error: 'Unable to load alumni records.' }); }
 });
