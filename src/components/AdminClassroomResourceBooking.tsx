@@ -32,7 +32,7 @@ const RESOURCES = [
 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const schoolToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-const validDate=(value:string)=>/^\\d{4}-\\d{2}-\\d{2}$/.test(value)&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
+const validDate=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
 
 const overlaps = (startA: string, endA: string, startB: string, endB: string) =>
   startA < endB && startB < endA;
@@ -55,7 +55,6 @@ export const AdminClassroomResourceBooking: React.FC<AdminClassroomResourceBooki
 
   const dayName = validDate(date) ? DAY_NAMES[new Date(`${date}T12:00:00+05:00`).getUTCDay()] : '';
   useEffect(()=>{setBookings([]);setResource(RESOURCES[0]);setPurpose('');setDate(schoolToday());setStartTime('10:00');setEndTime('11:00');setClassName('');setTeacherName('');setMessage('');},[user?.id]);
-  useEffect(()=>{setMessage('');},[resource,purpose,date,startTime,endTime,className,teacherName]);
   const conflict = useMemo(() => {
     if (!date || !startTime || !endTime || startTime >= endTime) return '';
     const sameDayTimetable = timetable.filter(entry => entry.day === dayName);
@@ -84,7 +83,7 @@ export const AdminClassroomResourceBooking: React.FC<AdminClassroomResourceBooki
     event.preventDefault();
     setMessage('');
     if (!purpose.trim()) return setMessage('Please enter the booking purpose.');
-    if (!validDate(date) || date<schoolToday() || !/^\\d{2}:\\d{2}$/.test(startTime) || !/^\\d{2}:\\d{2}$/.test(endTime) || startTime >= endTime) return setMessage('Please select a valid future date and time range.');
+    if (!validDate(date) || date<schoolToday() || !/^\d{2}:\d{2}$/.test(startTime) || !/^\\d{2}:\\d{2}$/.test(endTime) || startTime >= endTime) return setMessage('Please select a valid future date and time range.');
     if(bookings.length>=100)return setMessage('This planning session is limited to 100 bookings.');
     if(className&&!classes.some(item=>item.name===className))return setMessage('Select a valid class.');
     if(teacherName&&!teachers.some(item=>item.name===teacherName))return setMessage('Select a valid teacher.');
@@ -117,23 +116,23 @@ export const AdminClassroomResourceBooking: React.FC<AdminClassroomResourceBooki
           <div className="flex items-center gap-2 text-sm font-bold text-neutral-900"><DoorOpen className="w-4 h-4 text-emerald-700" /> New booking</div>
           <div className="space-y-1.5">
             <label htmlFor="resource-booking-resource" className="text-xs font-semibold text-neutral-700">Room or resource</label>
-            <select id="resource-booking-resource" value={resource} onChange={e => setResource(e.target.value)} className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm bg-white">
+            <select id="resource-booking-resource" value={resource} onChange={e => {setResource(e.target.value);setMessage('');}} className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm bg-white">
               {RESOURCES.map(item => <option key={item} value={item}>{item}</option>)}
               {timetable.map(item => item.room).filter((room, index, all) => room && all.indexOf(room) === index && !RESOURCES.includes(room)).map(room => <option key={room} value={room}>{room}</option>)}
             </select>
           </div>
           <div className="space-y-1.5">
             <label htmlFor="resource-booking-purpose" className="text-xs font-semibold text-neutral-700">Booking purpose</label>
-            <input id="resource-booking-purpose" value={purpose} onChange={e => setPurpose(e.target.value)} maxLength={120} placeholder="e.g. Chemistry practical session" className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm" />
+            <input id="resource-booking-purpose" value={purpose} onChange={e => {setPurpose(e.target.value);setMessage('');}} maxLength={120} placeholder="e.g. Chemistry practical session" className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm" />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="space-y-1.5"><label htmlFor="resource-booking-date" className="text-xs font-semibold text-neutral-700">Date</label><input id="resource-booking-date" type="date" min={schoolToday()} value={date} onChange={e => setDate(e.target.value)} className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm" /></div>
-            <div className="space-y-1.5"><label htmlFor="resource-booking-start" className="text-xs font-semibold text-neutral-700">Start time</label><input id="resource-booking-start" type="time" value={startTime} onChange={e => setStartTime(e.target.value)} className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm" /></div>
-            <div className="space-y-1.5"><label htmlFor="resource-booking-end" className="text-xs font-semibold text-neutral-700">End time</label><input id="resource-booking-end" type="time" value={endTime} onChange={e => setEndTime(e.target.value)} className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm" /></div>
+            <div className="space-y-1.5"><label htmlFor="resource-booking-date" className="text-xs font-semibold text-neutral-700">Date</label><input id="resource-booking-date" type="date" min={schoolToday()} value={date} onChange={e => {setDate(e.target.value);setMessage('');}} className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm" /></div>
+            <div className="space-y-1.5"><label htmlFor="resource-booking-start" className="text-xs font-semibold text-neutral-700">Start time</label><input id="resource-booking-start" type="time" value={startTime} onChange={e => {setStartTime(e.target.value);setMessage('');}} className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm" /></div>
+            <div className="space-y-1.5"><label htmlFor="resource-booking-end" className="text-xs font-semibold text-neutral-700">End time</label><input id="resource-booking-end" type="time" value={endTime} onChange={e => {setEndTime(e.target.value);setMessage('');}} className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm" /></div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5"><label htmlFor="resource-booking-class" className="text-xs font-semibold text-neutral-700">Class (optional)</label><select id="resource-booking-class" value={className} onChange={e => setClassName(e.target.value)} className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm bg-white"><option value="">Select class</option>{classes.map(item => <option key={item.id} value={item.name}>{item.name}</option>)}</select></div>
-            <div className="space-y-1.5"><label htmlFor="resource-booking-teacher" className="text-xs font-semibold text-neutral-700">Responsible teacher (optional)</label><select id="resource-booking-teacher" value={teacherName} onChange={e => setTeacherName(e.target.value)} className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm bg-white"><option value="">Select teacher</option>{teachers.map(item => <option key={item.id} value={item.name}>{item.name}</option>)}</select></div>
+            <div className="space-y-1.5"><label htmlFor="resource-booking-class" className="text-xs font-semibold text-neutral-700">Class (optional)</label><select id="resource-booking-class" value={className} onChange={e => {setClassName(e.target.value);setMessage('');}} className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm bg-white"><option value="">Select class</option>{classes.map(item => <option key={item.id} value={item.name}>{item.name}</option>)}</select></div>
+            <div className="space-y-1.5"><label htmlFor="resource-booking-teacher" className="text-xs font-semibold text-neutral-700">Responsible teacher (optional)</label><select id="resource-booking-teacher" value={teacherName} onChange={e => {setTeacherName(e.target.value);setMessage('');}} className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm bg-white"><option value="">Select teacher</option>{teachers.map(item => <option key={item.id} value={item.name}>{item.name}</option>)}</select></div>
           </div>
           {conflict && <div role="alert" className="flex gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"><AlertTriangle className="w-4 h-4 shrink-0" />{conflict}</div>}
           {message && <p role="status" className="text-xs text-neutral-600">{message}</p>}
