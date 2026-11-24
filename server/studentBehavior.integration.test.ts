@@ -29,7 +29,7 @@ async function request(path: string, auth: string, init: { method?: string; body
   const raw = await response.text();
   let body: any = null;
   try { body = raw ? JSON.parse(raw) : null; } catch { body = raw; }
-  return { status: response.status, body };
+  return { status: response.status, body, cacheControl: response.headers.get('cache-control') || '' };
 }
 
 before(async () => {
@@ -110,6 +110,8 @@ test('real MongoDB: teacher scope, pending privacy, admin review races and audit
 
   const studentBefore = await request('/student/behavior-records', student);
   const parentBefore = await request('/student/behavior-records', parent);
+  assert.match(studentBefore.cacheControl, /no-store/i);
+  assert.match(parentBefore.cacheControl, /no-store/i);
   const otherParentBefore = await request('/student/behavior-records', otherParent);
   assert.equal(studentBefore.status, 200);
   assert.equal(parentBefore.status, 200);
@@ -137,6 +139,8 @@ test('real MongoDB: teacher scope, pending privacy, admin review races and audit
 
   const studentAfter = await request('/student/behavior-records', student);
   const parentAfter = await request('/student/behavior-records', parent);
+  assert.match(studentAfter.cacheControl, /no-store/i);
+  assert.match(parentAfter.cacheControl, /no-store/i);
   const otherParentAfter = await request('/student/behavior-records', otherParent);
   assert.ok(studentAfter.body.records.some((row: any) => row.record_id === recordId));
   assert.ok(parentAfter.body.records.some((row: any) => row.record_id === recordId));
