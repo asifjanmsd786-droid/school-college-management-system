@@ -1834,7 +1834,8 @@ test('real MongoDB: scholarship and fee concession requests enforce ownership an
   const studentHistory = await request('/student/support-requests', studentToken);
   assert.match(studentHistory.cacheControl, /no-store/i);
   assert.ok(studentHistory.body.requests.some((row: any) => row.request_id === studentApplication.body.request.request_id));
-  assert.ok(parentHistory.body.requests.some((row: any) => row.request_id === studentApplication.body.request.request_id), 'A parent must see support requests submitted by their currently linked child.');
+  const parentHistoryAfterStudentSubmit = await request('/student/support-requests', parentToken);
+  assert.ok(parentHistoryAfterStudentSubmit.body.requests.some((row: any) => row.request_id === studentApplication.body.request.request_id), 'A parent must see support requests submitted by their currently linked child.');
 
   const parentPendingAfter = await request('/student/support-requests', parentToken, {
     method: 'POST',
