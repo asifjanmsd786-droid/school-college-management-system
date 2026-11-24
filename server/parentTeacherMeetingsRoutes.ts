@@ -2,10 +2,11 @@ import express, { type Response } from 'express';
 import mongoose, { type ClientSession } from 'mongoose';
 import crypto from 'crypto';
 import { authenticateToken, requireExactRole, type AuthenticatedRequest } from './auth.ts';
-import { StudentModel, TeacherModel, TeacherAssignmentModel, ParentTeacherMeetingModel, AuditLogModel } from './models/index.ts';
+import { UserModel, StudentModel, TeacherModel, TeacherAssignmentModel, ParentTeacherMeetingModel, AuditLogModel } from './models/index.ts';
 import { canAssignTeacherHomework } from './teacherHomeworkAccess.ts';
 
 export const parentTeacherMeetingsRouter = express.Router();
+parentTeacherMeetingsRouter.use((_req,res,next)=>{res.set('Cache-Control','private, no-store');next();});
 const clean = (v: unknown, n: number) => String(v ?? '').trim().slice(0, n);
 const validDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v + 'T00:00:00Z')) && new Date(v + 'T00:00:00Z').toISOString().slice(0,10) === v;
 const validTime = (v: string) => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v);
@@ -29,13 +30,31 @@ function failure(res: Response, error: any, fallback: string) {
   return res.status(500).json({error:fallback});
 }
 
-async function parentStudent(req: AuthenticatedRequest, studentId: string, session?: ClientSession) {
-  const userId = req.user?.id || '';
-  const linked = Array.isArray(req.user?.linked_student_ids) ? req.user!.linked_student_ids!.map(String).slice(0,20) : [];
-  const clauses: Record<string, unknown>[] = [{ parent_user_id:userId }];
-  for (const id of linked) clauses.push({ record_id:id }, ...(mongoose.Types.ObjectId.isValid(id) ? [{_id:id}] : []));
-  let query = StudentModel.findOne({ $and:[{ $or:clauses }, { $or:[{record_id:studentId}, ...(mongoose.Types.ObjectId.isValid(studentId)?[{_id:studentId}]:[])] }] });
-  if (session) query = query.session(session);
+async function liveParentStudentFilters(userId:string,session?:ClientSession){
+  const parentIdentity:Record<string,unknown>[]=[{record_id:userId}];
+  if(mongoose.Types.ObjectId.isValid(userId))parentIdentity.push({_id:new mongoose.Types.ObjectId(userId)});
+  let parentQuery=UserModel.findOne({$and:[{$or:parentIdentity},{role:'parent'}]}).select('record_id linked_id linked_student_ids');
+  if(session)parentQuery=parentQuery.session(session);
+  const parent=await parentQuery.lean();
+  if(!parent)return null;
+  const parentIds=Array.from(new Set([userId,String(parent.record_id||''),String(parent._id||'')].filter(Boolean)));
+  const linkedIds=Array.from(new Set([
+    ...(Array.isArray(parent.linked_student_ids)?parent.linked_student_ids.map(String):[]),
+    String(parent.linked_id||''),
+  ].map(value=>value.trim()).filter(Boolean)));
+  if(!linkedIds.length)return [];
+  const studentIdentity:Record<string,unknown>[]=[{record_id:{$in:linkedIds}}];
+  const objectIds=linkedIds.filter(id=>mongoose.Types.ObjectId.isValid(id)).map(id=>new mongoose.Types.ObjectId(id));
+  if(objectIds.length)studentIdentity.push({_id:{$in:objectIds}});
+  return [{$and:[{parent_user_id:{$in:parentIds}},{$or:studentIdentity}]}];
+}
+async function parentStudent(req:AuthenticatedRequest,studentId:string,session?:ClientSession){
+  const filters=await liveParentStudentFilters(req.user!.id,session);
+  if(!filters||!filters.length)return null;
+  const identity:Record<string,unknown>[]=[{record_id:studentId}];
+  if(mongoose.Types.ObjectId.isValid(studentId))identity.push({_id:studentId});
+  let query=StudentModel.findOne({$and:[{$or:filters},{$or:identity}]});
+  if(session)query=query.session(session);
   return query.lean();
 }
 
@@ -74,10 +93,15 @@ parentTeacherMeetingsRouter.get('/parent/teachers', authenticateToken, requireEx
 parentTeacherMeetingsRouter.get('/parent/meetings', authenticateToken, requireExactRole(['parent']), async (req: AuthenticatedRequest,res: Response) => {
   if (!ready(res)) return;
   try {
-    const ids = Array.isArray(req.user?.linked_student_ids) ? req.user!.linked_student_ids!.map(String).slice(0,20) : [];
-    const clauses: Record<string,unknown>[] = [{parent_user_id:req.user!.id}];
-    if (ids.length) clauses.push({student_id:{$in:ids}});
-    const rows=await ParentTeacherMeetingModel.find({$or:clauses}).sort({meeting_date:-1,meeting_time:-1}).limit(200).lean();
+    const filters=await liveParentStudentFilters(req.user!.id);
+    if(filters===null)return res.status(403).json({error:'An active parent account is required.'});
+    let ids:string[]=[];
+    if(filters.length){
+      const children=await StudentModel.find({$or:filters}).select('record_id').lean();
+      ids=children.map(student=>String(student.record_id||(student as any)._id));
+    }
+    const rows=await ParentTeacherMeetingModel.find({student_id:{$in:ids},parent_user_id:req.user!.id})
+      .sort({meeting_date:-1,meeting_time:-1}).limit(200).lean();
     return res.json({meetings:rows});
   } catch { return res.status(500).json({error:'Unable to load meeting requests.'}); }
 });
@@ -134,11 +158,15 @@ parentTeacherMeetingsRouter.patch('/parent/meetings/:id/cancel', authenticateTok
   try {
     let row: any = null;
     await session.withTransaction(async () => {
+      const current=await ParentTeacherMeetingModel.findOne({meeting_id:clean(req.params.id,120),parent_user_id:req.user!.id,status:'Requested'}).session(session);
+      if(!current)throw new MeetingOperationError(409,'Only a pending meeting request can be cancelled.');
+      const student=await parentStudent(req,current.student_id,session);
+      if(!student)throw new MeetingOperationError(403,'You no longer have access to this student record.');
       row=await ParentTeacherMeetingModel.findOneAndUpdate(
-        {meeting_id:clean(req.params.id,120),parent_user_id:req.user!.id,status:'Requested'},
+        {meeting_id:current.meeting_id,parent_user_id:req.user!.id,status:'Requested'},
         {$set:{status:'Cancelled'}},{new:true,session},
       );
-      if (!row) throw new MeetingOperationError(409,'Only a pending meeting request can be cancelled.');
+      if(!row)throw new MeetingOperationError(409,'This meeting request has already changed.');
       await audit(session,req,'Cancelled parent-teacher meeting',row.meeting_id,'Parent cancelled request');
     });
     return res.json({success:true,meeting:row});
