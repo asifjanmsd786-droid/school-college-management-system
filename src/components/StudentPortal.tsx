@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   User as UserIcon,
   Calendar,
@@ -190,26 +190,32 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const [homeworkSubmittingId, setHomeworkSubmittingId] = useState<string | null>(null);
   const [homeworkSubmissionMessages, setHomeworkSubmissionMessages] = useState<Record<string, string>>({});
   const [homeworkSubmissionResults, setHomeworkSubmissionResults] = useState<Record<string, import('../types').HomeworkSubmission>>({});
+  const homeworkScopeVersionRef = useRef(0);
+  useEffect(() => {
+    homeworkScopeVersionRef.current += 1;
+    setHomeworkAnswers({});
+    setHomeworkSubmittingId(null);
+    setHomeworkSubmissionMessages({});
+    setHomeworkSubmissionResults({});
+  }, [selectedStudentId]);
   const [loading, setLoading] = useState(true);
   const [portalError, setPortalError] = useState<string | null>(null);
 
   const handleHomeworkSubmit = async (homeworkId: string) => {
-    const answer = (homeworkAnswers[homeworkId] || '').trim();
-    if (!answer) {
-      setHomeworkSubmissionMessages(prev => ({ ...prev, [homeworkId]: 'Please write your answer before submitting.' }));
-      return;
-    }
+    const scopeVersion=homeworkScopeVersionRef.current;
+    const answer=(homeworkAnswers[homeworkId]||'').trim();
+    if(!answer){if(scopeVersion===homeworkScopeVersionRef.current)setHomeworkSubmissionMessages(prev=>({...prev,[homeworkId]:'Please write your answer before submitting.'}));return;}
     setHomeworkSubmittingId(homeworkId);
-    setHomeworkSubmissionMessages(prev => ({ ...prev, [homeworkId]: '' }));
-    try {
-      const result = await api.submitStudentHomework(homeworkId, answer);
-      setHomeworkSubmissionResults(prev => ({ ...prev, [homeworkId]: result.submission }));
-      setHomeworkSubmissionMessages(prev => ({ ...prev, [homeworkId]: result.message }));
-    } catch (error: any) {
-      setHomeworkSubmissionMessages(prev => ({ ...prev, [homeworkId]: error?.message || 'Submission failed. Please try again.' }));
-    } finally {
-      setHomeworkSubmittingId(null);
-    }
+    setHomeworkSubmissionMessages(prev=>({...prev,[homeworkId]:''}));
+    try{
+      const result=await api.submitStudentHomework(homeworkId,answer);
+      if(scopeVersion===homeworkScopeVersionRef.current){
+        setHomeworkSubmissionResults(prev=>({...prev,[homeworkId]:result.submission}));
+        setHomeworkSubmissionMessages(prev=>({...prev,[homeworkId]:result.message}));
+      }
+    }catch(error:any){
+      if(scopeVersion===homeworkScopeVersionRef.current)setHomeworkSubmissionMessages(prev=>({...prev,[homeworkId]:error?.message||'Submission failed. Please try again.'}));
+    }finally{if(scopeVersion===homeworkScopeVersionRef.current)setHomeworkSubmittingId(null);}
   };
 
   // Print DMC and Fee Challan states
