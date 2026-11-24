@@ -4840,7 +4840,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <h4 className="text-sm font-bold text-neutral-900">{ann.title}</h4>
                     {ann.published === false ? (
                       <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
-                        Scheduled · {ann.scheduled_at ? new Date(ann.scheduled_at).toLocaleString() : 'Pending'}
+                        Scheduled · {ann.scheduled_at ? new Intl.DateTimeFormat('en-PK',{timeZone:'Asia/Karachi',dateStyle:'medium',timeStyle:'short'}).format(new Date(ann.scheduled_at)) : 'Pending'}
                       </span>
                     ) : (
                       <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Published</span>
