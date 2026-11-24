@@ -9082,7 +9082,7 @@ router.put(
     if(req.body.published!==undefined&&typeof req.body.published!=='boolean')return res.status(400).json({error:'Published must be a boolean.'});
     const hasSchedule=Object.prototype.hasOwnProperty.call(req.body,'scheduled_at');
     const requestedSchedule=req.body.scheduled_at;
-    if(hasSchedule&&requestedSchedule!==null&&requestedSchedule!==''&&typeof requestedSchedule!=='string')return res.status(400).json({error:'Invalid scheduled publish date and time'});
+    if(hasSchedule&&requestedSchedule!==null&&requestedSchedule!==''&&(typeof requestedSchedule!=='string'||!/(?:Z|[+-]\\d{2}:\\d{2})$/i.test(requestedSchedule)))return res.status(400).json({error:'Scheduled publish time must include an explicit timezone offset.'});
     const scheduledAt=hasSchedule&&requestedSchedule?new Date(requestedSchedule):null;
     if(scheduledAt&&Number.isNaN(scheduledAt.getTime()))return res.status(400).json({error:'Invalid scheduled publish date and time'});
     const isFutureSchedule=Boolean(scheduledAt&&scheduledAt.getTime()>Date.now());
