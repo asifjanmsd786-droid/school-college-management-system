@@ -28,7 +28,7 @@ async function request(path: string, auth: string, init: { method?: string; body
   const raw = await response.text();
   let body: any = null;
   try { body = raw ? JSON.parse(raw) : null; } catch { body = raw; }
-  return { status: response.status, body };
+  return { status: response.status, body, cacheControl: response.headers.get('cache-control') || '' };
 }
 
 before(async () => {
@@ -106,6 +106,14 @@ test('real MongoDB: teacher lesson plan ownership, assignment scope, validation,
   const wrongSubject = await request('/teacher/lesson-plans', teacherToken, { method: 'POST', body: payload(futureDate, 'Wrong subject', { subject: 'Physics' }) });
   assert.equal(wrongSubject.status, 403);
 
+  const originalAuditCreate=(AuditLogModel as any).create;
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated lesson plan creation audit failure');};
+  try{
+    const failedCreate=await request('/teacher/lesson-plans',teacherToken,{method:'POST',body:payload(futureDate,'Audit rollback lesson')});
+    assert.equal(failedCreate.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal(await LessonPlanModel.countDocuments({topic:'Audit rollback lesson'}),0,'Failed audit must roll back lesson creation.');
+
   const futurePlan = await request('/teacher/lesson-plans', teacherToken, {
     method: 'POST',
     body: payload(futureDate, 'Future algebra lesson', { learning_objectives: 'Solve linear equations', activities: 'Guided practice', homework: 'Exercise 2' }),
@@ -123,18 +131,33 @@ test('real MongoDB: teacher lesson plan ownership, assignment scope, validation,
   assert.equal(otherTeacherCannotUpdate.status, 404);
   const ownPlans = await request('/teacher/lesson-plans', teacherToken);
   assert.equal(ownPlans.status, 200);
+  assert.match(ownPlans.cacheControl,/no-store/i);
   assert.ok(ownPlans.body.plans.every((plan: any) => plan.teacher_id === 'LESSON-TEACHER'));
 
   const pastPlan = await request('/teacher/lesson-plans', teacherToken, { method: 'POST', body: payload(pastDate, 'Completed history lesson') });
   assert.equal(pastPlan.status, 201, JSON.stringify(pastPlan.body));
+  const pastPlanned = await request('/teacher/lesson-plans/' + pastPlan.body.plan.plan_id, teacherToken, { method: 'PATCH', body: { status: 'Planned' } });
+  assert.equal(pastPlanned.status, 200, JSON.stringify(pastPlanned.body));
   const taught = await request('/teacher/lesson-plans/' + pastPlan.body.plan.plan_id, teacherToken, { method: 'PATCH', body: { status: 'Taught' } });
   assert.equal(taught.status, 200, JSON.stringify(taught.body));
   assert.equal(taught.body.plan.status, 'Taught');
 
   // A change to the teacher's assigned classes must revoke further writes to an existing plan.
   await TeacherModel.updateOne({ record_id: 'LESSON-TEACHER' }, { $set: { classes: ['Class 6'] } });
+  const reverseTransition = await request('/teacher/lesson-plans/' + futurePlan.body.plan.plan_id, teacherToken, { method: 'PATCH', body: { status: 'Draft' } });
+  assert.equal(reverseTransition.status,409);
   const revokedAssignmentUpdate = await request('/teacher/lesson-plans/' + futurePlan.body.plan.plan_id, teacherToken, { method: 'PATCH', body: { status: 'Draft' } });
   assert.equal(revokedAssignmentUpdate.status, 403);
+
+  const auditStatusPlan=await request('/teacher/lesson-plans',teacherToken,{method:'POST',body:payload(futureDate,'Audit rollback status')});
+  assert.equal(auditStatusPlan.status,201);
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated lesson plan status audit failure');};
+  try{
+    const failedStatus=await request('/teacher/lesson-plans/'+auditStatusPlan.body.plan.plan_id,teacherToken,{method:'PATCH',body:{status:'Planned'}});
+    assert.equal(failedStatus.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  const unchangedPlan=await LessonPlanModel.findOne({plan_id:auditStatusPlan.body.plan.plan_id}).lean();
+  assert.equal(unchangedPlan?.status,'Draft','Failed status audit must roll back the lesson transition.');
 
   const audits = await AuditLogModel.find({ target_type: 'LessonPlan' }).lean();
   assert.ok(audits.some(row => row.action === 'Created lesson plan'));
