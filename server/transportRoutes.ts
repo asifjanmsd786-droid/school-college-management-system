@@ -1,5 +1,6 @@
 import express, { type Response } from 'express';
 import mongoose, { type ClientSession } from 'mongoose';
+import crypto from 'node:crypto';
 import { authenticateToken, requireRole, type AuthenticatedRequest } from './auth.ts';
 import { TransportVehicleModel, TransportRouteModel, TransportAssignmentModel, StudentModel, AuditLogModel } from './models/index.ts';
 
