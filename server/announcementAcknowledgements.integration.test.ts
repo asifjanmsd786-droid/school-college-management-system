@@ -88,6 +88,12 @@ test('real MongoDB: notice audience and publication checks, idempotent receipts,
 
   const teacherBlocked = await request('/announcements/ACK-STUDENT-NOTICE/acknowledge', teacherToken, { method: 'POST' });
   assert.equal(teacherBlocked.status, 403);
+  const studentAnnouncements=await request('/announcements',studentToken);
+  assert.equal(studentAnnouncements.status,200);
+  assert.equal(studentAnnouncements.body.some((notice:any)=>notice.id==='ACK-PARENT-NOTICE'),false);
+  const parentAnnouncements=await request('/announcements',parentToken);
+  assert.equal(parentAnnouncements.status,200);
+  assert.equal(parentAnnouncements.body.some((notice:any)=>notice.id==='ACK-PARENT-NOTICE'),true);
 
   const staffOnly = await request('/announcements/ACK-TEACHER-NOTICE/acknowledge', studentToken, { method: 'POST' });
   assert.equal(staffOnly.status, 404);
@@ -127,9 +133,11 @@ test('real MongoDB: notice audience and publication checks, idempotent receipts,
   const studentHistory = await request('/announcements/acknowledgements/mine', studentToken);
   assert.equal(studentHistory.status, 200);
   assert.match(studentHistory.cacheControl,/no-store/i);
+  assert.match(studentHistory.cacheControl,/no-store/i);
   assert.deepEqual(studentHistory.body.map((row: any) => row.announcement_id), ['ACK-STUDENT-NOTICE']);
   const parentHistory = await request('/announcements/acknowledgements/mine', parentToken);
   assert.equal(parentHistory.status, 200);
+  assert.match(parentHistory.cacheControl,/no-store/i);
   assert.match(parentHistory.cacheControl,/no-store/i);
   assert.deepEqual(parentHistory.body.map((row: any) => row.announcement_id).sort(), ['ACK-ALL-NOTICE','ACK-PARENT-NOTICE'].sort());
 
