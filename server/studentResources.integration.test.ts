@@ -107,6 +107,8 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
 
   const teacherLibraryDenied = await request('/library/books', teacherToken);
   assert.equal(teacherLibraryDenied.status, 403);
+  const libraryBooks=await request('/library/books',adminToken);
+  assert.match(libraryBooks.cacheControl,/no-store/i);
   const originalAuditCreate = (AuditLogModel as any).create;
   (AuditLogModel as any).create = async () => { throw new Error('simulated library audit failure'); };
   try {
@@ -199,11 +201,23 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
     method: 'POST', body: { registration_no: 'RESOURCE-001', vehicle_type: 'Coaster', capacity: 1, driver_name: 'Test Driver' },
   });
   assert.equal(vehicle.status, 201, JSON.stringify(vehicle.body));
+  const transportOverview=await request('/transport/overview',adminToken);
+  assert.match(transportOverview.cacheControl,/no-store/i);
+
   const route = await request('/transport/routes', adminToken, {
     method: 'POST', body: { name: 'Resource Route', area: 'Paharpur', vehicle_id: vehicle.body.vehicle_id, monthly_fee: 1000, pickup_points: ['Main Stop'] },
   });
   assert.equal(route.status, 201, JSON.stringify(route.body));
 
+  const originalTransportAudit=(AuditLogModel as any).create;
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated transport assignment audit failure');};
+  try{
+    const failedAssignment=await request('/transport/assignments',adminToken,{method:'POST',body:{student_id:'RESOURCE-STUDENT-A',route_id:route.body.route_id,pickup_point:'Main Stop'}});
+    assert.equal(failedAssignment.status,500);
+  }finally{(AuditLogModel as any).create=originalTransportAudit;}
+  const routeAfterAuditFailure=await TransportRouteModel.findOne({route_id:route.body.route_id}).lean();
+  assert.equal(routeAfterAuditFailure?.active_assignments_count,0,'Failed audit must roll back reserved transport capacity.');
+  assert.equal(await TransportAssignmentModel.countDocuments({route_id:route.body.route_id,status:'Active'}),0);
   const assignmentAttempts = await Promise.all([
     request('/transport/assignments', adminToken, { method: 'POST', body: { student_id: 'RESOURCE-STUDENT-A', route_id: route.body.route_id, pickup_point: 'Main Stop' } }),
     request('/transport/assignments', adminToken, { method: 'POST', body: { student_id: 'RESOURCE-STUDENT-B', route_id: route.body.route_id, pickup_point: 'Main Stop' } }),
@@ -212,6 +226,14 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   assert.equal(await TransportAssignmentModel.countDocuments({ route_id: route.body.route_id, status: 'Active' }), 1);
 
   const activeAssignment = assignmentAttempts.find(result => result.status === 201)!;
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated transport cancellation audit failure');};
+  try{
+    const failedCancel=await request('/transport/assignments/'+activeAssignment.body.assignment_id+'/cancel',adminToken,{method:'POST'});
+    assert.equal(failedCancel.status,500);
+  }finally{(AuditLogModel as any).create=originalTransportAudit;}
+  const routeAfterCancelAuditFailure=await TransportRouteModel.findOne({route_id:route.body.route_id}).lean();
+  assert.equal(routeAfterCancelAuditFailure?.active_assignments_count,1,'Failed cancellation audit must preserve the active seat reservation.');
+  assert.equal(await TransportAssignmentModel.countDocuments({assignment_id:activeAssignment.body.assignment_id,status:'Active'}),1);
   const cancelled = await request('/transport/assignments/' + activeAssignment.body.assignment_id + '/cancel', adminToken, { method: 'POST' });
   assert.equal(cancelled.status, 200);
   const remainingStudentId = activeAssignment.body.student_id === 'RESOURCE-STUDENT-A' ? 'RESOURCE-STUDENT-B' : 'RESOURCE-STUDENT-A';
