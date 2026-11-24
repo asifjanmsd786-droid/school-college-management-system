@@ -2026,21 +2026,31 @@ test('real MongoDB: student exit requests require all clearances before approval
     method: 'PATCH', body: { department: 'transport', status: 'Waived' },
   });
   assert.equal(waiveWithoutReason.status, 400);
-  const transport = await request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/clearance', adminToken, {
-    method: 'PATCH', body: { department: 'transport', status: 'Waived', note: 'No transport assignment on record.' },
-  });
-  assert.equal(transport.status, 200);
-  assert.equal(transport.body.request.status, 'PendingClearance');
-  const academic = await request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/clearance', adminToken, {
-    method: 'PATCH', body: { department: 'academic', status: 'Cleared', note: 'Academic file checked.' },
-  });
-  assert.equal(academic.status, 200);
-  assert.equal(academic.body.request.status, 'ReadyForApproval');
+  const [transport, academic] = await Promise.all([
+    request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/clearance', adminToken, {
+      method: 'PATCH', body: { department: 'transport', status: 'Waived', note: 'No transport assignment on record.' },
+    }),
+    request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/clearance', adminToken, {
+      method: 'PATCH', body: { department: 'academic', status: 'Cleared', note: 'Academic file checked.' },
+    }),
+  ]);
+  assert.equal(transport.status, 200, JSON.stringify(transport.body));
+  assert.equal(academic.status, 200, JSON.stringify(academic.body));
+  const fullyCleared = await StudentExitRequestModel.findOne({ request_id: requestId }).lean();
+  assert.equal(fullyCleared?.status, 'ReadyForApproval');
+  assert.equal(fullyCleared?.clearances.transport.status, 'Waived');
+  assert.equal(fullyCleared?.clearances.academic.status, 'Cleared');
 
-  const finalApproval = await request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/decision', adminToken, {
-    method: 'PATCH', body: { status: 'Approved', decision_note: 'All departments have completed clearance.' },
-  });
-  assert.equal(finalApproval.status, 200, JSON.stringify(finalApproval.body));
+  const finalDecisions = await Promise.all([
+    request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/decision', adminToken, {
+      method: 'PATCH', body: { status: 'Approved', decision_note: 'All departments have completed clearance.' },
+    }),
+    request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/decision', adminToken, {
+      method: 'PATCH', body: { status: 'Approved', decision_note: 'Concurrent approval must not be duplicated.' },
+    }),
+  ]);
+  assert.deepEqual(finalDecisions.map(result => result.status).sort((a,b)=>a-b), [200,409], JSON.stringify(finalDecisions));
+  const finalApproval = finalDecisions.find(result => result.status === 200)!;
   assert.equal(finalApproval.body.request.status, 'Approved');
 
   const parentHistory = await request('/student/exit-requests', parentToken);
