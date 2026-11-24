@@ -6,6 +6,7 @@ import { router } from './routes.ts';
 import { generateToken } from './auth.ts';
 import { UserModel } from './models/User.ts';
 import { AlumniRecordModel } from './models/AlumniRecord.ts';
+import { AuditLogModel } from './models/AuditLog.ts';
 
 const TEST_DATABASE_NAME = 'school_management_integration_test';
 const mongoUri = process.env.MONGODB_TEST_URI || '';
