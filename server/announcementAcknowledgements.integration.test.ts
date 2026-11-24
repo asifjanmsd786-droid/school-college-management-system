@@ -94,6 +94,9 @@ test('real MongoDB: notice audience and publication checks, idempotent receipts,
   const parentAnnouncements=await request('/announcements',parentToken);
   assert.equal(parentAnnouncements.status,200);
   assert.equal(parentAnnouncements.body.some((notice:any)=>notice.id==='ACK-PARENT-NOTICE'),true);
+  const teacherAnnouncements=await request('/announcements',teacherToken);
+  assert.equal(teacherAnnouncements.status,200);
+  assert.equal(teacherAnnouncements.body.some((notice:any)=>notice.id==='ACK-PARENT-NOTICE'),false);
 
   const staffOnly = await request('/announcements/ACK-TEACHER-NOTICE/acknowledge', studentToken, { method: 'POST' });
   assert.equal(staffOnly.status, 404);
