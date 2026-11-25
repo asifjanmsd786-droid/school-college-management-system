@@ -146,6 +146,20 @@ function getPrivateUploadsDir(): string {
   return path.resolve(getUploadsBaseDir(), 'private');
 }
 
+function areUploadDirectoriesWritable(): boolean {
+  try {
+    const publicDir = getUploadsBaseDir();
+    const privateDir = getPrivateUploadsDir();
+    if (!fs.existsSync(publicDir)) fs.mkdirSync(publicDir, { recursive: true });
+    if (!fs.existsSync(privateDir)) fs.mkdirSync(privateDir, { recursive: true, mode: 0o700 });
+    fs.accessSync(publicDir, fs.constants.R_OK | fs.constants.W_OK);
+    fs.accessSync(privateDir, fs.constants.R_OK | fs.constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function ensureMongoReady(res: Response): boolean {
   if (mongoose.connection.readyState !== 1) {
     res.status(503).json({
@@ -780,14 +794,17 @@ function parseIsoDateBound(raw: unknown, isEndOfDay: boolean): Date | null {
 // ==========================================
 
 router.get('/health', async (_req: Request, res: Response) => {
-  // Generic readiness response for the Railway health check. Do not expose
-  // database identity, host, counts, latency, storage details, or driver errors.
+  // Generic readiness response for Railway. Never expose database identity,
+  // host, counts, latency, storage paths, or driver errors publicly.
   const timestamp = new Date().toISOString();
   try {
     if (mongoose.connection.readyState !== 1 || !mongoose.connection.db) {
       return res.status(503).json({ status: 'degraded', service: 'api', timestamp });
     }
     await mongoose.connection.db.admin().ping();
+    if (!areUploadDirectoriesWritable()) {
+      return res.status(503).json({ status: 'degraded', service: 'api', timestamp });
+    }
     return res.status(200).json({ status: 'ok', service: 'api', timestamp });
   } catch {
     return res.status(503).json({ status: 'degraded', service: 'api', timestamp });
