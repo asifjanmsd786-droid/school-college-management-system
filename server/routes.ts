@@ -145,7 +145,7 @@ router.use('/library', libraryRouter);
 router.use('/transport', transportRouter);
 router.use('/inventory', inventoryRouter);
 router.use('/teacher/lesson-plans', teacherLessonPlannerRouter);
-router.use('/meetings', parentTeacherMeetingsRouter);
+router.use(parentTeacherMeetingsRouter);
 router.use('/student/resources', studentResourcesRouter);
 
 // Concurrency lock for in-flight fee payment operations per voucher ID (single-process fast guard, paired with DB atomic filter)
