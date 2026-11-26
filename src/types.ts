@@ -626,6 +626,15 @@ export interface StudentBehaviorRecord {
 }
 
 
+export interface StudentSupportRequest {
+  request_id: string; student_id: string; student_name: string; class_name: string; section: string;
+  requested_by_user_id: string; requested_by_name: string; requested_by_role: 'student' | 'parent';
+  request_type: 'Scholarship' | 'FeeConcession'; academic_year: string; reason: string; requested_support: string;
+  status: 'Pending' | 'Approved' | 'Rejected' | 'Withdrawn'; review_note: string;
+  reviewed_by_user_id: string; reviewed_by_name: string; reviewed_at?: string; created_at?: string;
+}
+
+
 export interface PermissionConsent {
   consent_id: string;
   student_id: string;
