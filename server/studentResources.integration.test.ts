@@ -82,6 +82,10 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
     record_id: 'RESOURCE-STUDENT-USER', email: 'resource-student@example.test', password_hash: 'integration-only',
     name: 'Resource Student', role: 'student', status: 'active', linked_id: 'RESOURCE-STUDENT-A',
   });
+  const legacyStudentUser = await UserModel.create({
+    record_id: 'RESOURCE-LEGACY-USER', email: 'resource-legacy@example.test', password_hash: 'integration-only',
+    name: 'Legacy Resource Student', role: 'student', status: 'active', linked_id: 'RESOURCE-LEGACY-A',
+  });
   const parent = await UserModel.create({
     record_id: 'RESOURCE-PARENT', email: 'resource-parent@example.test', password_hash: 'integration-only',
     name: 'Resource Parent', role: 'parent', status: 'active', linked_student_ids: ['RESOURCE-STUDENT-A'],
@@ -97,11 +101,14 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   await StudentModel.create([
     { record_id: 'RESOURCE-STUDENT-A', user_id: studentUser.record_id, parent_user_id: parent.record_id, admission_no: 'RESOURCE-ADM-A', roll_no: 'R-01', full_name: 'Resource Student A', father_name: 'Resource Parent', gender: 'Male', class_name: 'Class 5', section: 'A', academic_status: 'Active' },
     { record_id: 'RESOURCE-STUDENT-B', admission_no: 'RESOURCE-ADM-B', roll_no: 'R-02', full_name: 'Resource Student B', father_name: 'Other Parent', gender: 'Female', class_name: 'Class 5', section: 'A', academic_status: 'Active' },
+    { record_id: 'RESOURCE-LEGACY-A', admission_no: 'RESOURCE-LEGACY-ADM-A', roll_no: 'R-08', full_name: 'Legacy Resource Student A', father_name: 'Legacy Parent', gender: 'Male', class_name: 'Class 8', section: 'A', academic_status: 'Active' },
+    { record_id: 'RESOURCE-LEGACY-B', admission_no: 'RESOURCE-LEGACY-ADM-B', roll_no: 'R-09', full_name: 'Stale JWT Resource Student B', father_name: 'Legacy Parent', gender: 'Female', class_name: 'Class 9', section: 'B', academic_status: 'Active' },
   ]);
 
   const adminToken = token({ id: admin.record_id!, email: admin.email, role: 'admin', name: admin.name });
   const teacherToken = token({ id: teacher.record_id!, email: teacher.email, role: 'teacher', name: teacher.name, linked_id: 'RESOURCE-TEACHER' });
   const studentToken = token({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'RESOURCE-STUDENT-A' });
+  const staleLegacyStudentToken = token({ id: legacyStudentUser.record_id!, email: legacyStudentUser.email, role: 'student', name: legacyStudentUser.name, linked_id: 'RESOURCE-LEGACY-B' });
   const parentToken = token({ id: parent.record_id!, email: parent.email, role: 'parent', name: parent.name, linked_student_ids: ['RESOURCE-STUDENT-A'] });
   const today = new Date().toISOString().slice(0, 10);
   const dueDate = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
@@ -249,6 +256,19 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   assert.equal(studentResources.body.students.length, 1);
   assert.equal(studentResources.body.students[0].id, 'RESOURCE-STUDENT-A');
   assert.ok(studentResources.body.loans.every((row: any) => row.loan_id === issued.body.loan_id));
+  const legacyStudentResources = await request('/student/resources', staleLegacyStudentToken);
+  assert.equal(legacyStudentResources.status, 200);
+  assert.deepEqual(legacyStudentResources.body.students.map((row: any) => row.id), ['RESOURCE-LEGACY-A']);
+
+  const legacyStudentQr = await request('/student/resources/qr-token', staleLegacyStudentToken, {
+    method: 'POST', body: { student_id: 'RESOURCE-LEGACY-A' },
+  });
+  assert.equal(legacyStudentQr.status, 201, JSON.stringify(legacyStudentQr.body));
+  const staleLinkedStudentQr = await request('/student/resources/qr-token', staleLegacyStudentToken, {
+    method: 'POST', body: { student_id: 'RESOURCE-LEGACY-B' },
+  });
+  assert.equal(staleLinkedStudentQr.status, 403);
+
   const parentResources = await request('/student/resources', parentToken);
   assert.equal(parentResources.status, 200);
   assert.match(parentResources.cacheControl,/no-store/i);
