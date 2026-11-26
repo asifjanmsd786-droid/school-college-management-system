@@ -4,7 +4,9 @@ on:
   pull_request:
     branches:
       - main
+      - 'security/**'
     paths:
+      - 'src/App.tsx'
       - 'server/routes.ts'
       - 'server/auth.ts'
       - 'server/databaseDiagnostics.security.test.ts'
