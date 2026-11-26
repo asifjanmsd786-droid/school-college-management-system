@@ -44,3 +44,5 @@ export * from './LessonPlan.ts';
 export * from './ParentTeacherMeeting.ts';
 
 export * from './StudentDocumentRequest.ts';
+
+export * from './PermissionConsent.ts';
