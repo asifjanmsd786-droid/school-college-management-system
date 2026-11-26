@@ -156,6 +156,9 @@ test('real MongoDB: live student/parent ownership, active account checks, duplic
   const parentCreateAfterUnlink = await request('/student/support-requests', parentToken, { method: 'POST', body: { ...payload, request_type: 'FeeConcession' } });
   assert.equal(parentCreateAfterUnlink.status, 403);
 
+  const activeUniqueIndex = StudentSupportRequestModel.schema.indexes().find(([keys, options]: any) => keys.student_id === 1 && keys.academic_year === 1 && keys.request_type === 1 && options.unique === true);
+  assert.ok(activeUniqueIndex, 'A partial unique index must prevent concurrent active requests.');
+
   const audits = await AuditLogModel.find({ target_type: 'StudentSupportRequest' }).lean();
   assert.ok(audits.some(row => row.action === 'Submitted student support request'));
   assert.ok(audits.some(row => row.action === 'Withdrew student support request'));
