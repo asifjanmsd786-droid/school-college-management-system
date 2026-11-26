@@ -152,8 +152,8 @@ function areUploadDirectoriesWritable(): boolean {
     const privateDir = getPrivateUploadsDir();
     if (!fs.existsSync(publicDir)) fs.mkdirSync(publicDir, { recursive: true });
     if (!fs.existsSync(privateDir)) fs.mkdirSync(privateDir, { recursive: true, mode: 0o700 });
-    fs.accessSync(publicDir, fs.constants.R_OK | fs.constants.W_OK);
-    fs.accessSync(privateDir, fs.constants.R_OK | fs.constants.W_OK);
+    fs.accessSync(publicDir, fs.constants.R_OK | fs.constants.W_OK | fs.constants.X_OK);
+    fs.accessSync(privateDir, fs.constants.R_OK | fs.constants.W_OK | fs.constants.X_OK);
     return true;
   } catch {
     return false;
