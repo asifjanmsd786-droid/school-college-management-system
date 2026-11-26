@@ -47,6 +47,7 @@ import { LeaveRequestsPanel } from './LeaveRequestsPanel';
 import { MeetingScheduler } from './MeetingScheduler';
 import { DocumentRequestsPanel } from './DocumentRequestsPanel';
 import { PermissionConsentsPanel } from './PermissionConsentsPanel';
+import { StudentBehaviorPanel } from './StudentBehaviorPanel';
 import {
   Student,
   AttendanceRecord,
@@ -67,7 +68,7 @@ interface StudentPortalProps {
 export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite }) => {
   const { user, studentProfile, refreshUser, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'meetings' | 'documents' | 'consents' | 'library' | 'transport' | 'idcard' | 'exampass' | 'homework' | 'ai'
+    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'meetings' | 'documents' | 'consents' | 'behavior' | 'library' | 'transport' | 'idcard' | 'exampass' | 'homework' | 'ai'
   >('overview');
 
   const [student, setStudent] = useState<Student | null>(studentProfile);
@@ -1346,6 +1347,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
     { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadCount },
     { id: 'documents', label: 'Document Requests', icon: FileText },
     { id: 'consents', label: 'Consent Forms', icon: ShieldCheck },
+    { id: 'behavior', label: 'Merit & Conduct', icon: Award },
     ...(user?.role === 'parent' ? [{ id: 'inquiries', label: 'My Inquiries', icon: MessageSquareText }] : []),
     ...(user?.role === 'parent' ? [{ id: 'meetings', label: 'Parent-Teacher Meetings', icon: Calendar }] : []),
     { id: 'ai', label: 'AI Assistant', icon: Sparkles },
@@ -1422,6 +1424,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
               {id:'notifications',label:'Notifications',icon:CheckCheck},
               {id:'documents',label:'Document Requests',icon:FileText},
               {id:'consents',label:'Consent Forms',icon:ShieldCheck},
+              {id:'behavior',label:'Merit & Conduct',icon:Award},
               {id:'inquiries',label:'Help & Inquiries',icon:MessageSquareText},
               ...(user?.role === 'parent' ? [{id:'meetings',label:'Parent-Teacher Meetings',icon:Calendar}] : []),
               {id:'ai',label:'AI Study Assistant',icon:Sparkles},
@@ -3330,6 +3333,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
         {activeTab === 'consents' && (user?.role === 'parent' || user?.role === 'student') && (
           <PermissionConsentsPanel students={user?.role === 'parent' ? linkedStudents : (student ? [student] : [])} role={user.role} />
         )}
+        {activeTab === 'behavior' && (user?.role === 'parent' || user?.role === 'student') && <StudentBehaviorPanel />}
 
         {/* TAB: MY INQUIRIES & OFFICIAL RESPONSES (PARENT)      */}
         {/* ==================================================== */}
