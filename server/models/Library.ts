@@ -45,7 +45,7 @@ const LibraryBookSchema = new Schema<ILibraryBook>({
   total_copies: { type: Number, required: true, min: 1, max: 100000 },
   available_copies: { type: Number, required: true, min: 0, max: 100000 },
   active: { type: Boolean, default: true, index: true },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
+}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }, autoIndex: false });
 
 LibraryBookSchema.index({ title: 1, author: 1 });
 LibraryBookSchema.index({ isbn: 1 }, { unique: true, partialFilterExpression: { isbn: { $type: 'string', $gt: '' } } });
@@ -65,7 +65,7 @@ const LibraryLoanSchema = new Schema<ILibraryLoan>({
   status: { type: String, enum: ['Issued', 'Returned'], default: 'Issued', index: true },
   issued_by: { type: String, required: true },
   issued_by_name: { type: String, required: true },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
+}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }, autoIndex: false });
 
 LibraryLoanSchema.index({ student_id: 1, status: 1, due_date: 1 });
 LibraryLoanSchema.index({ book_id: 1, status: 1 });
