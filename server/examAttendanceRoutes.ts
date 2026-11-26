@@ -172,7 +172,7 @@ examAttendanceRouter.put(
               status: 'Active',
               $or: [
                 { record_id: { $in: invigilatorIds } },
-                { _id: { $in: invigilatorIds.filter((value: string) => mongoose.Types.ObjectId.isValid(value)) } },
+                { _id: { $in: invigilatorIds.filter((value: string) => mongoose.Types.ObjectId.isValid(value)&&/^[a-fA-F0-9]{24}$/.test(value)).map((value:string)=>new mongoose.Types.ObjectId(value)) } },
               ],
             }).session(session).lean()
           : [];
@@ -190,12 +190,21 @@ examAttendanceRouter.put(
           return { teacher_id: id, teacher_name: String(teacher.name) };
         });
 
-        if (invigilatorIds.length) {
+        const invigilators = invigilatorIds.map((id: string) => {
+          const teacher = teacherMap.get(id);
+          if (!teacher) throw new ExamAttendanceError(400, 'All invigilators must be active teacher records.');
+          // Persist one canonical identity so record_id and Mongo _id cannot bypass
+          // the cross-room unique index for the same teacher.
+          return { teacher_id: String(teacher.record_id || teacher._id), teacher_name: String(teacher.name) };
+        });
+        const canonicalInvigilatorIds=invigilators.map((item:any)=>item.teacher_id);
+
+        if (canonicalInvigilatorIds.length) {
           const clash = await ExamAttendanceModel.findOne({
             plan_id: { $ne: planId },
             exam_date: plan.exam_date,
             session: plan.session,
-            'invigilators.teacher_id': { $in: invigilatorIds },
+            'invigilators.teacher_id': { $in: canonicalInvigilatorIds },
           }).session(session).lean();
           if (clash) throw new ExamAttendanceError(409, 'An invigilator is already assigned to another room in this exam session.');
         }
