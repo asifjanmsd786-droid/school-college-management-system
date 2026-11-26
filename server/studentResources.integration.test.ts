@@ -46,6 +46,8 @@ before(async () => {
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error('A dedicated test JWT_SECRET is required.');
   parsed.pathname = '/' + TEST_DATABASE_NAME;
   await mongoose.connect(parsed.toString());
+  // Reset only this process-scoped disposable database before creating fixtures.
+  await mongoose.connection.db!.dropDatabase();
   await Promise.all([
     UserModel.init(), StudentModel.init(), TeacherModel.init(), TeacherAssignmentModel.init(), AttendanceModel.init(),
     LibraryBookModel.init(), LibraryLoanModel.init(), TransportVehicleModel.init(), TransportRouteModel.init(),
@@ -65,6 +67,8 @@ before(async () => {
 after(async () => {
   if (server) await new Promise<void>((resolve, reject) => server.close((error: Error | undefined) => error ? reject(error) : resolve()));
   if (mongoose.connection.readyState === 1) {
+      // Drop only this PID-scoped student-resources test database.
+      await mongoose.connection.db!.dropDatabase();
       await mongoose.disconnect();
   }
 });
@@ -282,6 +286,14 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   assert.equal(parentResources.status, 200);
   assert.match(parentResources.cacheControl,/no-store/i);
   assert.deepEqual(parentResources.body.students.map((row: any) => row.id), ['RESOURCE-STUDENT-A']);
+
+  // Concurrent refreshes must leave exactly one active token for this student.
+  const qrRefreshRace = await Promise.all([
+    request('/student/resources/qr-token', parentToken, { method: 'POST', body: { student_id: 'RESOURCE-STUDENT-A' } }),
+    request('/student/resources/qr-token', parentToken, { method: 'POST', body: { student_id: 'RESOURCE-STUDENT-A' } }),
+  ]);
+  assert.deepEqual(qrRefreshRace.map(result => result.status).sort(), [201, 409]);
+  assert.equal(await QrAttendanceTokenModel.countDocuments({ student_id: 'RESOURCE-STUDENT-A', used_at: { $exists: false } }), 1);
 
   const parentQr=await request('/student/resources/qr-token',parentToken,{method:'POST',body:{student_id:'RESOURCE-STUDENT-A'}});
   assert.equal(parentQr.status,201,JSON.stringify(parentQr.body));
