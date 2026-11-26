@@ -702,3 +702,11 @@ export interface StudentSupportRequest {
   status: 'Pending' | 'Approved' | 'Rejected' | 'Withdrawn'; review_note: string;
   reviewed_by_user_id: string; reviewed_by_name: string; reviewed_at?: string; created_at?: string;
 }
+
+export interface TeacherLeaveRequest {
+  request_id: string; teacher_id: string; teacher_name: string; teacher_user_id: string;
+  leave_type: 'Sick' | 'Casual' | 'Emergency' | 'Other';
+  from_date: string; to_date: string; total_days: number; day_keys: string[]; reason: string;
+  status: 'Pending' | 'Approved' | 'Rejected' | 'Cancelled';
+  review_note?: string; reviewed_by_user_id?: string; reviewed_by_name?: string; reviewed_at?: string; created_at?: string;
+}
