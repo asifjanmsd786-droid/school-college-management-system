@@ -44,6 +44,7 @@ before(async () => {
   // Reset only this process-scoped disposable database before creating test indexes.
   await mongoose.connection.db!.dropDatabase();
   await Promise.all([UserModel.init(), TeacherModel.init(), TeacherAssignmentModel.init(), LessonPlanModel.init(), AuditLogModel.init()]);
+  await LessonPlanModel.createIndexes();
   const app = express();
   app.use(express.json());
   app.use(router);
