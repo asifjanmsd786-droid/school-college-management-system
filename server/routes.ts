@@ -11728,6 +11728,7 @@ router.get('/teacher/attendance', authenticateToken, requireExactRole(['teacher'
 
 router.post('/teacher/attendance/qr-checkin', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
   if (!ensureMongoReady(res)) return;
+  let session: mongoose.ClientSession | null = null;
   try {
     const teacher = await getAuthenticatedTeacherMongo(req);
     if (!teacher) return res.status(404).json({ error: 'Teacher profile not linked.' });
@@ -11745,14 +11746,14 @@ router.post('/teacher/attendance/qr-checkin', authenticateToken, requireExactRol
     }
 
     const isLiveQr = rawCode.startsWith('SHW-ATTENDANCE:');
-    let qrTokenDoc: any = null;
+    let tokenHash = '';
     let student: any = null;
 
     if (isLiveQr) {
       const rawToken = rawCode.slice('SHW-ATTENDANCE:'.length);
       if (!/^[A-Za-z0-9_-]{40,64}$/.test(rawToken)) return res.status(400).json({ error: 'Invalid attendance QR token.' });
-      const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
-      qrTokenDoc = await QrAttendanceTokenModel.findOne({
+      tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+      const qrTokenDoc = await QrAttendanceTokenModel.findOne({
         token_hash: tokenHash,
         expires_at: { $gt: new Date() },
         used_at: { $exists: false },
@@ -11789,35 +11790,59 @@ router.post('/teacher/attendance/qr-checkin', authenticateToken, requireExactRol
 
     const canonicalStudentId = String(student.record_id || student._id);
     const idAliases = Array.from(new Set([canonicalStudentId, String(student._id), String(student.admission_no || '')].filter(Boolean)));
-    const existing = await AttendanceModel.findOne({ student_id: { $in: idAliases }, date: cleanDate }).lean();
-    if (existing) return res.status(409).json({ error: 'Attendance is already recorded for this student today.', already_marked: true });
+    session = await mongoose.startSession();
+    let createdRecord: any = null;
 
-    if (qrTokenDoc) {
-      const consumed = await QrAttendanceTokenModel.findOneAndUpdate(
-        { _id: qrTokenDoc._id, token_hash: qrTokenDoc.token_hash, expires_at: { $gt: new Date() }, used_at: { $exists: false } },
-        { $set: { used_at: new Date(), used_by_teacher_user_id: req.user!.id } },
-        { returnDocument: 'after' },
-      );
-      if (!consumed) return res.status(409).json({ error: 'Attendance QR token was already used. Ask the student to refresh their live QR.' });
-    }
+    await session.withTransaction(async () => {
+      const existing = await AttendanceModel.findOne({
+        student_id: { $in: idAliases },
+        date: cleanDate,
+      }).session(session).lean();
+      if (existing) {
+        throw Object.assign(new Error('Attendance is already recorded for this student today.'), { status: 409 });
+      }
 
-    const record = await AttendanceModel.create({
-      record_id: `att_qr_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-      student_id: canonicalStudentId,
-      student_name: student.full_name,
-      class_name: studentClass,
-      section: studentSection,
-      date: cleanDate,
-      status: 'Present',
-      remarks: isLiveQr ? 'One-time live QR check-in' : 'Teacher manual admission check-in',
-      marked_by: teacher.name,
+      // Consume the one-time QR token in the same transaction as attendance and audit writes.
+      // Any later failure rolls the token back so the student can retry with the same live QR.
+      if (isLiveQr) {
+        const consumed = await QrAttendanceTokenModel.findOneAndUpdate(
+          {
+            token_hash: tokenHash,
+            expires_at: { $gt: new Date() },
+            used_at: { $exists: false },
+          },
+          { $set: { used_at: new Date(), used_by_teacher_user_id: req.user!.id } },
+          { new: true, session },
+        );
+        if (!consumed) {
+          throw Object.assign(new Error('Attendance QR token was already used or has expired. Ask the student to refresh their live QR.'), { status: 409 });
+        }
+      }
+
+      const [record] = await AttendanceModel.create([{
+        record_id: `att_qr_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
+        student_id: canonicalStudentId,
+        student_name: student.full_name,
+        class_name: studentClass,
+        section: studentSection,
+        date: cleanDate,
+        status: 'Present',
+        remarks: isLiveQr ? 'One-time live QR check-in' : 'Teacher manual admission check-in',
+        marked_by: teacher.name,
+      }], { session });
+      createdRecord = record;
+      await recordMongoAudit(req.user!, isLiveQr ? 'Live QR Attendance Check-in' : 'Manual Attendance Check-in', 'Attendance', canonicalStudentId,
+        `Student: ${student.full_name}, Class: ${studentClass}, Section: ${studentSection}, Date: ${cleanDate}`, session);
     });
-    await recordMongoAudit(req.user!, isLiveQr ? 'Live QR Attendance Check-in' : 'Manual Attendance Check-in', 'Attendance', canonicalStudentId,
-      `Student: ${student.full_name}, Class: ${studentClass}, Section: ${studentSection}, Date: ${cleanDate}`);
-    return res.status(201).json({ success: true, message: 'Attendance marked present.', record: toAttendanceDto(record) });
+
+    return res.status(201).json({ success: true, message: 'Attendance marked present.', record: toAttendanceDto(createdRecord) });
   } catch (err: any) {
-    if (err?.code === 11000) return res.status(409).json({ error: 'Attendance is already recorded for this student today.', already_marked: true });
+    if (err?.status === 409 || err?.code === 11000) {
+      return res.status(409).json({ error: 'Attendance is already recorded or the live QR token has expired or was already used.', already_marked: true });
+    }
     return sendRouteError(res, err, 'Failed to process QR attendance check-in');
+  } finally {
+    if (session) await session.endSession();
   }
 });
 
