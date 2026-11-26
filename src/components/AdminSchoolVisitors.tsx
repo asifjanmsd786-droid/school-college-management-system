@@ -2,10 +2,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth } from '../context/AuthContext';
 import { RefreshCw, UserPlus, LogOut, Search } from 'lucide-react';
 import { api } from '../services/api';
-import type { SchoolVisitor } from '../types';
+import type { SchoolVisitor, Student } from '../types';
 
 const fmt=(value?:string)=>value?new Intl.DateTimeFormat('en-PK',{timeZone:'Asia/Karachi',dateStyle:'medium',timeStyle:'short'}).format(new Date(value)):'—';
-export const AdminSchoolVisitors: React.FC = () => {
+export const AdminSchoolVisitors: React.FC<{ students: Student[] }> = ({ students }) => {
   const {user}=useAuth();
   const [rows, setRows] = useState<SchoolVisitor[]>([]);
   const [loading, setLoading] = useState(true);
@@ -14,7 +14,7 @@ export const AdminSchoolVisitors: React.FC = () => {
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [form, setForm] = useState({ visitor_name: '', phone: '', purpose: '', person_to_visit: '', student_name: '', vehicle_number: '', remarks: '' });
+  const [form, setForm] = useState({ visitor_name: '', phone: '', purpose: '', person_to_visit: '', student_id: '', vehicle_number: '', remarks: '' });
   const loadVersion=useRef(0);
   const load=useCallback(async()=>{
     const version=++loadVersion.current;setLoading(true);setError('');
@@ -26,7 +26,7 @@ export const AdminSchoolVisitors: React.FC = () => {
   const visible = useMemo(() => rows.filter(row => [row.visitor_name, row.phone, row.purpose, row.person_to_visit, row.student_name].join(' ').toLowerCase().includes(query.toLowerCase())), [rows, query]);
   const submit = async (event: React.FormEvent) => {
     event.preventDefault(); setSaving(true); setError(''); setNotice('');
-    try { await api.checkInSchoolVisitor(form); setForm({ visitor_name: '', phone: '', purpose: '', person_to_visit: '', student_name: '', vehicle_number: '', remarks: '' }); setNotice('Visitor checked in successfully.'); await load(); }
+    try { await api.checkInSchoolVisitor({ ...form, student_id: form.student_id || undefined }); setForm({ visitor_name: '', phone: '', purpose: '', person_to_visit: '', student_id: '', vehicle_number: '', remarks: '' }); setNotice('Visitor checked in successfully.'); await load(); }
     catch (e: any) { setError(e.message || 'Unable to check in visitor.'); }
     finally { setSaving(false); }
   };
@@ -45,7 +45,7 @@ export const AdminSchoolVisitors: React.FC = () => {
       <label className="text-xs font-semibold text-neutral-600">Phone number *<input required minLength={7} maxLength={30} value={form.phone} onChange={e=>setForm(p=>({...p,phone:e.target.value}))} className="mt-1 w-full rounded-lg border p-2 text-sm"/></label>
       <label className="text-xs font-semibold text-neutral-600">Purpose of visit *<input required minLength={3} maxLength={500} value={form.purpose} onChange={e=>setForm(p=>({...p,purpose:e.target.value}))} className="mt-1 w-full rounded-lg border p-2 text-sm"/></label>
       <label className="text-xs font-semibold text-neutral-600">Person to visit *<input required minLength={2} maxLength={120} value={form.person_to_visit} onChange={e=>setForm(p=>({...p,person_to_visit:e.target.value}))} className="mt-1 w-full rounded-lg border p-2 text-sm"/></label>
-      <label className="text-xs font-semibold text-neutral-600">Student name (optional)<input maxLength={120} value={form.student_name} onChange={e=>setForm(p=>({...p,student_name:e.target.value}))} className="mt-1 w-full rounded-lg border p-2 text-sm"/></label>
+      <label className="text-xs font-semibold text-neutral-600">Related student (optional)<select value={form.student_id} onChange={e=>setForm(p=>({...p,student_id:e.target.value}))} className="mt-1 w-full rounded-lg border p-2 text-sm"><option value="">No student linked</option>{students.filter(student=>student.academic_status==="Active").map(student=><option key={student.id} value={student.id}>{student.full_name} · {student.class_name} {student.section}</option>)}</select></label>
       <label className="text-xs font-semibold text-neutral-600">Vehicle number (optional)<input maxLength={30} value={form.vehicle_number} onChange={e=>setForm(p=>({...p,vehicle_number:e.target.value}))} className="mt-1 w-full rounded-lg border p-2 text-sm"/></label>
       <label className="text-xs font-semibold text-neutral-600 sm:col-span-2 lg:col-span-3">Remarks (optional)<input maxLength={500} value={form.remarks} onChange={e=>setForm(p=>({...p,remarks:e.target.value}))} className="mt-1 w-full rounded-lg border p-2 text-sm"/></label>
       <div className="sm:col-span-2 lg:col-span-3"><button disabled={saving||checkoutId!==null} className="inline-flex items-center gap-2 rounded-lg bg-emerald-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"><UserPlus className="h-4 w-4"/>{saving?'Saving…':'Register & Check In'}</button></div>
