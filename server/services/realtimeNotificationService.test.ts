@@ -1,10 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildNotificationVisibilityFilter,
   getRealtimeNotificationSubscriberCount,
   publishNotificationEvent,
   subscribeToNotifications,
 } from './realtimeNotificationService.ts';
+
+test('notification API visibility keeps role-wide defaults separate from direct recipients', () => {
+  const studentFilter = buildNotificationVisibilityFilter('student', ['student-1']) as any;
+  assert.deepEqual(studentFilter.$or[0], { user_id: { $in: ['student-1'] } });
+  assert.deepEqual(studentFilter.$or[1], {
+    role: 'all',
+    $or: [{ user_id: '' }, { user_id: null }, { user_id: { $exists: false } }],
+  });
+  assert.equal(studentFilter.$or.length, 2);
+
+  const adminFilter = buildNotificationVisibilityFilter('admin', ['admin-1']) as any;
+  assert.deepEqual(adminFilter.$or[2], {
+    role: 'admin',
+    $or: [{ user_id: '' }, { user_id: null }, { user_id: { $exists: false } }],
+  });
+});
 
 test('delivers a private notification only to its target user', () => {
   const received: string[] = [];
