@@ -2445,7 +2445,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
                                 <span className="text-[11px] text-neutral-400">{(homeworkAnswers[homeworkId] || '').length}/12000 characters</span>
                                 <button
                                   type="button"
-                                  disabled={homeworkSubmittingId === homeworkId || !homeworkId}
+                                  disabled={homeworkSubmittingId !== null || !homeworkId}
                                   onClick={() => handleHomeworkSubmit(homeworkId)}
                                   className="rounded-lg bg-emerald-900 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
                                 >
