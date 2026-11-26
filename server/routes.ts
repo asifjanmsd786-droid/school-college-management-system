@@ -531,52 +531,32 @@ async function getLinkedStudentIdsForParent(user: {
   return ids;
 }
 
-async function getAuthenticatedTeacherMongo(req: AuthenticatedRequest): Promise<TeacherDto | null> {
-  if (!req.user) return null;
-  const clauses: Record<string, any>[] = [];
-  if (req.user.linked_id) {
-    const lid = String(req.user.linked_id).trim();
-    if (lid) {
-      clauses.push({ record_id: lid });
-      if (mongoose.Types.ObjectId.isValid(lid) && /^[a-fA-F0-9]{24}$/.test(lid)) {
-        clauses.push({ _id: new mongoose.Types.ObjectId(lid) });
-      }
-    }
+async function getAuthenticatedTeacherMongo(req:AuthenticatedRequest):Promise<TeacherDto|null>{
+  if(!req.user)return null;
+  const userIdentity:Record<string,unknown>[]=[{record_id:req.user.id}];
+  if(mongoose.Types.ObjectId.isValid(req.user.id)&&/^[a-fA-F0-9]{24}$/.test(req.user.id))userIdentity.push({_id:new mongoose.Types.ObjectId(req.user.id)});
+  const liveUser=await UserModel.findOne({$and:[{$or:userIdentity},{role:'teacher'},{status:'active'}]}).select('record_id linked_id').lean();
+  if(!liveUser)return null;
+  const userIds=Array.from(new Set([req.user.id,String(liveUser.record_id||''),String((liveUser as any)._id||'')].filter(Boolean)));
+  let teacherDoc=await TeacherModel.findOne({user_id:{$in:userIds},status:'Active'}).lean();
+  if(!teacherDoc){
+    const linkedId=String(liveUser.linked_id||'').trim();
+    if(!linkedId)return null;
+    const linkedIdentity:Record<string,unknown>[]=[{record_id:linkedId}];
+    if(mongoose.Types.ObjectId.isValid(linkedId)&&/^[a-fA-F0-9]{24}$/.test(linkedId))linkedIdentity.push({_id:new mongoose.Types.ObjectId(linkedId)});
+    teacherDoc=await TeacherModel.findOne({$and:[{$or:linkedIdentity},{status:'Active'},{$or:[{user_id:{$exists:false}},{user_id:null},{user_id:{$in:userIds}}]}]}).lean();
   }
-  if (req.user.id) {
-    clauses.push({ user_id: req.user.id });
+  if(!teacherDoc)return null;
+  const dto=toTeacherDto(teacherDoc);
+  const teacherIds=Array.from(new Set([dto.id,String(teacherDoc._id||''),String(teacherDoc.user_id||'')].filter(Boolean)));
+  const assignmentDocs=await TeacherAssignmentModel.find({teacher_id:{$in:teacherIds}}).select('class_name').lean();
+  const mergedClasses=[...dto.classes];
+  for(const assignment of assignmentDocs){
+    if(assignment.class_name&&!mergedClasses.some(existing=>existing.toLowerCase()===assignment.class_name.toLowerCase()))mergedClasses.push(assignment.class_name);
   }
-  if (req.user.email) {
-    clauses.push({ email: req.user.email.toLowerCase() });
-  }
-  if (clauses.length === 0) return null;
-
-  const teacherDoc = await TeacherModel.findOne({ $or: clauses }).lean();
-  if (!teacherDoc) return null;
-
-  const dto = toTeacherDto(teacherDoc);
-  const teacherIds = Array.from(
-    new Set([dto.id, teacherDoc._id ? teacherDoc._id.toString() : ''].filter(Boolean))
-  );
-  const assignmentDocs = await TeacherAssignmentModel.find({
-    teacher_id: { $in: teacherIds },
-  })
-    .select('class_name')
-    .lean();
-
-  const mergedClasses = [...dto.classes];
-  for (const asg of assignmentDocs) {
-    if (
-      asg.class_name &&
-      !mergedClasses.some(existing => existing.toLowerCase() === asg.class_name.toLowerCase())
-    ) {
-      mergedClasses.push(asg.class_name);
-    }
-  }
-  dto.classes = mergedClasses;
+  dto.classes=mergedClasses;
   return dto;
 }
-
 async function validateClassAndSectionForRelation(
   rawClassName: unknown,
   rawSection?: unknown,
