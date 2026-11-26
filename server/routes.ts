@@ -12456,8 +12456,11 @@ router.get('/homework', authenticateToken, requireExactRole(['student', 'parent'
       const ownStudentByUser = await StudentModel.findOne({
         user_id: { $in: studentUserIds },
       }).lean();
-      const linkedStudent = req.user.linked_id
-        ? await findStudentByAnyId(req.user.linked_id)
+      // Use the live account's current link for legacy student records that do not
+      // yet carry user_id. JWT linked_id can be stale after an account relink.
+      const liveLinkedStudentId = String(liveStudentUser?.linked_id || '').trim();
+      const linkedStudent = liveLinkedStudentId
+        ? await findStudentByAnyId(liveLinkedStudentId)
         : null;
       const linkedStudentIsOwned = linkedStudent &&
         (!linkedStudent.user_id || studentUserIds.includes(String(linkedStudent.user_id)));
