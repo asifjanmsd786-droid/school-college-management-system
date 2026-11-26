@@ -11,7 +11,8 @@ const clean = (value: unknown, max: number) => String(value ?? '').trim().slice(
 const categories = ['Merit', 'Discipline'] as const;
 const types = ['Achievement','Leadership','GoodConduct','Improvement','Warning','Misconduct','Bullying','Other'] as const;
 const severities = ['Low','Medium','High'] as const;
-const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + 'T00:00:00Z')) && new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) === value;
+const schoolToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + 'T00:00:00Z')) && new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) === value && value <= schoolToday();
 const dbReady = (res: Response) => { if (mongoose.connection.readyState === 1) return true; res.status(503).json({ error: 'Student behavior records are temporarily unavailable.' }); return false; };
 
 class BehaviorOperationError extends Error {
