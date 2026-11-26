@@ -21,11 +21,11 @@ async function resolveTeacher(req: AuthenticatedRequest, session?: ClientSession
   if (mongoose.Types.ObjectId.isValid(rawId) && /^[a-fA-F0-9]{24}$/.test(rawId)) {
     userClauses.push({ _id: new mongoose.Types.ObjectId(rawId) });
   }
-  const userQuery = UserModel.findOne(userClauses.length === 1 ? userClauses[0] : { $or: userClauses });
+  const userQuery = UserModel.findOne(userClauses.length === 1 ? userClauses[0] : { $or: userClauses }).select('record_id linked_id email');
   const liveUser = await (session ? userQuery.session(session) : userQuery).lean();
   if (!liveUser || liveUser.role !== 'teacher' || liveUser.status !== 'active') return null;
 
-  const userIds = Array.from(new Set([String(liveUser.record_id || ''), String(liveUser._id || '')].filter(Boolean)));
+  const userIds = Array.from(new Set([rawId, String(liveUser.record_id || ''), String(liveUser._id || '')].filter(Boolean)));
   let teacherQuery = userIds.length
     ? TeacherModel.findOne({ user_id: { $in: userIds }, status: 'Active' })
     : null;
