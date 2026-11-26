@@ -32,7 +32,7 @@ function failure(res: Response, error: any, fallback: string) {
 
 async function liveParentStudentFilters(userId:string,session?:ClientSession){
   const parentIdentity:Record<string,unknown>[]=[{record_id:userId}];
-  if(mongoose.Types.ObjectId.isValid(userId))parentIdentity.push({_id:new mongoose.Types.ObjectId(userId)});
+  if(mongoose.Types.ObjectId.isValid(userId)&&/^[a-fA-F0-9]{24}$/.test(userId))parentIdentity.push({_id:new mongoose.Types.ObjectId(userId)});
   let parentQuery=UserModel.findOne({$and:[{$or:parentIdentity},{role:'parent',status:'active'}]}).select('record_id linked_id linked_student_ids');
   if(session)parentQuery=parentQuery.session(session);
   const parent=await parentQuery.lean();
@@ -46,16 +46,31 @@ async function liveParentStudentFilters(userId:string,session?:ClientSession){
   const studentIdentity:Record<string,unknown>[]=[{record_id:{$in:linkedIds}}];
   const objectIds=linkedIds.filter(id=>mongoose.Types.ObjectId.isValid(id)).map(id=>new mongoose.Types.ObjectId(id));
   if(objectIds.length)studentIdentity.push({_id:{$in:objectIds}});
-  return [{$and:[{parent_user_id:{$in:parentIds}},{$or:studentIdentity}]}];
+  return [{$and:[{parent_user_id:{$in:parentIds}},{$or:studentIdentity},{academic_status:'Active'}]}];
 }
 async function parentStudent(req:AuthenticatedRequest,studentId:string,session?:ClientSession){
   const filters=await liveParentStudentFilters(req.user!.id,session);
   if(!filters||!filters.length)return null;
   const identity:Record<string,unknown>[]=[{record_id:studentId}];
-  if(mongoose.Types.ObjectId.isValid(studentId))identity.push({_id:studentId});
+  if(mongoose.Types.ObjectId.isValid(studentId)&&/^[a-fA-F0-9]{24}$/.test(studentId))identity.push({_id:new mongoose.Types.ObjectId(studentId)});
   let query=StudentModel.findOne({$and:[{$or:filters},{$or:identity}]});
   if(session)query=query.session(session);
   return query.lean();
+}
+
+async function hasActiveTeacherAccount(teacher: any, session?: ClientSession): Promise<boolean> {
+  const teacherIds=Array.from(new Set([String(teacher?.record_id||''),String(teacher?._id||'')].filter(Boolean)));
+  const userIdentity:Record<string,unknown>[]=[];
+  const linkedUserId=String(teacher?.user_id||'').trim();
+  if(linkedUserId){
+    userIdentity.push({record_id:linkedUserId});
+    if(mongoose.Types.ObjectId.isValid(linkedUserId)&&/^[a-fA-F0-9]{24}$/.test(linkedUserId))userIdentity.push({_id:new mongoose.Types.ObjectId(linkedUserId)});
+  }
+  if(teacherIds.length)userIdentity.push({linked_id:{$in:teacherIds}});
+  if(!userIdentity.length)return false;
+  let query=UserModel.findOne({$and:[{$or:userIdentity},{role:'teacher'},{status:'active'}]}).select('_id');
+  if(session)query=query.session(session);
+  return Boolean(await query.lean());
 }
 
 async function resolveTeacher(req: AuthenticatedRequest, session?: ClientSession) {
@@ -103,8 +118,9 @@ parentTeacherMeetingsRouter.get('/parent/teachers', authenticateToken, requireEx
     if (!student) return res.status(404).json({error:'Linked student not found.'});
     const assignments = await TeacherAssignmentModel.find({class_name:student.class_name,section:student.section}).select('teacher_id subject').lean();
     const ids = Array.from(new Set(assignments.map(a=>String(a.teacher_id)).filter(Boolean)));
-    const teachers = await TeacherModel.find({status:'Active', $or: ids.flatMap(id=>[{record_id:id},{user_id:id},{_id:mongoose.Types.ObjectId.isValid(id)?new mongoose.Types.ObjectId(id):undefined}]).filter(q=>Object.values(q)[0]!==undefined)}).select('record_id name subject user_id _id').limit(100).lean();
-    const result = teachers.flatMap(t => {
+    const teachers = await TeacherModel.find({status:'Active', $or: ids.flatMap(id=>[{record_id:id},{user_id:id},...(mongoose.Types.ObjectId.isValid(id)&&/^[a-fA-F0-9]{24}$/.test(id)?[{_id:new mongoose.Types.ObjectId(id)}]:[])])}).select('record_id name subject user_id _id').limit(100).lean();
+    const activeTeachers=await Promise.all(teachers.map(async teacher=>await hasActiveTeacherAccount(teacher)?teacher:null));
+    const result = activeTeachers.filter(Boolean).flatMap((t:any) => {
       const canonicalId=String(t.record_id || t._id);
       const teacherAliases=[canonicalId,String(t.user_id||''),String(t._id||'')].filter(Boolean);
       const subjects=Array.from(new Set(assignments.filter(a=>teacherAliases.includes(String(a.teacher_id))).map(a=>String(a.subject||t.subject||'')).filter(Boolean)));
@@ -153,8 +169,9 @@ parentTeacherMeetingsRouter.post('/parent/meetings', authenticateToken, requireE
       if (!student) throw new MeetingOperationError(403,'You can only request meetings for your linked children.');
       const teacherDoc=await TeacherModel.findOne({$or:[{record_id:teacherId},...(mongoose.Types.ObjectId.isValid(teacherId)?[{_id:teacherId}]:[])],status:'Active'}).session(session).lean();
       if (!teacherDoc) throw new MeetingOperationError(404,'Assigned teacher not found.');
+      if (!await hasActiveTeacherAccount(teacherDoc,session)) throw new MeetingOperationError(404,'An active linked teacher account is required for meeting requests.');
       const resolvedId=String(teacherDoc.record_id || teacherDoc._id);
-      const allowed=await canAssignTeacherHomework({id:resolvedId,subject:String(teacherDoc.subject||''),classes:Array.isArray(teacherDoc.classes)?teacherDoc.classes.map(String):[]},Array.from(new Set([resolvedId,String(teacherDoc.user_id||'')])),String(student.class_name),String(student.section),subject,session);
+      const allowed=await canAssignTeacherHomework({id:resolvedId,subject:String(teacherDoc.subject||''),classes:Array.isArray(teacherDoc.classes)?teacherDoc.classes.map(String):[]},Array.from(new Set([resolvedId,String(teacherDoc._id||''),String(teacherDoc.user_id||'')].filter(Boolean))),String(student.class_name),String(student.section),subject,session);
       if (!allowed) throw new MeetingOperationError(403,'Selected teacher is not assigned to this child and subject.');
       const conflict=await ParentTeacherMeetingModel.findOne({teacher_id:resolvedId,meeting_date:date,meeting_time:time,status:'Approved'}).session(session).select('_id').lean();
       if (conflict) throw new MeetingOperationError(409,'This teacher already has an approved meeting at that time. Please choose another slot.');
