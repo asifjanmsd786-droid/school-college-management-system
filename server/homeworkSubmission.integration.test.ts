@@ -86,9 +86,16 @@ test('real MongoDB: student ownership, unique submissions, teacher scope, atomic
     record_id: 'HW-PARENT-USER', email: 'hw-parent@example.test', password_hash: 'integration-only',
     name: 'Homework Parent', role: 'parent', status: 'active',
   });
+
+  const legacyStudentUser = await UserModel.create({
+    record_id: 'HW-LEGACY-USER', email: 'hw-legacy@example.test', password_hash: 'integration-only',
+    name: 'Legacy Homework Student', role: 'student', status: 'active', linked_id: 'HW-LEGACY-A',
+  });
   await StudentModel.create([
     { record_id: 'HW-STUDENT', user_id: studentUser.record_id, admission_no: 'HW-ADM-A', roll_no: 'HW-01', full_name: 'Homework Student', father_name: 'Parent A', gender: 'Male', class_name: 'Class 5', section: 'A', academic_status: 'Active' },
     { record_id: 'HW-OTHER-STUDENT', user_id: otherStudentUser.record_id, admission_no: 'HW-ADM-B', roll_no: 'HW-02', full_name: 'Other Homework Student', father_name: 'Parent B', gender: 'Female', class_name: 'Class 9', section: 'B', academic_status: 'Active' },
+    { record_id: 'HW-LEGACY-A', admission_no: 'HW-ADM-LEGACY-A', roll_no: 'HW-08', full_name: 'Legacy Linked Student A', father_name: 'Parent C', gender: 'Male', class_name: 'Class 8', section: 'A', academic_status: 'Active' },
+    { record_id: 'HW-LEGACY-B', admission_no: 'HW-ADM-LEGACY-B', roll_no: 'HW-09', full_name: 'Stale Token Student B', father_name: 'Parent C', gender: 'Female', class_name: 'Class 9', section: 'B', academic_status: 'Active' },
   ]);
   await TeacherModel.create([
     { record_id: 'HW-TEACHER', user_id: teacherUser.record_id, name: 'Homework Teacher', subject: 'Math', classes: ['Class 5'], status: 'Active' },
@@ -104,6 +111,8 @@ test('real MongoDB: student ownership, unique submissions, teacher scope, atomic
   const teacherToken = token({ id: teacherUser.record_id!, email: teacherUser.email, role: 'teacher', name: teacherUser.name, linked_id: 'HW-TEACHER' });
   const otherTeacherToken = token({ id: otherTeacherUser.record_id!, email: otherTeacherUser.email, role: 'teacher', name: otherTeacherUser.name, linked_id: 'HW-OTHER-TEACHER' });
   const parentToken = token({ id: parentUser.record_id!, email: parentUser.email, role: 'parent', name: parentUser.name });
+  const legacyStudentToken = token({ id: legacyStudentUser.record_id!, email: legacyStudentUser.email, role: 'student', name: legacyStudentUser.name, linked_id: 'HW-LEGACY-B' });
+  const staleTeacherToken = token({ id: teacherUser.record_id!, email: teacherUser.email, role: 'teacher', name: teacherUser.name, linked_id: 'HW-OTHER-TEACHER' });
 
   const future = new Date();
   future.setUTCDate(future.getUTCDate() + 10);
@@ -117,6 +126,8 @@ test('real MongoDB: student ownership, unique submissions, teacher scope, atomic
     { homework_id: 'HW-SCIENCE-1', title: 'Science', description: 'Science work', class_name: 'Class 9', section: 'B', subject: 'Science', teacher_id: 'HW-OTHER-TEACHER', teacher_name: 'Other Homework Teacher', assigned_date: pastDate, due_date: futureDate, total_marks: 20 },
     { homework_id: 'HW-MATH-RACE', title: 'Concurrency', description: 'Concurrent submissions', class_name: 'Class 5', section: 'A', subject: 'Math', teacher_id: 'HW-TEACHER', teacher_name: 'Homework Teacher', assigned_date: pastDate, due_date: futureDate, total_marks: 10 },
     { homework_id: 'HW-MATH-AUDIT', title: 'Audit rollback', description: 'Audit failure test', class_name: 'Class 5', section: 'A', subject: 'Math', teacher_id: 'HW-TEACHER', teacher_name: 'Homework Teacher', assigned_date: pastDate, due_date: futureDate, total_marks: 10 },
+    { homework_id: 'HW-LEGACY-A-WORK', title: 'Live legacy link', description: 'Live link', class_name: 'Class 8', section: 'A', subject: 'Math', teacher_id: 'HW-TEACHER', teacher_name: 'Homework Teacher', assigned_date: pastDate, due_date: futureDate, total_marks: 10 },
+    { homework_id: 'HW-LEGACY-B-WORK', title: 'Stale legacy link', description: 'Stale link', class_name: 'Class 9', section: 'B', subject: 'Math', teacher_id: 'HW-TEACHER', teacher_name: 'Homework Teacher', assigned_date: pastDate, due_date: futureDate, total_marks: 10 },
   ]);
 
   const parentBlocked = await request('/student/homework/HW-MATH-1/submit', parentToken, { method: 'POST', body: { answer_text: 'Not allowed' } });
@@ -127,6 +138,11 @@ test('real MongoDB: student ownership, unique submissions, teacher scope, atomic
   assert.equal(wrongClass.status, 404);
   const wrongStudent = await request('/student/homework/HW-MATH-1/submit', otherStudentToken, { method: 'POST', body: { answer_text: 'Another student' } });
   assert.equal(wrongStudent.status, 404);
+
+  const legacyLiveLinkSubmit = await request('/student/homework/HW-LEGACY-A-WORK/submit', legacyStudentToken, { method: 'POST', body: { answer_text: 'Use live link' } });
+  assert.equal(legacyLiveLinkSubmit.status, 200, JSON.stringify(legacyLiveLinkSubmit.body));
+  const legacyStaleLinkSubmit = await request('/student/homework/HW-LEGACY-B-WORK/submit', legacyStudentToken, { method: 'POST', body: { answer_text: 'Stale token must not authorize' } });
+  assert.equal(legacyStaleLinkSubmit.status, 404);
 
   const originalAuditCreate=(AuditLogModel as any).create;
   (AuditLogModel as any).create=async()=>{throw new Error('simulated homework submission audit failure');};
@@ -162,6 +178,11 @@ test('real MongoDB: student ownership, unique submissions, teacher scope, atomic
   assert.equal(teacherList.status, 200);
   assert.match(teacherList.cacheControl,/no-store/i);
   assert.equal(teacherList.body.submissions.length, 1);
+
+  const staleLinkTeacherList = await request('/teacher/homework/HW-MATH-1/submissions', staleTeacherToken);
+  assert.equal(staleLinkTeacherList.status, 200, JSON.stringify(staleLinkTeacherList.body));
+  const staleLinkTeacherDenied = await request('/teacher/homework/HW-SCIENCE-1/submissions', staleTeacherToken);
+  assert.equal(staleLinkTeacherDenied.status, 404);
   const unauthorizedList = await request('/teacher/homework/HW-MATH-1/submissions', otherTeacherToken);
   assert.equal(unauthorizedList.status, 404);
 
