@@ -69,7 +69,7 @@ interface StudentPortalProps {
 export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite }) => {
   const { user, studentProfile, refreshUser, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'meetings' | 'documents' | 'consents' | 'behavior' | 'library' | 'transport' | 'idcard' | 'exampass' | 'homework' | 'ai'
+    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'meetings' | 'documents' | 'consents' | 'behavior' | 'support-requests' | 'library' | 'transport' | 'idcard' | 'exampass' | 'homework' | 'ai'
   >('overview');
 
   const [student, setStudent] = useState<Student | null>(studentProfile);
@@ -1427,6 +1427,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
               {id:'documents',label:'Document Requests',icon:FileText},
               {id:'consents',label:'Consent Forms',icon:ShieldCheck},
               {id:'behavior',label:'Merit & Conduct',icon:Award},
+              {id:'support-requests',label:'Scholarship & Fee Support',icon:Award},
               {id:'inquiries',label:'Help & Inquiries',icon:MessageSquareText},
               ...(user?.role === 'parent' ? [{id:'meetings',label:'Parent-Teacher Meetings',icon:Calendar}] : []),
               {id:'ai',label:'AI Study Assistant',icon:Sparkles},
@@ -3335,7 +3336,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
         {activeTab === 'consents' && (user?.role === 'parent' || user?.role === 'student') && (
           <PermissionConsentsPanel students={user?.role === 'parent' ? linkedStudents : (student ? [student] : [])} role={user.role} />
         )}
-        {activeTab === 'support-requests' && (user?.role === 'student' || user?.role === 'parent') && <SupportRequestsPanel />}
+        {activeTab === 'support-requests' && (user?.role === 'student' || user?.role === 'parent') && <SupportRequestsPanel students={user?.role === 'parent' ? linkedStudents : (student ? [student] : [])} />}
 
         {activeTab === 'behavior' && (user?.role === 'parent' || user?.role === 'student') && <StudentBehaviorPanel />}
 
