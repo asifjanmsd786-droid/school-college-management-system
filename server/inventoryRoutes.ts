@@ -68,7 +68,14 @@ inventoryRouter.patch('/items/:id', async (req: AuthenticatedRequest, res: Respo
   if (!dbReady(res)) return;
   const id = clean(req.params.id, 100);
   const update: Record<string, unknown> = {};
-  for (const key of ['name', 'category', 'unit', 'description', 'location']) if (req.body?.[key] !== undefined) update[key] = clean(req.body[key], key === 'description' ? 1000 : 160);
+  for (const key of ['name', 'category', 'unit', 'description', 'location']) {
+    if (req.body?.[key] === undefined) continue;
+    const value = clean(req.body[key], key === 'description' ? 1000 : key === 'location' ? 120 : 160);
+    if (['name', 'category', 'unit'].includes(key) && !value) {
+      return res.status(400).json({ error: 'Name, category and unit cannot be empty.' });
+    }
+    update[key] = value;
+  }
   if (req.body?.reorder_level !== undefined) {
     const value = Number(req.body.reorder_level);
     if (!Number.isSafeInteger(value) || value < 0) return res.status(400).json({ error: 'Reorder level must be a non-negative whole number.' });
