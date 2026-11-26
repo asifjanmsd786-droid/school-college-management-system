@@ -37,6 +37,7 @@ export * from './ParentTeacherMeeting.ts';
 export * from './StudentDocumentRequest.ts';
 export * from './PermissionConsent.ts';
 export * from './StudentBehaviorRecord.ts';
+export * from './StudentSupportRequest.ts';
 export * from './Expense.ts';
 export * from './Payroll.ts';
 export * from './Library.ts';

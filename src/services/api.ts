@@ -28,6 +28,7 @@ import {
   StudentDocumentRequest,
   PermissionConsent,
   StudentBehaviorRecord,
+  StudentSupportRequest,
   TeacherSignupRequest,
   PaymentTransaction,
   PaymentSettings,
@@ -1133,7 +1134,16 @@ export const api = {
       body: JSON.stringify(data),
     }),
 
-            // Student Behavior & Merit Records
+              // Student scholarship and fee concession requests
+  getMySupportRequests: () => request<{ requests: StudentSupportRequest[] }>('/student/support-requests'),
+  createSupportRequest: (data: { student_id: string; request_type: StudentSupportRequest['request_type']; academic_year: string; reason: string; requested_support?: string }) =>
+    request<{ success: boolean; request: StudentSupportRequest }>('/student/support-requests', { method: 'POST', body: JSON.stringify(data) }),
+  withdrawSupportRequest: (id: string) => request<{ success: boolean; request: StudentSupportRequest }>('/student/support-requests/' + encodeURIComponent(id) + '/withdraw', { method: 'PATCH' }),
+  getAdminSupportRequests: () => request<{ requests: StudentSupportRequest[] }>('/admin/support-requests'),
+  reviewSupportRequest: (id: string, status: 'Approved' | 'Rejected', review_note?: string) =>
+    request<{ success: boolean; request: StudentSupportRequest }>('/admin/support-requests/' + encodeURIComponent(id) + '/review', { method: 'PATCH', body: JSON.stringify({ status, review_note }) }),
+
+// Student Behavior & Merit Records
   getTeacherBehaviorRecords: () => request<{ records: StudentBehaviorRecord[] }>('/teacher/behavior-records'),
   createTeacherBehaviorRecord: (data: { student_id: string; category: StudentBehaviorRecord['category']; record_type: StudentBehaviorRecord['record_type']; severity: StudentBehaviorRecord['severity']; title: string; description: string; record_date: string }) =>
     request<{ success: boolean; record: StudentBehaviorRecord }>('/teacher/behavior-records', { method: 'POST', body: JSON.stringify(data) }),
