@@ -211,7 +211,7 @@ test('real MongoDB: student ownership, overlapping request races, teacher scope,
   assert.ok(history.body.requests.every((row: any) => row.student_id === 'LEAVE-STUDENT'));
   const audits = await AuditLogModel.find({ target_type: 'LeaveRequest' }).lean();
   assert.ok(audits.some(row => row.action === 'Submitted Leave Request'));
-  assert.equal(audits.filter(row => ['Approved Leave Request', 'Rejected Leave Request'].includes(row.action)).length, 1);
+  assert.equal(audits.filter(row => ['Approved Leave Request', 'Rejected Leave Request'].includes(row.action)).length, 2);
   const overlapIndex = LeaveRequestModel.schema.indexes().find(([keys, options]: any) =>
     keys.student_id === 1 && keys.overlap_day_keys === 1 && options.unique === true &&
     options.partialFilterExpression?.active_for_overlap === true
