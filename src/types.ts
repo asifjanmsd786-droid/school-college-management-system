@@ -94,7 +94,6 @@ export interface HomeworkSubmission {
   marks_awarded?: number;
   teacher_feedback?: string;
   reviewed_at?: string;
-  reviewed_by?: string;
 }
 
 export interface HomeworkItem {
