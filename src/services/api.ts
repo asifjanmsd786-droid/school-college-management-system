@@ -29,6 +29,7 @@ import {
   PermissionConsent,
   StudentBehaviorRecord,
   StudentSupportRequest,
+  TeacherLeaveRequest,
   TeacherSignupRequest,
   PaymentTransaction,
   PaymentSettings,
