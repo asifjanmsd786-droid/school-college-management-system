@@ -18,8 +18,10 @@ import { ResultModel } from './models/Result.ts';
 import { ExpenseModel } from './models/Expense.ts';
 import { PayrollModel } from './models/Payroll.ts';
 import { StudentExitRequestModel } from './models/StudentExitRequest.ts';
+import { AuditLogModel } from './models/AuditLog.ts';
 
-const TEST_DATABASE_NAME = 'school_management_integration_test';
+const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
+const TEST_DATABASE_NAME = `school_mgmt_it_student_exit_${process.pid}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
@@ -47,14 +49,15 @@ before(async () => {
   if (!mongoUri) throw new Error('MONGODB_TEST_URI is required for the real MongoDB integration suite.');
   const parsed = new URL(mongoUri);
   const databaseName = parsed.pathname.replace(/^\//, '');
-  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || databaseName !== TEST_DATABASE_NAME) {
-    throw new Error(`Integration tests may only use localhost database "${TEST_DATABASE_NAME}". Refusing to connect to any other database.`);
+  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || databaseName !== BASE_TEST_DATABASE_NAME) {
+    throw new Error(`Integration tests may only use localhost database "${BASE_TEST_DATABASE_NAME}". Refusing to connect to any other database.`);
   }
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
     throw new Error('A dedicated 32+ character test JWT_SECRET must be provided by CI.');
   }
 
-  await mongoose.connect(mongoUri);
+  parsed.pathname = '/' + TEST_DATABASE_NAME;
+  await mongoose.connect(parsed.toString());
   await mongoose.connection.db!.dropDatabase();
   // Build the sparse unique transaction_id index before concurrent duplicate-slip tests start.
   await FeePaymentModel.createIndexes();
@@ -78,8 +81,8 @@ after(async () => {
   }
   if (mongoose.connection.readyState === 1) {
     await mongoose.connection.db!.dropDatabase();
+    await mongoose.disconnect();
   }
-  await mongoose.disconnect();
 });
 
 test('real MongoDB: stale parent session loses unlinked-child access and payment workflows remain isolated', async () => {
@@ -1988,8 +1991,14 @@ test('real MongoDB: student exit requests require all clearances before approval
     gender: 'Female', class_name: 'Class 10', section: 'A', user_id: studentUser.record_id,
     parent_user_id: parent.record_id, academic_status: 'Active',
   });
+  await StudentModel.create({
+    record_id: 'EXIT-STUDENT-2', admission_no: 'EXIT-ADM-2', roll_no: '52',
+    full_name: 'Unlinked Exit Student', father_name: 'Other Parent', gender: 'Male',
+    class_name: 'Class 9', section: 'B', academic_status: 'Active',
+  });
   const parentToken = authToken({ id: parent.record_id!, email: parent.email, role: 'parent', name: parent.name, linked_id: 'EXIT-STUDENT-1', linked_student_ids: ['EXIT-STUDENT-1'] });
   const studentToken = authToken({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'EXIT-STUDENT-1' });
+  const staleStudentToken = authToken({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'EXIT-STUDENT-2' });
   const adminToken = authToken({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
   const otherToken = authToken({ id: otherParent.record_id!, email: otherParent.email, role: 'parent', name: otherParent.name });
   const effectiveDate = (() => { const d = new Date(); d.setUTCDate(d.getUTCDate()+7); return d.toISOString().slice(0,10); })();
@@ -1997,6 +2006,8 @@ test('real MongoDB: student exit requests require all clearances before approval
     student_id: 'EXIT-STUDENT-1', exit_type: 'Transfer', effective_date: effectiveDate,
     destination_school: 'New Test School', reason: 'Family is relocating to another city next month.',
   };
+  const staleLinkDenied = await request('/student/exit-requests', staleStudentToken, { method: 'POST', body: { ...payload, student_id: 'EXIT-STUDENT-2' } });
+  assert.equal(staleLinkDenied.status, 403, JSON.stringify(staleLinkDenied.body));
   const concurrentSubmissions = await Promise.all([
     request('/student/exit-requests', parentToken, { method: 'POST', body: payload }),
     request('/student/exit-requests', parentToken, { method: 'POST', body: payload }),
