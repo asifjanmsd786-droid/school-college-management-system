@@ -109,6 +109,7 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   });
   await StudentModel.create([
     { record_id: 'RESOURCE-STUDENT-A', user_id: studentUser.record_id, parent_user_id: parent.record_id, admission_no: 'RESOURCE-ADM-A', roll_no: 'R-01', full_name: 'Resource Student A', father_name: 'Resource Parent', gender: 'Male', class_name: 'Class 5', section: 'A', academic_status: 'Active' },
+    { record_id: 'RESOURCE-STUDENT-INACTIVE', user_id: studentUser.record_id, admission_no: 'RESOURCE-ADM-INACTIVE', roll_no: 'R-10', full_name: 'Inactive Duplicate Profile', father_name: 'Resource Parent', gender: 'Male', class_name: 'Class 10', section: 'B', academic_status: 'Inactive' },
     { record_id: 'RESOURCE-STUDENT-B', admission_no: 'RESOURCE-ADM-B', roll_no: 'R-02', full_name: 'Resource Student B', father_name: 'Other Parent', gender: 'Female', class_name: 'Class 5', section: 'A', academic_status: 'Active' },
     { record_id: 'RESOURCE-LEGACY-A', admission_no: 'RESOURCE-LEGACY-ADM-A', roll_no: 'R-08', full_name: 'Legacy Resource Student A', father_name: 'Legacy Parent', gender: 'Male', class_name: 'Class 8', section: 'A', academic_status: 'Active' },
     { record_id: 'RESOURCE-LEGACY-B', admission_no: 'RESOURCE-LEGACY-ADM-B', roll_no: 'R-09', full_name: 'Stale JWT Resource Student B', father_name: 'Legacy Parent', gender: 'Female', class_name: 'Class 9', section: 'B', academic_status: 'Active' },
@@ -265,6 +266,7 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   assert.match(studentResources.cacheControl,/no-store/i);
   assert.equal(studentResources.body.students.length, 1);
   assert.equal(studentResources.body.students[0].id, 'RESOURCE-STUDENT-A');
+  assert.ok(studentResources.body.students.every((row: any) => row.academic_status === 'Active'), 'Inactive profiles owned by the same account must not appear in resources.');
 
   const staleStudentResources = await request('/student/resources', staleStudentToken);
   assert.equal(staleStudentResources.status, 200);
