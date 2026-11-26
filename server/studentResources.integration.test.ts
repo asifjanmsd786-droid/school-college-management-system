@@ -264,16 +264,28 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   assert.ok(storedQr,'The SHA-256 token hash must be stored.');
   assert.notEqual(storedQr?.token_hash,rawQr,'Never persist the raw QR token.');
 
-  const qrCheckin = await request('/teacher/attendance/qr-checkin', teacherToken, {
+  const printedIdQr = await request('/teacher/attendance/qr-checkin', teacherToken, {
     method: 'POST', body: { qr_value: 'SHW-STUDENT:RESOURCE-ADM-A', date: today, class_name: 'Class 5', section: 'A' },
+  });
+  assert.equal(printedIdQr.status, 400, 'Printed ID-card QR codes must not be accepted for attendance.');
+
+  const qrCheckin = await request('/teacher/attendance/qr-checkin', teacherToken, {
+    method: 'POST', body: { qr_value: parentQr.body.qr_value, date: today, class_name: 'Class 5', section: 'A' },
   });
   assert.equal(qrCheckin.status, 201, JSON.stringify(qrCheckin.body));
+  assert.ok(await QrAttendanceTokenModel.findOne({ token_hash: qrHash, used_at: { $exists: true } }), 'A successful check-in must consume its live QR token.');
+
   const duplicateQr = await request('/teacher/attendance/qr-checkin', teacherToken, {
-    method: 'POST', body: { qr_value: 'SHW-STUDENT:RESOURCE-ADM-A', date: today, class_name: 'Class 5', section: 'A' },
+    method: 'POST', body: { qr_value: parentQr.body.qr_value, date: today, class_name: 'Class 5', section: 'A' },
   });
-  assert.equal(duplicateQr.status, 409);
+  assert.equal(duplicateQr.status, 409, 'A live QR token must not be reusable.');
+
+  const wrongClassQr = await request('/student/resources/qr-token', parentToken, {
+    method: 'POST', body: { student_id: 'RESOURCE-STUDENT-A' },
+  });
+  assert.equal(wrongClassQr.status, 201, JSON.stringify(wrongClassQr.body));
   const wrongClass = await request('/teacher/attendance/qr-checkin', teacherToken, {
-    method: 'POST', body: { qr_value: 'SHW-STUDENT:RESOURCE-ADM-A', date: today, class_name: 'Class 9', section: 'A' },
+    method: 'POST', body: { qr_value: wrongClassQr.body.qr_value, date: today, class_name: 'Class 9', section: 'A' },
   });
   assert.equal(wrongClass.status, 403);
 
@@ -283,7 +295,7 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   assert.ok(audits.some(row => row.action === 'LIBRARY_BOOK_RETURNED'));
   assert.ok(audits.some(row => row.action === 'TRANSPORT_STUDENT_ASSIGNED'));
   assert.ok(audits.some(row => row.action === 'TRANSPORT_ASSIGNMENT_CANCELLED'));
-  assert.ok(audits.some(row => row.action === 'QR Attendance Check-in'));
+  assert.ok(audits.some(row => row.action === 'Live QR Attendance Check-in'));
 
   await UserModel.updateOne({record_id:'RESOURCE-PARENT'},{$set:{linked_student_ids:[],linked_id:''}});
   await StudentModel.updateOne({record_id:'RESOURCE-STUDENT-A'},{$set:{parent_user_id:''}});
