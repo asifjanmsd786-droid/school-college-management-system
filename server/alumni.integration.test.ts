@@ -8,7 +8,8 @@ import { UserModel } from './models/User.ts';
 import { AlumniRecordModel } from './models/AlumniRecord.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
 
-const TEST_DATABASE_NAME = 'school_management_integration_test';
+const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
+const TEST_DATABASE_NAME = `school_mgmt_it_alumni_${process.pid}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
@@ -29,9 +30,10 @@ async function request(path: string, auth: string, init: { method?: string; body
 before(async () => {
   if (!mongoUri) throw new Error('MONGODB_TEST_URI is required for the real MongoDB integration suite.');
   const parsed = new URL(mongoUri);
-  if (!['127.0.0.1','localhost'].includes(parsed.hostname) || parsed.pathname.substring(1) !== TEST_DATABASE_NAME) throw new Error('Integration tests may only use the dedicated localhost test database.');
+  if (!['127.0.0.1','localhost'].includes(parsed.hostname) || parsed.pathname.substring(1) !== BASE_TEST_DATABASE_NAME) throw new Error('Integration tests may only use the dedicated localhost test database.');
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error('A dedicated test JWT_SECRET must be provided by CI.');
-  await mongoose.connect(mongoUri);
+  parsed.pathname = '/' + TEST_DATABASE_NAME;
+  await mongoose.connect(parsed.toString());
   await mongoose.connection.db!.dropDatabase();
   const app = express(); app.use(express.json()); app.use(router);
   server = app.listen(0, '127.0.0.1');
@@ -40,8 +42,10 @@ before(async () => {
 });
 after(async () => {
   if (server) await new Promise<void>((resolve,reject)=>server.close((err: Error|undefined)=>err?reject(err):resolve()));
-  if (mongoose.connection.readyState===1) await mongoose.connection.db!.dropDatabase();
-  await mongoose.disconnect();
+  if (mongoose.connection.readyState===1) {
+    await mongoose.connection.db!.dropDatabase();
+    await mongoose.disconnect();
+  }
 });
 test('real MongoDB: alumni records are admin-only, validated, consent-aware and audited', async () => {
   const admin = await UserModel.create({ record_id:'ALUMNI-ADMIN', email:'alumni.admin@example.test', password_hash:'test-only', name:'Alumni Admin', role:'super_admin', status:'active' });
