@@ -1151,6 +1151,9 @@ export const api = {
       method: 'DELETE',
     }),
 
+  getMyHomeworkSubmissions: () =>
+    request<{ submissions: HomeworkSubmission[] }>('/student/homework/submissions/mine'),
+
   submitStudentHomework: (id: string, answer_text: string) =>
     request<{ success: boolean; message: string; submission: HomeworkSubmission }>(`/student/homework/${encodeURIComponent(id)}/submit`, {
       method: 'POST',
