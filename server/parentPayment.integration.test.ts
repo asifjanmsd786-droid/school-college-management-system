@@ -50,7 +50,7 @@ before(async () => {
   const parsed = new URL(mongoUri);
   const databaseName = parsed.pathname.replace(/^\//, '');
   if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || databaseName !== BASE_TEST_DATABASE_NAME) {
-    throw new Error(`Integration tests may only use localhost database "${TEST_DATABASE_NAME}". Refusing to connect to any other database.`);
+    throw new Error(`Integration tests may only use localhost database "${BASE_TEST_DATABASE_NAME}". Refusing to connect to any other database.`);
   }
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
     throw new Error('A dedicated 32+ character test JWT_SECRET must be provided by CI.');
@@ -58,6 +58,7 @@ before(async () => {
 
   parsed.pathname = '/' + TEST_DATABASE_NAME;
   await mongoose.connect(parsed.toString());
+  await mongoose.connection.db!.dropDatabase();
   // Build the sparse unique transaction_id index before concurrent duplicate-slip tests start.
   await FeePaymentModel.createIndexes();
   await TeacherLeaveRequestModel.createIndexes();
@@ -78,7 +79,10 @@ after(async () => {
   if (server) {
     await new Promise<void>((resolve, reject) => server.close((err: Error | undefined) => err ? reject(err) : resolve()));
   }
-  if (mongoose.connection.readyState === 1) await mongoose.disconnect();
+  if (mongoose.connection.readyState === 1) {
+    await mongoose.connection.db!.dropDatabase();
+    await mongoose.disconnect();
+  }
 });
 
 test('real MongoDB: stale parent session loses unlinked-child access and payment workflows remain isolated', async () => {
@@ -1955,6 +1959,19 @@ test('real MongoDB: leave overlap uniqueness, review races and audit rollback ar
   }
   const stillPending = await TeacherLeaveRequestModel.findOne({ request_id: reviewAuditId }).lean();
   assert.equal(stillPending?.status, 'Pending', 'Failed review audit must roll back leave approval.');
+
+  const cancelAuditRequest = await request('/teacher/leave-requests', teacherToken, { method: 'POST', body: payload(plusDays(18), plusDays(18)) });
+  assert.equal(cancelAuditRequest.status, 201);
+  const cancelAuditId = cancelAuditRequest.body.request.request_id;
+  const originalAuditCreate = (AuditLogModel as any).create;
+  (AuditLogModel as any).create = async () => { throw new Error('simulated leave cancellation audit failure'); };
+  try {
+    const failedCancel = await request('/teacher/leave-requests/' + cancelAuditId + '/cancel', teacherToken, { method: 'PATCH' });
+    assert.equal(failedCancel.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+  assert.equal((await TeacherLeaveRequestModel.findOne({ request_id: cancelAuditId }).lean())?.status, 'Pending', 'Failed cancellation audit must roll back cancellation.');
 
   const reviewRace = await Promise.all([
     request('/admin/teacher-leave-requests/' + winnerId + '/review', adminAToken, { method: 'PATCH', body: { status: 'Approved', review_note: 'Approved' } }),
