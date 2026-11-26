@@ -170,6 +170,15 @@ test('real MongoDB: student ownership, overlapping request races, teacher scope,
   assert.equal(otherTeacherHistory.status, 200);
   assert.equal(otherTeacherHistory.body.requests.length, 1);
 
+  await TeacherModel.updateOne({ record_id: 'LEAVE-TEACHER' }, { $set: { status: 'Suspended' } });
+  const suspendedTeacherHistory = await request('/teacher/leave-requests', teacherToken);
+  assert.equal(suspendedTeacherHistory.status, 404, 'An active login must not bypass a suspended teacher profile.');
+  const suspendedTeacherReview = await request('/teacher/leave-requests/' + initial.body.request.request_id + '/review', teacherToken, {
+    method: 'PATCH', body: { status: 'Approved', review_note: 'Suspended teacher must be blocked' },
+  });
+  assert.equal(suspendedTeacherReview.status, 404, 'Suspended teacher profiles must not approve leave requests.');
+  await TeacherModel.updateOne({ record_id: 'LEAVE-TEACHER' }, { $set: { status: 'Active' } });
+
   const initialId = initial.body.request.request_id;
   const unauthorizedReview = await request('/teacher/leave-requests/' + initialId + '/review', otherTeacherToken, {
     method: 'PATCH', body: { status: 'Approved' },
