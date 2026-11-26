@@ -21,7 +21,7 @@ async function resolveTeacher(req: AuthenticatedRequest, session?: ClientSession
   if (mongoose.Types.ObjectId.isValid(rawId) && /^[a-fA-F0-9]{24}$/.test(rawId)) {
     userClauses.push({ _id: new mongoose.Types.ObjectId(rawId) });
   }
-  const userQuery = UserModel.findOne(userClauses.length === 1 ? userClauses[0] : { $or: userClauses }).select('record_id linked_id email');
+  const userQuery = UserModel.findOne(userClauses.length === 1 ? userClauses[0] : { $or: userClauses }).select('record_id linked_id email role status');
   const liveUser = await (session ? userQuery.session(session) : userQuery).lean();
   if (!liveUser || liveUser.role !== 'teacher' || liveUser.status !== 'active') return null;
 
