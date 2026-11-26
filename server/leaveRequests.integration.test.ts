@@ -216,5 +216,5 @@ test('real MongoDB: student ownership, overlapping request races, teacher scope,
     keys.student_id === 1 && keys.overlap_day_keys === 1 && options.unique === true &&
     options.partialFilterExpression?.active_for_overlap === true
   );
-  assert.ok(overlapIndex, 'A unique pending-day index must protect concurrent overlapping requests.');
+  assert.ok(overlapIndex, 'A unique active-day index must protect concurrent overlapping requests.');
 });
