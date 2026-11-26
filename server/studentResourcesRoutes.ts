@@ -10,7 +10,7 @@ studentResourcesRouter.use(authenticateToken, requireRole(['student', 'parent'])
 
 async function getLiveParentStudentFilters(userId:string){
   const parentIdentity:Record<string,unknown>[]=[{record_id:userId}];
-  if(mongoose.Types.ObjectId.isValid(userId))parentIdentity.push({_id:new mongoose.Types.ObjectId(userId)});
+  if(mongoose.Types.ObjectId.isValid(userId)&&/^[a-fA-F0-9]{24}$/.test(userId))parentIdentity.push({_id:new mongoose.Types.ObjectId(userId)});
   const parent=await UserModel.findOne({$and:[{$or:parentIdentity},{role:'parent'},{status:'active'}]})
     .select('record_id linked_id linked_student_ids').lean();
   if(!parent)return null;
@@ -21,32 +21,33 @@ async function getLiveParentStudentFilters(userId:string){
   ].map(value=>value.trim()).filter(Boolean)));
   if(!linkedIds.length)return [];
   const studentIdentity:Record<string,unknown>[]=[{record_id:{$in:linkedIds}}];
-  const objectIds=linkedIds.filter(id=>mongoose.Types.ObjectId.isValid(id)).map(id=>new mongoose.Types.ObjectId(id));
+  const objectIds=linkedIds.filter(id=>mongoose.Types.ObjectId.isValid(id)&&/^[a-fA-F0-9]{24}$/.test(id)).map(id=>new mongoose.Types.ObjectId(id));
   if(objectIds.length)studentIdentity.push({_id:{$in:objectIds}});
-  return [{$and:[{parent_user_id:{$in:parentIds}},{$or:studentIdentity}]}];
+  return [{$and:[{parent_user_id:{$in:parentIds}},{$or:studentIdentity},{academic_status:'Active'}]}];
 }
 
 // Student access must use the current MongoDB account link, never a stale JWT linked_id.
 async function getLiveStudentOwnershipFilters(userId:string):Promise<Record<string,unknown>[]|null>{
   const identity:Record<string,unknown>[]=[{record_id:userId}];
-  if(mongoose.Types.ObjectId.isValid(userId))identity.push({_id:new mongoose.Types.ObjectId(userId)});
+  if(mongoose.Types.ObjectId.isValid(userId)&&/^[a-fA-F0-9]{24}$/.test(userId))identity.push({_id:new mongoose.Types.ObjectId(userId)});
   const liveUser=await UserModel.findOne({$and:[{$or:identity},{role:'student'},{status:'active'}]})
     .select('record_id linked_id').lean();
   if(!liveUser)return null;
   const userIds=Array.from(new Set([userId,String(liveUser.record_id||''),String((liveUser as any)._id||'')].filter(Boolean)));
   // If the account already owns a student record, do not broaden access through
   // a second legacy linked_id record.
-  const ownedStudent=await StudentModel.findOne({user_id:{$in:userIds}}).select('_id').lean();
+  const ownedStudent=await StudentModel.findOne({user_id:{$in:userIds},academic_status:'Active'}).select('_id').lean();
   if(ownedStudent)return [{user_id:{$in:userIds}}];
 
   const filters:Record<string,unknown>[]=[];
   const liveLinkedId=String(liveUser.linked_id||'').trim();
   if(liveLinkedId){
     const linkedIdentity:Record<string,unknown>[]=[{record_id:liveLinkedId},{admission_no:liveLinkedId}];
-    if(mongoose.Types.ObjectId.isValid(liveLinkedId))linkedIdentity.push({_id:new mongoose.Types.ObjectId(liveLinkedId)});
+    if(mongoose.Types.ObjectId.isValid(liveLinkedId)&&/^[a-fA-F0-9]{24}$/.test(liveLinkedId))linkedIdentity.push({_id:new mongoose.Types.ObjectId(liveLinkedId)});
     filters.push({$and:[
       {$or:linkedIdentity},
       {$or:[{user_id:{$exists:false}},{user_id:null},{user_id:{$in:userIds}}]},
+      {academic_status:'Active'},
     ]});
   }
   return filters;
@@ -77,7 +78,7 @@ studentResourcesRouter.post('/qr-token', async (req: AuthenticatedRequest, res: 
       ? await StudentModel.findOne({
           $and: [
             { $or: ownershipFilters },
-            { $or: [{ record_id: studentId }, ...(mongoose.Types.ObjectId.isValid(studentId) ? [{ _id: studentId }] : [])] },
+            { $or: [{ record_id: studentId }, { admission_no: studentId }, ...(mongoose.Types.ObjectId.isValid(studentId)&&/^[a-fA-F0-9]{24}$/.test(studentId) ? [{ _id: new mongoose.Types.ObjectId(studentId) }] : [])] },
           ],
         }).lean()
       : null;
