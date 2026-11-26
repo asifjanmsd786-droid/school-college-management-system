@@ -50,7 +50,7 @@ const ExamResultRecheckRequestSchema = new Schema<IExamResultRecheckRequest>({
   reviewed_by_user_id: { type: String, default: '' },
   reviewed_by_name: { type: String, default: '' },
   reviewed_at: { type: Date },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
+}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }, autoIndex: false });
 
 ExamResultRecheckRequestSchema.index({ result_id: 1, subject_name: 1, status: 1 });
 ExamResultRecheckRequestSchema.index({ result_id: 1, subject_name: 1 }, { unique: true, partialFilterExpression: { status: 'Pending' }, name: 'result_id_1_subject_name_1_pending_unique' });
