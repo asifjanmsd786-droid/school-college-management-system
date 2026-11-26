@@ -96,6 +96,9 @@ test('real MongoDB: live teacher ownership, overlapping dates, cancellation, act
   assert.equal(created.status, 201, JSON.stringify(created.body));
   assert.equal(created.body.request.teacher_id, 'TLEAVE-TEACHER-A');
   assert.equal(created.body.request.teacher_user_id, teacherUser.record_id);
+  const otherTeacherAfterCreate = await request('/teacher/leave-requests', otherTeacherToken);
+  assert.equal(otherTeacherAfterCreate.status, 200);
+  assert.equal(otherTeacherAfterCreate.body.requests.length, 0, 'A teacher must not see another teacher\'s leave requests.');
   const duplicateOverlap = await request('/teacher/leave-requests', teacherToken, { method: 'POST', body: { ...payload, from_date: from, to_date: from } });
   assert.equal(duplicateOverlap.status, 409);
 
