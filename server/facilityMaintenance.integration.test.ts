@@ -21,7 +21,7 @@ async function request(path:string,auth:string,init:{method?:string;body?:unknow
 before(async()=>{
   if(!mongoUri) throw new Error('MONGODB_TEST_URI is required for the real MongoDB integration suite.');
   const parsed=new URL(mongoUri);
-  if(!['127.0.0.1','localhost'].includes(parsed.hostname)||parsed.pathname.replace(/^\\//,'')!==BASE_TEST_DATABASE_NAME) throw new Error('Facility maintenance tests may only use the base localhost integration database.');
+  if(!['127.0.0.1','localhost'].includes(parsed.hostname)||parsed.pathname.slice(1)!==BASE_TEST_DATABASE_NAME) throw new Error('Facility maintenance tests may only use the base localhost integration database.');
   if(!process.env.JWT_SECRET||process.env.JWT_SECRET.length<32) throw new Error('A dedicated test JWT_SECRET is required.');
   parsed.pathname='/'+TEST_DATABASE_NAME;
   await mongoose.connect(parsed.toString());
