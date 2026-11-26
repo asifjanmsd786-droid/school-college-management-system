@@ -37,7 +37,7 @@ async function getLiveStudentOwnershipFilters(userId:string):Promise<Record<stri
   // If the account already owns a student record, do not broaden access through
   // a second legacy linked_id record.
   const ownedStudent=await StudentModel.findOne({user_id:{$in:userIds},academic_status:'Active'}).select('_id').lean();
-  if(ownedStudent)return [{user_id:{$in:userIds}}];
+  if(ownedStudent)return [{user_id:{$in:userIds},academic_status:'Active'}];
 
   const filters:Record<string,unknown>[]=[];
   const liveLinkedId=String(liveUser.linked_id||'').trim();
