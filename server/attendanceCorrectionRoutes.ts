@@ -49,7 +49,7 @@ async function prepareTransactionCollections() {
   // deployed environment; production rollout is an explicit operator migration.
   const isIsolatedTestDatabase =
     ['127.0.0.1', 'localhost'].includes(String(mongoose.connection.host || '')) &&
-    mongoose.connection.name === 'school_management_integration_test';
+    /^school_mgmt_it_attendance_corrections_\\d+$/.test(String(mongoose.connection.name || ''));
   if (!isIsolatedTestDatabase) return;
 
   if (!transactionCollectionsReady) {
@@ -112,7 +112,7 @@ async function getLiveParentOwnershipFilters(userId: string, session?: ClientSes
     parentClauses.push({ _id: new mongoose.Types.ObjectId(userId) });
   }
   let parentQuery = UserModel.findOne({
-    $and: [{ $or: parentClauses }, { role: 'parent' }],
+    $and: [{ $or: parentClauses }, { role: 'parent' }, { status: 'active' }],
   }).select('record_id linked_id linked_student_ids');
   if (session) parentQuery = parentQuery.session(session);
   const parent = await parentQuery.lean();
@@ -150,28 +150,71 @@ async function getLiveParentOwnershipFilters(userId: string, session?: ClientSes
 
 async function findOwnedStudent(
   req: AuthenticatedRequest,
-  studentId: string,
+  studentId?: string,
   session?: ClientSession,
 ) {
-  const access: Record<string, unknown>[] = [];
-  if (req.user!.role === 'parent') {
-    access.push(...(await getLiveParentOwnershipFilters(req.user!.id, session) || []));
-  } else {
-    const ids = [req.user!.id, req.user!.linked_id].filter((value): value is string => Boolean(value));
-    for (const id of ids) {
-      access.push({ user_id: id }, { record_id: id });
-      if (mongoose.Types.ObjectId.isValid(id)) access.push({ _id: id });
+  const identity: Record<string, unknown>[] = [];
+  if (studentId) {
+    identity.push({ record_id: studentId }, { admission_no: studentId });
+    if (mongoose.Types.ObjectId.isValid(studentId) && /^[a-fA-F0-9]{24}$/.test(studentId)) {
+      identity.push({ _id: new mongoose.Types.ObjectId(studentId) });
     }
   }
-  const identity: Record<string, unknown>[] = [{ record_id: studentId }, { admission_no: studentId }];
-  if (mongoose.Types.ObjectId.isValid(studentId)) identity.push({ _id: studentId });
-  if (!access.length) return null;
-  const query = StudentModel.findOne({ $and: [{ $or: access }, { $or: identity }] })
-    .select('record_id full_name class_name section admission_no');
-  if (session) query.session(session);
-  return query.lean();
-}
+  if (req.user!.role === 'parent') {
+    const filters = await getLiveParentOwnershipFilters(req.user!.id, session);
+    if (!filters || !filters.length || !studentId) return null;
+    let query = StudentModel.findOne({ $and: [{ $or: filters }, { $or: identity }] })
+      .select('record_id full_name class_name section admission_no academic_status');
+    if (session) query = query.session(session);
+    return query.lean();
+  }
 
+  const userIdentity: Record<string, unknown>[] = [{ record_id: req.user!.id }];
+  if (mongoose.Types.ObjectId.isValid(req.user!.id) && /^[a-fA-F0-9]{24}$/.test(req.user!.id)) {
+    userIdentity.push({ _id: new mongoose.Types.ObjectId(req.user!.id) });
+  }
+  let userQuery = UserModel.findOne({
+    $and: [{ $or: userIdentity }, { role: 'student' }, { status: 'active' }],
+  }).select('record_id linked_id');
+  if (session) userQuery = userQuery.session(session);
+  const liveUser = await userQuery.lean();
+  if (!liveUser) return null;
+  const userIds = Array.from(new Set([
+    req.user!.id,
+    String(liveUser.record_id || ''),
+    String((liveUser as any)._id || ''),
+  ].filter(Boolean)));
+
+  let ownQuery = StudentModel.findOne({ user_id: { $in: userIds } })
+    .select('record_id full_name class_name section admission_no academic_status user_id');
+  if (session) ownQuery = ownQuery.session(session);
+  let student = await ownQuery.lean();
+
+  // Use the live account's current link only for legacy profiles without user_id.
+  // A stale JWT linked_id must never widen student ownership.
+  if (!student) {
+    const liveLinkedId = String(liveUser.linked_id || '').trim();
+    if (!liveLinkedId) return null;
+    const linkedIdentity: Record<string, unknown>[] = [{ record_id: liveLinkedId }, { admission_no: liveLinkedId }];
+    if (mongoose.Types.ObjectId.isValid(liveLinkedId) && /^[a-fA-F0-9]{24}$/.test(liveLinkedId)) {
+      linkedIdentity.push({ _id: new mongoose.Types.ObjectId(liveLinkedId) });
+    }
+    let linkedQuery = StudentModel.findOne({
+      $and: [
+        { $or: linkedIdentity },
+        { $or: [{ user_id: { $exists: false } }, { user_id: null }, { user_id: { $in: userIds } }] },
+      ],
+    }).select('record_id full_name class_name section admission_no academic_status user_id');
+    if (session) linkedQuery = linkedQuery.session(session);
+    student = await linkedQuery.lean();
+  }
+  if (!student) return null;
+  if (studentId) {
+    const ownedIds = [student.record_id, (student as any)._id, student.admission_no].filter(Boolean).map(String);
+    if (!ownedIds.includes(studentId)) return null;
+  }
+  return student;
+}
 attendanceCorrectionRouter.get(
   '/student/attendance-corrections',
   authenticateToken,
@@ -184,12 +227,12 @@ attendanceCorrectionRouter.get(
         const ownershipFilters = await getLiveParentOwnershipFilters(req.user!.id);
         if (ownershipFilters === null) return res.status(403).json({ error: 'An active parent account is required.' });
         if (ownershipFilters.length) {
-          const children = await StudentModel.find({ $or: ownershipFilters }).select('record_id').lean();
+          const children = await StudentModel.find({ $and: [{ $or: ownershipFilters }, { academic_status: 'Active' }] }).select('record_id').lean();
           ids = children.map(student => String(student.record_id || student._id));
         }
       } else {
-        const own = await findOwnedStudent(req, String(req.user!.linked_id || req.user!.id));
-        if (!own) return res.status(403).json({ error: 'An active linked student profile is required.' });
+        const own = await findOwnedStudent(req);
+        if (!own || own.academic_status !== 'Active') return res.status(403).json({ error: 'An active linked student profile is required.' });
         ids = [String(own.record_id || own._id)];
       }
       const historyFilter: Record<string, unknown> = { student_id: { $in: ids } };
@@ -237,7 +280,7 @@ attendanceCorrectionRouter.post(
       let created: any = null;
       await session.withTransaction(async () => {
         const student = await findOwnedStudent(req, studentId, session);
-        if (!student) {
+        if (!student || student.academic_status !== 'Active') {
           throw new CorrectionRouteError(403, 'You may only request corrections for your own profile or a verified linked child.');
         }
         const canonicalId = String(student.record_id || student._id);
@@ -317,7 +360,7 @@ attendanceCorrectionRouter.patch(
         }).session(session);
         if (!row) throw new CorrectionRouteError(404, 'Pending correction request not found.');
         const student = await findOwnedStudent(req, row.student_id, session);
-        if (!student) throw new CorrectionRouteError(403, 'You no longer have access to this student record.');
+        if (!student || student.academic_status !== 'Active') throw new CorrectionRouteError(403, 'You no longer have access to this active student record.');
 
         updated = await AttendanceCorrectionRequestModel.findOneAndUpdate(
           { _id: row._id, requested_by_user_id: req.user!.id, status: 'Pending' },
@@ -445,10 +488,10 @@ attendanceCorrectionRouter.patch(
           const studentClauses: Record<string, unknown>[] = [{ record_id: row.student_id }];
           if (mongoose.Types.ObjectId.isValid(row.student_id)) studentClauses.push({ _id: row.student_id });
           const student = await StudentModel.findOne({ $or: studentClauses })
-            .select('record_id admission_no full_name class_name section')
+            .select('record_id admission_no full_name class_name section academic_status')
             .session(session)
             .lean();
-          if (!student) throw new CorrectionRouteError(409, 'Student record no longer exists; correction cannot be applied.');
+          if (!student || student.academic_status !== 'Active') throw new CorrectionRouteError(409, 'Student record is no longer active; correction cannot be applied.');
 
           const canonicalStudentId = String(student.record_id || student._id);
           const attendanceStudentIds = Array.from(new Set([
