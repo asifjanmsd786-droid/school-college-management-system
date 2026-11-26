@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { IdCard, Printer, Search, UserRound } from 'lucide-react';
 import type { Student } from '../types';
+import { useAuth } from '../context/AuthContext';
 
 interface AdminStudentIdCardsProps { students: Student[]; }
 
 export const AdminStudentIdCards: React.FC<AdminStudentIdCardsProps> = ({ students }) => {
+  const {user}=useAuth();
   const [query,setQuery]=useState('');
   const [classFilter,setClassFilter]=useState('All');
   const [selected,setSelected]=useState<string[]>([]);
@@ -13,6 +15,7 @@ export const AdminStudentIdCards: React.FC<AdminStudentIdCardsProps> = ({ studen
   const visible=useMemo(()=>activeStudents.filter(s=>(classFilter==='All'||s.class_name===classFilter)&&[s.full_name,s.father_name,s.admission_no,s.roll_no,s.class_name,s.section].join(' ').toLowerCase().includes(query.toLowerCase())),[activeStudents,classFilter,query]);
   const selectedStudents=useMemo(()=>activeStudents.filter(s=>selected.includes(s.id)),[activeStudents,selected]);
   useEffect(()=>{const activeIds=new Set(activeStudents.map(student=>student.id));setSelected(current=>current.filter(id=>activeIds.has(id)));},[activeStudents]);
+  useEffect(()=>{setQuery('');setClassFilter('All');setSelected([]);},[user?.id]);
   const toggle=(id:string)=>setSelected(current=>current.includes(id)?current.filter(x=>x!==id):[...current,id]);
   const selectVisible=()=>setSelected(current=>Array.from(new Set([...current,...visible.map(s=>s.id)])));
   const print=()=>{if(!selectedStudents.length)return;window.print();};
