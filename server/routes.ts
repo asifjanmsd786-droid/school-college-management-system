@@ -12795,7 +12795,8 @@ router.post('/student/leave-requests', authenticateToken, requireExactRole(['stu
       const overlapping = await LeaveRequestModel.findOne({
         student_id: studentId,
         status: 'Pending',
-        pending_day_keys: { $in: pendingDayKeys },
+        active_for_overlap: true,
+        overlap_day_keys: { $in: pendingDayKeys },
       }).session(session).select('_id').lean();
       if (overlapping) {
         throw Object.assign(new Error('You already have a pending leave request for overlapping dates.'), { status: 409 });
@@ -12809,7 +12810,8 @@ router.post('/student/leave-requests', authenticateToken, requireExactRole(['stu
         from_date: fromDate,
         to_date: toDate,
         reason,
-        pending_day_keys: pendingDayKeys,
+        overlap_day_keys: pendingDayKeys,
+        active_for_overlap: true,
         status: 'Pending',
       }], { session });
       leaveRequest = created[0];
@@ -12894,6 +12896,7 @@ router.patch('/teacher/leave-requests/:id/review', authenticateToken, requireExa
         { _id: current._id, status: 'Pending' },
         { $set: {
           status,
+          active_for_overlap: status !== 'Rejected',
           reviewer_id: teacher.id,
           reviewer_name: teacher.name,
           review_note: reviewNote,
