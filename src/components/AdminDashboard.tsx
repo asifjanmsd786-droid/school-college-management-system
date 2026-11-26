@@ -62,6 +62,10 @@ import { AdminLibraryManagement } from './AdminLibraryManagement';
 import { AdminTransportManagement } from './AdminTransportManagement';
 import { StudentQrCode } from './StudentQrCode';
 import { AdminExamAdmitCards } from './AdminExamAdmitCards';
+import { AdminDocumentRequests } from './AdminDocumentRequests';
+import { AdminPermissionConsents } from './AdminPermissionConsents';
+import { AdminBehaviorRecords } from './AdminBehaviorRecords';
+import { AdminSupportRequests } from './AdminSupportRequests';
 import {
   Student,
   Teacher,
