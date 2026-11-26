@@ -11,7 +11,7 @@ studentResourcesRouter.use(authenticateToken, requireRole(['student', 'parent'])
 async function getLiveParentStudentFilters(userId:string){
   const parentIdentity:Record<string,unknown>[]=[{record_id:userId}];
   if(mongoose.Types.ObjectId.isValid(userId))parentIdentity.push({_id:new mongoose.Types.ObjectId(userId)});
-  const parent=await UserModel.findOne({$and:[{$or:parentIdentity},{role:'parent'}]})
+  const parent=await UserModel.findOne({$and:[{$or:parentIdentity},{role:'parent'},{status:'active'}]})
     .select('record_id linked_id linked_student_ids').lean();
   if(!parent)return null;
   const parentIds=Array.from(new Set([userId,String(parent.record_id||''),String(parent._id||'')].filter(Boolean)));
@@ -24,6 +24,32 @@ async function getLiveParentStudentFilters(userId:string){
   const objectIds=linkedIds.filter(id=>mongoose.Types.ObjectId.isValid(id)).map(id=>new mongoose.Types.ObjectId(id));
   if(objectIds.length)studentIdentity.push({_id:{$in:objectIds}});
   return [{$and:[{parent_user_id:{$in:parentIds}},{$or:studentIdentity}]}];
+}
+
+// Student access must use the current MongoDB account link, never a stale JWT linked_id.
+async function getLiveStudentOwnershipFilters(userId:string):Promise<Record<string,unknown>[]|null>{
+  const identity:Record<string,unknown>[]=[{record_id:userId}];
+  if(mongoose.Types.ObjectId.isValid(userId))identity.push({_id:new mongoose.Types.ObjectId(userId)});
+  const liveUser=await UserModel.findOne({$and:[{$or:identity},{role:'student'},{status:'active'}]})
+    .select('record_id linked_id').lean();
+  if(!liveUser)return null;
+  const userIds=Array.from(new Set([userId,String(liveUser.record_id||''),String((liveUser as any)._id||'')].filter(Boolean)));
+  // If the account already owns a student record, do not broaden access through
+  // a second legacy linked_id record.
+  const ownedStudent=await StudentModel.findOne({user_id:{$in:userIds}}).select('_id').lean();
+  if(ownedStudent)return [{user_id:{$in:userIds}}];
+
+  const filters:Record<string,unknown>[]=[];
+  const liveLinkedId=String(liveUser.linked_id||'').trim();
+  if(liveLinkedId){
+    const linkedIdentity:Record<string,unknown>[]=[{record_id:liveLinkedId},{admission_no:liveLinkedId}];
+    if(mongoose.Types.ObjectId.isValid(liveLinkedId))linkedIdentity.push({_id:new mongoose.Types.ObjectId(liveLinkedId)});
+    filters.push({$and:[
+      {$or:linkedIdentity},
+      {$or:[{user_id:{$exists:false}},{user_id:null},{user_id:{$in:userIds}}]},
+    ]});
+  }
+  return filters;
 }
 
 
@@ -39,8 +65,9 @@ studentResourcesRouter.post('/qr-token', async (req: AuthenticatedRequest, res: 
   try {
     let ownershipFilters:Record<string,unknown>[]=[];
     if(user.role==='student'){
-      ownershipFilters.push({user_id:user.id});
-      if(user.linked_id){ownershipFilters.push({record_id:user.linked_id});if(mongoose.Types.ObjectId.isValid(user.linked_id))ownershipFilters.push({_id:new mongoose.Types.ObjectId(user.linked_id)});}
+      const liveFilters=await getLiveStudentOwnershipFilters(user.id);
+      if(liveFilters===null)return res.status(403).json({error:'An active student account is required.'});
+      ownershipFilters=liveFilters;
     }else if(user.role==='parent'){
       const liveFilters=await getLiveParentStudentFilters(user.id);
       if(liveFilters===null)return res.status(403).json({error:'An active parent account is required.'});
@@ -112,8 +139,9 @@ studentResourcesRouter.get('/', async (req: AuthenticatedRequest, res: Response)
   try {
     let ownershipFilters:Record<string,unknown>[]=[];
     if(user.role==='student'){
-      ownershipFilters.push({user_id:user.id});
-      if(user.linked_id){ownershipFilters.push({record_id:user.linked_id});if(mongoose.Types.ObjectId.isValid(user.linked_id))ownershipFilters.push({_id:new mongoose.Types.ObjectId(user.linked_id)});}
+      const liveFilters=await getLiveStudentOwnershipFilters(user.id);
+      if(liveFilters===null)return res.status(403).json({error:'An active student account is required.'});
+      ownershipFilters=liveFilters;
     }else{
       const liveFilters=await getLiveParentStudentFilters(user.id);
       if(liveFilters===null)return res.status(403).json({error:'An active parent account is required.'});
