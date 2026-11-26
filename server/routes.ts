@@ -9157,6 +9157,12 @@ router.delete(
   }
 );
 
+const isValidSchoolCalendarDate = (value: string) => {
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
+  const parsed = new Date(value + 'T00:00:00.000Z');
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+};
+
 router.get('/events', async (req: Request, res: Response) => {
   if (!ensureMongoReady(res)) return;
 
@@ -9193,7 +9199,7 @@ router.post(
 
     const cleanTitle = sanitizePlainText(req.body.title, 300);
     const cleanDate = typeof req.body.date === 'string' ? sanitizePlainText(req.body.date, 40) : '';
-    if (!cleanTitle || !cleanDate || !/^\d{4}-\d{2}-\d{2}$/.test(cleanDate) || new Date(cleanDate+'T00:00:00Z').toISOString().slice(0,10)!==cleanDate) {
+    if (!cleanTitle || !isValidSchoolCalendarDate(cleanDate)) {
       return res.status(400).json({ error: 'A valid event title and calendar date are required' });
     }
     const cleanTime=req.body.time?sanitizePlainText(req.body.time,80):'09:00 AM';
@@ -9214,7 +9220,6 @@ router.post(
         : '/src/assets/images/hero_school_campus_1790606578302.jpg';
 
     res.set('Cache-Control','private, no-store');
-    if(!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)||new Date(cleanDate+'T00:00:00Z').toISOString().slice(0,10)!==cleanDate)return res.status(400).json({error:'Event date must be a valid calendar date.'});
     const session=await mongoose.startSession();
     try{
       let dto:any=null;
@@ -9292,7 +9297,7 @@ router.put(
         if(!existing)throw Object.assign(new Error('Event not found'),{status:404});
         if(req.body.title!==undefined){const value=sanitizePlainText(req.body.title,300);if(!value)throw Object.assign(new Error('Event title cannot be empty'),{status:400});existing.title=value;}
         if(req.body.description!==undefined)existing.description=sanitizePlainText(req.body.description,5000);
-        if(req.body.date!==undefined){const value=sanitizePlainText(req.body.date,40);if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||new Date(value+'T00:00:00Z').toISOString().slice(0,10)!==value)throw Object.assign(new Error('Event date must be a valid calendar date.'),{status:400});existing.date=value;}
+        if(req.body.date!==undefined){const value=sanitizePlainText(req.body.date,40);if(!isValidSchoolCalendarDate(value))throw Object.assign(new Error('Event date must be a valid calendar date.'),{status:400});existing.date=value;}
         if(req.body.time!==undefined){const value=sanitizePlainText(req.body.time,80);if(!/^(0?[1-9]|1[0-2]):[0-5]\d\s?(AM|PM)$/i.test(value))throw Object.assign(new Error('Event time must use a valid 12-hour time such as 09:00 AM.'),{status:400});existing.time=value;}
         if(req.body.location!==undefined){const value=sanitizePlainText(req.body.location,250);if(value)existing.location=value;}
         if(req.body.cover_image!==undefined){if(!isSafeMediaOrWebUrl(req.body.cover_image,true))throw Object.assign(new Error('Invalid or unsafe cover_image URL'),{status:400});const value=String(req.body.cover_image).trim();if(value)existing.cover_image=value;}
