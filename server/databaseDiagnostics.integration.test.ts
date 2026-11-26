@@ -87,4 +87,16 @@ test('HTTP diagnostics endpoint permits only live admin and super-admin accounts
     assert.equal(allowed.body.databaseName, TEST_DATABASE_NAME);
     assert.match(allowed.cacheControl, /no-store/i);
   }
+
+  const originalNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
+  try {
+    const productionView = await request('/mongodb/status', tokens['admin-ordinary']);
+    assert.equal(productionView.status, 200, JSON.stringify(productionView.body));
+    assert.equal(productionView.body.host, 'configured-cluster');
+    assert.equal(productionView.body.uriMasked, 'Configured');
+  } finally {
+    if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = originalNodeEnv;
+  }
 });
