@@ -59,7 +59,7 @@ async function resolveTeacher(req:AuthenticatedRequest,session?:ClientSession){
 }
 async function findTeacher(id:string,session:ClientSession){
   const clauses:Record<string,unknown>[]=[{record_id:id}];
-  if(mongoose.Types.ObjectId.isValid(id))clauses.push({_id:id});
+  if(mongoose.Types.ObjectId.isValid(id)&&/^[a-fA-F0-9]{24}$/.test(id))clauses.push({_id:new mongoose.Types.ObjectId(id)});
   return TeacherModel.findOne({$or:clauses,status:'Active'}).session(session).lean();
 }
 
@@ -123,8 +123,8 @@ teacherSubstitutionRouter.post('/admin/substitutions',authenticateToken,requireE
       if(!leave)throw new SubstitutionOperationError(409,'The absent teacher must have an approved leave covering this date.');
       const [absent,substitute]=await Promise.all([findTeacher(absentId,session),findTeacher(substituteId,session)]);
       if(!absent||!substitute)throw new SubstitutionOperationError(404,'Both teachers must have active linked teacher profiles.');
-      const absentIds=[String(absent.record_id||absent._id),String(absent.user_id||'')].filter(Boolean);
-      const substituteIds=[String(substitute.record_id||substitute._id),String(substitute.user_id||'')].filter(Boolean);
+      const absentIds=Array.from(new Set([String(absent.record_id||''),String(absent._id||''),String(absent.user_id||'')].filter(Boolean)));
+      const substituteIds=Array.from(new Set([String(substitute.record_id||''),String(substitute._id||''),String(substitute.user_id||'')].filter(Boolean)));
       const absentAllowed=await canAssignTeacherHomework({id:String(absent.record_id||absent._id),classes:Array.isArray(absent.classes)?absent.classes.map(String):[],subject:String(absent.subject||'')},absentIds,className,section,subject,session);
       if(!absentAllowed)throw new SubstitutionOperationError(403,'The absent teacher is not assigned to this class, section and subject.');
       const substituteAllowed=await canAssignTeacherHomework({id:String(substitute.record_id||substitute._id),classes:Array.isArray(substitute.classes)?substitute.classes.map(String):[],subject:String(substitute.subject||'')},substituteIds,className,section,subject,session);
