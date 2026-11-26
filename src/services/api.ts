@@ -28,6 +28,7 @@ import {
   StudentDocumentRequest,
   PermissionConsent,
   StudentBehaviorRecord,
+  StudentSupportRequest,
   TeacherSignupRequest,
   PaymentTransaction,
   PaymentSettings,
@@ -1244,6 +1245,8 @@ export const api = {
     request<LibraryLoan>('/library/loans', { method: 'POST', body: JSON.stringify(data) }),
   returnLibraryBook: (id: string) =>
     request<{ success: boolean; message: string }>(`/library/loans/${id}/return`, { method: 'POST' }),
+
+
 
 
   // Inventory management (administrator-only API)
