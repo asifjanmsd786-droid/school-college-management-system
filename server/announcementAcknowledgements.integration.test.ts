@@ -45,6 +45,7 @@ before(async () => {
   await Promise.all([
     UserModel.init(), AnnouncementModel.init(), AnnouncementAcknowledgementModel.init(), AuditLogModel.init(),
   ]);
+  await AnnouncementAcknowledgementModel.createIndexes();
   const app = express();
   app.use(express.json());
   app.use(router);
