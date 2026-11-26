@@ -2319,6 +2319,11 @@ test('real MongoDB: event RSVPs enforce linked-student ownership and update in p
     gender: 'Female', class_name: 'Class 3', section: 'B', user_id: studentUser.record_id,
     parent_user_id: parent.record_id, academic_status: 'Active',
   });
+  await StudentModel.create({
+    record_id: 'RSVP-STUDENT-2', admission_no: 'RSVP-ADM-2', roll_no: '92',
+    full_name: 'Unlinked RSVP Student', father_name: 'Other Parent', gender: 'Male',
+    class_name: 'Class 4', section: 'A', academic_status: 'Active',
+  });
   const eventDate = (() => { const d = new Date(); d.setUTCDate(d.getUTCDate()+5); return d.toISOString().slice(0,10); })();
   const event = await SchoolEventModel.create({
     record_id: 'RSVP-EVENT-1', title: 'Annual Sports Day', description: 'School sports day.',
@@ -2328,8 +2333,14 @@ test('real MongoDB: event RSVPs enforce linked-student ownership and update in p
     record_id: 'RSVP-EVENT-COMPLETED', title: 'Completed Event', description: '',
     date: eventDate, time: '09:00 AM', location: 'School Ground', status: 'Completed',
   });
+  const pastTimeEvent = await SchoolEventModel.create({
+    record_id: 'RSVP-EVENT-STARTED', title: 'Event Already Started', description: '',
+    date: new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),
+    time: '12:00 AM', location: 'School Ground', status: 'Upcoming',
+  });
   const parentToken = authToken({ id: parent.record_id!, email: parent.email, role: 'parent', name: parent.name, linked_id: 'RSVP-STUDENT-1', linked_student_ids: ['RSVP-STUDENT-1'] });
   const studentToken = authToken({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'RSVP-STUDENT-1' });
+  const staleStudentToken = authToken({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'RSVP-STUDENT-2' });
   const adminToken = authToken({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
   const otherToken = authToken({ id: otherParent.record_id!, email: otherParent.email, role: 'parent', name: otherParent.name });
   const payload = { student_id: 'RSVP-STUDENT-1', event_id: event.record_id!, response: 'Attending', note: 'Will arrive with family.' };
@@ -2355,10 +2366,14 @@ test('real MongoDB: event RSVPs enforce linked-student ownership and update in p
 
   const unrelated = await request('/student/event-rsvps', otherToken, { method: 'POST', body: payload });
   assert.equal(unrelated.status, 403);
+  const staleLinkDenied = await request('/student/event-rsvps', staleStudentToken, { method: 'POST', body: { ...payload, student_id: 'RSVP-STUDENT-2' } });
+  assert.equal(staleLinkDenied.status, 403, JSON.stringify(staleLinkDenied.body));
   const completed = await request('/student/event-rsvps', parentToken, {
     method: 'POST', body: { ...payload, event_id: completedEvent.record_id },
   });
   assert.equal(completed.status, 409);
+  const started = await request('/student/event-rsvps', parentToken, { method: 'POST', body: { ...payload, event_id: pastTimeEvent.record_id } });
+  assert.equal(started.status, 409, 'RSVPs must close once the event start time has passed in Pakistan.');
 
   const parentHistory = await request('/student/event-rsvps', parentToken);
   assert.match(parentHistory.cacheControl,/no-store/i);
