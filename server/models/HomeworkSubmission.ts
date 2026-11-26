@@ -36,7 +36,7 @@ const HomeworkSubmissionSchema = new Schema<IHomeworkSubmission>({
   teacher_feedback: { type: String, default: '', maxlength: 3000 },
   reviewed_at: { type: Date },
   reviewed_by: { type: String, default: '' },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
+}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }, autoIndex: false });
 
 HomeworkSubmissionSchema.index({ homework_id: 1, student_id: 1 }, { unique: true });
 HomeworkSubmissionSchema.index({ homework_id: 1, status: 1, submitted_at: -1 });
