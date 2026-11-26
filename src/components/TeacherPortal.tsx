@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   User as UserIcon,
   Calendar,
@@ -36,7 +36,7 @@ import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { AiResponseRenderer } from './ui/AiResponseRenderer';
 import { TeacherQrAttendance } from './TeacherQrAttendance';
-import { Teacher, Student, AttendanceRecord, TimetableEntry, Exam, ResultRecord, Announcement, TeacherTask, HomeworkItem } from '../types';
+import { Teacher, Student, AttendanceRecord, TimetableEntry, Exam, ResultRecord, Announcement, TeacherTask, HomeworkItem, HomeworkSubmission } from '../types';
 
 interface TeacherPortalProps {
   onBackToWebsite: () => void;
@@ -181,6 +181,20 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
   });
   const [homeworkSaveLoading, setHomeworkSaveLoading] = useState<boolean>(false);
   const [homeworkMsg, setHomeworkMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [homeworkSubmissions, setHomeworkSubmissions] = useState<Record<string, HomeworkSubmission[]>>({});
+  const [homeworkSubmissionsLoading, setHomeworkSubmissionsLoading] = useState<string | null>(null);
+  const [homeworkReviewMarks, setHomeworkReviewMarks] = useState<Record<string, string>>({});
+  const [homeworkReviewFeedback, setHomeworkReviewFeedback] = useState<Record<string, string>>({});
+  const [homeworkReviewingId, setHomeworkReviewingId] = useState<string | null>(null);
+  const homeworkSubmissionScopeRef = useRef(0);
+  useEffect(() => {
+    homeworkSubmissionScopeRef.current += 1;
+    setHomeworkSubmissions({});
+    setHomeworkSubmissionsLoading(null);
+    setHomeworkReviewMarks({});
+    setHomeworkReviewFeedback({});
+    setHomeworkReviewingId(null);
+  }, [user?.id, user?.role]);
 
   const handleUpdateTaskStatus = async (taskId: string, newStatus: 'Pending' | 'In Progress' | 'Completed') => {
     setTaskUpdatingId(taskId);
@@ -239,6 +253,60 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
       setHomeworkList(prev => prev.filter(h => h.homework_id !== hwId && h.id !== hwId));
     } catch {
       // safe fallback
+    }
+  };
+
+  const handleLoadHomeworkSubmissions = async (homeworkId: string) => {
+    const scopeVersion = homeworkSubmissionScopeRef.current;
+    setHomeworkSubmissionsLoading(homeworkId);
+    try {
+      const result = await api.getHomeworkSubmissions(homeworkId);
+      if (scopeVersion === homeworkSubmissionScopeRef.current) {
+        setHomeworkSubmissions(prev => ({ ...prev, [homeworkId]: Array.isArray(result.submissions) ? result.submissions : [] }));
+      }
+    } catch (error: any) {
+      if (scopeVersion === homeworkSubmissionScopeRef.current) {
+        setHomeworkMsg({ type: 'error', text: error?.message || 'Unable to load student submissions.' });
+      }
+    } finally {
+      if (scopeVersion === homeworkSubmissionScopeRef.current) setHomeworkSubmissionsLoading(null);
+    }
+  };
+
+  const handleReviewHomeworkSubmission = async (submission: HomeworkSubmission, maxMarks: number) => {
+    const rawMarks = homeworkReviewMarks[submission.submission_id] || '';
+    if (!rawMarks.trim()) {
+      setHomeworkMsg({ type: 'error', text: 'Enter marks before saving the review.' });
+      return;
+    }
+    const marks = Number(rawMarks);
+    if (!Number.isFinite(marks) || marks < 0 || marks > maxMarks) {
+      setHomeworkMsg({ type: 'error', text: `Enter marks between 0 and ${maxMarks}.` });
+      return;
+    }
+    const scopeVersion = homeworkSubmissionScopeRef.current;
+    setHomeworkReviewingId(submission.submission_id);
+    setHomeworkMsg(null);
+    try {
+      const result = await api.reviewHomeworkSubmission(submission.submission_id, {
+        marks_awarded: marks,
+        teacher_feedback: homeworkReviewFeedback[submission.submission_id] || '',
+      });
+      if (scopeVersion === homeworkSubmissionScopeRef.current) {
+        setHomeworkSubmissions(prev => ({
+          ...prev,
+          [submission.homework_id]: (prev[submission.homework_id] || []).map(item =>
+            item.submission_id === submission.submission_id ? result.submission : item
+          ),
+        }));
+        setHomeworkMsg({ type: 'success', text: 'Submission reviewed and marks saved.' });
+      }
+    } catch (error: any) {
+      if (scopeVersion === homeworkSubmissionScopeRef.current) {
+        setHomeworkMsg({ type: 'error', text: error?.message || 'Unable to save review.' });
+      }
+    } finally {
+      if (scopeVersion === homeworkSubmissionScopeRef.current) setHomeworkReviewingId(null);
     }
   };
 
@@ -2731,6 +2799,69 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
                           <div className="p-2.5 bg-neutral-50 rounded-xl text-xs text-neutral-600">
                             <span className="font-semibold text-neutral-800 block">Instructions:</span>
                             <span>{hw.instructions}</span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="space-y-2 border-t border-neutral-100 pt-3">
+                        <button
+                          type="button"
+                          onClick={() => handleLoadHomeworkSubmissions(hw.homework_id || hw.id)}
+                          disabled={homeworkSubmissionsLoading !== null}
+                          className="rounded-lg border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 disabled:opacity-50"
+                        >
+                          {homeworkSubmissionsLoading === (hw.homework_id || hw.id) ? 'Loading...' : 'View student submissions'}
+                        </button>
+                        {homeworkSubmissions[hw.homework_id || hw.id] !== undefined && (
+                          <div className="space-y-3">
+                            {homeworkSubmissions[hw.homework_id || hw.id].length === 0
+                              ? <p className="text-xs text-neutral-500">No submissions received yet.</p>
+                              : homeworkSubmissions[hw.homework_id || hw.id].map(submission => (
+                                <div key={submission.submission_id} className="rounded-xl bg-neutral-50 p-3 space-y-2">
+                                  <div className="flex flex-wrap justify-between gap-2 text-xs">
+                                    <strong>{submission.student_name}</strong>
+                                    <span className={submission.is_late ? 'text-rose-700' : 'text-emerald-700'}>
+                                      {submission.is_late ? 'Late' : 'On time'} · {new Date(submission.submitted_at).toLocaleString()}
+                                    </span>
+                                  </div>
+                                  <p className="whitespace-pre-wrap text-xs leading-relaxed text-neutral-700">{submission.answer_text}</p>
+                                  {submission.status === 'Reviewed' ? (
+                                    <div className="text-xs text-emerald-800">
+                                      <strong>Reviewed: {submission.marks_awarded}/{hw.total_marks || 10}</strong>
+                                      <p>{submission.teacher_feedback || 'No feedback provided.'}</p>
+                                    </div>
+                                  ) : (
+                                    <div className="space-y-2">
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        max={hw.total_marks || 10}
+                                        step="0.5"
+                                        value={homeworkReviewMarks[submission.submission_id] ?? ''}
+                                        onChange={event => setHomeworkReviewMarks(prev => ({ ...prev, [submission.submission_id]: event.target.value }))}
+                                        placeholder={`Marks / ${hw.total_marks || 10}`}
+                                        className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-xs"
+                                      />
+                                      <textarea
+                                        value={homeworkReviewFeedback[submission.submission_id] || ''}
+                                        onChange={event => setHomeworkReviewFeedback(prev => ({ ...prev, [submission.submission_id]: event.target.value }))}
+                                        maxLength={3000}
+                                        rows={2}
+                                        placeholder="Feedback for student..."
+                                        className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-xs"
+                                      />
+                                      <button
+                                        type="button"
+                                        disabled={homeworkReviewingId !== null}
+                                        onClick={() => handleReviewHomeworkSubmission(submission, hw.total_marks || 10)}
+                                        className="rounded-lg bg-emerald-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                                      >
+                                        {homeworkReviewingId === submission.submission_id ? 'Saving...' : 'Save review'}
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
                           </div>
                         )}
                       </div>
