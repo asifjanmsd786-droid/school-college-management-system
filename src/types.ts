@@ -658,3 +658,27 @@ export interface StudentDocumentRequest {
   created_at?: string;
   updated_at?: string;
 }
+
+
+export interface PermissionConsent {
+  consent_id: string;
+  student_id: string;
+  student_name: string;
+  class_name: string;
+  section: string;
+  parent_user_id: string;
+  parent_name: string;
+  consent_type: 'Trip' | 'Medical' | 'Activity' | 'Photo/Video' | 'Other';
+  title: string;
+  description: string;
+  event_date: string;
+  due_date: string;
+  status: 'Pending' | 'Granted' | 'Declined' | 'Cancelled';
+  parent_response_note: string;
+  created_by_user_id: string;
+  created_by_name: string;
+  responded_at?: string;
+  cancelled_at?: string;
+  created_at?: string;
+  updated_at?: string;
+}
