@@ -32,7 +32,9 @@ const RESOURCES = [
 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const schoolToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-const validDate=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
+const schoolTime=()=>new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Karachi',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());
+const validDate=(value:string)=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;const parsed=new Date(value+'T00:00:00Z');return Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===value;};
+const validTime=(value:string)=>/^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 
 const overlaps = (startA: string, endA: string, startB: string, endB: string) =>
   startA < endB && startB < endA;
@@ -83,7 +85,7 @@ export const AdminClassroomResourceBooking: React.FC<AdminClassroomResourceBooki
     event.preventDefault();
     setMessage('');
     if (!purpose.trim()) return setMessage('Please enter the booking purpose.');
-    if (!validDate(date) || date<schoolToday() || !/^\d{2}:\d{2}$/.test(startTime) || !/^\\d{2}:\\d{2}$/.test(endTime) || startTime >= endTime) return setMessage('Please select a valid future date and time range.');
+    if (!validDate(date) || date<schoolToday() || !validTime(startTime) || !validTime(endTime) || startTime >= endTime || (date===schoolToday()&&startTime<=schoolTime())) return setMessage('Please select a valid future date and time range.');
     if(bookings.length>=100)return setMessage('This planning session is limited to 100 bookings.');
     if(className&&!classes.some(item=>item.name===className))return setMessage('Select a valid class.');
     if(teacherName&&!teachers.some(item=>item.name===teacherName))return setMessage('Select a valid teacher.');
