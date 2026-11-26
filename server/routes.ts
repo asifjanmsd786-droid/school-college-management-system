@@ -114,7 +114,7 @@ import {
 import mongoose from 'mongoose';
 import { processAdminAiQuery, ControlledSchoolTools, type AdminAiQueryContext, getAiProviderStatus, testGeminiConnection } from './services/aiAssistantService.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
-import { subscribeToNotifications, buildNotificationVisibilityFilter } from './services/realtimeNotificationService.ts';
+import { subscribeToNotifications, buildNotificationVisibilityFilter, notificationContextChanged } from './services/realtimeNotificationService.ts';
 import {
   bootstrapInitialSuperAdmin,
   verifyBootstrapSecretConstantTime,
@@ -10036,17 +10036,39 @@ router.get('/notifications/stream', authenticateToken, async (req: Authenticated
 
     const heartbeat = setInterval(() => {
       if (!res.writableEnded && !res.destroyed) {
-        res.write(': keep-alive\n\n');
+        res.write(': keep-alive\\n\\n');
       }
     }, 25000);
 
     let cleanedUp = false;
+    let revalidating = false;
+    let revalidationTimer: ReturnType<typeof setInterval> | null = null;
     const cleanup = () => {
       if (cleanedUp) return;
       cleanedUp = true;
       clearInterval(heartbeat);
+      if (revalidationTimer) clearInterval(revalidationTimer);
       unsubscribe();
     };
+
+    // Re-check live account role and linked records while the stream is open.
+    // Role revocation or parent unlink ends the old subscription on next check.
+    revalidationTimer = setInterval(async () => {
+      if (cleanedUp || revalidating) return;
+      revalidating = true;
+      try {
+        const latestContext = await resolveNotificationContext(req.user!);
+        if (notificationContextChanged(context, latestContext)) {
+          cleanup();
+          if (!res.writableEnded && !res.destroyed) res.end();
+        }
+      } catch {
+        cleanup();
+        if (!res.writableEnded && !res.destroyed) res.end();
+      } finally {
+        revalidating = false;
+      }
+    }, 30000);
 
     res.on('close', cleanup);
     res.on('finish', cleanup);
