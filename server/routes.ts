@@ -9948,25 +9948,35 @@ router.delete(
 // 14b. NOTIFICATIONS SYSTEM (MONGODB PERSISTED)
 // ==========================================
 
-async function resolveNotificationAllowedUserIds(
-  user: NonNullable<AuthenticatedRequest['user']>
-): Promise<string[]> {
-  const baseIds: string[] = [
-    user.id,
-    user.linked_id || '',
-    (user.phone || '').trim(),
-    ...(Array.isArray(user.linked_student_ids) ? user.linked_student_ids : []),
-  ].filter(Boolean);
+async function resolveNotificationContext(user:NonNullable<AuthenticatedRequest['user']>):Promise<{role:UserRole;userIds:string[]}|null>{
+  const userIdentity:Record<string,unknown>[]=[{record_id:user.id}];
+  if(mongoose.Types.ObjectId.isValid(user.id)&&/^[a-fA-F0-9]{24}$/.test(user.id))userIdentity.push({_id:new mongoose.Types.ObjectId(user.id)});
+  const liveUser=await UserModel.findOne({$and:[{$or:userIdentity},{role:user.role},{status:'active'}]}).select('record_id phone linked_id linked_student_ids').lean();
+  if(!liveUser)return null;
+  const userIds=Array.from(new Set([user.id,String(liveUser.record_id||''),String((liveUser as any)._id||''),String(liveUser.phone||'').trim()].filter(Boolean)));
 
-  if (user.role === 'parent') {
-    const parentLinked = await getLinkedStudentIdsForParent(user);
-    for (const sid of parentLinked) {
-      if (sid && !baseIds.includes(sid)) baseIds.push(sid);
+  if(liveUser.role==='student'){
+    const linkedId=String(liveUser.linked_id||'').trim();
+    const linkedIdentity:Record<string,unknown>[]=[];
+    if(linkedId){
+      linkedIdentity.push({record_id:linkedId},{admission_no:linkedId});
+      if(mongoose.Types.ObjectId.isValid(linkedId)&&/^[a-fA-F0-9]{24}$/.test(linkedId))linkedIdentity.push({_id:new mongoose.Types.ObjectId(linkedId)});
     }
+    const student=await StudentModel.findOne({$and:[
+      {academic_status:'Active'},
+      {$or:[
+        {user_id:{$in:userIds}},
+        ...(linkedIdentity.length?[{$and:[{$or:linkedIdentity},{$or:[{user_id:{$exists:false}},{user_id:null},{user_id:{$in:userIds}}]}]}]:[]),
+      ]},
+    ]}).select('record_id _id admission_no').lean();
+    if(student)userIds.push(...[String(student.record_id||''),String((student as any)._id||''),String(student.admission_no||'')].filter(Boolean));
+  }else if(liveUser.role==='parent'){
+    const parentIds=Array.from(new Set([user.id,String(liveUser.record_id||''),String((liveUser as any)._id||'')].filter(Boolean)));
+    const children=await StudentModel.find({parent_user_id:{$in:parentIds},academic_status:'Active'}).select('record_id _id admission_no').limit(100).lean();
+    for(const child of children)userIds.push(...[String(child.record_id||''),String(child._id||''),String(child.admission_no||'')].filter(Boolean));
   }
-  return baseIds;
+  return {role:liveUser.role as UserRole,userIds:Array.from(new Set(userIds))};
 }
-
 function buildNotificationVisibilityFilter(
   userRole: UserRole,
   allowedUserIds: string[]
@@ -9988,8 +9998,10 @@ function buildNotificationVisibilityFilter(
 router.get('/notifications', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   if (!ensureMongoReady(res)) return;
   try {
-    const userRole = req.user!.role;
-    const allowedUserIds = await resolveNotificationAllowedUserIds(req.user!);
+    const context = await resolveNotificationContext(req.user!);
+    if(!context)return res.status(403).json({error:'An active account is required to access notifications.'});
+    const userRole = context.role;
+    const allowedUserIds = context.userIds;
 
     const notifs = await NotificationModel.find(
       buildNotificationVisibilityFilter(userRole, allowedUserIds)
@@ -10013,7 +10025,9 @@ router.get('/notifications/stream', authenticateToken, async (req: Authenticated
   if (!ensureMongoReady(res)) return;
 
   try {
-    const allowedUserIds = await resolveNotificationAllowedUserIds(req.user!);
+    const context = await resolveNotificationContext(req.user!);
+    if(!context)return res.status(403).json({error:'An active account is required to access notifications.'});
+    const allowedUserIds = context.userIds;
 
     res.status(200);
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -10033,7 +10047,7 @@ router.get('/notifications/stream', authenticateToken, async (req: Authenticated
 
     const unsubscribe = subscribeToNotifications(
       allowedUserIds,
-      req.user!.role,
+      context.role,
       event => sendEvent('notification', event)
     );
 
@@ -10064,8 +10078,10 @@ router.get('/notifications/stream', authenticateToken, async (req: Authenticated
 router.get('/notifications/unread-count', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   if (!ensureMongoReady(res)) return;
   try {
-    const userRole = req.user!.role;
-    const allowedUserIds = await resolveNotificationAllowedUserIds(req.user!);
+    const context = await resolveNotificationContext(req.user!);
+    if(!context)return res.status(403).json({error:'An active account is required to access notifications.'});
+    const userRole = context.role;
+    const allowedUserIds = context.userIds;
 
     const count = await NotificationModel.countDocuments({
       read: false,
@@ -10084,8 +10100,10 @@ router.put('/notifications/:id/read', authenticateToken, async (req: Authenticat
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({ error: 'Invalid notification ID format' });
     }
-    const userRole = req.user!.role;
-    const allowedUserIds = await resolveNotificationAllowedUserIds(req.user!);
+    const context = await resolveNotificationContext(req.user!);
+    if(!context)return res.status(403).json({error:'An active account is required to access notifications.'});
+    const userRole = context.role;
+    const allowedUserIds = context.userIds;
     const notif = await NotificationModel.findOneAndUpdate(
       {
         _id: req.params.id,
@@ -10110,8 +10128,10 @@ router.put('/notifications/:id/read', authenticateToken, async (req: Authenticat
 router.put('/notifications/mark-all-read', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   if (!ensureMongoReady(res)) return;
   try {
-    const userRole = req.user!.role;
-    const allowedUserIds = await resolveNotificationAllowedUserIds(req.user!);
+    const context = await resolveNotificationContext(req.user!);
+    if(!context)return res.status(403).json({error:'An active account is required to access notifications.'});
+    const userRole = context.role;
+    const allowedUserIds = context.userIds;
 
     await NotificationModel.updateMany(
       {
