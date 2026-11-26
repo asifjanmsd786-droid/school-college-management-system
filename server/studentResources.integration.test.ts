@@ -108,6 +108,7 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   const adminToken = token({ id: admin.record_id!, email: admin.email, role: 'admin', name: admin.name });
   const teacherToken = token({ id: teacher.record_id!, email: teacher.email, role: 'teacher', name: teacher.name, linked_id: 'RESOURCE-TEACHER' });
   const studentToken = token({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'RESOURCE-STUDENT-A' });
+  const staleStudentToken = token({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'RESOURCE-STUDENT-B' });
   const staleLegacyStudentToken = token({ id: legacyStudentUser.record_id!, email: legacyStudentUser.email, role: 'student', name: legacyStudentUser.name, linked_id: 'RESOURCE-LEGACY-B' });
   const parentToken = token({ id: parent.record_id!, email: parent.email, role: 'parent', name: parent.name, linked_student_ids: ['RESOURCE-STUDENT-A'] });
   const today = new Date().toISOString().slice(0, 10);
@@ -255,6 +256,14 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   assert.match(studentResources.cacheControl,/no-store/i);
   assert.equal(studentResources.body.students.length, 1);
   assert.equal(studentResources.body.students[0].id, 'RESOURCE-STUDENT-A');
+
+  const staleStudentResources = await request('/student/resources', staleStudentToken);
+  assert.equal(staleStudentResources.status, 200);
+  assert.deepEqual(staleStudentResources.body.students.map((row: any) => row.id), ['RESOURCE-STUDENT-A']);
+  const staleStudentQr = await request('/student/resources/qr-token', staleStudentToken, {
+    method: 'POST', body: { student_id: 'RESOURCE-STUDENT-B' },
+  });
+  assert.equal(staleStudentQr.status, 403);
   assert.ok(studentResources.body.loans.every((row: any) => row.loan_id === issued.body.loan_id));
   const legacyStudentResources = await request('/student/resources', staleLegacyStudentToken);
   assert.equal(legacyStudentResources.status, 200);
