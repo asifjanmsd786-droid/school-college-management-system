@@ -170,6 +170,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const [portalError, setPortalError] = useState<string | null>(null);
   const portalLoadVersionRef = useRef(0);
   const parentChildrenLoadVersionRef = useRef(0);
+  const parentInquiriesLoadVersionRef = useRef(0);
 
   // Print DMC and Fee Challan states
   const [printingResult, setPrintingResult] = useState<ResultRecord | null>(null);
@@ -354,6 +355,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         console.warn('Could not load parent children:', e);
         setPortalError(e?.message || 'Unable to load linked children records.');
         portalLoadVersionRef.current += 1;
+        setLinkedStudents([]);
+        setSelectedStudentId('');
         setStudent(null);
         setFees([]);
         setResults([]);
@@ -372,10 +375,15 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
 
   useEffect(() => {
     parentChildrenLoadVersionRef.current += 1;
+    parentInquiriesLoadVersionRef.current += 1;
+    setParentInquiries([]);
+    setInquiriesError(null);
+    setInquiriesLoading(false);
     if (!user) {
       parentChildrenLoadVersionRef.current += 1;
       portalLoadVersionRef.current += 1;
       setLinkedStudents([]);
+      setSelectedStudentId('');
       setStudent(null);
       setFees([]);
       setResults([]);
@@ -392,8 +400,26 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     }
 
     if (user.role === 'parent') {
+      // Do not leave the previous parent's children or academic records visible
+      // while the new account's linked-child request is in flight.
+      portalLoadVersionRef.current += 1;
+      setLinkedStudents([]);
+      setSelectedStudentId('');
+      setStudent(null);
+      setFees([]);
+      setResults([]);
+      setTimetable([]);
+      setAttendanceData(null);
+      setAnnouncements([]);
+      setNotifications([]);
+      setNotifLoading(false);
+      setUnreadCount(0);
+      setFeeSummary(null);
+      setPaymentHistory([]);
+      setLoading(true);
       loadParentChildren();
     } else if (user.role === 'student') {
+      setLinkedStudents([]);
       const targetId = user.linked_id || studentProfile?.id || '';
       if (targetId) {
         setSelectedStudentId(targetId);
@@ -402,6 +428,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         setLoading(false);
       }
     } else {
+      setLinkedStudents([]);
       // Administrator or faculty inspecting portal
       const targetId = selectedStudentId || 'std_01';
       setSelectedStudentId(targetId);
@@ -411,15 +438,16 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
 
   const loadParentInquiries = async () => {
     if (!user) return;
+    const requestVersion=++parentInquiriesLoadVersionRef.current;
     setInquiriesLoading(true);
     setInquiriesError(null);
     try {
       const data = await api.getParentInquiries();
-      setParentInquiries(data);
+      if(requestVersion===parentInquiriesLoadVersionRef.current)setParentInquiries(data);
     } catch (err: any) {
-      setInquiriesError(err.message || 'Failed to fetch inquiries.');
+      if(requestVersion===parentInquiriesLoadVersionRef.current)setInquiriesError(err.message || 'Failed to fetch inquiries.');
     } finally {
-      setInquiriesLoading(false);
+      if(requestVersion===parentInquiriesLoadVersionRef.current)setInquiriesLoading(false);
     }
   };
 
