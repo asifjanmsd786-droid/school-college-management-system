@@ -619,3 +619,23 @@ export interface InventoryMovement {
   performed_by_name: string;
   created_at: string;
 }
+
+
+export interface LessonPlan {
+  plan_id: string;
+  teacher_id: string;
+  teacher_name: string;
+  class_name: string;
+  section: string;
+  subject: string;
+  lesson_date: string;
+  topic: string;
+  learning_objectives: string;
+  teaching_materials: string;
+  activities: string;
+  homework: string;
+  duration_minutes: number;
+  status: 'Draft' | 'Planned' | 'Taught';
+  created_at?: string;
+  updated_at?: string;
+}
