@@ -23,6 +23,7 @@ studentGatePassRouter.post('/admin/gate-passes',authenticateToken,requireExactRo
  const departure=new Date(departureRaw),expected=expectedRaw?new Date(expectedRaw):undefined;
  const phoneDigits=phone.replace(/\D/g,'');
  if(studentId.length<2||reason.length<5||destination.length<2||!hasExplicitOffset(departureRaw)||!Number.isFinite(departure.getTime())||(expectedRaw&&(!hasExplicitOffset(expectedRaw)||!expected||!Number.isFinite(expected.getTime())||expected<departure))|| (phone&&!/^[+0-9()\-\s]+$/.test(phone)) || (phone&&(phoneDigits.length<7||phoneDigits.length>15)))return res.status(400).json({error:'Provide a valid student, reason, destination, guardian phone and timezone-aware departure/return times.'});
+ if(departure.getTime()<=Date.now())return res.status(400).json({error:'Departure time must be in the future.'});
  const session=await mongoose.startSession();
  try{
   let pass:any=null;
