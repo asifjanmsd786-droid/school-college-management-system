@@ -62,3 +62,4 @@ export * from './SchoolVisitor.ts';
 export * from './FacilityMaintenanceRequest.ts';export * from './StudentGatePass.ts';
 
 export * from './StudentProfileUpdateRequest.ts';
+export * from './ResourceBooking.ts';
