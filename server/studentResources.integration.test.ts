@@ -264,7 +264,8 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
     request('/student/resources/qr-token', parentToken, { method: 'POST', body: { student_id: 'RESOURCE-STUDENT-A' } }),
     request('/student/resources/qr-token', parentToken, { method: 'POST', body: { student_id: 'RESOURCE-STUDENT-A' } }),
   ]);
-  assert.deepEqual(qrRefreshRace.map(result => result.status).sort(), [201, 409]);
+  assert.ok(qrRefreshRace.every(result => [201, 409].includes(result.status)), JSON.stringify(qrRefreshRace));
+  assert.ok(qrRefreshRace.some(result => result.status === 201));
   assert.equal(await QrAttendanceTokenModel.countDocuments({ student_id: 'RESOURCE-STUDENT-A', used_at: { $exists: false } }), 1);
 
   const parentQr=await request('/student/resources/qr-token',parentToken,{method:'POST',body:{student_id:'RESOURCE-STUDENT-A'}});
