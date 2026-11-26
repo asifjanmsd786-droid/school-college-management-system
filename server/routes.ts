@@ -12592,7 +12592,7 @@ async function getLiveHomeworkTeacherContext(req: AuthenticatedRequest, session?
 }
 
 router.get('/student/homework/submissions/mine', authenticateToken, requireExactRole(['student']), async (req: AuthenticatedRequest, res: Response) => {
-  res.set('Cache-Control', 'private, no-store');
+  res.set('Cache-Control', 'private, no-store, max-age=0');
   res.set('Vary', 'Cookie, Authorization');
   if (!ensureMongoReady(res)) return;
   try {
@@ -12609,28 +12609,7 @@ router.get('/student/homework/submissions/mine', authenticateToken, requireExact
   }
 });
 
-router.get('/student/homework/submissions/mine', authenticateToken, requireExactRole(['student']), async (req: AuthenticatedRequest, res: Response) => {
-  res.set('Cache-Control', 'private, no-store, max-age=0');
-  res.set('Vary', 'Cookie, Authorization');
-  if (!ensureMongoReady(res)) return;
-  const session = await mongoose.startSession();
-  try {
-    const studentDoc = await getLiveHomeworkStudent(req, session);
-    if (!studentDoc || studentDoc.academic_status !== 'Active') {
-      return res.status(403).json({ error: 'An active linked student profile is required.' });
-    }
-    const studentId = String(studentDoc.record_id || studentDoc._id);
-    const submissions = await HomeworkSubmissionModel.find({ student_id: studentId })
-      .sort({ submitted_at: -1 })
-      .limit(200)
-      .lean();
-    return res.json({ submissions });
-  } catch (err: any) {
-    return sendRouteError(res, err, 'Failed to fetch your homework submissions.');
-  } finally {
-    await session.endSession();
-  }
-});
+
 
 router.post('/student/homework/:id/submit', authenticateToken, requireExactRole(['student']), async (req: AuthenticatedRequest, res: Response) => {
   res.set('Cache-Control', 'private, no-store');
