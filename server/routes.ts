@@ -12355,7 +12355,7 @@ router.delete('/teacher/homework/:id', authenticateToken, requireExactRole(['tea
 });
 
 // Private student/parent homework feed. Never trust client-supplied class or section filters.
-router.get('/homework', authenticateToken, requireRole(['student', 'parent']), async (req: AuthenticatedRequest, res: Response) => {
+router.get('/homework', authenticateToken, requireExactRole(['student', 'parent']), async (req: AuthenticatedRequest, res: Response) => {
   res.setHeader('Cache-Control', 'private, no-store, max-age=0');
   res.setHeader('Vary', 'Cookie, Authorization');
   if (!ensureMongoReady(res)) return;
