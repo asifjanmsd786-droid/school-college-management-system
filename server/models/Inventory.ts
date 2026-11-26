@@ -17,7 +17,7 @@ const InventoryItemSchema = new Schema<IInventoryItem>({
   quantity_on_hand: { type: Number, required: true, min: 0, default: 0 },
   reorder_level: { type: Number, required: true, min: 0, default: 0 },
   active: { type: Boolean, default: true, index: true },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
+}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }, autoIndex: false });
 InventoryItemSchema.index({ name: 1, category: 1 });
 export const InventoryItemModel = mongoose.models.InventoryItem || mongoose.model<IInventoryItem>('InventoryItem', InventoryItemSchema);
 
@@ -38,6 +38,6 @@ const InventoryMovementSchema = new Schema<IInventoryMovement>({
   performed_by: { type: String, required: true },
   performed_by_name: { type: String, required: true },
   created_at: { type: Date, default: Date.now, index: true },
-});
+}, { autoIndex: false });
 InventoryMovementSchema.index({ item_id: 1, created_at: -1 });
 export const InventoryMovementModel = mongoose.models.InventoryMovement || mongoose.model<IInventoryMovement>('InventoryMovement', InventoryMovementSchema);
