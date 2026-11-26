@@ -359,6 +359,16 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   assert.ok(audits.some(row => row.action === 'TRANSPORT_ASSIGNMENT_CANCELLED'));
   assert.ok(audits.some(row => row.action === 'Live QR Attendance Check-in'));
 
+  await StudentModel.updateOne({record_id:'RESOURCE-STUDENT-A'},{$set:{academic_status:'Inactive'}});
+  const inactiveStudentResources=await request('/student/resources',studentToken);
+  assert.equal(inactiveStudentResources.status,200);
+  assert.equal(inactiveStudentResources.body.students.length,0,'Inactive student profiles must not expose resources.');
+  const inactiveStudentQr=await request('/student/resources/qr-token',studentToken,{method:'POST',body:{student_id:'RESOURCE-STUDENT-A'}});
+  assert.equal(inactiveStudentQr.status,403);
+  const inactiveChildQr=await request('/student/resources/qr-token',parentToken,{method:'POST',body:{student_id:'RESOURCE-STUDENT-A'}});
+  assert.equal(inactiveChildQr.status,403,'Parents must not issue attendance QR for inactive children.');
+  await StudentModel.updateOne({record_id:'RESOURCE-STUDENT-A'},{$set:{academic_status:'Active'}});
+
   await UserModel.updateOne({record_id:'RESOURCE-PARENT'},{$set:{linked_student_ids:[],linked_id:''}});
   await StudentModel.updateOne({record_id:'RESOURCE-STUDENT-A'},{$set:{parent_user_id:''}});
   const resourcesAfterUnlink=await request('/student/resources',parentToken);
@@ -366,4 +376,7 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   assert.equal(resourcesAfterUnlink.body.students.length,0);
   const qrAfterUnlink=await request('/student/resources/qr-token',parentToken,{method:'POST',body:{student_id:'RESOURCE-STUDENT-A'}});
   assert.equal(qrAfterUnlink.status,403);
+  await UserModel.updateOne({record_id:'RESOURCE-PARENT'},{$set:{status:'inactive'}});
+  const inactiveParentResources=await request('/student/resources',parentToken);
+  assert.equal(inactiveParentResources.status,403,'Inactive parent accounts must not access student resources.');
 });
