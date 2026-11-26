@@ -20,7 +20,8 @@ import { ResultModel } from './models/Result.ts';
 import { ExpenseModel } from './models/Expense.ts';
 import { PayrollModel } from './models/Payroll.ts';
 
-const TEST_DATABASE_NAME = 'school_management_integration_test';
+const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
+const TEST_DATABASE_NAME = `school_mgmt_it_attendance_corrections_${process.pid}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
@@ -48,14 +49,15 @@ before(async () => {
   if (!mongoUri) throw new Error('MONGODB_TEST_URI is required for the real MongoDB integration suite.');
   const parsed = new URL(mongoUri);
   const databaseName = parsed.pathname.replace(/^\//, '');
-  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || databaseName !== TEST_DATABASE_NAME) {
-    throw new Error(`Integration tests may only use localhost database "${TEST_DATABASE_NAME}". Refusing to connect to any other database.`);
+  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || databaseName !== BASE_TEST_DATABASE_NAME) {
+    throw new Error(`Integration tests may only use localhost database "${BASE_TEST_DATABASE_NAME}". Refusing to connect to any other database.`);
   }
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
     throw new Error('A dedicated 32+ character test JWT_SECRET must be provided by CI.');
   }
 
-  await mongoose.connect(mongoUri);
+  parsed.pathname = '/' + TEST_DATABASE_NAME;
+  await mongoose.connect(parsed.toString());
   await mongoose.connection.db!.dropDatabase();
   // Build the sparse unique transaction_id index before concurrent duplicate-slip tests start.
   await FeePaymentModel.createIndexes();
@@ -2140,8 +2142,14 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
     gender: 'Female', class_name: 'Class 5', section: 'B', user_id: studentUser.record_id,
     parent_user_id: parent.record_id, academic_status: 'Active',
   });
+  await StudentModel.create({
+    record_id: 'ATT-CORR-STUDENT-2', admission_no: 'ATT-CORR-ADM-2', roll_no: '72',
+    full_name: 'Unlinked Attendance Student', father_name: 'Other Parent', gender: 'Male',
+    class_name: 'Class 6', section: 'A', academic_status: 'Active',
+  });
   const parentToken = authToken({ id: parent.record_id!, email: parent.email, role: 'parent', name: parent.name, linked_id: 'ATT-CORR-STUDENT', linked_student_ids: ['ATT-CORR-STUDENT'] });
   const studentToken = authToken({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'ATT-CORR-STUDENT' });
+  const staleStudentToken = authToken({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'ATT-CORR-STUDENT-2' });
   const adminToken = authToken({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
   const otherToken = authToken({ id: otherParent.record_id!, email: otherParent.email, role: 'parent', name: otherParent.name });
   const schoolTodayParts = new Intl.DateTimeFormat('en-GB', {
@@ -2216,6 +2224,8 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
   assert.equal(duplicate.status, 409);
   const unrelated = await request('/student/attendance-corrections', otherToken, { method: 'POST', body: payload });
   assert.equal(unrelated.status, 403);
+  const staleLinkDenied = await request('/student/attendance-corrections', staleStudentToken, { method: 'POST', body: { ...payload, student_id: 'ATT-CORR-STUDENT-2' } });
+  assert.equal(staleLinkDenied.status, 403, JSON.stringify(staleLinkDenied.body));
 
   const beforeApproval = await AttendanceModel.findOne({ student_id: 'ATT-CORR-STUDENT', date }).lean();
   assert.equal(beforeApproval?.status, 'Absent');
