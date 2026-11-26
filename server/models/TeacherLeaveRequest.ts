@@ -39,7 +39,7 @@ const TeacherLeaveRequestSchema = new Schema<ITeacherLeaveRequest>({
   reviewed_by_user_id: { type: String, default: '' },
   reviewed_by_name: { type: String, default: '' },
   reviewed_at: { type: Date },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
+}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }, autoIndex: false });
 
 TeacherLeaveRequestSchema.index({ teacher_id: 1, day_keys: 1 }, { unique: true, partialFilterExpression: { status: { $in: ['Pending', 'Approved'] } } });
 TeacherLeaveRequestSchema.index({ teacher_user_id: 1, created_at: -1 });
