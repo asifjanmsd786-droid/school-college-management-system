@@ -12535,7 +12535,14 @@ async function getLiveHomeworkStudent(req: AuthenticatedRequest, session?: mongo
   if (!liveLinkedId) return null;
   const linkedStudentClauses: Record<string, any>[] = [
     { record_id: liveLinkedId },
-    { admission_no: { $regex: new RegExp('^' + escapeRegexLiteral(liveLinkedId) + '  if (!linkedStudent || (linkedStudent.user_id && !userIds.includes(String(linkedStudent.user_id)))) return null;
+    { admission_no: { $regex: new RegExp('^' + escapeRegexLiteral(liveLinkedId) + '$', 'i') } },
+  ];
+  if (mongoose.Types.ObjectId.isValid(liveLinkedId) && /^[a-fA-F0-9]{24}$/.test(liveLinkedId)) {
+    linkedStudentClauses.push({ _id: new mongoose.Types.ObjectId(liveLinkedId) });
+  }
+  const linkedStudentQuery = StudentModel.findOne({ $or: linkedStudentClauses });
+  const linkedStudent = await (session ? linkedStudentQuery.session(session) : linkedStudentQuery).lean();
+  if (!linkedStudent || (linkedStudent.user_id && !userIds.includes(String(linkedStudent.user_id)))) return null;
   return linkedStudent;
 }
 
