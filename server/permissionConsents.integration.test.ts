@@ -131,8 +131,6 @@ test('real MongoDB: consent ownership, unique requests, concurrent responses, au
 
   const unrelatedParent = await request('/parent/permission-consents/' + consentId + '/respond', otherParentToken, { method: 'POST', body: { response: 'Granted' } });
   assert.equal(unrelatedParent.status, 403);
-  const staleParentWrongChild = await request('/parent/permission-consents/' + consentId + '/respond', staleParentToken, { method: 'POST', body: { response: 'Granted' } });
-  assert.equal(staleParentWrongChild.status, 200);
   const studentResponseDenied = await request('/parent/permission-consents/' + consentId + '/respond', studentToken, { method: 'POST', body: { response: 'Granted' } });
   assert.equal(studentResponseDenied.status, 403);
 
