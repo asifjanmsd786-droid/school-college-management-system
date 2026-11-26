@@ -91,24 +91,42 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
     record_id: 'RESOURCE-PARENT', email: 'resource-parent@example.test', password_hash: 'integration-only',
     name: 'Resource Parent', role: 'parent', status: 'active', linked_student_ids: ['RESOURCE-STUDENT-A'],
   });
+  const parentB = await UserModel.create({
+    record_id: 'RESOURCE-PARENT-B', email: 'resource-parent-b@example.test', password_hash: 'integration-only',
+    name: 'Resource Parent B', role: 'parent', status: 'active', linked_student_ids: ['RESOURCE-STUDENT-B'],
+  });
+  const otherTeacherUser = await UserModel.create({
+    record_id: 'RESOURCE-OTHER-TEACHER-USER', email: 'resource-other-teacher@example.test', password_hash: 'integration-only',
+    name: 'Other Resource Teacher', role: 'teacher', status: 'active', linked_id: 'RESOURCE-OTHER-TEACHER',
+  });
   await TeacherModel.create({
     record_id: 'RESOURCE-TEACHER', user_id: teacher.record_id, name: 'Resource Teacher',
     subject: 'Math', classes: ['Class 5'], status: 'Active',
+  });
+  await TeacherModel.create({
+    record_id: 'RESOURCE-OTHER-TEACHER', user_id: otherTeacherUser.record_id, name: 'Other Resource Teacher',
+    subject: 'Science', classes: ['Class 6'], status: 'Active',
   });
   await TeacherAssignmentModel.create({
     teacher_id: 'RESOURCE-TEACHER', teacher_name: 'Resource Teacher', class_name: 'Class 5',
     section: 'A', subject: 'Math', academic_session: '2026-2027', assigned_date: '2026-11-01',
   });
+  await TeacherAssignmentModel.create({
+    teacher_id: 'RESOURCE-OTHER-TEACHER', teacher_name: 'Other Resource Teacher', class_name: 'Class 6',
+    section: 'A', subject: 'Science', academic_session: '2026-2027', assigned_date: '2026-11-01',
+  });
   await StudentModel.create([
     { record_id: 'RESOURCE-STUDENT-A', user_id: studentUser.record_id, parent_user_id: parent.record_id, admission_no: 'RESOURCE-ADM-A', roll_no: 'R-01', full_name: 'Resource Student A', father_name: 'Resource Parent', gender: 'Male', class_name: 'Class 5', section: 'A', academic_status: 'Active' },
-    { record_id: 'RESOURCE-STUDENT-B', admission_no: 'RESOURCE-ADM-B', roll_no: 'R-02', full_name: 'Resource Student B', father_name: 'Other Parent', gender: 'Female', class_name: 'Class 5', section: 'A', academic_status: 'Active' },
+    { record_id: 'RESOURCE-STUDENT-B', parent_user_id: parentB.record_id, admission_no: 'RESOURCE-ADM-B', roll_no: 'R-02', full_name: 'Resource Student B', father_name: 'Other Parent', gender: 'Female', class_name: 'Class 6', section: 'A', academic_status: 'Active' },
   ]);
 
   const adminToken = token({ id: admin.record_id!, email: admin.email, role: 'admin', name: admin.name });
   const teacherToken = token({ id: teacher.record_id!, email: teacher.email, role: 'teacher', name: teacher.name, linked_id: 'RESOURCE-TEACHER' });
+  const staleTeacherToken = token({ id: teacher.record_id!, email: teacher.email, role: 'teacher', name: teacher.name, linked_id: 'RESOURCE-OTHER-TEACHER' });
   const studentToken = token({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'RESOURCE-STUDENT-A' });
   const staleStudentToken = token({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'RESOURCE-STUDENT-B' });
   const parentToken = token({ id: parent.record_id!, email: parent.email, role: 'parent', name: parent.name, linked_student_ids: ['RESOURCE-STUDENT-A'] });
+  const parentBToken = token({ id: parentB.record_id!, email: parentB.email, role: 'parent', name: parentB.name, linked_student_ids: ['RESOURCE-STUDENT-B'] });
   const today = new Date().toISOString().slice(0, 10);
   const dueDate = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
 
@@ -322,6 +340,11 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   });
   assert.equal(duplicateQr.status, 409, 'A live QR token must not be reusable.');
 
+  const otherStudentQr=await request('/student/resources/qr-token',parentBToken,{method:'POST',body:{student_id:'RESOURCE-STUDENT-B'}});
+  assert.equal(otherStudentQr.status,201,JSON.stringify(otherStudentQr.body));
+  const staleTeacherCheckin=await request('/teacher/attendance/qr-checkin',staleTeacherToken,{method:'POST',body:{qr_value:otherStudentQr.body.qr_value,date:today,class_name:'Class 6',section:'A'}});
+  assert.equal(staleTeacherCheckin.status,403,'A stale teacher JWT link must not authorize another teacher\'s class.');
+
   const wrongClassQr = await request('/student/resources/qr-token', parentToken, {
     method: 'POST', body: { student_id: 'RESOURCE-STUDENT-A' },
   });
@@ -349,4 +372,7 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   await UserModel.updateOne({record_id:'RESOURCE-PARENT'},{$set:{status:'inactive'}});
   const inactiveParentResources=await request('/student/resources',parentToken);
   assert.equal(inactiveParentResources.status,403,'Inactive parent accounts must not access student resources.');
+  await UserModel.updateOne({record_id:'RESOURCE-TEACHER-USER'},{$set:{status:'inactive'}});
+  const inactiveTeacherCheckin=await request('/teacher/attendance/qr-checkin',teacherToken,{method:'POST',body:{qr_value:wrongClassQr.body.qr_value,date:today,class_name:'Class 5',section:'A'}});
+  assert.equal(inactiveTeacherCheckin.status,404,'Disabled teacher accounts must not mark QR attendance.');
 });
