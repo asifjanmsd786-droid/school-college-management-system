@@ -164,6 +164,12 @@ test('real MongoDB: homework feed requires auth and is scoped to current student
   assert.match(studentFeed.cacheControl, /no-store/i);
   assert.deepEqual(studentFeed.body.homework.map((item: any) => item.homework_id), ['HW-ASSIGN-A']);
 
+  // An existing JWT must stop working when the live student account is disabled.
+  await UserModel.updateOne({ record_id: studentUser.record_id }, { $set: { status: 'inactive' } });
+  const inactiveStudentFeed = await request('/homework', studentToken);
+  assert.equal(inactiveStudentFeed.status, 403);
+
+
   // Legacy profiles without user_id must follow the live account link, not a stale JWT linked_id.
   const legacyStudentToken = token({
     id: legacyStudentUser.record_id!, email: legacyStudentUser.email, role: 'student',
