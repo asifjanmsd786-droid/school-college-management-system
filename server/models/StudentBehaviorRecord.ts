@@ -51,7 +51,7 @@ const StudentBehaviorRecordSchema = new Schema<IStudentBehaviorRecord>({
   reviewed_by_user_id: { type: String, default: '' },
   reviewed_by_name: { type: String, default: '' },
   reviewed_at: { type: Date },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
+}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }, autoIndex: false });
 
 StudentBehaviorRecordSchema.index({ student_id: 1, status: 1, record_date: -1 });
 StudentBehaviorRecordSchema.index({ created_by_user_id: 1, created_at: -1 });
