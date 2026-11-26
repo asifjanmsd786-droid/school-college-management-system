@@ -14,7 +14,7 @@ const AnnouncementAcknowledgementSchema = new Schema<IAnnouncementAcknowledgemen
     user_id: { type: String, required: true, trim: true, index: true },
     acknowledged_at: { type: Date, default: Date.now },
   },
-  { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } }
+  { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }, autoIndex: false }
 );
 AnnouncementAcknowledgementSchema.index({ announcement_id: 1, user_id: 1 }, { unique: true });
 
