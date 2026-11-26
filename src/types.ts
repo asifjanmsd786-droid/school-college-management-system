@@ -571,3 +571,21 @@ export interface TransportVehicle { vehicle_id:string; registration_no:string; v
 export interface TransportRoute { route_id:string; name:string; area:string; pickup_points:string[]; monthly_fee:number; vehicle_id:string; vehicle_label:string; active:boolean; }
 export interface TransportAssignment { assignment_id:string; student_id:string; student_name:string; admission_no:string; class_name:string; section:string; route_id:string; route_name:string; pickup_point:string; status:'Active'|'Inactive'; }
 export interface TransportOverview { vehicles:TransportVehicle[]; routes:TransportRoute[]; assignments:TransportAssignment[]; }
+
+
+export interface LeaveRequest {
+  request_id: string;
+  student_id: string;
+  student_name: string;
+  class_name: string;
+  section: string;
+  from_date: string;
+  to_date: string;
+  reason: string;
+  status: 'Pending' | 'Approved' | 'Rejected';
+  reviewer_id?: string;
+  reviewer_name?: string;
+  review_note?: string;
+  reviewed_at?: string;
+  created_at?: string;
+}
