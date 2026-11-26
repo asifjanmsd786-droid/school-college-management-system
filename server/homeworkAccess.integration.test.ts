@@ -185,6 +185,13 @@ test('real MongoDB: homework feed requires auth and is scoped to current student
   );
   assert.equal(parentFeed.body.homework.some((item: any) => item.homework_id === 'HW-ASSIGN-C'), false);
 
+  // A stale ParentModel/UserModel child ID cannot override a removed Student.parent_user_id ownership link.
+  await StudentModel.updateOne({record_id:'HW-STUDENT-B'},{$set:{parent_user_id:''}});
+  const parentFeedWithStaleChildIds=await request('/homework',parentToken);
+  assert.equal(parentFeedWithStaleChildIds.status,200);
+  assert.deepEqual(parentFeedWithStaleChildIds.body.homework.map((item:any)=>item.homework_id),['HW-ASSIGN-A']);
+  await StudentModel.updateOne({record_id:'HW-STUDENT-B'},{$set:{parent_user_id:parent.record_id}});
+
   // Remove child B from the live account records. The pre-existing JWT must not preserve stale access.
   await UserModel.updateOne(
     { record_id: parent.record_id },
