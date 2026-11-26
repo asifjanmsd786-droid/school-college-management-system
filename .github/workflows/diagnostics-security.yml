@@ -4,8 +4,10 @@ on:
   pull_request:
     branches:
       - main
+      - 'security/**'
     paths:
       - 'server/routes.ts'
+      - 'src/App.tsx'
       - 'server/auth.ts'
       - 'server/databaseDiagnostics.security.test.ts'
       - 'server/databaseDiagnostics.integration.test.ts'
@@ -64,3 +66,12 @@ jobs:
 
       - name: Run authenticated diagnostics HTTP integration tests
         run: npm run test:diagnostics:integration
+
+      - name: Run unit and static regression tests
+        run: npm test
+
+      - name: Type-check
+        run: npm run lint
+
+      - name: Build frontend
+        run: npm run build
