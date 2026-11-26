@@ -51,7 +51,7 @@ async function findOwnedStudent(req: AuthenticatedRequest, studentId?: string, s
   if (!liveLinkedId) return null;
   const linkedIdentity: Record<string, unknown>[] = [{ record_id: liveLinkedId }, { admission_no: liveLinkedId }];
   if (mongoose.Types.ObjectId.isValid(liveLinkedId) && /^[a-fA-F0-9]{24}$/.test(liveLinkedId)) linkedIdentity.push({ _id: new mongoose.Types.ObjectId(liveLinkedId) });
-  const linkedQuery = StudentModel.findOne({ $and: [{ $or: linkedIdentity }, { academic_status: 'Active' }] }).select('record_id full_name class_name section user_id');
+  const linkedQuery = StudentModel.findOne({ $and: [{ $or: linkedIdentity }, { academic_status: 'Active' }] }).select('record_id admission_no full_name class_name section user_id');
   const linked = await (session ? linkedQuery.session(session) : linkedQuery).lean();
   if (!linked || (linked.user_id && !userIds.includes(String(linked.user_id)))) return null;
   if (studentId && ![String(linked.record_id || ''), String((linked as any)._id || ''), String((linked as any).admission_no || '')].includes(studentId)) return null;
