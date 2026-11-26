@@ -8,7 +8,7 @@ interface Props { students: Student[]; fees: FeeRecord[]; attendance: Attendance
 const csvCell = (value: unknown) => {
   const text = value === null || value === undefined ? '' : String(value);
   // Treat untrusted strings beginning with spreadsheet formula operators as text.
-  const safeText = typeof value === 'string' && /^[\\s\\x00-\\x20]*[=+\\-@]/.test(text)
+  const safeText = typeof value === 'string' && /^[\s\x00-\x20]*[=+\-@]/.test(text)
     ? "'" + text
     : text;
   return '"' + safeText.replace(/"/g, '""') + '"';
