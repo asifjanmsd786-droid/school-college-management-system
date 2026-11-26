@@ -22,7 +22,8 @@ facilityMaintenanceRouter.get('/admin/facility-maintenance', authenticateToken, 
   if (!ready(res)) return;
   try {
     const status = clean(req.query.status, 20);
-    const filter = statuses.includes(status as typeof statuses[number]) ? { status } : {};
+    if (status && !statuses.includes(status as typeof statuses[number])) return res.status(400).json({ error: 'Invalid maintenance status filter.' });
+    const filter = status ? { status } : {};
     const requests = await FacilityMaintenanceRequestModel.find(filter).sort({ created_at: -1 }).limit(500).lean();
     const priorityRank:Record<string,number>={Urgent:4,High:3,Medium:2,Low:1};
     requests.sort((a,b)=>(priorityRank[String(b.priority)]||0)-(priorityRank[String(a.priority)]||0)||new Date(b.created_at).getTime()-new Date(a.created_at).getTime());
@@ -54,7 +55,9 @@ facilityMaintenanceRouter.post('/admin/facility-maintenance', authenticateToken,
 facilityMaintenanceRouter.patch('/admin/facility-maintenance/:id', authenticateToken, requireExactRole(['admin','super_admin']), async (req: AuthenticatedRequest,res: Response) => {
   if (!ready(res)) return;
   const id=clean(req.params.id,120), status=clean(req.body?.status,20);
-  const assignedTo=clean(req.body?.assigned_to,120), resolutionNote=clean(req.body?.resolution_note,1000);
+  const hasAssignedTo=Object.prototype.hasOwnProperty.call(req.body||{},'assigned_to');
+  const assignedTo=hasAssignedTo?clean(req.body?.assigned_to,120):undefined;
+  const resolutionNote=clean(req.body?.resolution_note,1000);
   if (!statuses.includes(status as typeof statuses[number])) return res.status(400).json({error:'Choose a valid maintenance status.'});
   if (status==='Completed' && resolutionNote.length<3) return res.status(400).json({error:'Add a short resolution note before completing this request.'});
   const session=await mongoose.startSession();
@@ -67,7 +70,7 @@ facilityMaintenanceRouter.patch('/admin/facility-maintenance/:id', authenticateT
       if(!transitions[current.status]?.includes(status))throw Object.assign(new Error('This maintenance status transition is not allowed.'),{status:409});
       updated=await FacilityMaintenanceRequestModel.findOneAndUpdate(
         {request_id:id,status:current.status},
-        {$set:{status,assigned_to:assignedTo,resolution_note:status==='Completed'?resolutionNote:'',completed_at:status==='Completed'?new Date():null}},
+        {$set:{status,...(hasAssignedTo?{assigned_to:assignedTo}:{}),resolution_note:status==='Completed'?resolutionNote:'',completed_at:status==='Completed'?new Date():null}},
         {new:true,runValidators:true,session},
       );
       if(!updated)throw Object.assign(new Error('This maintenance request has already changed.'),{status:409});
