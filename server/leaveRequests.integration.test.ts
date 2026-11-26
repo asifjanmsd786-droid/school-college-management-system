@@ -204,7 +204,7 @@ test('real MongoDB: student ownership, overlapping request races, teacher scope,
   assert.ok(audits.some(row => row.action === 'Submitted Leave Request'));
   assert.equal(audits.filter(row => ['Approved Leave Request', 'Rejected Leave Request'].includes(row.action)).length, 1);
   const overlapIndex = LeaveRequestModel.schema.indexes().find(([keys, options]: any) =>
-    keys.student_id === 1 && keys.pending_day_keys === 1 && options.unique === true
+    keys.student_id === 1 && keys.overlap_day_keys === 1 && options.unique === true
   );
   assert.ok(overlapIndex, 'A unique pending-day index must protect concurrent overlapping requests.');
 });
