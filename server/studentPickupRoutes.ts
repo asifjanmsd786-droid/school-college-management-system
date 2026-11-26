@@ -258,7 +258,9 @@ studentPickupRouter.patch('/admin/pickup-contacts/:id/review', authenticateToken
       const row = await StudentPickupContactModel.findOne({ contact_id: id, status: 'Pending' }).session(session);
       if (!row) throw new PickupRouteError(404, 'Pending pickup contact not found.');
       if (status === 'Approved') {
-        const student = await StudentModel.findOne({ record_id: row.student_id, academic_status: 'Active' }).session(session).select('record_id').lean();
+        const studentIdentity: Record<string, unknown>[] = [{ record_id: row.student_id }];
+        if (mongoose.Types.ObjectId.isValid(row.student_id) && /^[a-fA-F0-9]{24}$/.test(row.student_id)) studentIdentity.push({ _id: new mongoose.Types.ObjectId(row.student_id) });
+        const student = await StudentModel.findOne({ $and: [{ $or: studentIdentity }, { academic_status: 'Active' }] }).session(session).select('record_id').lean();
         if (!student) throw new PickupRouteError(409, 'Student record is no longer active; this pickup contact cannot be approved.');
       }
       reviewed = await StudentPickupContactModel.findOneAndUpdate(
