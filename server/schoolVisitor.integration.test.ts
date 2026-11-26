@@ -9,7 +9,8 @@ import { SchoolVisitorModel } from './models/SchoolVisitor.ts';
 import { StudentModel } from './models/Student.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
 
-const TEST_DATABASE_NAME = 'school_management_integration_test';
+const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
+const TEST_DATABASE_NAME = `school_mgmt_it_visitors_${process.pid}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
@@ -22,9 +23,10 @@ async function request(path: string, auth: string, init: { method?: string; body
 before(async () => {
   if (!mongoUri) throw new Error('MONGODB_TEST_URI is required for the real MongoDB integration suite.');
   const parsed = new URL(mongoUri);
-  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || parsed.pathname.substring(1) !== TEST_DATABASE_NAME) throw new Error('Visitor integration tests may only use the dedicated localhost test database.');
+  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || parsed.pathname.substring(1) !== BASE_TEST_DATABASE_NAME) throw new Error('Visitor integration tests may only use the dedicated localhost test database.');
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error('A dedicated test JWT_SECRET is required.');
-  await mongoose.connect(mongoUri);
+  parsed.pathname = '/' + TEST_DATABASE_NAME;
+  await mongoose.connect(parsed.toString());
   await mongoose.connection.db!.dropDatabase();
   const app = express(); app.use(express.json()); app.use(router);
   server = app.listen(0, '127.0.0.1');
@@ -33,8 +35,10 @@ before(async () => {
 });
 after(async () => {
   if (server) await new Promise<void>((resolve, reject) => server.close((err: Error | undefined) => err ? reject(err) : resolve()));
-  if (mongoose.connection.readyState === 1) await mongoose.connection.db!.dropDatabase();
-  await mongoose.disconnect();
+  if (mongoose.connection.readyState === 1) {
+    await mongoose.connection.db!.dropDatabase();
+    await mongoose.disconnect();
+  }
 });
 test('visitor management restricts roles and records check-in, check-out and audit events', async () => {
   const admin = await UserModel.create({ record_id: 'VISITOR-ADMIN', email: 'visitor.admin@example.test', password_hash: 'test-only', name: 'Visitor Admin', role: 'admin', status: 'active' });
@@ -43,6 +47,7 @@ test('visitor management restricts roles and records check-in, check-out and aud
   const adminToken = token({ id: admin.record_id!, email: admin.email, role: 'admin', name: admin.name });
   const teacherToken = token({ id: teacher.record_id!, email: teacher.email, role: 'teacher', name: teacher.name });
   assert.equal((await request('/admin/visitors', teacherToken)).status, 403);
+  assert.equal((await request('/admin/visitors?status=Unknown', adminToken)).status, 400, 'Invalid visitor status filters must be rejected.');
   assert.equal((await request('/admin/visitors', adminToken, { method: 'POST', body: { visitor_name: 'A', phone: '123', purpose: 'Meeting', person_to_visit: 'Principal' } })).status, 400);
   assert.equal((await request('/admin/visitors',adminToken,{method:'POST',body:{visitor_name:'Bad phone',phone:'abcdefghijk',purpose:'Meeting',person_to_visit:'Principal'}})).status,400);
   const originalAuditCreate=(AuditLogModel as any).create;
