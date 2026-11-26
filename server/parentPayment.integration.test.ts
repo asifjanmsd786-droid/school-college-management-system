@@ -17,8 +17,11 @@ import { ExamModel } from './models/Exam.ts';
 import { ResultModel } from './models/Result.ts';
 import { ExpenseModel } from './models/Expense.ts';
 import { PayrollModel } from './models/Payroll.ts';
+import { StudentPickupContactModel } from './models/StudentPickupContact.ts';
+import { AuditLogModel } from './models/AuditLog.ts';
 
-const TEST_DATABASE_NAME = 'school_management_integration_test';
+const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
+const TEST_DATABASE_NAME = `school_mgmt_it_parent_payment_${process.pid}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
@@ -46,14 +49,15 @@ before(async () => {
   if (!mongoUri) throw new Error('MONGODB_TEST_URI is required for the real MongoDB integration suite.');
   const parsed = new URL(mongoUri);
   const databaseName = parsed.pathname.replace(/^\//, '');
-  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || databaseName !== TEST_DATABASE_NAME) {
-    throw new Error(`Integration tests may only use localhost database "${TEST_DATABASE_NAME}". Refusing to connect to any other database.`);
+  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || databaseName !== BASE_TEST_DATABASE_NAME) {
+    throw new Error(`Integration tests may only use localhost database "${BASE_TEST_DATABASE_NAME}". Refusing to connect to any other database.`);
   }
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
     throw new Error('A dedicated 32+ character test JWT_SECRET must be provided by CI.');
   }
 
-  await mongoose.connect(mongoUri);
+  parsed.pathname = '/' + TEST_DATABASE_NAME;
+  await mongoose.connect(parsed.toString());
   await mongoose.connection.db!.dropDatabase();
   // Build the sparse unique transaction_id index before concurrent duplicate-slip tests start.
   await FeePaymentModel.createIndexes();
@@ -1633,6 +1637,13 @@ test('real MongoDB: permission consents are scoped to linked parents and student
     },
   });
   assert.equal(created.status, 201, JSON.stringify(created.body));
+  const originalAuditCreate=(AuditLogModel as any).create;
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated pickup review audit failure');};
+  try{
+    const failedReview=await request('/admin/pickup-contacts/'+encodeURIComponent(created.body.contact.contact_id)+'/review',adminToken,{method:'PATCH',body:{status:'Approved',review_note:'Must roll back.'}});
+    assert.equal(failedReview.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal((await StudentPickupContactModel.findOne({contact_id:created.body.contact.contact_id}).lean())?.status,'Pending','Failed audit must roll back pickup approval.');
   const consentId = created.body.consent.consent_id as string;
   assert.equal(created.body.consent.status, 'Pending');
 
@@ -2048,6 +2059,7 @@ test('real MongoDB: student exit requests require all clearances before approval
 
 
 test('real MongoDB: authorized pickup contacts require parent link and admin approval', async () => {
+  await StudentPickupContactModel.createIndexes();
   const parent = await UserModel.create({
     record_id: 'PICKUP-PARENT-1', email: 'pickup.parent@example.test',
     password_hash: 'integration-only-hash', name: 'Pickup Parent', role: 'parent',
@@ -2072,14 +2084,26 @@ test('real MongoDB: authorized pickup contacts require parent link and admin app
     gender: 'Male', class_name: 'Class 4', section: 'C', user_id: studentUser.record_id,
     parent_user_id: parent.record_id, academic_status: 'Active',
   });
+  await StudentModel.create({
+    record_id: 'PICKUP-STUDENT-2', admission_no: 'PICKUP-ADM-2', roll_no: '62',
+    full_name: 'Unlinked Pickup Student', father_name: 'Other Parent', gender: 'Female',
+    class_name: 'Class 5', section: 'A', academic_status: 'Active',
+  });
   const parentToken = authToken({ id: parent.record_id!, email: parent.email, role: 'parent', name: parent.name, linked_id: 'PICKUP-STUDENT-1', linked_student_ids: ['PICKUP-STUDENT-1'] });
   const studentToken = authToken({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'PICKUP-STUDENT-1' });
+  const staleStudentToken = authToken({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'PICKUP-STUDENT-2' });
   const adminToken = authToken({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
   const otherToken = authToken({ id: otherParent.record_id!, email: otherParent.email, role: 'parent', name: otherParent.name });
   const payload = {
     student_id: 'PICKUP-STUDENT-1', contact_name: 'Ahmed Khan', relationship: 'Uncle',
     phone: '03001234567', note: 'Authorized for regular school pickup.',
   };
+  await StudentPickupContactModel.create({
+    contact_id: 'pickup_unlinked_student_fixture', student_id: 'PICKUP-STUDENT-2',
+    student_name: 'Unlinked Pickup Student', class_name: 'Class 5', section: 'A',
+    contact_name: 'Other Authorized Contact', relationship: 'Aunt', phone: '03009998877',
+    note: '', status: 'Approved', created_by_user_id: 'OTHER-PARENT', created_by_name: 'Other Parent',
+  });
   const created = await request('/parent/pickup-contacts', parentToken, { method: 'POST', body: payload });
   assert.equal(created.status, 201, JSON.stringify(created.body));
   const contactId = created.body.contact.contact_id as string;
@@ -2095,6 +2119,9 @@ test('real MongoDB: authorized pickup contacts require parent link and admin app
   const pendingStudentList = await request('/student/pickup-contacts', studentToken);
   assert.equal(pendingStudentList.status, 200);
   assert.equal(pendingStudentList.body.contacts.some((row: any) => row.contact_id === contactId), false);
+  const staleStudentList=await request('/student/pickup-contacts',staleStudentToken);
+  assert.equal(staleStudentList.status,200);
+  assert.equal(staleStudentList.body.contacts.some((row:any)=>row.contact_id==='pickup_unlinked_student_fixture'),false,'A stale JWT linked_id must not expose another student pickup contacts.');
 
   const approved = await request('/admin/pickup-contacts/' + encodeURIComponent(contactId) + '/review', adminToken, {
     method: 'PATCH', body: { status: 'Approved', review_note: 'Parent relationship verified.' },
@@ -2110,6 +2137,12 @@ test('real MongoDB: authorized pickup contacts require parent link and admin app
   assert.ok(parentList.body.contacts.some((row: any) => row.contact_id === contactId));
   assert.equal(parentList.body.contacts[0].created_by_user_id, undefined);
 
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated pickup revoke audit failure');};
+  try{
+    const failedRevoke=await request('/parent/pickup-contacts/'+encodeURIComponent(contactId)+'/revoke',parentToken,{method:'PATCH'});
+    assert.equal(failedRevoke.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal((await StudentPickupContactModel.findOne({contact_id:contactId}).lean())?.status,'Approved','Failed audit must roll back pickup revocation.');
   const revoked = await request('/parent/pickup-contacts/' + encodeURIComponent(contactId) + '/revoke', parentToken, { method: 'PATCH' });
   assert.equal(revoked.status, 200);
   assert.equal(revoked.body.contact.status, 'Revoked');
