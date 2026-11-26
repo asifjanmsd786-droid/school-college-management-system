@@ -232,6 +232,11 @@ test('real MongoDB: parent ownership, teacher authorization, duplicate races, ap
   );
   assert.ok(duplicateIndex, 'A compound unique index must protect concurrent duplicate active requests.');
 
+  await StudentModel.updateOne({record_id:'PTM-STUDENT-A'},{$set:{academic_status:'Inactive'}});
+  const inactiveStudentBooking=await request('/parent/meetings',parentAToken,{method:'POST',body:payload('PTM-STUDENT-A','14:30','Inactive student booking')});
+  assert.equal(inactiveStudentBooking.status,403,'Parents cannot book meetings for inactive student profiles.');
+  await StudentModel.updateOne({record_id:'PTM-STUDENT-A'},{$set:{academic_status:'Active'}});
+
   const pendingAfterHistory=await request('/parent/meetings',parentAToken,{method:'POST',body:payload('PTM-STUDENT-A','15:00','Parent unlink access test')});
   assert.equal(pendingAfterHistory.status,201);
   await UserModel.updateOne({record_id:'PTM-PARENT-A'},{$set:{linked_student_ids:[],linked_id:''}});
