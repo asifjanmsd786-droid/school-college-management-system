@@ -12481,6 +12481,9 @@ router.get('/homework', authenticateToken, requireExactRole(['student', 'parent'
       // Prefer the student record owned by this live account. A stale or incorrect
       // linked_id must never override a conflicting user_id ownership record.
       const liveStudentUser = await findUserByAnyId(req.user!.id);
+      if (!liveStudentUser || liveStudentUser.role !== 'student' || liveStudentUser.status !== 'active') {
+        return res.status(403).json({ error: 'An active student account is required to access homework.' });
+      }
       const studentUserIds = [req.user!.id, liveStudentUser?._id?.toString()]
         .filter((value): value is string => Boolean(value));
       const ownStudentByUser = await StudentModel.findOne({
