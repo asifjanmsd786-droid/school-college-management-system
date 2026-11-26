@@ -166,4 +166,27 @@ test('exam attendance requires admin, complete seating roster and atomic audit w
     marks: [{ student_id: 'ATT-STU-3', status: 'Present' }],
   });
   assert.equal(alternateTeacherIdClash.status, 409, 'Mongo _id and record_id aliases must resolve to the same invigilator identity.');
+
+  await ExamSeatingPlanModel.create([
+    {
+      plan_id: 'ATT-PLAN-3', exam_id: 'ATT-EXAM', exam_title: 'Annual Exam',
+      exam_date: '2026-11-18', session: 'Morning', class_name: 'Class 10',
+      section: 'A', room: 'Hall C', capacity: 1,
+      seats: [{ student_id: 'ATT-STU-4', student_name: 'Student Four', roll_no: '04', seat_number: '1' }],
+    },
+    {
+      plan_id: 'ATT-PLAN-4', exam_id: 'ATT-EXAM', exam_title: 'Annual Exam',
+      exam_date: '2026-11-18', session: 'Morning', class_name: 'Class 11',
+      section: 'A', room: 'Hall D', capacity: 1,
+      seats: [{ student_id: 'ATT-STU-5', student_name: 'Student Five', roll_no: '05', seat_number: '1' }],
+    },
+  ]);
+  const noInvigilatorsOne=await call('/admin/exam-attendance/ATT-PLAN-3',adminToken,'PUT',{
+    invigilator_ids:[],marks:[{student_id:'ATT-STU-4',status:'Present'}],
+  });
+  const noInvigilatorsTwo=await call('/admin/exam-attendance/ATT-PLAN-4',adminToken,'PUT',{
+    invigilator_ids:[],marks:[{student_id:'ATT-STU-5',status:'Present'}],
+  });
+  assert.equal(noInvigilatorsOne.status,200,JSON.stringify(noInvigilatorsOne.body));
+  assert.equal(noInvigilatorsTwo.status,200,JSON.stringify(noInvigilatorsTwo.body));
 });
