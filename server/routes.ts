@@ -114,7 +114,7 @@ import {
 import mongoose from 'mongoose';
 import { processAdminAiQuery, ControlledSchoolTools, type AdminAiQueryContext, getAiProviderStatus, testGeminiConnection } from './services/aiAssistantService.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
-import { subscribeToNotifications } from './services/realtimeNotificationService.ts';
+import { subscribeToNotifications, buildNotificationVisibilityFilter } from './services/realtimeNotificationService.ts';
 import {
   bootstrapInitialSuperAdmin,
   verifyBootstrapSecretConstantTime,
@@ -9976,23 +9976,6 @@ async function resolveNotificationContext(user:NonNullable<AuthenticatedRequest[
     for(const child of children)userIds.push(...[String(child.record_id||''),String(child._id||''),String(child.admission_no||'')].filter(Boolean));
   }
   return {role:liveUser.role as UserRole,userIds:Array.from(new Set(userIds))};
-}
-function buildNotificationVisibilityFilter(
-  userRole: UserRole,
-  allowedUserIds: string[]
-): Record<string, any> {
-  const clauses: Record<string, any>[] = [
-    { user_id: { $in: allowedUserIds } },
-    { role: 'all' },
-  ];
-
-  // Role-wide administrative notices are shared only with administrators.
-  // Parent/teacher/student notices are private unless explicitly targeted by user_id.
-  if (userRole === 'super_admin' || userRole === 'admin') {
-    clauses.push({ role: 'admin' });
-  }
-
-  return { $or: clauses };
 }
 
 router.get('/notifications', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
