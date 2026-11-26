@@ -39,7 +39,10 @@ before(async () => {
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error('A dedicated test JWT_SECRET is required.');
   parsed.pathname = '/' + TEST_DATABASE_NAME;
   await mongoose.connect(parsed.toString());
-  await Promise.all([UserModel.init(), StudentModel.init(), PermissionConsentModel.init(), AuditLogModel.init()]);
+  // Reset only this process-scoped disposable database before creating test-only indexes.
+  await mongoose.connection.db!.dropDatabase();
+  await Promise.all([UserModel.init(), StudentModel.init(), AuditLogModel.init()]);
+  await PermissionConsentModel.createIndexes();
   const app = express();
   app.use(express.json());
   app.use(router);
@@ -53,7 +56,11 @@ before(async () => {
 
 after(async () => {
   if (server) await new Promise<void>((resolve, reject) => server.close((error: Error | undefined) => error ? reject(error) : resolve()));
-  await mongoose.disconnect();
+  if (mongoose.connection.readyState === 1) {
+    // Drop only this PID-scoped permission-consent integration database.
+    await mongoose.connection.db!.dropDatabase();
+    await mongoose.disconnect();
+  }
 });
 
 test('real MongoDB: consent ownership, unique requests, concurrent responses, audit rollback and cancellation', async () => {
