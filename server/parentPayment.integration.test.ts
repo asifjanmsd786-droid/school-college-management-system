@@ -20,7 +20,8 @@ import { PayrollModel } from './models/Payroll.ts';
 import { ExamResultRecheckRequestModel } from './models/ExamResultRecheckRequest.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
 
-const TEST_DATABASE_NAME = 'school_management_integration_test';
+const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
+const TEST_DATABASE_NAME = `school_mgmt_it_parent_payment_${process.pid}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
@@ -48,14 +49,15 @@ before(async () => {
   if (!mongoUri) throw new Error('MONGODB_TEST_URI is required for the real MongoDB integration suite.');
   const parsed = new URL(mongoUri);
   const databaseName = parsed.pathname.replace(/^\//, '');
-  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || databaseName !== TEST_DATABASE_NAME) {
-    throw new Error(`Integration tests may only use localhost database "${TEST_DATABASE_NAME}". Refusing to connect to any other database.`);
+  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || databaseName !== BASE_TEST_DATABASE_NAME) {
+    throw new Error(`Integration tests may only use localhost database "${BASE_TEST_DATABASE_NAME}". Refusing to connect to any other database.`);
   }
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
     throw new Error('A dedicated 32+ character test JWT_SECRET must be provided by CI.');
   }
 
-  await mongoose.connect(mongoUri);
+  parsed.pathname = '/' + TEST_DATABASE_NAME;
+  await mongoose.connect(parsed.toString());
   await mongoose.connection.db!.dropDatabase();
   // Build the sparse unique transaction_id index before concurrent duplicate-slip tests start.
   await FeePaymentModel.createIndexes();
@@ -2203,6 +2205,8 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
 
 
 test('real MongoDB: exam result rechecks enforce parent ownership and recalculate marks', async () => {
+  const { ExamResultRecheckRequestModel } = await import('./models/ExamResultRecheckRequest.ts');
+  await ExamResultRecheckRequestModel.createIndexes();
   await ExamResultRecheckRequestModel.createIndexes();
   const parent = await UserModel.create({
     record_id: 'RECHECK-PARENT-1', email: 'recheck.parent@example.test',
@@ -2228,6 +2232,11 @@ test('real MongoDB: exam result rechecks enforce parent ownership and recalculat
     gender: 'Male', class_name: 'Class 9', section: 'A', user_id: studentUser.record_id,
     parent_user_id: parent.record_id, academic_status: 'Active',
   });
+  await StudentModel.create({
+    record_id: 'RECHECK-STUDENT-2', admission_no: 'RECHECK-ADM-2', roll_no: '82',
+    full_name: 'Unlinked Recheck Student', father_name: 'Other Parent', gender: 'Female',
+    class_name: 'Class 8', section: 'B', academic_status: 'Active',
+  });
   const result = await ResultModel.create({
     record_id: 'RECHECK-RESULT-1', exam_id: 'RECHECK-EXAM-1', exam_title: 'Midterm Assessment',
     student_id: 'RECHECK-STUDENT-1', student_name: 'Recheck Test Student',
@@ -2238,12 +2247,22 @@ test('real MongoDB: exam result rechecks enforce parent ownership and recalculat
     ],
     total_marks: 100, obtained_marks: 75, percentage: 75, overall_grade: 'A (Excellent)', published: true,
   });
+  await ResultModel.create({
+    record_id: 'RECHECK-RESULT-2', exam_id: 'RECHECK-EXAM-1', exam_title: 'Midterm Assessment',
+    student_id: 'RECHECK-STUDENT-2', student_name: 'Unlinked Recheck Student',
+    class_name: 'Class 8', section: 'B',
+    subjects: [{ subject_name: 'Mathematics', total_marks: 50, obtained_marks: 32, grade: 'C' }],
+    total_marks: 50, obtained_marks: 32, percentage: 64, overall_grade: 'B (Good)', published: true,
+  });
   const parentToken = authToken({ id: parent.record_id!, email: parent.email, role: 'parent', name: parent.name, linked_id: 'RECHECK-STUDENT-1', linked_student_ids: ['RECHECK-STUDENT-1'] });
   const studentToken = authToken({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'RECHECK-STUDENT-1' });
+  const staleStudentToken = authToken({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'RECHECK-STUDENT-2' });
   const adminToken = authToken({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
   const otherToken = authToken({ id: otherParent.record_id!, email: otherParent.email, role: 'parent', name: otherParent.name });
 
   const payload = { student_id: 'RECHECK-STUDENT-1', result_id: result.record_id!, subject_name: 'Mathematics', reason: 'Please recheck the calculation of question four in my answer sheet.' };
+  const staleLinkDenied = await request('/student/result-rechecks', staleStudentToken, { method: 'POST', body: { student_id: 'RECHECK-STUDENT-2', result_id: 'RECHECK-RESULT-2', subject_name: 'Mathematics', reason: 'A stale token must not authorize another student.' } });
+  assert.equal(staleLinkDenied.status, 403, JSON.stringify(staleLinkDenied.body));
   const originalAuditCreate=(AuditLogModel as any).create;
   (AuditLogModel as any).create=async()=>{throw new Error('simulated result recheck submission audit failure');};
   try{
