@@ -48,6 +48,7 @@ before(async () => {
     UserModel.init(), StudentModel.init(), TeacherModel.init(), TeacherAssignmentModel.init(),
     ParentTeacherMeetingModel.init(), AuditLogModel.init(),
   ]);
+  await ParentTeacherMeetingModel.createIndexes();
   const app = express();
   app.use(express.json());
   app.use(router);
