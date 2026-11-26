@@ -79,6 +79,8 @@ after(async () => {
 });
 
 test('real MongoDB: library stock and loans, transport capacity and ownership, teacher QR attendance scope', async () => {
+  assert.equal(LibraryBookModel.schema.options.autoIndex, false, 'Library book indexes must be installed only through the documented operator rollout.');
+  assert.equal(LibraryLoanModel.schema.options.autoIndex, false, 'Library loan indexes must be installed only through the documented operator rollout.');
   const admin = await UserModel.create({
     record_id: 'RESOURCE-ADMIN', email: 'resource-admin@example.test', password_hash: 'integration-only',
     name: 'Resource Admin', role: 'admin', status: 'active',
