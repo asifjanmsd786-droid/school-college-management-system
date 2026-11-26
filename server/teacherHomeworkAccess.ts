@@ -69,9 +69,10 @@ export async function canAssignTeacherHomework(
   teacherIds: string[],
   className: string,
   section: string,
-  subject: string
+  subject: string,
+  session?: ClientSession
 ): Promise<boolean> {
-  const assignments = await getTeacherAssignmentScopes(teacherIds);
+  const assignments = await getTeacherAssignmentScopes(teacherIds, session);
   if (!isTeacherAssignedToClassSection(teacher.classes || [], assignments, className, section)) {
     return false;
   }
