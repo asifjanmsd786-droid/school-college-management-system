@@ -72,11 +72,14 @@ test('real MongoDB: profile update requests enforce ownership, uniqueness, prese
   ]);
   const parentToken = token({ id: parent.record_id!, email: parent.email, role: 'parent', name: parent.name, linked_student_ids: ['PROFILE-STUDENT-A'] });
   const studentToken = token({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'PROFILE-STUDENT-A' });
+  const staleStudentToken = token({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'PROFILE-STUDENT-B' });
   const adminToken = token({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
   const outsiderToken = token({ id: outsider.record_id!, email: outsider.email, role: 'parent', name: outsider.name });
 
   const denied = await request('/student/profile-update-requests', outsiderToken, { method: 'POST', body: { student_id: 'PROFILE-STUDENT-A', changes: { address: 'Other Address' }, reason: 'Correct my record please.' } });
   assert.equal(denied.status, 403, JSON.stringify(denied.body));
+  const staleLinkDenied = await request('/student/profile-update-requests', staleStudentToken, { method: 'POST', body: { student_id: 'PROFILE-STUDENT-B', changes: { address: 'Stale token must not access this profile' }, reason: 'Attempt with an outdated student link.' } });
+  assert.equal(staleLinkDenied.status, 403, JSON.stringify(staleLinkDenied.body));
   const submitted = await request('/student/profile-update-requests', parentToken, { method: 'POST', body: { student_id: 'PROFILE-STUDENT-A', changes: { address: 'New Address' }, reason: 'Address changed recently.' } });
   assert.match(submitted.cacheControl,/no-store/i);
   assert.equal(submitted.status, 201, JSON.stringify(submitted.body));
