@@ -29,6 +29,7 @@ import {
   PermissionConsent,
   StudentBehaviorRecord,
   StudentSupportRequest,
+  TeacherLeaveRequest,
   TeacherSignupRequest,
   PaymentTransaction,
   PaymentSettings,
@@ -1134,7 +1135,16 @@ export const api = {
       body: JSON.stringify(data),
     }),
 
-              // Student scholarship and fee concession requests
+                // Teacher leave management
+  getMyTeacherLeaveRequests: () => request<{ requests: TeacherLeaveRequest[] }>('/teacher/leave-requests'),
+  createTeacherLeaveRequest: (data: { leave_type: TeacherLeaveRequest['leave_type']; from_date: string; to_date: string; reason: string }) =>
+    request<{ success: boolean; request: TeacherLeaveRequest }>('/teacher/leave-requests', { method: 'POST', body: JSON.stringify(data) }),
+  cancelTeacherLeaveRequest: (id: string) => request<{ success: boolean; request: TeacherLeaveRequest }>('/teacher/leave-requests/' + encodeURIComponent(id) + '/cancel', { method: 'PATCH' }),
+  getAdminTeacherLeaveRequests: () => request<{ requests: TeacherLeaveRequest[] }>('/admin/teacher-leave-requests'),
+  reviewTeacherLeaveRequest: (id: string, status: 'Approved' | 'Rejected', review_note?: string) =>
+    request<{ success: boolean; request: TeacherLeaveRequest }>('/admin/teacher-leave-requests/' + encodeURIComponent(id) + '/review', { method: 'PATCH', body: JSON.stringify({ status, review_note }) }),
+
+// Student scholarship and fee concession requests
   getMySupportRequests: () => request<{ requests: StudentSupportRequest[] }>('/student/support-requests'),
   createSupportRequest: (data: { student_id: string; request_type: StudentSupportRequest['request_type']; academic_year: string; reason: string; requested_support?: string }) =>
     request<{ success: boolean; request: StudentSupportRequest }>('/student/support-requests', { method: 'POST', body: JSON.stringify(data) }),
