@@ -8,7 +8,8 @@ import { UserModel } from './models/User.ts';
 import { SchoolLostFoundModel } from './models/SchoolLostFound.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
 
-const TEST_DATABASE_NAME = 'school_management_integration_test';
+const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
+const TEST_DATABASE_NAME = `school_mgmt_it_lost_found_${process.pid}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
@@ -19,9 +20,9 @@ async function request(path: string, auth: string, init: { method?: string; body
 }
 before(async()=>{
  if(!mongoUri)throw new Error('MONGODB_TEST_URI is required for the real MongoDB integration suite.');
- const parsed=new URL(mongoUri);if(!['127.0.0.1','localhost'].includes(parsed.hostname)||parsed.pathname.substring(1)!==TEST_DATABASE_NAME)throw new Error('Refusing to run lost and found tests outside the isolated local integration database.');
+ const parsed=new URL(mongoUri);if(!['127.0.0.1','localhost'].includes(parsed.hostname)||parsed.pathname.substring(1)!==BASE_TEST_DATABASE_NAME)throw new Error('Refusing to run lost and found tests outside the isolated local integration database.');
  if(!process.env.JWT_SECRET||process.env.JWT_SECRET.length<32)throw new Error('A dedicated test JWT_SECRET is required.');
- await mongoose.connect(mongoUri);await mongoose.connection.db!.dropDatabase();await SchoolLostFoundModel.createCollection();await SchoolLostFoundModel.init();await AuditLogModel.createCollection();
+ parsed.pathname='/'+TEST_DATABASE_NAME;await mongoose.connect(parsed.toString());await mongoose.connection.db!.dropDatabase();await SchoolLostFoundModel.createCollection();await SchoolLostFoundModel.init();await AuditLogModel.createCollection();
  const app=express();app.use(express.json());app.use(schoolLostFoundRouter);server=app.listen(0,'127.0.0.1');
  await new Promise<void>((resolve,reject)=>{server.once('listening',resolve);server.once('error',reject);});baseUrl='http://127.0.0.1:'+server.address().port;
 });
