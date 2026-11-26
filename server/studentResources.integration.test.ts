@@ -51,7 +51,12 @@ before(async () => {
   await Promise.all([
     UserModel.init(), StudentModel.init(), TeacherModel.init(), TeacherAssignmentModel.init(), AttendanceModel.init(),
     LibraryBookModel.init(), LibraryLoanModel.init(), TransportVehicleModel.init(), TransportRouteModel.init(),
-    TransportAssignmentModel.init(), AuditLogModel.init(),
+    TransportAssignmentModel.init(), QrAttendanceTokenModel.init(), AuditLogModel.init(),
+  ]);
+  await Promise.all([
+    LibraryBookModel.createIndexes(), LibraryLoanModel.createIndexes(),
+    TransportVehicleModel.createIndexes(), TransportRouteModel.createIndexes(), TransportAssignmentModel.createIndexes(),
+    QrAttendanceTokenModel.createIndexes(),
   ]);
   const app = express();
   app.use(express.json());
