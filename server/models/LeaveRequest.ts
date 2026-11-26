@@ -42,10 +42,10 @@ const LeaveRequestSchema = new Schema<ILeaveRequest>({
 
 LeaveRequestSchema.index({ student_id: 1, created_at: -1 });
 LeaveRequestSchema.index({ class_name: 1, section: 1, status: 1 });
-// Unique multikey protection prevents concurrent overlapping Pending requests for the same student.
+// Keep dates reserved while a request is Pending or Approved; rejection releases them.
 LeaveRequestSchema.index(
-  { student_id: 1, pending_day_keys: 1 },
-  { unique: true, partialFilterExpression: { status: 'Pending' } }
+  { student_id: 1, overlap_day_keys: 1 },
+  { unique: true, partialFilterExpression: { active_for_overlap: true } }
 );
 
 export const LeaveRequestModel = mongoose.models.LeaveRequest ||
