@@ -196,6 +196,18 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const [homeworkItems, setHomeworkItems] = useState<import('../types').HomeworkItem[]>([]);
   const [homeworkLoading, setHomeworkLoading] = useState(false);
   const [homeworkError, setHomeworkError] = useState<string | null>(null);
+  const [homeworkAnswers, setHomeworkAnswers] = useState<Record<string, string>>({});
+  const [homeworkSubmittingId, setHomeworkSubmittingId] = useState<string | null>(null);
+  const [homeworkSubmissionMessages, setHomeworkSubmissionMessages] = useState<Record<string, string>>({});
+  const [homeworkSubmissionResults, setHomeworkSubmissionResults] = useState<Record<string, import('../types').HomeworkSubmission>>({});
+  const homeworkScopeVersionRef = useRef(0);
+  useEffect(() => {
+    homeworkScopeVersionRef.current += 1;
+    setHomeworkAnswers({});
+    setHomeworkSubmittingId(null);
+    setHomeworkSubmissionMessages({});
+    setHomeworkSubmissionResults({});
+  }, [selectedStudentId, user?.id]);
   const [loading, setLoading] = useState(true);
   const [portalError, setPortalError] = useState<string | null>(null);
   const portalLoadVersionRef = useRef(0);
@@ -377,17 +389,64 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     setPrintingResult(null);
   };
 
-  useEffect(() => {
-    if (activeTab !== 'homework' || !student?.class_name) return;
-    let cancelled = false;
+  const refreshHomework = async () => {
+    const scopeVersion = homeworkScopeVersionRef.current;
     setHomeworkLoading(true);
     setHomeworkError(null);
-    api.getHomework()
-      .then(result => { if (!cancelled) setHomeworkItems(Array.isArray(result?.homework) ? result.homework : []); })
-      .catch((error: any) => { if (!cancelled) setHomeworkError(error?.message || 'Unable to load homework.'); })
-      .finally(() => { if (!cancelled) setHomeworkLoading(false); });
-    return () => { cancelled = true; };
-  }, [activeTab, student?.class_name, student?.section]);
+    try {
+      const result = await api.getHomework();
+      if (scopeVersion !== homeworkScopeVersionRef.current) return;
+      setHomeworkItems(Array.isArray(result?.homework) ? result.homework : []);
+      if (user?.role === 'student') {
+        try {
+          const history = await api.getMyHomeworkSubmissions();
+          if (scopeVersion !== homeworkScopeVersionRef.current) return;
+          const mapped = Object.fromEntries((history.submissions || []).map(item => [item.homework_id, item]));
+          setHomeworkSubmissionResults(mapped);
+          setHomeworkSubmissionMessages(prev => ({ ...prev, __load: '' }));
+        } catch {
+          if (scopeVersion === homeworkScopeVersionRef.current) {
+            setHomeworkSubmissionMessages(prev => ({ ...prev, __load: 'Previous submission status could not be loaded. Refresh to try again.' }));
+          }
+        }
+      }
+    } catch (error: any) {
+      if (scopeVersion === homeworkScopeVersionRef.current) {
+        setHomeworkError(error?.message || 'Unable to load homework.');
+      }
+    } finally {
+      if (scopeVersion === homeworkScopeVersionRef.current) setHomeworkLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab !== 'homework' || !student?.class_name) return;
+    refreshHomework();
+  }, [activeTab, student?.class_name, student?.section, selectedStudentId, user?.id]);
+
+  const handleHomeworkSubmit = async (homeworkId: string) => {
+    const scopeVersion = homeworkScopeVersionRef.current;
+    const answer = (homeworkAnswers[homeworkId] || '').trim();
+    if (!answer) {
+      setHomeworkSubmissionMessages(prev => ({ ...prev, [homeworkId]: 'Please write your answer before submitting.' }));
+      return;
+    }
+    setHomeworkSubmittingId(homeworkId);
+    setHomeworkSubmissionMessages(prev => ({ ...prev, [homeworkId]: '' }));
+    try {
+      const result = await api.submitStudentHomework(homeworkId, answer);
+      if (scopeVersion === homeworkScopeVersionRef.current) {
+        setHomeworkSubmissionResults(prev => ({ ...prev, [homeworkId]: result.submission }));
+        setHomeworkSubmissionMessages(prev => ({ ...prev, [homeworkId]: result.message }));
+      }
+    } catch (error: any) {
+      if (scopeVersion === homeworkScopeVersionRef.current) {
+        setHomeworkSubmissionMessages(prev => ({ ...prev, [homeworkId]: error?.message || 'Submission failed. Please try again.' }));
+      }
+    } finally {
+      if (scopeVersion === homeworkScopeVersionRef.current) setHomeworkSubmittingId(null);
+    }
+  };
 
   const loadPortalData = async (targetStudentId: string) => {
     const requestVersion = ++portalLoadVersionRef.current;
@@ -2319,9 +2378,90 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
           <section className="bg-white rounded-2xl border border-neutral-200 p-4 sm:p-7 shadow-xs space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div><h3 className="text-lg font-bold text-neutral-900">My Homework</h3><p className="text-sm text-neutral-500">Assignments for {student?.class_name || 'your class'} · Section {student?.section || 'A'}</p></div>
-              <button type="button" onClick={() => { if (student?.class_name) { setHomeworkLoading(true); setHomeworkError(null); api.getHomework().then(result => { setHomeworkItems(Array.isArray(result?.homework) ? result.homework : []); setHomeworkError(null); }).catch(error => setHomeworkError(error?.message || 'Unable to refresh homework.')).finally(() => setHomeworkLoading(false)); } }} className="inline-flex items-center gap-2 rounded-xl border border-neutral-200 px-3 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"><RefreshCw className="w-3.5 h-3.5" /> Refresh</button>
+              <button type="button" onClick={refreshHomework} disabled={homeworkLoading} className="inline-flex items-center gap-2 rounded-xl border border-neutral-200 px-3 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-50 disabled:opacity-50"><RefreshCw className="w-3.5 h-3.5" /> Refresh</button>
             </div>
-            {homeworkLoading ? <p className="rounded-xl bg-neutral-50 p-4 text-sm text-neutral-500">Loading class homework...</p> : homeworkError ? <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">{homeworkError}</p> : homeworkItems.length === 0 ? <div className="rounded-xl border border-dashed border-neutral-300 p-8 text-center"><BookOpen className="mx-auto mb-2 h-8 w-8 text-neutral-300" /><p className="font-semibold text-neutral-700">No homework posted</p><p className="mt-1 text-sm text-neutral-500">New assignments from your teachers will appear here.</p></div> : <div className="grid gap-3">{homeworkItems.map(item => { const overdue = item.due_date && new Date(`${item.due_date}T23:59:59+05:00`) < new Date(); return <article key={item.homework_id || item.id} className="rounded-xl border border-neutral-200 p-4 space-y-2"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-xs font-semibold uppercase tracking-wide text-emerald-800">{item.subject}</p><h4 className="mt-1 font-bold text-neutral-900">{item.title}</h4></div><span className={`rounded-full px-3 py-1 text-xs font-semibold ${overdue ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'}`}>{overdue ? 'Past due' : 'Due ' + item.due_date}</span></div><p className="whitespace-pre-wrap text-sm leading-relaxed text-neutral-700">{item.description}</p>{item.instructions && <p className="rounded-lg bg-neutral-50 p-3 text-xs text-neutral-600"><strong>Instructions:</strong> {item.instructions}</p>}<div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-neutral-100 pt-2 text-xs text-neutral-500"><span>Teacher: {item.teacher_name || 'School faculty'}</span><span>Assigned: {item.assigned_date || '—'}</span>{typeof item.total_marks === 'number' && <span>Total marks: {item.total_marks}</span>}</div></article>; })}</div>}
+            {homeworkSubmissionMessages.__load && <p role="status" className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">{homeworkSubmissionMessages.__load}</p>}
+            {homeworkLoading ? (
+              <p className="rounded-xl bg-neutral-50 p-4 text-sm text-neutral-500">Loading class homework...</p>
+            ) : homeworkError ? (
+              <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">{homeworkError}</p>
+            ) : homeworkItems.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-neutral-300 p-8 text-center">
+                <BookOpen className="mx-auto mb-2 h-8 w-8 text-neutral-300" />
+                <p className="font-semibold text-neutral-700">No homework posted</p>
+                <p className="mt-1 text-sm text-neutral-500">New assignments from your teachers will appear here.</p>
+              </div>
+            ) : (
+              <div className="grid gap-3">
+                {homeworkItems.map(item => {
+                  const homeworkId = item.homework_id || item.id;
+                  const overdue = item.due_date && new Date(`${item.due_date}T23:59:59+05:00`) < new Date();
+                  const submission = homeworkSubmissionResults[homeworkId];
+                  return (
+                    <article key={homeworkId} className="rounded-xl border border-neutral-200 p-4 space-y-2">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-semibold uppercase tracking-wide text-emerald-800">{item.subject}</p>
+                          <h4 className="mt-1 font-bold text-neutral-900">{item.title}</h4>
+                        </div>
+                        <span className={`rounded-full px-3 py-1 text-xs font-semibold ${overdue ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'}`}>
+                          {overdue ? 'Past due' : 'Due ' + item.due_date}
+                        </span>
+                      </div>
+                      <p className="whitespace-pre-wrap text-sm leading-relaxed text-neutral-700">{item.description}</p>
+                      {item.instructions && <p className="rounded-lg bg-neutral-50 p-3 text-xs text-neutral-600"><strong>Instructions:</strong> {item.instructions}</p>}
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-neutral-100 pt-2 text-xs text-neutral-500">
+                        <span>Teacher: {item.teacher_name || 'School faculty'}</span>
+                        <span>Assigned: {item.assigned_date || '—'}</span>
+                        {typeof item.total_marks === 'number' && <span>Total marks: {item.total_marks}</span>}
+                      </div>
+                      {user?.role === 'student' && (
+                        <div className="space-y-2 border-t border-neutral-100 pt-3">
+                          {submission && (
+                            <div className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">
+                              <strong>{submission.status === 'Reviewed' ? 'Reviewed' : 'Submitted'}</strong>
+                              <p className="mt-1 text-xs">{submission.is_late ? 'Submitted after the due date.' : 'Submission is on time.'}</p>
+                              {submission.status === 'Reviewed'
+                                ? <p className="mt-1">Marks: {submission.marks_awarded ?? '—'} / {item.total_marks ?? 10}</p>
+                                : <p className="mt-1 text-xs">You can update your answer until your teacher reviews it.</p>}
+                              {submission.teacher_feedback && <p className="mt-1 text-xs">Teacher feedback: {submission.teacher_feedback}</p>}
+                            </div>
+                          )}
+                          {submission?.status !== 'Reviewed' && (
+                            <>
+                              <label className="block text-xs font-semibold text-neutral-700" htmlFor={`homework-answer-${homeworkId}`}>
+                                {submission ? 'Update your answer' : 'Your answer'}
+                              </label>
+                              <textarea
+                                id={`homework-answer-${homeworkId}`}
+                                value={homeworkAnswers[homeworkId] || ''}
+                                onChange={event => setHomeworkAnswers(prev => ({ ...prev, [homeworkId]: event.target.value }))}
+                                maxLength={12000}
+                                rows={4}
+                                placeholder="Write your homework answer here..."
+                                className="w-full rounded-xl border border-neutral-200 p-3 text-sm focus:border-emerald-600 focus:outline-none"
+                              />
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] text-neutral-400">{(homeworkAnswers[homeworkId] || '').length}/12000 characters</span>
+                                <button
+                                  type="button"
+                                  disabled={homeworkSubmittingId === homeworkId || !homeworkId}
+                                  onClick={() => handleHomeworkSubmit(homeworkId)}
+                                  className="rounded-lg bg-emerald-900 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                                >
+                                  {homeworkSubmittingId === homeworkId ? 'Submitting...' : submission ? 'Update Submission' : 'Submit Homework'}
+                                </button>
+                              </div>
+                            </>
+                          )}
+                          {homeworkSubmissionMessages[homeworkId] && <p role="status" className="text-xs text-emerald-700">{homeworkSubmissionMessages[homeworkId]}</p>}
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
           </section>
         )}
 
