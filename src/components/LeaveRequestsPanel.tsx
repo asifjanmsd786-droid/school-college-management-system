@@ -120,7 +120,7 @@ export const LeaveRequestsPanel: React.FC<Props> = ({ mode }) => {
                 <textarea value={reviewNotes[request.request_id] || ''} onChange={e => setReviewNotes(prev => ({ ...prev, [request.request_id]: e.target.value }))} rows={2} maxLength={1000} placeholder="Optional note for the student..." className="w-full rounded-lg border border-neutral-200 p-2.5 text-sm" />
                 <div className="flex flex-wrap gap-2">
                   <button type="button" disabled={reviewingId !== null} onClick={() => void review(request.request_id, 'Approved')} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"><CheckCircle2 className="h-3.5 w-3.5" /> Approve</button>
-                  <button type="button" disabled={reviewingId === request.request_id} onClick={() => void review(request.request_id, 'Rejected')} className="inline-flex items-center gap-1.5 rounded-lg bg-rose-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"><XCircle className="h-3.5 w-3.5" /> Reject</button>
+                  <button type="button" disabled={reviewingId !== null} onClick={() => void review(request.request_id, 'Rejected')} className="inline-flex items-center gap-1.5 rounded-lg bg-rose-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"><XCircle className="h-3.5 w-3.5" /> Reject</button>
                   {reviewingId === request.request_id && <span className="inline-flex items-center gap-1 text-xs text-neutral-500"><Clock3 className="h-3.5 w-3.5" /> Saving...</span>}
                 </div>
               </div>
