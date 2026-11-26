@@ -2,19 +2,10 @@ import React, { useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { Download, FileSpreadsheet, Search } from 'lucide-react';
 import type { AttendanceRecord, FeeRecord, ResultRecord, Student } from '../types';
+import { csvCell } from '../utils/csvExport';
 
 type ReportKey = 'students' | 'fees' | 'attendance' | 'results';
 interface Props { students: Student[]; fees: FeeRecord[]; attendance: AttendanceRecord[]; results: ResultRecord[]; }
-const csvCell = (value: unknown) => {
-  const text = value === null || value === undefined ? '' : String(value);
-  // Spreadsheet applications may execute untrusted text beginning with formula
-  // operators, including when whitespace/control characters precede the operator.
-  // Keep numeric values numeric, but force suspicious strings to text.
-  const safeText = typeof value === 'string' && /^[\s\x00-\x20]*[=+\-@]/.test(text)
-    ? `'${text}`
-    : text;
-  return '"' + safeText.replace(/"/g, '""') + '"';
-};
 const downloadCsv = (filename: string, headers: string[], rows: unknown[][]) => {
   const csv = [headers, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n');
   const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8;' });
