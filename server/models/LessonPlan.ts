@@ -21,6 +21,6 @@ const LessonPlanSchema = new Schema<ILessonPlan>({
   homework: { type: String, default: '', maxlength: 1000 },
   duration_minutes: { type: Number, required: true, min: 5, max: 240, default: 40 },
   status: { type: String, enum: ['Draft', 'Planned', 'Taught'], default: 'Draft', index: true },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
+}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }, autoIndex: false });
 LessonPlanSchema.index({ teacher_id: 1, lesson_date: 1, class_name: 1, section: 1 });
 export const LessonPlanModel = mongoose.models.LessonPlan || mongoose.model<ILessonPlan>('LessonPlan', LessonPlanSchema);
