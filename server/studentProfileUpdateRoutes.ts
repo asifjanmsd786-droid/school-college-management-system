@@ -13,7 +13,7 @@ async function audit(session:mongoose.ClientSession,req:AuthenticatedRequest,act
 async function liveParentFilters(userId:string,session?:mongoose.ClientSession){
  const parentIdentity:Record<string,unknown>[]=[{record_id:userId}];
  if(mongoose.Types.ObjectId.isValid(userId))parentIdentity.push({_id:new mongoose.Types.ObjectId(userId)});
- let query=UserModel.findOne({$and:[{$or:parentIdentity},{role:'parent'}]}).select('record_id linked_id linked_student_ids');
+ let query=UserModel.findOne({$and:[{$or:parentIdentity},{role:'parent'},{status:'active'}]}).select('record_id linked_id linked_student_ids');
  if(session)query=query.session(session);
  const parent=await query.lean();if(!parent)return null;
  const parentIds=Array.from(new Set([userId,String(parent.record_id||''),String(parent._id||'')].filter(Boolean)));
@@ -24,23 +24,59 @@ async function liveParentFilters(userId:string,session?:mongoose.ClientSession){
  if(objectIds.length)studentIdentity.push({_id:{$in:objectIds}});
  return [{$and:[{parent_user_id:{$in:parentIds}},{$or:studentIdentity}]}];
 }
-async function ownedStudent(req:AuthenticatedRequest,id:string,session?:mongoose.ClientSession){
- let access:Record<string,unknown>[]=[];
+async function ownedStudent(req:AuthenticatedRequest,id?:string,session?:mongoose.ClientSession){
+ const identity:Record<string,unknown>[]=[];
+ if(id){
+  identity.push({record_id:id},{admission_no:id});
+  if(mongoose.Types.ObjectId.isValid(id))identity.push({_id:new mongoose.Types.ObjectId(id)});
+ }
  if(req.user!.role==='parent'){
   const filters=await liveParentFilters(req.user!.id,session);
-  if(!filters||!filters.length)return null;
-  access=filters;
- }else{
-  for(const value of [req.user!.id,req.user!.linked_id].filter((v):v is string=>Boolean(v))){
-   access.push({user_id:value},{record_id:value},...(mongoose.Types.ObjectId.isValid(value)?[{_id:new mongoose.Types.ObjectId(value)}]:[]));
-  }
+  if(!filters||!filters.length||!id)return null;
+  let query=StudentModel.findOne({$and:[{$or:filters},{$or:identity}]})
+   .select('record_id full_name class_name section academic_status contact_no address emergency_contact');
+  if(session)query=query.session(session);
+  return query.lean();
  }
- const identity:Record<string,unknown>[]=[{record_id:id},{admission_no:id}];
- if(mongoose.Types.ObjectId.isValid(id))identity.push({_id:new mongoose.Types.ObjectId(id)});
- if(!access.length)return null;
- let query=StudentModel.findOne({$and:[{$or:access},{$or:identity}]}).select('record_id full_name class_name section academic_status contact_no address emergency_contact');
- if(session)query=query.session(session);
- return query.lean();
+
+ const userIdentity:Record<string,unknown>[]=[{record_id:req.user!.id}];
+ if(mongoose.Types.ObjectId.isValid(req.user!.id)&&/^[a-fA-F0-9]{24}$/.test(req.user!.id)){
+  userIdentity.push({_id:new mongoose.Types.ObjectId(req.user!.id)});
+ }
+ let userQuery=UserModel.findOne({$and:[{$or:userIdentity},{role:'student'},{status:'active'}]}).select('record_id linked_id');
+ if(session)userQuery=userQuery.session(session);
+ const liveUser=await userQuery.lean();
+ if(!liveUser)return null;
+ const userIds=Array.from(new Set([req.user!.id,String(liveUser.record_id||''),String((liveUser as any)._id||'')].filter(Boolean)));
+
+ let ownQuery=StudentModel.findOne({user_id:{$in:userIds}})
+  .select('record_id full_name class_name section academic_status contact_no address emergency_contact user_id');
+ if(session)ownQuery=ownQuery.session(session);
+ let student=await ownQuery.lean();
+
+ // Prefer the student record owned by the live account. Only legacy profiles
+ // without user_id may fall back to the current MongoDB linked_id; JWT claims
+ // are never used to widen access.
+ if(!student){
+  const liveLinkedId=String(liveUser.linked_id||'').trim();
+  if(!liveLinkedId)return null;
+  const linkedIdentity:Record<string,unknown>[]=[{record_id:liveLinkedId},{admission_no:liveLinkedId}];
+  if(mongoose.Types.ObjectId.isValid(liveLinkedId)&&/^[a-fA-F0-9]{24}$/.test(liveLinkedId)){
+   linkedIdentity.push({_id:new mongoose.Types.ObjectId(liveLinkedId)});
+  }
+  let linkedQuery=StudentModel.findOne({$and:[
+   {$or:linkedIdentity},
+   {$or:[{user_id:{$exists:false}},{user_id:null},{user_id:{$in:userIds}}]},
+  ]}).select('record_id full_name class_name section academic_status contact_no address emergency_contact user_id');
+  if(session)linkedQuery=linkedQuery.session(session);
+  student=await linkedQuery.lean();
+ }
+ if(!student)return null;
+ if(id){
+  const ownedIds=[student.record_id,(student as any)._id,student.admission_no].filter(Boolean).map(String);
+  if(!ownedIds.includes(id))return null;
+ }
+ return student;
 }
 studentProfileUpdateRouter.get('/student/profile-update-requests',authenticateToken,requireExactRole(['student','parent']),async(req:AuthenticatedRequest,res:Response)=>{
  if(!ready(res))return;
@@ -51,7 +87,7 @@ studentProfileUpdateRouter.get('/student/profile-update-requests',authenticateTo
    if(filters===null)return res.status(403).json({error:'An active parent account is required.'});
    if(filters.length){const children=await StudentModel.find({$or:filters}).select('record_id').lean();studentIds=children.map(s=>String(s.record_id||(s as any)._id));}
   }else{
-   const student=await ownedStudent(req,String(req.user!.linked_id||req.user!.id));
+   const student=await ownedStudent(req);
    if(!student)return res.status(403).json({error:'An active linked student profile is required.'});
    studentIds=[String(student.record_id||(student as any)._id)];
   }
@@ -101,7 +137,13 @@ studentProfileUpdateRouter.post('/student/profile-update-requests',authenticateT
 });
 studentProfileUpdateRouter.get('/admin/profile-update-requests',authenticateToken,requireExactRole(['admin','super_admin']),async(_req:AuthenticatedRequest,res:Response)=>{
  if(!ready(res))return;
- try{return res.json({requests:await StudentProfileUpdateRequestModel.find({}).sort({created_at:-1}).limit(1000).lean()});}
+ try{
+  const identity:Record<string,unknown>[]=[{record_id:_req.user!.id}];
+  if(mongoose.Types.ObjectId.isValid(_req.user!.id)&&/^[a-fA-F0-9]{24}$/.test(_req.user!.id))identity.push({_id:new mongoose.Types.ObjectId(_req.user!.id)});
+  const liveAdmin=await UserModel.findOne({$and:[{$or:identity},{role:{$in:['admin','super_admin']}},{status:'active'}]}).select('_id').lean();
+  if(!liveAdmin)return res.status(403).json({error:'An active school administrator account is required.'});
+  return res.json({requests:await StudentProfileUpdateRequestModel.find({}).sort({created_at:-1}).limit(1000).lean()});
+ }
  catch{return res.status(500).json({error:'Unable to load profile update requests.'});}
 });
 studentProfileUpdateRouter.patch('/admin/profile-update-requests/:id/review',authenticateToken,requireExactRole(['admin','super_admin']),async(req:AuthenticatedRequest,res:Response)=>{
@@ -112,6 +154,10 @@ studentProfileUpdateRouter.patch('/admin/profile-update-requests/:id/review',aut
  try{
   let updated:any=null;
   await session.withTransaction(async()=>{
+   const adminIdentity:Record<string,unknown>[]=[{record_id:req.user!.id}];
+   if(mongoose.Types.ObjectId.isValid(req.user!.id)&&/^[a-fA-F0-9]{24}$/.test(req.user!.id))adminIdentity.push({_id:new mongoose.Types.ObjectId(req.user!.id)});
+   const liveAdmin=await UserModel.findOne({$and:[{$or:adminIdentity},{role:{$in:['admin','super_admin']}},{status:'active'}]}).session(session).select('record_id name').lean();
+   if(!liveAdmin)throw Object.assign(new Error('An active school administrator account is required.'),{status:403});
    const row=await StudentProfileUpdateRequestModel.findOne({request_id:clean(req.params.id,120),status:'Pending'}).session(session);
    if(!row)throw Object.assign(new Error('Pending profile update request not found or already reviewed.'),{status:409});
    if(status==='Approved'){
@@ -129,7 +175,7 @@ studentProfileUpdateRouter.patch('/admin/profile-update-requests/:id/review',aut
    }
    updated=await StudentProfileUpdateRequestModel.findOneAndUpdate(
     {request_id:row.request_id,status:'Pending'},
-    {$set:{status,review_note:note,reviewed_by_user_id:req.user!.id,reviewed_by_name:req.user!.name||'Administrator',reviewed_at:new Date()}},
+    {$set:{status,review_note:note,reviewed_by_user_id:String(liveAdmin.record_id||req.user!.id),reviewed_by_name:liveAdmin.name||'Administrator',reviewed_at:new Date()}},
     {new:true,runValidators:true,session},
    );
    if(!updated)throw Object.assign(new Error('This request has already been reviewed.'),{status:409});
