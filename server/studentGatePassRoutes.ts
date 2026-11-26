@@ -12,14 +12,17 @@ async function audit(session:mongoose.ClientSession,req:AuthenticatedRequest,act
 }
 studentGatePassRouter.get('/admin/gate-passes',authenticateToken,requireExactRole(['admin','super_admin']),async(req:AuthenticatedRequest,res:Response)=>{
  if(!ready(res))return;
- try{const status=clean(req.query.status,20);const filter=status&&['Issued','Returned','Cancelled'].includes(status)?{status}:{};const passes=await StudentGatePassModel.find(filter).sort({departure_at:-1}).limit(500).lean();return res.json({passes});}
+ try{const status=clean(req.query.status,20);if(status&&!['Issued','Returned','Cancelled'].includes(status))return res.status(400).json({error:'Invalid gate pass status filter.'});const filter=status?{status}:{};const passes=await StudentGatePassModel.find(filter).sort({departure_at:-1}).limit(500).lean();return res.json({passes});}
  catch{return res.status(500).json({error:'Unable to load gate passes.'});}
 });
 studentGatePassRouter.post('/admin/gate-passes',authenticateToken,requireExactRole(['admin','super_admin']),async(req:AuthenticatedRequest,res:Response)=>{
  if(!ready(res))return;
  const studentId=clean(req.body?.student_id,80),reason=clean(req.body?.reason,500),destination=clean(req.body?.destination,160),phone=clean(req.body?.guardian_phone,30);
- const departure=new Date(req.body?.departure_at),expected=req.body?.expected_return_at?new Date(req.body.expected_return_at):undefined;
- if(studentId.length<2||reason.length<5||destination.length<2||!Number.isFinite(departure.getTime())||(expected&&(!Number.isFinite(expected.getTime())||expected<departure))|| (phone&&!/^[+0-9()\-\s]+$/.test(phone)) || (phone&&phone.replace(/\D/g,'').length<7))return res.status(400).json({error:'Provide a valid student, reason, destination, guardian phone and departure/return times.'});
+ const departureRaw=req.body?.departure_at,expectedRaw=req.body?.expected_return_at;
+ const hasExplicitOffset=(value:unknown)=>typeof value==='string'&&/(?:Z|[+-]\d{2}:\d{2})$/i.test(value);
+ const departure=new Date(departureRaw),expected=expectedRaw?new Date(expectedRaw):undefined;
+ const phoneDigits=phone.replace(/\D/g,'');
+ if(studentId.length<2||reason.length<5||destination.length<2||!hasExplicitOffset(departureRaw)||!Number.isFinite(departure.getTime())||(expectedRaw&&(!hasExplicitOffset(expectedRaw)||!expected||!Number.isFinite(expected.getTime())||expected<departure))|| (phone&&!/^[+0-9()\-\s]+$/.test(phone)) || (phone&&(phoneDigits.length<7||phoneDigits.length>15)))return res.status(400).json({error:'Provide a valid student, reason, destination, guardian phone and timezone-aware departure/return times.'});
  const session=await mongoose.startSession();
  try{
   let pass:any=null;
