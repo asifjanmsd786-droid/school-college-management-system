@@ -36,9 +36,10 @@ export function publishNotificationEvent(notification: {
 
   for (const subscriber of subscribers) {
     const directRecipient = Boolean(userId && subscriber.userIds.has(userId));
-    const everyone = notificationRole === 'all';
+    // A direct recipient always takes precedence over the schema's default role='all'.
+    const everyone = !userId && notificationRole === 'all';
     const administrators =
-      notificationRole === 'admin' &&
+      !userId && notificationRole === 'admin' &&
       (subscriber.role === 'admin' || subscriber.role === 'super_admin');
 
     if (directRecipient || everyone || administrators) {
