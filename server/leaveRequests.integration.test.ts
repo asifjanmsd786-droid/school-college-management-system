@@ -134,7 +134,7 @@ test('real MongoDB: student ownership, overlapping request races, teacher scope,
   const initial = await request('/student/leave-requests', studentToken, { method: 'POST', body: payload(day(0), day(2)) });
   assert.equal(initial.status, 201, JSON.stringify(initial.body));
 
-  const staleStudentLinkRequest = await request('/student/leave-requests', staleStudentToken, { method: 'POST', body: payload(day(6), day(6), 'Stale token must use live student link') });
+  const staleStudentLinkRequest = await request('/student/leave-requests', staleStudentToken, { method: 'POST', body: payload(day(6), day(7), 'Stale token must use live student link') });
   assert.equal(staleStudentLinkRequest.status, 201, JSON.stringify(staleStudentLinkRequest.body));
   assert.equal(staleStudentLinkRequest.body.request.student_id, 'LEAVE-STUDENT');
   const otherStudentRequest = await request('/student/leave-requests', otherStudentToken, { method: 'POST', body: payload(day(7), day(7), 'Other student leave') });
