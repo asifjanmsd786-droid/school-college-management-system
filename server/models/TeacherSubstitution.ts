@@ -50,8 +50,14 @@ const TeacherSubstitutionSchema = new Schema<ITeacherSubstitution>({
   created_by_name: { type: String, required: true },
   acknowledged_at: { type: Date },
   completed_at: { type: Date },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
+}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }, autoIndex: false });
 
-TeacherSubstitutionSchema.index({ substitute_teacher_id: 1, date: 1, minute_slots: 1 }, { unique: true, partialFilterExpression: { status: { $in: ['Assigned', 'Acknowledged'] } } });
-TeacherSubstitutionSchema.index({ date: 1, class_name: 1, section: 1, minute_slots: 1 }, { unique: true, partialFilterExpression: { status: { $in: ['Assigned', 'Acknowledged'] } } });
+TeacherSubstitutionSchema.index(
+  { substitute_teacher_id: 1, date: 1, minute_slots: 1 },
+  { unique: true, partialFilterExpression: { status: { $in: ['Assigned', 'Acknowledged'] } }, name: 'uniq_active_substitute_teacher_minute' },
+);
+TeacherSubstitutionSchema.index(
+  { date: 1, class_name: 1, section: 1, minute_slots: 1 },
+  { unique: true, partialFilterExpression: { status: { $in: ['Assigned', 'Acknowledged'] } }, name: 'uniq_active_class_section_minute' },
+);
 export const TeacherSubstitutionModel = mongoose.models.TeacherSubstitution || mongoose.model<ITeacherSubstitution>('TeacherSubstitution', TeacherSubstitutionSchema);
