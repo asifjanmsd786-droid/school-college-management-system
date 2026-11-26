@@ -38,7 +38,8 @@ before(async () => {
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error('A dedicated test JWT_SECRET is required.');
   await mongoose.connect(mongoUri);
   await mongoose.connection.db!.dropDatabase();
-  await Promise.all([UserModel.init(), StudentModel.init(), StudentSupportRequestModel.init(), AuditLogModel.init()]);
+  await Promise.all([UserModel.init(), StudentModel.init(), AuditLogModel.init()]);
+  await StudentSupportRequestModel.createIndexes();
   const app = express();
   app.use(express.json());
   app.use(router);
