@@ -1787,8 +1787,14 @@ test('real MongoDB: scholarship and fee concession requests enforce ownership an
     gender: 'Male', class_name: 'Class 8', section: 'A', user_id: studentUser.record_id,
     parent_user_id: parent.record_id, academic_status: 'Active',
   });
+  await StudentModel.create({
+    record_id: 'SUPPORT-STUDENT-OTHER', admission_no: 'SUPPORT-ADM-OTHER',
+    roll_no: '42', full_name: 'Other Student', father_name: 'Other Parent',
+    gender: 'Female', class_name: 'Class 8', section: 'B', academic_status: 'Active',
+  });
   const parentToken = authToken({ id: parent.record_id!, email: parent.email, role: 'parent', name: parent.name, linked_id: 'SUPPORT-STUDENT-1', linked_student_ids: ['SUPPORT-STUDENT-1'] });
   const studentToken = authToken({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'SUPPORT-STUDENT-1' });
+  const staleStudentToken = authToken({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'SUPPORT-STUDENT-OTHER' });
   const adminToken = authToken({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
   const unrelatedToken = authToken({ id: unrelatedParent.record_id!, email: unrelatedParent.email, role: 'parent', name: unrelatedParent.name });
 
@@ -1797,6 +1803,12 @@ test('real MongoDB: scholarship and fee concession requests enforce ownership an
     academic_year: '2026-2027', reason: 'Our family needs temporary fee assistance due to a recent income change.',
     requested_support: 'Please consider a partial concession.',
   };
+  const staleStudentAttempt = await request('/student/support-requests', staleStudentToken, { method: 'POST', body: { ...payload, student_id: 'SUPPORT-STUDENT-OTHER' } });
+  assert.equal(staleStudentAttempt.status, 403, JSON.stringify(staleStudentAttempt.body));
+  const staleStudentHistory = await request('/student/support-requests', staleStudentToken);
+  assert.equal(staleStudentHistory.status, 200);
+  assert.equal(staleStudentHistory.body.requests.length, 0, 'Student history must use the live DB-linked student, not a stale JWT link.');
+
   const created = await request('/student/support-requests', parentToken, { method: 'POST', body: payload });
   assert.equal(created.status, 201, JSON.stringify(created.body));
   const requestId = created.body.request.request_id as string;
@@ -1855,6 +1867,9 @@ test('real MongoDB: scholarship and fee concession requests enforce ownership an
   assert.equal(parentSubmitAfterUnlink.status, 403);
   const parentWithdrawAfterUnlink = await request('/student/support-requests/' + encodeURIComponent(parentPendingAfter.body.request.request_id) + '/withdraw', parentToken, { method: 'PATCH' });
   assert.equal(parentWithdrawAfterUnlink.status, 403);
+  await UserModel.updateOne({ record_id: parent.record_id }, { $set: { status: 'inactive' } });
+  const inactiveParentHistory = await request('/student/support-requests', parentToken);
+  assert.equal(inactiveParentHistory.status, 403, 'Disabled parent accounts must lose support-request access.');
 });
 
 
