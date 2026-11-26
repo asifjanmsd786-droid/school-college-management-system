@@ -2,9 +2,9 @@ name: Verify application
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, "feature/**", "fix/**", "security/**", "integration/**"]
   push:
-    branches: [main, "fix/**", "integration/**", "feature/**"]
+    branches: [main, "fix/**", "integration/**", "feature/**", "security/**"]
 
 permissions:
   contents: read
@@ -48,4 +48,3 @@ jobs:
         run: npm run lint
       - name: Build frontend
         run: npm run build
-
