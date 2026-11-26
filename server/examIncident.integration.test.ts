@@ -41,6 +41,7 @@ before(async () => {
   await mongoose.connect(parsed.toString());
   await mongoose.connection.db!.dropDatabase();
   await Promise.all([UserModel.init(), ExamSeatingPlanModel.init(), ExamIncidentModel.init(), AuditLogModel.init()]);
+  await ExamIncidentModel.createIndexes();
 
   const app = express();
   app.use(express.json());
