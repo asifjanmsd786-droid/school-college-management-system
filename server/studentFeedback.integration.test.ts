@@ -9,7 +9,8 @@ import { StudentModel } from './models/Student.ts';
 import { StudentFeedbackModel } from './models/StudentFeedback.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
 
-const TEST_DATABASE_NAME = 'school_management_integration_test';
+const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
+const TEST_DATABASE_NAME = `school_mgmt_it_feedback_${process.pid}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
@@ -32,11 +33,12 @@ async function request(path: string, auth: string, init: { method?: string; body
 before(async () => {
   if (!mongoUri) throw new Error('MONGODB_TEST_URI is required for the real MongoDB integration suite.');
   const parsed = new URL(mongoUri);
-  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || parsed.pathname.substring(1) !== TEST_DATABASE_NAME) {
-    throw new Error(`Integration tests may only use localhost database "${TEST_DATABASE_NAME}". Refusing to connect elsewhere.`);
+  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || parsed.pathname.substring(1) !== BASE_TEST_DATABASE_NAME) {
+    throw new Error(`Integration tests may only use localhost database "${BASE_TEST_DATABASE_NAME}". Refusing to connect elsewhere.`);
   }
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error('A dedicated 32+ character test JWT_SECRET must be provided by CI.');
-  await mongoose.connect(mongoUri);
+  parsed.pathname = '/' + TEST_DATABASE_NAME;
+  await mongoose.connect(parsed.toString());
   await mongoose.connection.db!.dropDatabase();
   const app = express();
   app.use(express.json());
@@ -49,8 +51,10 @@ before(async () => {
 
 after(async () => {
   if (server) await new Promise<void>((resolve, reject) => server.close((err: Error | undefined) => err ? reject(err) : resolve()));
-  if (mongoose.connection.readyState === 1) await mongoose.connection.db!.dropDatabase();
-  await mongoose.disconnect();
+  if (mongoose.connection.readyState === 1) {
+    await mongoose.connection.db!.dropDatabase();
+    await mongoose.disconnect();
+  }
 });
 
 test('real MongoDB: feedback submission enforces linked-student ownership and admin-only review with audit trail', async () => {
@@ -67,6 +71,7 @@ test('real MongoDB: feedback submission enforces linked-student ownership and ad
 
   const parentToken = token({ id: parent.record_id!, email: parent.email, role: 'parent', name: parent.name, linked_student_ids: ['FEEDBACK-STUDENT-A'] });
   const studentToken = token({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name });
+  const staleStudentToken = token({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_student_ids: ['FEEDBACK-STUDENT-B'] });
   const adminToken = token({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
   const outsiderToken = token({ id: outsider.record_id!, email: outsider.email, role: 'parent', name: outsider.name });
   const teacherToken = token({ id: teacher.record_id!, email: teacher.email, role: 'teacher', name: teacher.name });
@@ -76,6 +81,8 @@ test('real MongoDB: feedback submission enforces linked-student ownership and ad
 
   const denied = await request('/student/feedback', outsiderToken, { method: 'POST', body: { student_id: 'FEEDBACK-STUDENT-A', category: 'Safety', subject: 'Safety concern', message: 'This is a sufficiently long message.' } });
   assert.equal(denied.status, 403);
+  const staleLinkDenied = await request('/student/feedback', staleStudentToken, { method: 'POST', body: { student_id: 'FEEDBACK-STUDENT-B', category: 'Safety', subject: 'Stale link attempt', message: 'A stale token must not authorize another student.' } });
+  assert.equal(staleLinkDenied.status, 403, JSON.stringify(staleLinkDenied.body));
 
   const originalAuditCreate=(AuditLogModel as any).create;
   (AuditLogModel as any).create=async()=>{throw new Error('simulated feedback submission audit failure');};
