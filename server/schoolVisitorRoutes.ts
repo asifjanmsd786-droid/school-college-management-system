@@ -20,7 +20,8 @@ schoolVisitorRouter.get('/admin/visitors', authenticateToken, requireExactRole([
   if (!ready(res)) return;
   try {
     const status = clean(req.query.status, 20);
-    const filter = status === 'CheckedIn' || status === 'CheckedOut' ? { status } : {};
+    if (status && status !== 'CheckedIn' && status !== 'CheckedOut') return res.status(400).json({ error: 'Invalid visitor status filter.' });
+    const filter = status ? { status } : {};
     const rows = await SchoolVisitorModel.find(filter).sort({ check_in_at: -1 }).limit(500).lean();
     return res.json({ visitors: rows });
   } catch { return res.status(500).json({ error: 'Unable to load visitor log.' }); }
