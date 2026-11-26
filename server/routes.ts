@@ -2087,23 +2087,28 @@ function isFatherNameMatch(studentFather: string, inputFather: string): boolean 
 
 async function fetchLinkedStudentsForParentUser(userId: string, email?: string): Promise<StudentDto[]> {
   const userDoc = await findUserByAnyId(userId);
+  if(!userDoc || userDoc.role!=='parent' || userDoc.status!=='active')return [];
   const ids = await getLinkedStudentIdsForParent({
     id: userId,
-    email: email || userDoc?.email,
-    linked_id: userDoc?.linked_id,
-    linked_student_ids: userDoc?.linked_student_ids,
+    email: email || userDoc.email,
+    linked_id: userDoc.linked_id,
+    linked_student_ids: userDoc.linked_student_ids,
   });
   if (ids.size === 0) return [];
   const idArr = Array.from(ids);
   const objIds = idArr
     .filter(v => mongoose.Types.ObjectId.isValid(v) && /^[a-fA-F0-9]{24}$/.test(v))
     .map(v => new mongoose.Types.ObjectId(v));
+  const parentIds=Array.from(new Set([userId,String(userDoc.record_id||''),String(userDoc._id||'')].filter(Boolean)));
   const docs = await StudentModel.find({
-    $or: [
-      { record_id: { $in: idArr } },
-      { admission_no: { $in: idArr } },
-      { parent_user_id: userId },
-      ...(objIds.length > 0 ? [{ _id: { $in: objIds } }] : []),
+    $and:[
+      {parent_user_id:{$in:parentIds}},
+      {academic_status:'Active'},
+      {$or:[
+        {record_id:{$in:idArr}},
+        {admission_no:{$in:idArr}},
+        ...(objIds.length>0?[{_id:{$in:objIds}}]:[]),
+      ]},
     ],
   })
     .sort({ created_at: -1, _id: -1 })
