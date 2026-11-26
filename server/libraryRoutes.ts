@@ -169,7 +169,7 @@ libraryRouter.post('/loans', async (req: AuthenticatedRequest, res: Response) =>
   if (!bookId || !studentId || !validDate(dueDate)) {
     return res.status(400).json({ error: 'Select a book, select a student and provide a valid due date.' });
   }
-  const today = new Date().toISOString().slice(0, 10);
+  const today = schoolToday();
   if (dueDate < today) return res.status(400).json({ error: 'Due date cannot be earlier than today.' });
   const session = await mongoose.startSession();
   try {
@@ -220,7 +220,7 @@ libraryRouter.post('/loans', async (req: AuthenticatedRequest, res: Response) =>
 
 libraryRouter.post('/loans/:id/return', async (req: AuthenticatedRequest, res: Response) => {
   if (!dbReady(res)) return;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = schoolToday();
   const session = await mongoose.startSession();
   try {
     let loan: any = null;
