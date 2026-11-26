@@ -102,6 +102,8 @@ test('real MongoDB: student ownership, overlapping request races, teacher scope,
   const studentToken = token({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'LEAVE-STUDENT' });
   const otherStudentToken = token({ id: otherStudentUser.record_id!, email: otherStudentUser.email, role: 'student', name: otherStudentUser.name, linked_id: 'LEAVE-OTHER-STUDENT' });
   const teacherToken = token({ id: teacherUser.record_id!, email: teacherUser.email, role: 'teacher', name: teacherUser.name, linked_id: 'LEAVE-TEACHER' });
+  const staleTeacherToken = token({ id: teacherUser.record_id!, email: teacherUser.email, role: 'teacher', name: teacherUser.name, linked_id: 'LEAVE-OTHER-TEACHER' });
+  const staleStudentToken = token({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'LEAVE-OTHER-STUDENT' });
   const otherTeacherToken = token({ id: otherTeacherUser.record_id!, email: otherTeacherUser.email, role: 'teacher', name: otherTeacherUser.name, linked_id: 'LEAVE-OTHER-TEACHER' });
   const parentToken = token({ id: parentUser.record_id!, email: parentUser.email, role: 'parent', name: parentUser.name });
 
@@ -131,6 +133,12 @@ test('real MongoDB: student ownership, overlapping request races, teacher scope,
 
   const initial = await request('/student/leave-requests', studentToken, { method: 'POST', body: payload(day(0), day(2)) });
   assert.equal(initial.status, 201, JSON.stringify(initial.body));
+
+  const staleStudentLinkRequest = await request('/student/leave-requests', staleStudentToken, { method: 'POST', body: payload(day(6), day(6), 'Stale token must use live student link') });
+  assert.equal(staleStudentLinkRequest.status, 201, JSON.stringify(staleStudentLinkRequest.body));
+  assert.equal(staleStudentLinkRequest.body.request.student_id, 'LEAVE-STUDENT');
+  const otherStudentRequest = await request('/student/leave-requests', otherStudentToken, { method: 'POST', body: payload(day(7), day(7), 'Other student leave') });
+  assert.equal(otherStudentRequest.status, 201, JSON.stringify(otherStudentRequest.body));
   const duplicateOverlap = await request('/student/leave-requests', studentToken, { method: 'POST', body: payload(day(2), day(3), 'Overlapping days') });
   assert.equal(duplicateOverlap.status, 409);
 
@@ -143,20 +151,30 @@ test('real MongoDB: student ownership, overlapping request races, teacher scope,
 
   const otherStudentHistory = await request('/student/leave-requests/mine', otherStudentToken);
   assert.equal(otherStudentHistory.status, 200);
-  assert.equal(otherStudentHistory.body.requests.length, 0);
+  assert.deepEqual(otherStudentHistory.body.requests.map((row: any) => row.student_id), ['LEAVE-OTHER-STUDENT']);
+  const staleStudentHistory = await request('/student/leave-requests/mine', staleStudentToken);
+  assert.equal(staleStudentHistory.status, 200);
+  assert.ok(staleStudentHistory.body.requests.every((row: any) => row.student_id === 'LEAVE-STUDENT'));
   const teacherHistory = await request('/teacher/leave-requests', teacherToken);
   assert.equal(teacherHistory.status, 200);
   assert.match(teacherHistory.cacheControl,/no-store/i);
   assert.ok(teacherHistory.body.requests.every((row: any) => row.class_name === 'Class 5' && row.section === 'A'));
+  const staleTeacherHistory = await request('/teacher/leave-requests', staleTeacherToken);
+  assert.equal(staleTeacherHistory.status, 200);
+  assert.ok(staleTeacherHistory.body.requests.every((row: any) => row.class_name === 'Class 5' && row.section === 'A'));
   const otherTeacherHistory = await request('/teacher/leave-requests', otherTeacherToken);
   assert.equal(otherTeacherHistory.status, 200);
-  assert.equal(otherTeacherHistory.body.requests.length, 0);
+  assert.equal(otherTeacherHistory.body.requests.length, 1);
 
   const initialId = initial.body.request.request_id;
   const unauthorizedReview = await request('/teacher/leave-requests/' + initialId + '/review', otherTeacherToken, {
     method: 'PATCH', body: { status: 'Approved' },
   });
   assert.equal(unauthorizedReview.status, 403);
+  const staleTeacherWrongClassReview = await request('/teacher/leave-requests/' + otherStudentRequest.body.request.request_id + '/review', staleTeacherToken, {
+    method: 'PATCH', body: { status: 'Approved' },
+  });
+  assert.equal(staleTeacherWrongClassReview.status, 403);
 
   const originalAuditForReview=(AuditLogModel as any).create;
   (AuditLogModel as any).create=async()=>{throw new Error('simulated leave review audit failure');};
@@ -169,7 +187,7 @@ test('real MongoDB: student ownership, overlapping request races, teacher scope,
 
   // Two teachers cannot race two different decisions onto the same Pending request.
   const reviewRace = await Promise.all([
-    request('/teacher/leave-requests/' + initialId + '/review', teacherToken, { method: 'PATCH', body: { status: 'Approved', review_note: 'Approved by integration test' } }),
+    request('/teacher/leave-requests/' + initialId + '/review', staleTeacherToken, { method: 'PATCH', body: { status: 'Approved', review_note: 'Approved by integration test' } }),
     request('/teacher/leave-requests/' + initialId + '/review', teacherToken, { method: 'PATCH', body: { status: 'Rejected', review_note: 'Conflicting decision' } }),
   ]);
   assert.deepEqual(reviewRace.map(result => result.status).sort(), [200, 409]);
