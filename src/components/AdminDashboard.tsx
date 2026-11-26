@@ -1713,6 +1713,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {activeSection === 'library' && <AdminLibraryManagement />}
           {activeSection === 'transport' && <AdminTransportManagement />}
         {activeSection === 'inventory' && <AdminInventoryManagement />}
+        {activeSection === 'document-requests' && <AdminDocumentRequests />}
 
         {activeSection === 'ai-assistant' && (
           <div className="space-y-4">
