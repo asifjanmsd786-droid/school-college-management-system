@@ -48,6 +48,7 @@ import {
   StudentPickupContact,
   AttendanceCorrectionRequest,
   StudentFeedback,
+  ResourceBooking,
   SchoolVisitor,
   FacilityMaintenanceRequest,
   StudentGatePass,
@@ -1167,6 +1168,13 @@ export const api = {
   getFacilityMaintenanceRequests: (status?: FacilityMaintenanceRequest['status']) => request<{ requests: FacilityMaintenanceRequest[] }>('/admin/facility-maintenance' + (status ? '?status=' + encodeURIComponent(status) : '')),
   createFacilityMaintenanceRequest: (data: { title:string; category:string; location:string; description:string; priority:FacilityMaintenanceRequest['priority']; assigned_to?:string }) => request<{success:boolean;request:FacilityMaintenanceRequest}>('/admin/facility-maintenance',{method:'POST',body:JSON.stringify(data)}),
   updateFacilityMaintenanceRequest: (id:string,data:{status:FacilityMaintenanceRequest['status'];assigned_to?:string;resolution_note?:string}) => request<{success:boolean;request:FacilityMaintenanceRequest}>('/admin/facility-maintenance/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify(data)}),
+
+  // Persistent classroom and shared-resource bookings (admin only)
+  getResourceBookings: () => request<{ bookings: ResourceBooking[] }>('/admin/resource-bookings'),
+  createResourceBooking: (data: { resource: string; purpose: string; booking_date: string; start_time: string; end_time: string; class_name?: string; teacher_id?: string }) =>
+    request<{ success: boolean; booking: ResourceBooking }>('/admin/resource-bookings', { method: 'POST', body: JSON.stringify(data) }),
+  cancelResourceBooking: (id: string) =>
+    request<{ success: boolean; booking: ResourceBooking }>('/admin/resource-bookings/' + encodeURIComponent(id) + '/cancel', { method: 'PATCH' }),
 
   // Student Document Requests
   getMyDocumentRequests: () => request<{ requests: StudentDocumentRequest[] }>('/student/document-requests'),
