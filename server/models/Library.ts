@@ -65,7 +65,7 @@ const LibraryLoanSchema = new Schema<ILibraryLoan>({
   status: { type: String, enum: ['Issued', 'Returned'], default: 'Issued', index: true },
   issued_by: { type: String, required: true },
   issued_by_name: { type: String, required: true },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
+}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }, autoIndex: false });
 
 LibraryLoanSchema.index({ student_id: 1, status: 1, due_date: 1 });
 LibraryLoanSchema.index({ book_id: 1, status: 1 });
