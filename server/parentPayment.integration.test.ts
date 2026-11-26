@@ -63,8 +63,6 @@ before(async () => {
   await FeePaymentModel.createIndexes();
   await TeacherLeaveRequestModel.createIndexes();
   await TeacherSubstitutionModel.createIndexes();
-  await TeacherLeaveRequestModel.createIndexes();
-  await TeacherSubstitutionModel.createIndexes();
 
   const app = express();
   app.use(express.json());
@@ -1912,10 +1910,13 @@ test('real MongoDB: class cover requires approved leave and assigned replacement
   });
   await TeacherModel.create([
     { record_id: 'COVER-ABSENT', user_id: absentUser.record_id, name: 'Absent Teacher', subject: 'English', classes: ['Class 9'], status: 'Active' },
-    { record_id: 'COVER-SUB', user_id: substituteUser.record_id, name: 'Substitute Teacher', subject: 'English', classes: ['Class 9'], status: 'Active' },
+    // Legacy substitute profile intentionally has no user_id; the live user's linked_id is authoritative.
+    { record_id: 'COVER-SUB', name: 'Substitute Teacher', subject: 'English', classes: ['Class 9'], status: 'Active' },
+    { record_id: 'COVER-SUB-OTHER', name: 'Other Substitute', subject: 'English', classes: ['Class 9'], status: 'Active' },
   ]);
   const absentToken = authToken({ id: absentUser.record_id!, email: absentUser.email, role: 'teacher', name: absentUser.name, linked_id: 'COVER-ABSENT' });
   const substituteToken = authToken({ id: substituteUser.record_id!, email: substituteUser.email, role: 'teacher', name: substituteUser.name, linked_id: 'COVER-SUB' });
+  const staleSubstituteToken = authToken({ id: substituteUser.record_id!, email: substituteUser.email, role: 'teacher', name: substituteUser.name, linked_id: 'COVER-SUB-OTHER' });
   const adminToken = authToken({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
   const plusDays = (days: number) => {
     const date = new Date();
@@ -1938,6 +1939,9 @@ test('real MongoDB: class cover requires approved leave and assigned replacement
     date: fromDate, start_time: '08:30', end_time: '09:15', period_label: 'Period 1',
     class_name: 'Class 9', section: 'A', subject: 'English', reason: 'Continue Unit 4 reading lesson.',
   };
+  const pastToday = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const pastPeriod = await request('/admin/substitutions',adminToken,{method:'POST',body:{...payload,date:pastToday,start_time:'00:00',end_time:'00:15'}});
+  assert.equal(pastPeriod.status,400,'Same-day cover periods that have already started must be rejected.');
   const created = await request('/admin/substitutions', adminToken, { method: 'POST', body: payload });
   assert.equal(created.status, 201, JSON.stringify(created.body));
   const substitutionId = created.body.substitution.substitution_id as string;
@@ -2031,6 +2035,11 @@ test('real MongoDB: class cover minute-slot conflicts, status races and audit ro
   assert.deepEqual(ackRace.map(result => result.status).sort(), [200, 409], JSON.stringify(ackRace));
   const completed = await request('/teacher/substitutions/' + winnerId, substituteToken, { method: 'PATCH', body: { status: 'Completed', teacher_note: 'Period completed.' } });
   assert.equal(completed.status, 200);
+
+  const otherTeacherAssignment = await request('/admin/substitutions',adminToken,{method:'POST',body:{...payload,substitute_teacher_id:'COVER-SUB-OTHER',start_time:'12:00',end_time:'12:45'}});
+  assert.equal(otherTeacherAssignment.status,201,JSON.stringify(otherTeacherAssignment.body));
+  const staleTeacherAttempt=await request('/teacher/substitutions/'+encodeURIComponent(otherTeacherAssignment.body.substitution.substitution_id),staleSubstituteToken,{method:'PATCH',body:{status:'Acknowledged',teacher_note:'Stale token must not act as another teacher.'}});
+  assert.equal(staleTeacherAttempt.status,404,JSON.stringify(staleTeacherAttempt.body));
 
   const cancelRaceCreate = await request('/admin/substitutions', adminToken, { method: 'POST', body: payload('11:00', '11:45', toDate) });
   assert.equal(cancelRaceCreate.status, 201);
