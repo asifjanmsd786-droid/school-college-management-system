@@ -132,6 +132,8 @@ test('real MongoDB: student ownership, unique submissions, teacher scope, atomic
 
   const parentBlocked = await request('/student/homework/HW-MATH-1/submit', parentToken, { method: 'POST', body: { answer_text: 'Not allowed' } });
   assert.equal(parentBlocked.status, 403);
+  const parentHistoryDenied = await request('/student/homework/submissions/mine', parentToken);
+  assert.equal(parentHistoryDenied.status, 403);
   const tooLong = await request('/student/homework/HW-MATH-1/submit', studentToken, { method: 'POST', body: { answer_text: 'x'.repeat(12001) } });
   assert.equal(tooLong.status, 400);
   const wrongClass = await request('/student/homework/HW-SCIENCE-1/submit', studentToken, { method: 'POST', body: { answer_text: 'Wrong class' } });
@@ -143,6 +145,9 @@ test('real MongoDB: student ownership, unique submissions, teacher scope, atomic
   assert.equal(legacyLiveLinkSubmit.status, 200, JSON.stringify(legacyLiveLinkSubmit.body));
   const legacyStaleLinkSubmit = await request('/student/homework/HW-LEGACY-B-WORK/submit', legacyStudentToken, { method: 'POST', body: { answer_text: 'Stale token must not authorize' } });
   assert.equal(legacyStaleLinkSubmit.status, 404);
+  const legacyHistory = await request('/student/homework/submissions/mine', legacyStudentToken);
+  assert.equal(legacyHistory.status, 200);
+  assert.deepEqual(legacyHistory.body.submissions.map((item: any) => item.homework_id), ['HW-LEGACY-A-WORK']);
 
   const originalAuditCreate=(AuditLogModel as any).create;
   (AuditLogModel as any).create=async()=>{throw new Error('simulated homework submission audit failure');};
@@ -156,6 +161,9 @@ test('real MongoDB: student ownership, unique submissions, teacher scope, atomic
   assert.equal(first.status, 200, JSON.stringify(first.body));
   assert.equal(first.body.submission.status, 'Submitted');
   assert.match(first.cacheControl,/no-store/i);
+  const ownHistory = await request('/student/homework/submissions/mine', studentToken);
+  assert.equal(ownHistory.status, 200);
+  assert.deepEqual(ownHistory.body.submissions.map((item: any) => item.homework_id), ['HW-MATH-1']);
   const updated = await request('/student/homework/HW-MATH-1/submit', studentToken, { method: 'POST', body: { answer_text: 'Updated answer before review' } });
   assert.equal(updated.status, 200, JSON.stringify(updated.body));
   assert.equal(updated.body.submission.submission_id, first.body.submission.submission_id);
