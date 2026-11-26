@@ -27,6 +27,7 @@ import {
   ParentTeacherMeeting,
   StudentDocumentRequest,
   PermissionConsent,
+  StudentBehaviorRecord,
   TeacherSignupRequest,
   PaymentTransaction,
   PaymentSettings,
@@ -1131,6 +1132,15 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(data),
     }),
+
+  // Student Behavior & Merit Records
+  getTeacherBehaviorRecords: () => request<{ records: StudentBehaviorRecord[] }>('/teacher/behavior-records'),
+  createTeacherBehaviorRecord: (data: { student_id: string; category: StudentBehaviorRecord['category']; record_type: StudentBehaviorRecord['record_type']; severity: StudentBehaviorRecord['severity']; title: string; description: string; record_date: string }) =>
+    request<{ success: boolean; record: StudentBehaviorRecord }>('/teacher/behavior-records', { method: 'POST', body: JSON.stringify(data) }),
+  getAdminBehaviorRecords: () => request<{ records: StudentBehaviorRecord[] }>('/admin/behavior-records'),
+  reviewBehaviorRecord: (id: string, status: 'Approved' | 'Dismissed', reviewer_note?: string) =>
+    request<{ success: boolean; record: StudentBehaviorRecord }>('/admin/behavior-records/' + encodeURIComponent(id) + '/review', { method: 'PATCH', body: JSON.stringify({ status, reviewer_note }) }),
+  getMyBehaviorRecords: () => request<{ records: StudentBehaviorRecord[] }>('/student/behavior-records'),
 
   // Parent permission consent workflow
   getMyPermissionConsents: () => request<{ consents: PermissionConsent[] }>('/student/permission-consents'),
