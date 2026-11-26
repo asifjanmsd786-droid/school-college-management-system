@@ -112,6 +112,7 @@ import {
   HomeworkModel,
   toHomeworkDto,
   type HomeworkDto,
+  HomeworkSubmissionModel,
 } from './models/index.ts';
 import mongoose from 'mongoose';
 import { processAdminAiQuery, ControlledSchoolTools, type AdminAiQueryContext, getAiProviderStatus, testGeminiConnection } from './services/aiAssistantService.ts';
@@ -12502,6 +12503,201 @@ router.get('/homework', authenticateToken, requireExactRole(['student', 'parent'
     return res.json({ homework: docs.map(toHomeworkDto) });
   } catch (err: any) {
     return sendRouteError(res, err, 'Failed to fetch homework');
+  }
+});
+
+// Homework submissions use live account links, not potentially stale JWT link claims.
+async function getLiveHomeworkStudent(req: AuthenticatedRequest, session: mongoose.ClientSession): Promise<any | null> {
+  const userDoc = await findUserByAnyId(req.user!.id);
+  if (!userDoc || userDoc.role !== 'student' || userDoc.status !== 'active') return null;
+  const userIds = Array.from(new Set([
+    String(req.user!.id || ''),
+    String(userDoc.record_id || ''),
+    String(userDoc._id || ''),
+  ].filter(Boolean)));
+  const ownStudent = await StudentModel.findOne({ user_id: { $in: userIds } }).session(session).lean();
+  if (ownStudent) return ownStudent;
+
+  const liveLinkedId = String(userDoc.linked_id || '').trim();
+  if (!liveLinkedId) return null;
+  const linkedStudent = await findStudentByAnyId(liveLinkedId).session(session).lean();
+  if (!linkedStudent || (linkedStudent.user_id && !userIds.includes(String(linkedStudent.user_id)))) return null;
+  return linkedStudent;
+}
+
+async function getLiveHomeworkTeacherContext(req: AuthenticatedRequest): Promise<{
+  teacher: TeacherDto;
+  teacherIds: string[];
+} | null> {
+  const userDoc = await findUserByAnyId(req.user!.id);
+  if (!userDoc || userDoc.role !== 'teacher' || userDoc.status !== 'active') return null;
+  const userIds = Array.from(new Set([
+    String(userDoc.record_id || ''),
+    String(userDoc._id || ''),
+  ].filter(Boolean)));
+  const clauses: Record<string, any>[] = [];
+  const liveLinkedId = String(userDoc.linked_id || '').trim();
+  if (liveLinkedId) {
+    clauses.push({ record_id: liveLinkedId });
+    if (mongoose.Types.ObjectId.isValid(liveLinkedId) && /^[a-fA-F0-9]{24}$/.test(liveLinkedId)) {
+      clauses.push({ _id: new mongoose.Types.ObjectId(liveLinkedId) });
+    }
+  }
+  if (userIds.length) clauses.push({ user_id: { $in: userIds } });
+  if (userDoc.email) clauses.push({ email: String(userDoc.email).trim().toLowerCase() });
+  if (!clauses.length) return null;
+
+  const teacherDoc = await TeacherModel.findOne({ $or: clauses }).lean();
+  if (!teacherDoc) return null;
+  const teacher = toTeacherDto(teacherDoc);
+  const teacherIds = Array.from(new Set([
+    String(teacher.id || ''),
+    String(teacherDoc.record_id || ''),
+    String(teacherDoc._id || ''),
+    ...userIds,
+  ].filter(Boolean)));
+  return { teacher, teacherIds };
+}
+
+router.post('/student/homework/:id/submit', authenticateToken, requireExactRole(['student']), async (req: AuthenticatedRequest, res: Response) => {
+  res.set('Cache-Control', 'private, no-store');
+  res.set('Vary', 'Cookie, Authorization');
+  if (!ensureMongoReady(res)) return;
+  const homeworkId = String(req.params.id || '').trim();
+  const answerText = typeof req.body?.answer_text === 'string' ? req.body.answer_text.trim() : '';
+  if (!homeworkId || !answerText || answerText.length > 12000) {
+    return res.status(400).json({ error: 'A homework ID and answer (1–12000 characters) are required.' });
+  }
+  const session = await mongoose.startSession();
+  try {
+    let submission: any = null;
+    await session.withTransaction(async () => {
+      const studentDoc = await getLiveHomeworkStudent(req, session);
+      if (!studentDoc || studentDoc.academic_status !== 'Active') {
+        throw Object.assign(new Error('An active linked student profile is required.'), { status: 403 });
+      }
+      const homework = await HomeworkModel.findOne({
+        $or: [{ homework_id: homeworkId }, ...(isValidObjectId(homeworkId) ? [{ _id: homeworkId }] : [])],
+        class_name: studentDoc.class_name,
+        section: studentDoc.section || 'A',
+      }).session(session).lean();
+      if (!homework) throw Object.assign(new Error('Homework not found for your class and section.'), { status: 404 });
+
+      const studentId = String(studentDoc.record_id || studentDoc._id);
+      const now = new Date();
+      const due = new Date(String(homework.due_date) + 'T23:59:59+05:00');
+      const existing = await HomeworkSubmissionModel.findOne({
+        homework_id: homework.homework_id, student_id: studentId,
+      }).session(session).lean();
+      if (existing?.status === 'Reviewed') {
+        throw Object.assign(new Error('This submission has already been reviewed and can no longer be changed.'), { status: 409 });
+      }
+      const submissionId = existing?.submission_id || 'hws_' + crypto.randomUUID();
+      submission = await HomeworkSubmissionModel.findOneAndUpdate(
+        { homework_id: homework.homework_id, student_id: studentId, status: { $ne: 'Reviewed' } },
+        { $set: {
+          submission_id: submissionId,
+          student_name: String(studentDoc.full_name || ''),
+          admission_no: String(studentDoc.admission_no || ''),
+          class_name: String(studentDoc.class_name || ''),
+          section: String(studentDoc.section || 'A'),
+          answer_text: answerText,
+          submitted_at: now,
+          is_late: Number.isNaN(due.getTime()) ? false : now > due,
+          status: 'Submitted',
+        } },
+        { upsert: true, new: true, runValidators: true, session },
+      ).lean();
+      if (!submission) throw Object.assign(new Error('Unable to save homework submission.'), { status: 500 });
+      await recordMongoAudit(req.user!, 'Submitted Homework', 'HomeworkSubmission', submissionId, 'Homework: ' + homework.homework_id, session);
+    });
+    return res.status(200).json({ success: true, message: 'Homework submitted successfully.', submission });
+  } catch (err: any) {
+    if (err?.status) return res.status(err.status).json({ error: err.message });
+    if (err?.code === 11000) return res.status(409).json({ error: 'A submission already exists or has already been reviewed. Refresh and try again.' });
+    return sendRouteError(res, err, 'Failed to submit homework. No changes were committed.');
+  } finally {
+    await session.endSession();
+  }
+});
+
+router.get('/teacher/homework/:id/submissions', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
+  res.set('Cache-Control', 'private, no-store');
+  res.set('Vary', 'Cookie, Authorization');
+  if (!ensureMongoReady(res)) return;
+  try {
+    const context = await getLiveHomeworkTeacherContext(req);
+    if (!context) return res.status(404).json({ error: 'Teacher profile not linked.' });
+    const { teacher, teacherIds } = context;
+    const scopes = await getTeacherAssignmentScopes(teacherIds);
+    const homeworkId = String(req.params.id || '').trim();
+    const homework = await HomeworkModel.findOne({
+      $or: [{ homework_id: homeworkId }, ...(isValidObjectId(homeworkId) ? [{ _id: homeworkId }] : [])],
+      teacher_id: { $in: teacherIds },
+    }).lean();
+    if (!homework || !isTeacherAssignedToClassSection(teacher.classes || [], scopes, homework.class_name, homework.section || 'A')) {
+      return res.status(404).json({ error: 'Homework not found or unauthorized.' });
+    }
+    const submissions = await HomeworkSubmissionModel.find({ homework_id: homework.homework_id })
+      .sort({ submitted_at: -1 }).limit(500).lean();
+    return res.json({ submissions });
+  } catch (err: any) {
+    return sendRouteError(res, err, 'Failed to fetch homework submissions.');
+  }
+});
+
+router.patch('/teacher/homework-submissions/:id/review', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
+  res.set('Cache-Control', 'private, no-store');
+  res.set('Vary', 'Cookie, Authorization');
+  if (!ensureMongoReady(res)) return;
+  const submissionId = String(req.params.id || '').trim();
+  const marks = typeof req.body?.marks_awarded === 'number' ? req.body.marks_awarded : Number.NaN;
+  const feedback = typeof req.body?.teacher_feedback === 'string' ? req.body.teacher_feedback.trim() : '';
+  if (!submissionId || !Number.isFinite(marks) || marks < 0 || feedback.length > 3000) {
+    return res.status(400).json({ error: 'Valid marks and feedback (up to 3000 characters) are required.' });
+  }
+  const context = await getLiveHomeworkTeacherContext(req);
+  if (!context) return res.status(404).json({ error: 'Teacher profile not linked.' });
+  const { teacher, teacherIds } = context;
+  const session = await mongoose.startSession();
+  try {
+    let reviewedSubmission: any = null;
+    await session.withTransaction(async () => {
+      const submission = await HomeworkSubmissionModel.findOne({ submission_id: submissionId }).session(session);
+      if (!submission) throw Object.assign(new Error('Submission not found.'), { status: 404 });
+      const homework = await HomeworkModel.findOne({
+        homework_id: submission.homework_id, teacher_id: { $in: teacherIds },
+      }).session(session).lean();
+      if (!homework) throw Object.assign(new Error('Submission not found or unauthorized.'), { status: 404 });
+      const scopes = await getTeacherAssignmentScopes(teacherIds, session);
+      if (!isTeacherAssignedToClassSection(teacher.classes || [], scopes, homework.class_name, homework.section || 'A')) {
+        throw Object.assign(new Error('Submission not found or unauthorized.'), { status: 404 });
+      }
+      if (submission.status !== 'Submitted') {
+        throw Object.assign(new Error('This submission has already been reviewed.'), { status: 409 });
+      }
+      const maxMarks = Number.isFinite(Number(homework.total_marks)) ? Number(homework.total_marks) : 10;
+      if (marks > maxMarks) throw Object.assign(new Error('Marks cannot exceed ' + maxMarks + '.'), { status: 400 });
+      reviewedSubmission = await HomeworkSubmissionModel.findOneAndUpdate(
+        { submission_id: submissionId, status: 'Submitted' },
+        { $set: {
+          marks_awarded: marks,
+          teacher_feedback: feedback,
+          status: 'Reviewed',
+          reviewed_at: new Date(),
+          reviewed_by: teacher.id,
+        } },
+        { new: true, runValidators: true, session },
+      );
+      if (!reviewedSubmission) throw Object.assign(new Error('This submission has already been reviewed.'), { status: 409 });
+      await recordMongoAudit(req.user!, 'Reviewed Homework Submission', 'HomeworkSubmission', submissionId, 'Marks: ' + marks + '/' + maxMarks, session);
+    });
+    return res.json({ success: true, submission: reviewedSubmission });
+  } catch (err: any) {
+    if (err?.status) return res.status(err.status).json({ error: err.message });
+    return sendRouteError(res, err, 'Failed to review homework submission. No changes were committed.');
+  } finally {
+    await session.endSession();
   }
 });
 
