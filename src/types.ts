@@ -661,3 +661,26 @@ export interface ParentTeacherMeeting {
   created_at?: string;
   updated_at?: string;
 }
+
+
+export interface StudentDocumentRequest {
+  request_id: string;
+  student_id: string;
+  student_name: string;
+  class_name: string;
+  section: string;
+  requested_by_user_id: string;
+  requested_by_name: string;
+  requested_by_role: 'student' | 'parent';
+  document_type: 'Bonafide Certificate' | 'Character Certificate' | 'Fee Certificate' | 'Academic Transcript' | 'Transfer Certificate' | 'Other';
+  purpose: string;
+  copies: number;
+  status: 'Pending' | 'Approved' | 'Rejected' | 'Ready' | 'Issued';
+  admin_note: string;
+  reviewed_by_user_id: string;
+  reviewed_by_name: string;
+  reviewed_at?: string;
+  issued_at?: string;
+  created_at?: string;
+  updated_at?: string;
+}

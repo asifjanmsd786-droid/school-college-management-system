@@ -34,6 +34,7 @@ export * from './LeaveRequest.ts';
 export * from './Inventory.ts';
 export * from './LessonPlan.ts';
 export * from './ParentTeacherMeeting.ts';
+export * from './StudentDocumentRequest.ts';
 export * from './Expense.ts';
 export * from './Payroll.ts';
 export * from './Library.ts';

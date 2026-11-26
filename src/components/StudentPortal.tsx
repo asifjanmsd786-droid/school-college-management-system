@@ -45,6 +45,7 @@ import { PaymentReceiptModal } from './ui/PaymentReceiptModal';
 import { StudentQrCode } from './StudentQrCode';
 import { LeaveRequestsPanel } from './LeaveRequestsPanel';
 import { MeetingScheduler } from './MeetingScheduler';
+import { DocumentRequestsPanel } from './DocumentRequestsPanel';
 import {
   Student,
   AttendanceRecord,
@@ -65,7 +66,7 @@ interface StudentPortalProps {
 export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite }) => {
   const { user, studentProfile, refreshUser, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'meetings' | 'library' | 'transport' | 'idcard' | 'exampass' | 'homework' | 'ai'
+    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'meetings' | 'documents' | 'library' | 'transport' | 'idcard' | 'exampass' | 'homework' | 'ai'
   >('overview');
 
   const [student, setStudent] = useState<Student | null>(studentProfile);
@@ -1342,6 +1343,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
     { id: 'timetable', label: 'Timetable', icon: Clock },
     { id: 'notices', label: 'Announcements', icon: FileText },
     { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadCount },
+    { id: 'documents', label: 'Document Requests', icon: FileText },
     ...(user?.role === 'parent' ? [{ id: 'inquiries', label: 'My Inquiries', icon: MessageSquareText }] : []),
     ...(user?.role === 'parent' ? [{ id: 'meetings', label: 'Parent-Teacher Meetings', icon: Calendar }] : []),
     { id: 'ai', label: 'AI Assistant', icon: Sparkles },
@@ -1416,6 +1418,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
               {id:'homework',label:'Homework',icon:BookOpen},
               {id:'notices',label:'Announcements',icon:Bell},
               {id:'notifications',label:'Notifications',icon:CheckCheck},
+              {id:'documents',label:'Document Requests',icon:FileText},
               {id:'inquiries',label:'Help & Inquiries',icon:MessageSquareText},
               ...(user?.role === 'parent' ? [{id:'meetings',label:'Parent-Teacher Meetings',icon:Calendar}] : []),
               {id:'ai',label:'AI Study Assistant',icon:Sparkles},
@@ -3317,6 +3320,9 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
         {/* ==================================================== */}
         {activeTab === 'meetings' && user?.role === 'parent' && (
           <MeetingScheduler role="parent" students={linkedStudents} />
+        )}
+        {activeTab === 'documents' && (user?.role === 'parent' || user?.role === 'student') && (
+          <DocumentRequestsPanel students={user?.role === 'parent' ? linkedStudents : (student ? [student] : [])} />
         )}
 
         {/* TAB: MY INQUIRIES & OFFICIAL RESPONSES (PARENT)      */}

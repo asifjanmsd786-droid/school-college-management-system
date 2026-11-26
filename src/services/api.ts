@@ -25,6 +25,7 @@ import {
   InventoryMovement,
   LessonPlan,
   ParentTeacherMeeting,
+  StudentDocumentRequest,
   TeacherSignupRequest,
   PaymentTransaction,
   PaymentSettings,
@@ -1130,7 +1131,15 @@ export const api = {
       body: JSON.stringify(data),
     }),
 
-      // Parent-teacher meeting scheduler
+        // Student Document Requests
+  getMyDocumentRequests: () => request<{ requests: StudentDocumentRequest[] }>('/student/document-requests'),
+  createDocumentRequest: (data: { student_id: string; document_type: StudentDocumentRequest['document_type']; purpose: string; copies: number }) =>
+    request<{ success: boolean; request: StudentDocumentRequest }>('/student/document-requests', { method: 'POST', body: JSON.stringify(data) }),
+  getAdminDocumentRequests: () => request<{ requests: StudentDocumentRequest[] }>('/admin/document-requests'),
+  updateAdminDocumentRequest: (id: string, status: StudentDocumentRequest['status'], admin_note?: string) =>
+    request<{ success: boolean; request: StudentDocumentRequest }>('/admin/document-requests/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify({ status, admin_note }) }),
+
+// Parent-teacher meeting scheduler
   getMeetingTeachers: (studentId: string) => request<{ teachers: Array<{ id: string; name: string; subject: string }> }>('/parent/teachers?student_id=' + encodeURIComponent(studentId)),
   getParentMeetings: () => request<{ meetings: ParentTeacherMeeting[] }>('/parent/meetings'),
   createParentMeeting: (data: { student_id: string; teacher_id: string; subject: string; meeting_date: string; meeting_time: string; topic: string; parent_message?: string }) =>
