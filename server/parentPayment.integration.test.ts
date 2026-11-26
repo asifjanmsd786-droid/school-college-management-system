@@ -2098,6 +2098,13 @@ test('real MongoDB: authorized pickup contacts require parent link and admin app
     student_id: 'PICKUP-STUDENT-1', contact_name: 'Ahmed Khan', relationship: 'Uncle',
     phone: '03001234567', note: 'Authorized for regular school pickup.',
   };
+  const originalAuditCreate=(AuditLogModel as any).create;
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated pickup create audit failure');};
+  try{
+    const failedCreate=await request('/parent/pickup-contacts',parentToken,{method:'POST',body:{...payload,phone:'03008887766'}});
+    assert.equal(failedCreate.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal(await StudentPickupContactModel.countDocuments({phone:'03008887766'}),0,'Failed audit must roll back pickup contact creation.');
   await StudentPickupContactModel.create({
     contact_id: 'pickup_unlinked_student_fixture', student_id: 'PICKUP-STUDENT-2',
     student_name: 'Unlinked Pickup Student', class_name: 'Class 5', section: 'A',
@@ -2109,6 +2116,12 @@ test('real MongoDB: authorized pickup contacts require parent link and admin app
   const contactId = created.body.contact.contact_id as string;
   const duplicate = await request('/parent/pickup-contacts', parentToken, { method: 'POST', body: payload });
   assert.equal(duplicate.status, 409);
+  const racePayload={...payload,phone:'03006665555',contact_name:'Concurrent Contact'};
+  const race=await Promise.all([
+    request('/parent/pickup-contacts',parentToken,{method:'POST',body:racePayload}),
+    request('/parent/pickup-contacts',parentToken,{method:'POST',body:racePayload}),
+  ]);
+  assert.deepEqual(race.map((row:any)=>row.status).sort(),[201,409],'The unique active-contact index must prevent concurrent duplicates.');
   const invalidPhone = await request('/parent/pickup-contacts', parentToken, { method: 'POST', body: { ...payload, phone: '12345' } });
   assert.equal(invalidPhone.status, 400);
   const unrelated = await request('/parent/pickup-contacts', otherToken, { method: 'POST', body: payload });
@@ -2123,6 +2136,12 @@ test('real MongoDB: authorized pickup contacts require parent link and admin app
   assert.equal(staleStudentList.status,200);
   assert.equal(staleStudentList.body.contacts.some((row:any)=>row.contact_id==='pickup_unlinked_student_fixture'),false,'A stale JWT linked_id must not expose another student pickup contacts.');
 
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated pickup review audit failure');};
+  try{
+    const failedReview=await request('/admin/pickup-contacts/'+encodeURIComponent(contactId)+'/review',adminToken,{method:'PATCH',body:{status:'Approved',review_note:'Must roll back.'}});
+    assert.equal(failedReview.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal((await StudentPickupContactModel.findOne({contact_id:contactId}).lean())?.status,'Pending','Failed audit must roll back pickup approval.');
   const approved = await request('/admin/pickup-contacts/' + encodeURIComponent(contactId) + '/review', adminToken, {
     method: 'PATCH', body: { status: 'Approved', review_note: 'Parent relationship verified.' },
   });
