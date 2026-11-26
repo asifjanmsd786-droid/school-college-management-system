@@ -10,22 +10,41 @@ studentResourcesRouter.use(authenticateToken, requireRole(['student', 'parent'])
 
 async function getLiveParentStudentFilters(userId:string){
   const parentIdentity:Record<string,unknown>[]=[{record_id:userId}];
-  if(mongoose.Types.ObjectId.isValid(userId))parentIdentity.push({_id:new mongoose.Types.ObjectId(userId)});
-  const parent=await UserModel.findOne({$and:[{$or:parentIdentity},{role:'parent'}]})
+  if(mongoose.Types.ObjectId.isValid(userId)&&/^[a-fA-F0-9]{24}$/.test(userId))parentIdentity.push({_id:new mongoose.Types.ObjectId(userId)});
+  const parent=await UserModel.findOne({$and:[{$or:parentIdentity},{role:'parent'},{status:'active'}]})
     .select('record_id linked_id linked_student_ids').lean();
   if(!parent)return null;
-  const parentIds=Array.from(new Set([userId,String(parent.record_id||''),String(parent._id||'')].filter(Boolean)));
+  const parentIds=Array.from(new Set([userId,String(parent.record_id||''),String((parent as any)._id||'')].filter(Boolean)));
   const linkedIds=Array.from(new Set([
     ...(Array.isArray(parent.linked_student_ids)?parent.linked_student_ids.map(String):[]),
     String(parent.linked_id||''),
   ].map(value=>value.trim()).filter(Boolean)));
   if(!linkedIds.length)return [];
   const studentIdentity:Record<string,unknown>[]=[{record_id:{$in:linkedIds}}];
-  const objectIds=linkedIds.filter(id=>mongoose.Types.ObjectId.isValid(id)).map(id=>new mongoose.Types.ObjectId(id));
+  const objectIds=linkedIds.filter(id=>mongoose.Types.ObjectId.isValid(id)&&/^[a-fA-F0-9]{24}$/.test(id)).map(id=>new mongoose.Types.ObjectId(id));
   if(objectIds.length)studentIdentity.push({_id:{$in:objectIds}});
-  return [{$and:[{parent_user_id:{$in:parentIds}},{$or:studentIdentity}]}];
+  return [{$and:[{parent_user_id:{$in:parentIds}},{$or:studentIdentity},{academic_status:'Active'}]}];
 }
-
+async function getLiveStudentOwnershipFilter(userId:string){
+  const userIdentity:Record<string,unknown>[]=[{record_id:userId}];
+  if(mongoose.Types.ObjectId.isValid(userId)&&/^[a-fA-F0-9]{24}$/.test(userId))userIdentity.push({_id:new mongoose.Types.ObjectId(userId)});
+  const liveUser=await UserModel.findOne({$and:[{$or:userIdentity},{role:'student'},{status:'active'}]}).select('record_id linked_id').lean();
+  if(!liveUser)return null;
+  const userIds=Array.from(new Set([userId,String(liveUser.record_id||''),String((liveUser as any)._id||'')].filter(Boolean)));
+  const linkedId=String(liveUser.linked_id||'').trim();
+  const linkedIdentity:Record<string,unknown>[]=[];
+  if(linkedId){
+    linkedIdentity.push({record_id:linkedId});
+    if(mongoose.Types.ObjectId.isValid(linkedId)&&/^[a-fA-F0-9]{24}$/.test(linkedId))linkedIdentity.push({_id:new mongoose.Types.ObjectId(linkedId)});
+  }
+  return {$and:[
+    {academic_status:'Active'},
+    {$or:[
+      {user_id:{$in:userIds}},
+      ...(linkedIdentity.length?[{$and:[{$or:linkedIdentity},{$or:[{user_id:{$exists:false}},{user_id:null},{user_id:{$in:userIds}}]}]}]:[]),
+    ]},
+  ]};
+}
 
 
 studentResourcesRouter.post('/qr-token', async (req: AuthenticatedRequest, res: Response) => {
@@ -39,8 +58,9 @@ studentResourcesRouter.post('/qr-token', async (req: AuthenticatedRequest, res: 
   try {
     let ownershipFilters:Record<string,unknown>[]=[];
     if(user.role==='student'){
-      ownershipFilters.push({user_id:user.id});
-      if(user.linked_id){ownershipFilters.push({record_id:user.linked_id});if(mongoose.Types.ObjectId.isValid(user.linked_id))ownershipFilters.push({_id:new mongoose.Types.ObjectId(user.linked_id)});}
+      const liveFilter=await getLiveStudentOwnershipFilter(user.id);
+      if(!liveFilter)return res.status(403).json({error:'An active linked student profile is required.'});
+      ownershipFilters.push(liveFilter);
     }else if(user.role==='parent'){
       const liveFilters=await getLiveParentStudentFilters(user.id);
       if(liveFilters===null)return res.status(403).json({error:'An active parent account is required.'});
@@ -50,7 +70,7 @@ studentResourcesRouter.post('/qr-token', async (req: AuthenticatedRequest, res: 
       ? await StudentModel.findOne({
           $and: [
             { $or: ownershipFilters },
-            { $or: [{ record_id: studentId }, ...(mongoose.Types.ObjectId.isValid(studentId) ? [{ _id: studentId }] : [])] },
+            { $or: [{ record_id: studentId }, { admission_no: studentId }, ...(mongoose.Types.ObjectId.isValid(studentId)&&/^[a-fA-F0-9]{24}$/.test(studentId) ? [{ _id: new mongoose.Types.ObjectId(studentId) }] : [])] },
           ],
         }).lean()
       : null;
@@ -112,8 +132,9 @@ studentResourcesRouter.get('/', async (req: AuthenticatedRequest, res: Response)
   try {
     let ownershipFilters:Record<string,unknown>[]=[];
     if(user.role==='student'){
-      ownershipFilters.push({user_id:user.id});
-      if(user.linked_id){ownershipFilters.push({record_id:user.linked_id});if(mongoose.Types.ObjectId.isValid(user.linked_id))ownershipFilters.push({_id:new mongoose.Types.ObjectId(user.linked_id)});}
+      const liveFilter=await getLiveStudentOwnershipFilter(user.id);
+      if(!liveFilter)return res.status(403).json({error:'An active linked student profile is required.'});
+      ownershipFilters.push(liveFilter);
     }else{
       const liveFilters=await getLiveParentStudentFilters(user.id);
       if(liveFilters===null)return res.status(403).json({error:'An active parent account is required.'});
