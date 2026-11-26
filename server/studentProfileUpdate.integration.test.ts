@@ -44,7 +44,7 @@ before(async () => {
   // CI provisions a fresh MongoDB container per workflow run. Use a per-process
   // database and avoid dropDatabase(): concurrent test workers can otherwise
   // race MongoDB's database-drop lifecycle while indexes are being created.
-  await StudentProfileUpdateRequestModel.init();
+  await StudentProfileUpdateRequestModel.createIndexes();
   // MongoDB cannot implicitly create a collection on its first write inside a transaction.
   await AuditLogModel.createCollection();
   const app = express();
