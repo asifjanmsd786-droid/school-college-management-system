@@ -712,3 +712,18 @@ export interface FacilityMaintenanceRequest {
 }
 
 export interface StudentProfileUpdateRequest { request_id:string; student_id:string; student_name:string; class_name:string; section:string; requested_by_user_id:string; requested_by_name:string; requested_by_role:'student'|'parent'; changes:{contact_no?:string;address?:string;emergency_contact?:string}; reason:string; status:'Pending'|'Approved'|'Rejected'; review_note:string; reviewed_by_user_id:string; reviewed_by_name:string; reviewed_at?:string; created_at?:string; }
+
+export interface ResourceBooking {
+  booking_id: string;
+  resource: string;
+  purpose: string;
+  booking_date: string;
+  start_time: string;
+  end_time: string;
+  class_name: string;
+  teacher_id?: string;
+  teacher_name: string;
+  status: 'Booked' | 'Cancelled';
+  created_by_name: string;
+  created_at?: string;
+}
