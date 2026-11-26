@@ -133,6 +133,9 @@ test('real MongoDB: live student/parent ownership, active account checks, duplic
   assert.equal(wrongChildParent.status, 403);
   const parentCreated = await request('/student/support-requests', parentToken, { method: 'POST', body: { ...payload, request_type: 'FeeConcession' } });
   assert.equal(parentCreated.status, 201, JSON.stringify(parentCreated.body));
+  const studentHistoryAfterParentApplication = await request('/student/support-requests', studentToken);
+  assert.equal(studentHistoryAfterParentApplication.status, 200);
+  assert.ok(studentHistoryAfterParentApplication.body.requests.some((row: any) => row.request_id === parentCreated.body.request.request_id), 'A student must see an application submitted by their linked parent.');
 
   const withdraw = await request('/student/support-requests/' + parentCreated.body.request.request_id + '/withdraw', parentToken, { method: 'PATCH' });
   assert.equal(withdraw.status, 200);
