@@ -176,6 +176,15 @@ test('real MongoDB: student ownership, overlapping request races, teacher scope,
   });
   assert.equal(staleTeacherWrongClassReview.status, 403);
 
+  const staleTeacherOwnClassReview = await request('/teacher/leave-requests/' + staleStudentLinkRequest.body.request.request_id + '/review', staleTeacherToken, {
+    method: 'PATCH', body: { status: 'Approved', review_note: 'Live teacher link verified' },
+  });
+  assert.equal(staleTeacherOwnClassReview.status, 200, JSON.stringify(staleTeacherOwnClassReview.body));
+  const duplicateApprovedDate = await request('/student/leave-requests', staleStudentToken, {
+    method: 'POST', body: payload(day(7), day(8), 'Approved dates cannot be requested again'),
+  });
+  assert.equal(duplicateApprovedDate.status, 409);
+
   const originalAuditForReview=(AuditLogModel as any).create;
   (AuditLogModel as any).create=async()=>{throw new Error('simulated leave review audit failure');};
   try{
@@ -204,7 +213,8 @@ test('real MongoDB: student ownership, overlapping request races, teacher scope,
   assert.ok(audits.some(row => row.action === 'Submitted Leave Request'));
   assert.equal(audits.filter(row => ['Approved Leave Request', 'Rejected Leave Request'].includes(row.action)).length, 1);
   const overlapIndex = LeaveRequestModel.schema.indexes().find(([keys, options]: any) =>
-    keys.student_id === 1 && keys.overlap_day_keys === 1 && options.unique === true
+    keys.student_id === 1 && keys.overlap_day_keys === 1 && options.unique === true &&
+    options.partialFilterExpression?.active_for_overlap === true
   );
   assert.ok(overlapIndex, 'A unique pending-day index must protect concurrent overlapping requests.');
 });
