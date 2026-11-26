@@ -24,6 +24,7 @@ import {
   InventoryItem,
   InventoryMovement,
   LessonPlan,
+  ParentTeacherMeeting,
   TeacherSignupRequest,
   PaymentTransaction,
   PaymentSettings,
@@ -1129,7 +1130,18 @@ export const api = {
       body: JSON.stringify(data),
     }),
 
-    // Teacher Lesson Planner
+      // Parent-teacher meeting scheduler
+  getMeetingTeachers: (studentId: string) => request<{ teachers: Array<{ id: string; name: string; subject: string }> }>('/parent/teachers?student_id=' + encodeURIComponent(studentId)),
+  getParentMeetings: () => request<{ meetings: ParentTeacherMeeting[] }>('/parent/meetings'),
+  createParentMeeting: (data: { student_id: string; teacher_id: string; subject: string; meeting_date: string; meeting_time: string; topic: string; parent_message?: string }) =>
+    request<{ success: boolean; meeting: ParentTeacherMeeting }>('/parent/meetings', { method: 'POST', body: JSON.stringify(data) }),
+  cancelParentMeeting: (id: string) =>
+    request<{ success: boolean; meeting: ParentTeacherMeeting }>('/parent/meetings/' + encodeURIComponent(id) + '/cancel', { method: 'PATCH' }),
+  getTeacherMeetings: () => request<{ meetings: ParentTeacherMeeting[] }>('/teacher/meetings'),
+  updateTeacherMeeting: (id: string, status: 'Approved' | 'Rejected' | 'Completed', teacher_response: string) =>
+    request<{ success: boolean; meeting: ParentTeacherMeeting }>('/teacher/meetings/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify({ status, teacher_response }) }),
+
+// Teacher Lesson Planner
   getTeacherLessonPlans: () => request<{ plans: LessonPlan[] }>('/teacher/lesson-plans'),
   createTeacherLessonPlan: (data: { class_name: string; section: string; subject: string; lesson_date: string; topic: string; learning_objectives?: string; teaching_materials?: string; activities?: string; homework?: string; duration_minutes: number }) =>
     request<{ success: boolean; plan: LessonPlan }>('/teacher/lesson-plans', { method: 'POST', body: JSON.stringify(data) }),
