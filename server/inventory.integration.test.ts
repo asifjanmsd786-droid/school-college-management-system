@@ -95,6 +95,19 @@ test('real MongoDB: admin access, opening stock ledger, atomic stock-out guard, 
   assert.equal(created.body.low_stock, false);
   assert.equal(await InventoryMovementModel.countDocuments({ item_id: itemId }), 1, 'Opening stock must have a movement record.');
 
+  const maxBalanceItem = await request('/inventory/items', adminToken, {
+    method: 'POST',
+    body: { name: 'Maximum Balance Test', category: 'Testing', unit: 'pcs', quantity_on_hand: Number.MAX_SAFE_INTEGER, reorder_level: 0 },
+  });
+  assert.equal(maxBalanceItem.status, 201, JSON.stringify(maxBalanceItem.body));
+  const overflowMovement = await request('/inventory/items/' + maxBalanceItem.body.item_id + '/movements', adminToken, {
+    method: 'POST',
+    body: { movement_type: 'Stock In', quantity: 1, reason: 'Must not exceed safe integer balance' },
+  });
+  assert.equal(overflowMovement.status, 409);
+  const maxBalanceStored = await InventoryItemModel.findOne({ item_id: maxBalanceItem.body.item_id }).lean();
+  assert.equal(maxBalanceStored?.quantity_on_hand, Number.MAX_SAFE_INTEGER);
+
   const invalidMovement = await request('/inventory/items/' + itemId + '/movements', adminToken, {
     method: 'POST', body: { movement_type: 'Stock Out', quantity: 1.25, reason: 'Fractional stock is invalid' },
   });
