@@ -2,7 +2,7 @@ import express, { type Response } from 'express';
 import mongoose, { type ClientSession } from 'mongoose';
 import crypto from 'crypto';
 import { authenticateToken, requireExactRole, type AuthenticatedRequest } from './auth.ts';
-import { TeacherModel, TeacherLeaveRequestModel, AuditLogModel } from './models/index.ts';
+import { UserModel, TeacherModel, TeacherLeaveRequestModel, AuditLogModel } from './models/index.ts';
 
 export const teacherLeaveRouter = express.Router();
 teacherLeaveRouter.use((_req,res,next)=>{res.set('Cache-Control','private, no-store');next();});
@@ -32,14 +32,44 @@ function failure(res: Response, error: any, fallback: string) {
   return res.status(500).json({error:fallback});
 }
 async function resolveTeacher(req: AuthenticatedRequest, session?: ClientSession) {
-  const ids=[req.user?.id,req.user?.linked_id].filter((v):v is string=>Boolean(v));
-  const clauses:Record<string,unknown>[]=ids.flatMap(id=>[{user_id:id},{record_id:id}]);
-  if(req.user?.linked_id&&mongoose.Types.ObjectId.isValid(req.user.linked_id))clauses.push({_id:req.user.linked_id});
-  let query = clauses.length ? TeacherModel.findOne({$or:clauses,status:'Active'}) : null;
-  if (query && session) query = query.session(session);
-  const teacher=query?await query.lean():null;
-  if(!teacher)return null;
-  return {id:String(teacher.record_id||teacher._id),name:String(teacher.name||'')};
+  const userIdentity: Record<string, unknown>[] = [{ record_id: req.user!.id }];
+  if (mongoose.Types.ObjectId.isValid(req.user!.id) && /^[a-fA-F0-9]{24}$/.test(req.user!.id)) {
+    userIdentity.push({ _id: new mongoose.Types.ObjectId(req.user!.id) });
+  }
+  let userQuery = UserModel.findOne({
+    $and: [{ $or: userIdentity }, { role: 'teacher' }, { status: 'active' }],
+  }).select('record_id linked_id');
+  if (session) userQuery = userQuery.session(session);
+  const liveUser = await userQuery.lean();
+  if (!liveUser) return null;
+  const userIds = Array.from(new Set([
+    req.user!.id, String(liveUser.record_id || ''), String((liveUser as any)._id || ''),
+  ].filter(Boolean)));
+
+  let teacherQuery = TeacherModel.findOne({ user_id: { $in: userIds }, status: 'Active' });
+  if (session) teacherQuery = teacherQuery.session(session);
+  let teacher = await teacherQuery.lean();
+
+  // Legacy teacher records may lack user_id; only the current DB linked_id is a safe fallback.
+  if (!teacher) {
+    const linkedId = String(liveUser.linked_id || '').trim();
+    if (!linkedId) return null;
+    const linkedIdentity: Record<string, unknown>[] = [{ record_id: linkedId }];
+    if (mongoose.Types.ObjectId.isValid(linkedId) && /^[a-fA-F0-9]{24}$/.test(linkedId)) {
+      linkedIdentity.push({ _id: new mongoose.Types.ObjectId(linkedId) });
+    }
+    let linkedQuery = TeacherModel.findOne({
+      $and: [
+        { $or: linkedIdentity },
+        { status: 'Active' },
+        { $or: [{ user_id: { $exists: false } }, { user_id: null }, { user_id: { $in: userIds } }] },
+      ],
+    });
+    if (session) linkedQuery = linkedQuery.session(session);
+    teacher = await linkedQuery.lean();
+  }
+  if (!teacher) return null;
+  return { id: String(teacher.record_id || teacher._id), name: String(teacher.name || '') };
 }
 
 teacherLeaveRouter.get('/teacher/leave-requests',authenticateToken,requireExactRole(['teacher']),async(req:AuthenticatedRequest,res:Response)=>{
