@@ -48,6 +48,7 @@ before(async () => {
     ExamAttendanceModel.init(),
     AuditLogModel.init(),
   ]);
+  await ExamAttendanceModel.createIndexes();
 
   const app = express();
   app.use(express.json());
