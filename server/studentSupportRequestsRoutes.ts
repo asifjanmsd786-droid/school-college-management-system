@@ -76,11 +76,13 @@ studentSupportRequestsRouter.get('/student/support-requests', authenticateToken,
       const requests = await StudentSupportRequestModel.find({ student_id: { $in: ids } }).sort({ created_at: -1 }).limit(100).lean();
       return res.json({ requests });
     }
-    const userIds = await liveRequesterIds(req);
-    if (!userIds) return res.status(403).json({ error: 'An active student account is required.' });
+    const activeStudent = await liveRequesterIds(req);
+    if (!activeStudent) return res.status(403).json({ error: 'An active student account is required.' });
     const student = await findOwnedStudent(req);
     if (!student) return res.status(403).json({ error: 'An active linked student profile is required.' });
-    const requests = await StudentSupportRequestModel.find({ student_id: String(student.record_id || (student as any)._id), requested_by_user_id: { $in: userIds } }).sort({ created_at: -1 }).limit(100).lean();
+    // The student's own live profile is the authorization boundary. Include applications
+    // submitted by a linked parent as well as those submitted directly by the student.
+    const requests = await StudentSupportRequestModel.find({ student_id: String(student.record_id || (student as any)._id) }).sort({ created_at: -1 }).limit(100).lean();
     return res.json({ requests });
   } catch { return res.status(500).json({ error: 'Unable to load your support requests.' }); }
 });
