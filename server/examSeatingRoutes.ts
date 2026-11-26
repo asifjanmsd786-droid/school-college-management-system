@@ -42,13 +42,14 @@ examSeatingRouter.post('/admin/exam-seating',authenticateToken,requireExactRole(
    for(const student of students){const canonical=String(student.record_id||(student as any)._id);canonicalMap.set(canonical,student);canonicalMap.set(String((student as any)._id),student);}
    const seats=ids.map((id:string,index:number)=>{const student=canonicalMap.get(id);if(!student)throw Object.assign(new Error('A selected student could not be resolved.'),{status:400});return {student_id:String(student.record_id||(student as any)._id),student_name:String(student.full_name||''),roll_no:String(student.roll_no||''),seat_number:String(index+1)};});
    if(new Set(seats.map((seat:any)=>seat.student_id)).size!==seats.length)throw Object.assign(new Error('The student list contains duplicate student records.'),{status:400});
-   if(await ExamSeatingPlanModel.findOne({exam_id:examId,class_name:className,section}).session(session).select('plan_id').lean())throw Object.assign(new Error('A seating plan already exists for this exam, class and section.'),{status:409});
+   const canonicalExamId=String(exam.record_id||(exam as any)._id);
+   if(await ExamSeatingPlanModel.findOne({exam_id:canonicalExamId,class_name:className,section}).session(session).select('plan_id').lean())throw Object.assign(new Error('A seating plan already exists for this exam, class and section.'),{status:409});
    if(await ExamSeatingPlanModel.findOne({exam_date:date,session:sessionName,room_key:key}).session(session).select('plan_id').lean())throw Object.assign(new Error('Room is already allocated for this date and session.'),{status:409});
    const canonicalIds=seats.map((seat:any)=>seat.student_id);
    if(await ExamSeatingPlanModel.findOne({exam_date:date,session:sessionName,'seats.student_id':{$in:canonicalIds}}).session(session).select('plan_id').lean())throw Object.assign(new Error('A student already has a seat in another plan for this session.'),{status:409});
    const id='seat_'+crypto.randomUUID();
    const created=await ExamSeatingPlanModel.create([{
-    plan_id:id,exam_id:examId,exam_title:exam.title,exam_date:date,session:sessionName,class_name:className,section,
+    plan_id:id,exam_id:canonicalExamId,exam_title:exam.title,exam_date:date,session:sessionName,class_name:className,section,
     room,room_key:key,capacity,seats,created_by_name:q.user!.name||'School Admin',
    }],{session});
    plan=created[0];
