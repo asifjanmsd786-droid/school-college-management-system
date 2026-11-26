@@ -70,7 +70,8 @@ inventoryRouter.patch('/items/:id', async (req: AuthenticatedRequest, res: Respo
   const update: Record<string, unknown> = {};
   for (const key of ['name', 'category', 'unit', 'description', 'location']) {
     if (req.body?.[key] === undefined) continue;
-    const value = clean(req.body[key], key === 'description' ? 1000 : key === 'location' ? 120 : 160);
+    const maxLength: Record<string, number> = { name: 160, category: 80, unit: 30, description: 1000, location: 120 };
+    const value = clean(req.body[key], maxLength[key]);
     if (['name', 'category', 'unit'].includes(key) && !value) {
       return res.status(400).json({ error: 'Name, category and unit cannot be empty.' });
     }
@@ -111,15 +112,18 @@ inventoryRouter.post('/items/:id/movements', async (req: AuthenticatedRequest, r
     let movement: any = null;
     let missing = false;
     let insufficient = false;
+    let balanceLimitReached = false;
     await session.withTransaction(async () => {
       const filter: Record<string, unknown> = { item_id: id, active: true };
       const update = type === 'Stock In' ? { $inc: { quantity_on_hand: quantity } } : { $inc: { quantity_on_hand: -quantity } };
       if (type === 'Stock Out') filter.quantity_on_hand = { $gte: quantity };
+      else filter.quantity_on_hand = { $lte: Number.MAX_SAFE_INTEGER - quantity };
       item = await InventoryItemModel.findOneAndUpdate(filter, update, { new: true, runValidators: true, session });
       if (!item) {
-        const exists = await InventoryItemModel.findOne({ item_id: id, active: true }).session(session).select('_id').lean();
+        const exists = await InventoryItemModel.findOne({ item_id: id, active: true }).session(session).select('quantity_on_hand').lean();
         missing = !exists;
-        insufficient = Boolean(exists);
+        insufficient = Boolean(exists && type === 'Stock Out');
+        balanceLimitReached = Boolean(exists && type === 'Stock In');
         return;
       }
       const movementId = makeId('move');
@@ -133,6 +137,7 @@ inventoryRouter.post('/items/:id/movements', async (req: AuthenticatedRequest, r
     });
     if (missing) return res.status(404).json({ error: 'Inventory item not found.' });
     if (insufficient) return res.status(409).json({ error: 'Insufficient stock. Stock-out cannot make inventory negative.' });
+    if (balanceLimitReached) return res.status(409).json({ error: 'Stock balance limit reached. This movement would exceed the maximum safe whole-number quantity.' });
     return res.status(201).json({ movement, item: { ...item.toObject(), id: item.item_id, low_stock: item.quantity_on_hand <= item.reorder_level } });
   } catch { return res.status(500).json({ error: 'Unable to record stock movement. No changes were committed.' }); }
   finally { await session.endSession(); }
