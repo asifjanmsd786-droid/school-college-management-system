@@ -38,6 +38,7 @@ import { AiResponseRenderer } from './ui/AiResponseRenderer';
 import { TeacherQrAttendance } from './TeacherQrAttendance';
 import { LeaveRequestsPanel } from './LeaveRequestsPanel';
 import { TeacherLessonPlanner } from './TeacherLessonPlanner';
+import { TeacherLeaveManagement } from './TeacherLeaveManagement';
 import { MeetingScheduler } from './MeetingScheduler';
 import { Teacher, Student, AttendanceRecord, TimetableEntry, Exam, ResultRecord, Announcement, TeacherTask, HomeworkItem, HomeworkSubmission } from '../types';
 
@@ -48,7 +49,7 @@ interface TeacherPortalProps {
 export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite }) => {
   const { user, teacherProfile, refreshUser, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'tasks' | 'homework' | 'lesson-planner' | 'meetings' | 'profile' | 'classes' | 'students' | 'attendance' | 'marks' | 'timetable' | 'notices' | 'notifications' | 'ai'
+    'overview' | 'tasks' | 'homework' | 'lesson-planner' | 'meetings' | 'leave-requests' | 'profile' | 'classes' | 'students' | 'attendance' | 'marks' | 'timetable' | 'notices' | 'notifications' | 'ai'
   >('overview');
 
   // Teacher State
@@ -706,6 +707,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
     { id: 'classes', label: 'Assigned Classes', icon: BookOpen },
     { id: 'students', label: 'Student Roster', icon: Users },
     { id: 'attendance', label: 'Attendance', icon: Calendar },
+    { id: 'leave-requests', label: 'My Leave Requests', icon: Calendar },
     { id: 'marks', label: 'Exams & Marks', icon: Award },
     { id: 'timetable', label: 'Timetable', icon: Clock },
     { id: 'profile', label: 'My Profile', icon: GraduationCap },
@@ -1574,6 +1576,8 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
 
         {/* TAB 5: ATTENDANCE MANAGEMENT & HISTORY              */}
         {/* ==================================================== */}
+        {activeTab === 'leave-requests' && <TeacherLeaveManagement />}
+
         {activeTab === 'attendance' && (
           <div className="space-y-6">
             <LeaveRequestsPanel mode="teacher" />
