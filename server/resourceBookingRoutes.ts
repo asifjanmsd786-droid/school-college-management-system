@@ -2,7 +2,7 @@ import express, { type Response } from 'express';
 import mongoose, { type ClientSession } from 'mongoose';
 import crypto from 'node:crypto';
 import { authenticateToken, requireExactRole, type AuthenticatedRequest } from './auth.ts';
-import { ResourceBookingModel, TeacherModel, TimetableModel, AuditLogModel } from './models/index.ts';
+import { ResourceBookingModel, TeacherModel, TimetableModel, UserModel, AuditLogModel } from './models/index.ts';
 
 export const resourceBookingRouter = express.Router();
 resourceBookingRouter.use((_req, res, next) => { res.set('Cache-Control', 'private, no-store'); res.set('Vary', 'Cookie, Authorization'); next(); });
@@ -94,6 +94,19 @@ resourceBookingRouter.post('/admin/resource-bookings', async (req: Authenticated
         if (/^[a-fA-F0-9]{24}$/.test(requestedTeacherId)) clauses.push({ _id: new mongoose.Types.ObjectId(requestedTeacherId) });
         teacher = await TeacherModel.findOne({ $or: clauses, status: 'Active' }).session(session).lean();
         if (!teacher) throw new BookingOperationError(404, 'Select an active teacher from the current staff list.');
+        const teacherAliases = Array.from(new Set([
+          String(teacher.record_id || ''), String(teacher._id || ''), String(teacher.user_id || ''),
+        ].filter(Boolean)));
+        const userAliases: Record<string, unknown>[] = [];
+        if (teacher.user_id) {
+          userAliases.push({ record_id: String(teacher.user_id) });
+          if (/^[a-fA-F0-9]{24}$/.test(String(teacher.user_id))) userAliases.push({ _id: new mongoose.Types.ObjectId(String(teacher.user_id)) });
+        }
+        if (teacherAliases.length) userAliases.push({ linked_id: { $in: teacherAliases } });
+        const activeTeacherAccount = userAliases.length
+          ? await UserModel.findOne({ $and: [{ $or: userAliases }, { role: 'teacher' }, { status: 'active' }] }).session(session).select('_id').lean()
+          : null;
+        if (!activeTeacherAccount) throw new BookingOperationError(404, 'The selected teacher does not have an active school account.');
       }
       const teacherId = teacher ? String(teacher.record_id || teacher._id) : undefined;
       const teacherName = teacher ? String(teacher.name || '') : '';
@@ -112,7 +125,7 @@ resourceBookingRouter.post('/admin/resource-bookings', async (req: Authenticated
       if (resourceConflict) throw new BookingOperationError(409, 'This resource is already booked for part of the selected time range.');
       if (teacherId) {
         const teacherConflict = await ResourceBookingModel.findOne({
-          teacher_id: teacherId, booking_date: date, status: 'Booked', minute_slots: { $in: slots },
+          teacher_key: teacherId.toLowerCase(), booking_date: date, status: 'Booked', minute_slots: { $in: slots },
         }).session(session).select('_id').lean();
         if (teacherConflict) throw new BookingOperationError(409, 'This teacher already has another resource booking at that time.');
       }
