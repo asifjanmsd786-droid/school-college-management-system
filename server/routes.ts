@@ -12506,10 +12506,21 @@ router.get('/homework', authenticateToken, requireExactRole(['student', 'parent'
   }
 });
 
+// Read the authenticated account from MongoDB, optionally in the same transaction.
+async function findLiveHomeworkUser(req: AuthenticatedRequest, session?: mongoose.ClientSession): Promise<any | null> {
+  const rawId = String(req.user?.id || '').trim();
+  if (!rawId) return null;
+  const clauses: Record<string, any>[] = [{ record_id: rawId }];
+  if (mongoose.Types.ObjectId.isValid(rawId) && /^[a-fA-F0-9]{24}$/.test(rawId)) {
+    clauses.push({ _id: new mongoose.Types.ObjectId(rawId) });
+  }
+  const query = UserModel.findOne(clauses.length === 1 ? clauses[0] : { $or: clauses });
+  return (session ? query.session(session) : query).lean();
+}
+
 // Homework submissions use live account links, not potentially stale JWT link claims.
 async function getLiveHomeworkStudent(req: AuthenticatedRequest, session?: mongoose.ClientSession): Promise<any | null> {
-  const userQuery = findUserByAnyId(req.user!.id);
-  const userDoc = await (session ? userQuery.session(session) : userQuery);
+  const userDoc = await findLiveHomeworkUser(req, session);
   if (!userDoc || userDoc.role !== 'student' || userDoc.status !== 'active') return null;
   const userIds = Array.from(new Set([
     String(req.user!.id || ''),
@@ -12532,8 +12543,7 @@ async function getLiveHomeworkTeacherContext(req: AuthenticatedRequest, session?
   teacher: TeacherDto;
   teacherIds: string[];
 } | null> {
-  const userQuery = findUserByAnyId(req.user!.id);
-  const userDoc = await (session ? userQuery.session(session) : userQuery);
+  const userDoc = await findLiveHomeworkUser(req, session);
   if (!userDoc || userDoc.role !== 'teacher' || userDoc.status !== 'active') return null;
   const userIds = Array.from(new Set([
     String(userDoc.record_id || ''),
