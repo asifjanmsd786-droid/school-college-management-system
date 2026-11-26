@@ -53,7 +53,11 @@ before(async () => {
     LibraryBookModel.init(), LibraryLoanModel.init(), TransportVehicleModel.init(), TransportRouteModel.init(),
     TransportAssignmentModel.init(), AuditLogModel.init(),
   ]);
-  await QrAttendanceTokenModel.createIndexes();
+  await Promise.all([
+    LibraryBookModel.createIndexes(), LibraryLoanModel.createIndexes(),
+    TransportVehicleModel.createIndexes(), TransportRouteModel.createIndexes(), TransportAssignmentModel.createIndexes(),
+    QrAttendanceTokenModel.createIndexes(),
+  ]);
   const app = express();
   app.use(express.json());
   app.use(router);
