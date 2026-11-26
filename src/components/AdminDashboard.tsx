@@ -59,6 +59,8 @@ import { PaymentReceiptModal } from './ui/PaymentReceiptModal';
 import { FinanceReports } from './FinanceReports';
 import { AdminLibraryManagement } from './AdminLibraryManagement';
 import { AdminTransportManagement } from './AdminTransportManagement';
+import { AdminInventoryManagement } from './AdminInventoryManagement';
+import { AdminDocumentRequests } from './AdminDocumentRequests';
 import { StudentQrCode } from './StudentQrCode';
 import { AdminExamAdmitCards } from './AdminExamAdmitCards';
 import {
