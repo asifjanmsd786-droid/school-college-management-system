@@ -83,7 +83,7 @@ async function findEvent(eventId:string,session?:mongoose.ClientSession){
 }
 const schoolToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const schoolClockMinutes=()=>{const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Karachi',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const values=Object.fromEntries(parts.map(part=>[part.type,part.value]));return Number(values.hour)*60+Number(values.minute);};
-const eventStartHasPassed=(value:string)=>{const match=value.trim().match(/^(\\d{1,2}):(\\d{2})\\s*(AM|PM)$/i);if(!match)return false;let hour=Number(match[1])%12;if(match[3].toUpperCase()==='PM')hour+=12;const start=hour*60+Number(match[2]);return start<=schoolClockMinutes();};
+const eventStartHasPassed=(value:string)=>{const match=value.trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);if(!match)return false;let hour=Number(match[1])%12;if(match[3].toUpperCase()==='PM')hour+=12;const start=hour*60+Number(match[2]);return start<=schoolClockMinutes();};
 
 eventRSVPRouter.get('/student/event-rsvps',authenticateToken,requireExactRole(['student','parent']),async(req:AuthenticatedRequest,res:Response)=>{
   if(!ready(res))return;
