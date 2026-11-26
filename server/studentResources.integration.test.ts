@@ -107,6 +107,7 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   const adminToken = token({ id: admin.record_id!, email: admin.email, role: 'admin', name: admin.name });
   const teacherToken = token({ id: teacher.record_id!, email: teacher.email, role: 'teacher', name: teacher.name, linked_id: 'RESOURCE-TEACHER' });
   const studentToken = token({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'RESOURCE-STUDENT-A' });
+  const staleStudentToken = token({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'RESOURCE-STUDENT-B' });
   const parentToken = token({ id: parent.record_id!, email: parent.email, role: 'parent', name: parent.name, linked_student_ids: ['RESOURCE-STUDENT-A'] });
   const today = new Date().toISOString().slice(0, 10);
   const dueDate = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
@@ -248,6 +249,12 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   });
   assert.equal(afterCancel.status, 201, JSON.stringify(afterCancel.body));
 
+  const staleStudentResources=await request('/student/resources',staleStudentToken);
+  assert.equal(staleStudentResources.status,200);
+  assert.deepEqual(staleStudentResources.body.students.map((row:any)=>row.id),['RESOURCE-STUDENT-A'],'Student resource scope must use the live DB-linked profile, not a stale JWT link.');
+  const staleStudentQr=await request('/student/resources/qr-token',staleStudentToken,{method:'POST',body:{student_id:'RESOURCE-STUDENT-B'}});
+  assert.equal(staleStudentQr.status,403,'A stale student token must not mint an attendance QR for another student.');
+
   const studentResources = await request('/student/resources', studentToken);
   assert.equal(studentResources.status, 200);
   assert.match(studentResources.cacheControl,/no-store/i);
@@ -339,4 +346,7 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   assert.equal(resourcesAfterUnlink.body.students.length,0);
   const qrAfterUnlink=await request('/student/resources/qr-token',parentToken,{method:'POST',body:{student_id:'RESOURCE-STUDENT-A'}});
   assert.equal(qrAfterUnlink.status,403);
+  await UserModel.updateOne({record_id:'RESOURCE-PARENT'},{$set:{status:'inactive'}});
+  const inactiveParentResources=await request('/student/resources',parentToken);
+  assert.equal(inactiveParentResources.status,403,'Inactive parent accounts must not access student resources.');
 });
