@@ -51,7 +51,7 @@ before(async () => {
   const parsed = new URL(mongoUri);
   const databaseName = parsed.pathname.replace(/^\//, '');
   if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || databaseName !== BASE_TEST_DATABASE_NAME) {
-    throw new Error(`Integration tests may only use localhost database "${TEST_DATABASE_NAME}". Refusing to connect to any other database.`);
+    throw new Error(`Integration tests may only use localhost database "${BASE_TEST_DATABASE_NAME}". Refusing to connect to any other database.`);
   }
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
     throw new Error('A dedicated 32+ character test JWT_SECRET must be provided by CI.');
@@ -59,6 +59,7 @@ before(async () => {
 
   parsed.pathname = '/' + TEST_DATABASE_NAME;
   await mongoose.connect(parsed.toString());
+  await mongoose.connection.db!.dropDatabase();
   // Build the sparse unique transaction_id index before concurrent duplicate-slip tests start.
   await FeePaymentModel.createIndexes();
   await TeacherLeaveRequestModel.createIndexes();
@@ -80,7 +81,10 @@ after(async () => {
   if (server) {
     await new Promise<void>((resolve, reject) => server.close((err: Error | undefined) => err ? reject(err) : resolve()));
   }
-  if (mongoose.connection.readyState === 1) await mongoose.disconnect();
+  if (mongoose.connection.readyState === 1) {
+    await mongoose.connection.db!.dropDatabase();
+    await mongoose.disconnect();
+  }
 });
 
 test('real MongoDB: stale parent session loses unlinked-child access and payment workflows remain isolated', async () => {
@@ -2017,6 +2021,13 @@ test('real MongoDB: class cover minute-slot conflicts, status races and audit ro
   assert.deepEqual(overlapRace.map(result => result.status).sort(), [201, 409], JSON.stringify(overlapRace));
   const winner = overlapRace.find(result => result.status === 201)!;
   const winnerId = winner.body.substitution.substitution_id;
+
+  // A different substitute must still be blocked from the same class/section minute.
+  const classConflict = await request('/admin/substitutions', adminToken, { method: 'POST', body: { ...payload('09:45', '10:00'), substitute_teacher_id: 'COVER-SUB-OTHER' } });
+  assert.equal(classConflict.status, 409, 'Class/section overlap must be rejected even for a different substitute.');
+  // The same substitute must not be booked for a different class during an overlapping minute.
+  const teacherConflict = await request('/admin/substitutions', adminToken, { method: 'POST', body: { ...payload('09:45', '10:00'), class_name: 'Class 10' } });
+  assert.equal(teacherConflict.status, 409, 'Substitute-teacher overlap must be rejected even for a different class.');
 
   (AuditLogModel as any).create = async () => { throw new Error('simulated substitution acknowledgement audit failure'); };
   try {
