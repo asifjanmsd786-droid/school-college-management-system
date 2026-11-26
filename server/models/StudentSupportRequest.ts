@@ -43,7 +43,7 @@ const StudentSupportRequestSchema = new Schema<IStudentSupportRequest>({
   reviewed_by_user_id: { type: String, default: '' },
   reviewed_by_name: { type: String, default: '' },
   reviewed_at: { type: Date },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
+}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }, autoIndex: false });
 
 StudentSupportRequestSchema.index({ student_id: 1, academic_year: 1, request_type: 1, status: 1 });
 StudentSupportRequestSchema.index({ requested_by_user_id: 1, created_at: -1 });
