@@ -85,6 +85,10 @@ test('real MongoDB: parent ownership, teacher authorization, duplicate races, ap
     record_id: 'PTM-OTHER-TEACHER-USER', email: 'ptm-other-teacher@example.test', password_hash: 'integration-only',
     name: 'Other Teacher', role: 'teacher', status: 'active', linked_id: 'PTM-OTHER-TEACHER',
   });
+  const inactiveTeacherUser = await UserModel.create({
+    record_id: 'PTM-INACTIVE-TEACHER-USER', email: 'ptm-inactive-teacher@example.test', password_hash: 'integration-only',
+    name: 'Inactive Teacher', role: 'teacher', status: 'inactive', linked_id: 'PTM-INACTIVE-TEACHER',
+  });
   await UserModel.create({
     record_id: 'PTM-STUDENT-USER', email: 'ptm-student@example.test', password_hash: 'integration-only',
     name: 'Student User', role: 'student', status: 'active', linked_id: 'PTM-STUDENT-A',
@@ -92,9 +96,14 @@ test('real MongoDB: parent ownership, teacher authorization, duplicate races, ap
   await TeacherModel.create([
     { record_id: 'PTM-TEACHER', user_id: teacherUser.record_id, name: 'Meeting Teacher', subject: 'Math', classes: ['Class 5'], status: 'Active' },
     { record_id: 'PTM-OTHER-TEACHER', user_id: otherTeacherUser.record_id, name: 'Other Teacher', subject: 'Math', classes: ['Class 5'], status: 'Active' },
+    { record_id: 'PTM-INACTIVE-TEACHER', user_id: inactiveTeacherUser.record_id, name: 'Inactive Teacher', subject: 'Math', classes: ['Class 5'], status: 'Active' },
   ]);
   await TeacherAssignmentModel.create({
     teacher_id: 'PTM-TEACHER', teacher_name: 'Meeting Teacher', class_name: 'Class 5',
+    section: 'A', subject: 'Math', academic_session: '2026-2027', assigned_date: '2026-11-01',
+  });
+  await TeacherAssignmentModel.create({
+    teacher_id: 'PTM-INACTIVE-TEACHER', teacher_name: 'Inactive Teacher', class_name: 'Class 5',
     section: 'A', subject: 'Math', academic_session: '2026-2027', assigned_date: '2026-11-01',
   });
   await StudentModel.create([
@@ -117,6 +126,12 @@ test('real MongoDB: parent ownership, teacher authorization, duplicate races, ap
     student_id: studentId, teacher_id: 'PTM-TEACHER', subject: 'Math',
     meeting_date: date, meeting_time: time, topic,
   });
+
+  const assignedTeachers=await request('/parent/teachers?student_id=PTM-STUDENT-A',parentAToken);
+  assert.equal(assignedTeachers.status,200);
+  assert.equal(assignedTeachers.body.teachers.some((row:any)=>row.id==='PTM-INACTIVE-TEACHER'),false,'Inactive teacher accounts must not appear as bookable meeting recipients.');
+  const inactiveTeacherBooking=await request('/parent/meetings',parentAToken,{method:'POST',body:{...payload('PTM-STUDENT-A','09:00','Inactive teacher booking'),teacher_id:'PTM-INACTIVE-TEACHER'}});
+  assert.equal(inactiveTeacherBooking.status,404,'Parents must not create meetings for a disabled teacher account.');
 
   const intruder = await request('/parent/meetings', parentBToken, { method: 'POST', body: payload('PTM-STUDENT-A', '10:00', 'Unauthorized child') });
   assert.equal(intruder.status, 403, JSON.stringify(intruder.body));
