@@ -31,7 +31,7 @@ const FacilityMaintenanceRequestSchema = new Schema<IFacilityMaintenanceRequest>
   assigned_to: { type: String, default: '', maxlength: 120 },
   resolution_note: { type: String, default: '', maxlength: 1000 },
   completed_at: { type: Date },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
+}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }, autoIndex: false });
 
 FacilityMaintenanceRequestSchema.index({ status: 1, priority: 1, created_at: -1 });
 FacilityMaintenanceRequestSchema.index({ location: 1, created_at: -1 });
