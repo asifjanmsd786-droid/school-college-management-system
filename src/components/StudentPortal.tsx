@@ -1067,7 +1067,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     { id: 'pickup-contacts', label: 'Authorized Pickup', icon: Phone },
     { id: 'attendance-corrections', label: 'Attendance Correction', icon: Calendar },
     { id: 'feedback', label: 'Feedback & Complaints', icon: MessageSquareText },
-    { id: 'profile-update-requests', label: 'Profile Update Request', icon: UserCheck },
+    { id: 'profile-update-requests', label: 'Profile Update Request', icon: UserIcon },
     ...(user?.role === 'parent' ? [{ id: 'inquiries', label: 'My Inquiries', icon: MessageSquareText }, { id: 'meetings', label: 'Parent-Teacher Meetings', icon: Calendar }] : []),
     { id: 'ai', label: 'AI Assistant', icon: Sparkles },
   ];
