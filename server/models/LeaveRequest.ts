@@ -38,7 +38,7 @@ const LeaveRequestSchema = new Schema<ILeaveRequest>({
   reviewer_name: { type: String, default: '' },
   review_note: { type: String, default: '', maxlength: 1000 },
   reviewed_at: { type: Date },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
+}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }, autoIndex: false });
 
 LeaveRequestSchema.index({ student_id: 1, created_at: -1 });
 LeaveRequestSchema.index({ class_name: 1, section: 1, status: 1 });
