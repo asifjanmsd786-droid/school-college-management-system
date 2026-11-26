@@ -84,6 +84,11 @@ test('real MongoDB: homework feed requires auth and is scoped to current student
     name: 'Homework Admin', role: 'super_admin', status: 'active',
   });
 
+  const legacyStudentUser = await UserModel.create({
+    record_id: 'HW-LEGACY-USER', email: 'hw-legacy@example.test', password_hash: 'integration-only',
+    name: 'Legacy Homework Student', role: 'student', status: 'active', linked_id: 'HW-LEGACY-A',
+  });
+
   await ParentModel.create({
     record_id: 'HW-PARENT-PROFILE', user_id: parent.record_id, name: parent.name,
     phone: '', email: parent.email, linked_students: ['HW-STUDENT-A', 'HW-STUDENT-B'],
@@ -107,12 +112,24 @@ test('real MongoDB: homework feed requires auth and is scoped to current student
       class_name: 'Class 7', section: 'C', parent_user_id: '', user_id: 'HW-OTHER-USER',
       academic_status: 'Active',
     },
+    {
+      record_id: 'HW-LEGACY-A', admission_no: 'HW-ADM-LEGACY-A', roll_no: '04',
+      full_name: 'Legacy Linked Student A', father_name: 'Legacy Guardian', gender: 'Male',
+      class_name: 'Class 8', section: 'A', parent_user_id: '', academic_status: 'Active',
+    },
+    {
+      record_id: 'HW-LEGACY-B', admission_no: 'HW-ADM-LEGACY-B', roll_no: '05',
+      full_name: 'Stale JWT Student B', father_name: 'Legacy Guardian', gender: 'Female',
+      class_name: 'Class 9', section: 'B', parent_user_id: '', academic_status: 'Active',
+    },
   ]);
   await HomeworkModel.create([
     { homework_id: 'HW-ASSIGN-A', title: 'Class 5 A work', description: 'A', class_name: 'Class 5', section: 'A', subject: 'Math', teacher_id: 'T1', due_date: '2026-12-01' },
     { homework_id: 'HW-ASSIGN-A2', title: 'Class 5 B work', description: 'A2', class_name: 'Class 5', section: 'B', subject: 'Math', teacher_id: 'T1', due_date: '2026-12-01' },
     { homework_id: 'HW-ASSIGN-B', title: 'Class 6 B work', description: 'B', class_name: 'Class 6', section: 'B', subject: 'Science', teacher_id: 'T2', due_date: '2026-12-02' },
     { homework_id: 'HW-ASSIGN-C', title: 'Class 7 C work', description: 'C', class_name: 'Class 7', section: 'C', subject: 'English', teacher_id: 'T3', due_date: '2026-12-03' },
+    { homework_id: 'HW-LEGACY-A-WORK', title: 'Live linked legacy work', description: 'Live link', class_name: 'Class 8', section: 'A', subject: 'Science', teacher_id: 'T4', due_date: '2026-12-04' },
+    { homework_id: 'HW-LEGACY-B-WORK', title: 'Stale token legacy work', description: 'Stale link', class_name: 'Class 9', section: 'B', subject: 'Science', teacher_id: 'T5', due_date: '2026-12-05' },
   ]);
 
   const studentToken = token({
@@ -142,6 +159,18 @@ test('real MongoDB: homework feed requires auth and is scoped to current student
   assert.equal(studentFeed.status, 200, JSON.stringify(studentFeed.body));
   assert.match(studentFeed.cacheControl, /no-store/i);
   assert.deepEqual(studentFeed.body.homework.map((item: any) => item.homework_id), ['HW-ASSIGN-A']);
+
+  // Legacy profiles without user_id must follow the live account link, not a stale JWT linked_id.
+  const legacyStudentToken = token({
+    id: legacyStudentUser.record_id!, email: legacyStudentUser.email, role: 'student',
+    name: legacyStudentUser.name, linked_id: 'HW-LEGACY-B',
+  });
+  const legacyStudentFeed = await request('/homework?class_name=Class%209&section=B', legacyStudentToken);
+  assert.equal(legacyStudentFeed.status, 200, JSON.stringify(legacyStudentFeed.body));
+  assert.deepEqual(
+    legacyStudentFeed.body.homework.map((item: any) => item.homework_id),
+    ['HW-LEGACY-A-WORK'],
+  );
 
   const parentFeed = await request('/homework?class_name=Class%207&section=C', parentToken);
   assert.equal(parentFeed.status, 200, JSON.stringify(parentFeed.body));
