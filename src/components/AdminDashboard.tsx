@@ -1745,7 +1745,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {activeSection === 'pickup-contacts' && <AdminPickupContacts />}
           {activeSection === 'attendance-corrections' && <AdminAttendanceCorrections />}
           {activeSection === 'student-feedback' && <AdminStudentFeedback />}
-          {activeSection === 'school-visitors' && <AdminSchoolVisitors />}
+          {activeSection === 'school-visitors' && <AdminSchoolVisitors students={students} />}
 
         {activeSection === 'ai-assistant' && (
           <div className="space-y-4">
