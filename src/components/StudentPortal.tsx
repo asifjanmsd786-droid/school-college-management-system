@@ -75,7 +75,7 @@ interface StudentPortalProps {
 export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite }) => {
   const { user, studentProfile, refreshUser, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'meetings' | 'documents' | 'permissions' | 'behavior' | 'support' | 'exit-requests' | 'pickup-contacts' | 'attendance-corrections' | 'feedback' | 'library' | 'transport' | 'idcard' | 'exampass' | 'homework' | 'ai'
+    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'meetings' | 'documents' | 'permissions' | 'behavior' | 'support' | 'exit-requests' | 'pickup-contacts' | 'attendance-corrections' | 'feedback' | 'profile-update-requests' | 'library' | 'transport' | 'idcard' | 'exampass' | 'homework' | 'ai'
   >('overview');
 
   const [student, setStudent] = useState<Student | null>(studentProfile);
@@ -1067,6 +1067,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     { id: 'pickup-contacts', label: 'Authorized Pickup', icon: Phone },
     { id: 'attendance-corrections', label: 'Attendance Correction', icon: Calendar },
     { id: 'feedback', label: 'Feedback & Complaints', icon: MessageSquareText },
+    { id: 'profile-update-requests', label: 'Profile Update Request', icon: UserCheck },
     ...(user?.role === 'parent' ? [{ id: 'inquiries', label: 'My Inquiries', icon: MessageSquareText }, { id: 'meetings', label: 'Parent-Teacher Meetings', icon: Calendar }] : []),
     { id: 'ai', label: 'AI Assistant', icon: Sparkles },
   ];
@@ -2963,6 +2964,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         {activeTab === 'pickup-contacts' && (user?.role === 'parent' || user?.role === 'student') && <PickupContactsPanel role={user.role} students={user.role === 'parent' ? linkedStudents : (student ? [student] : [])} />}
         {activeTab === 'attendance-corrections' && (user?.role === 'parent' || user?.role === 'student') && <AttendanceCorrectionsPanel students={user.role === 'parent' ? linkedStudents : (student ? [student] : [])} />}
         {activeTab === 'feedback' && (user?.role === 'parent' || user?.role === 'student') && <StudentFeedbackPanel students={user.role === 'parent' ? linkedStudents : (student ? [student] : [])} />}
+        {activeTab === 'profile-update-requests' && (user?.role === 'parent' || user?.role === 'student') && <div className="space-y-4">{(user.role === 'parent' ? linkedStudents : (student ? [student] : [])).map(profileStudent => <ProfileUpdateRequestPanel key={profileStudent.id} studentId={profileStudent.id} />)}</div>}
 
         {activeTab === 'inquiries' && (
           <div className="space-y-6">
