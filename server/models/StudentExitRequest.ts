@@ -64,7 +64,7 @@ const StudentExitRequestSchema = new Schema<IStudentExitRequest>({
   decided_by_user_id: { type: String, default: '' },
   decided_by_name: { type: String, default: '' },
   decided_at: { type: Date },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
+}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }, autoIndex: false });
 
 StudentExitRequestSchema.index({ student_id: 1, status: 1, created_at: -1 });
 StudentExitRequestSchema.index(
