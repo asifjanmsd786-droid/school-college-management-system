@@ -62,11 +62,9 @@ test('facility maintenance is admin-only and enforces completion workflow',async
     assert.equal(failedStart.status,500);
   }finally{(AuditLogModel as any).create=originalAuditForUpdate;}
   assert.equal((await FacilityMaintenanceRequestModel.findOne({request_id:id}).lean())?.status,'Open','Failed audit must roll back status change.');
-  const started=await request('/admin/facility-maintenance/'+id,adminToken,{method:'PATCH',body:{status:'InProgress',assigned_to:'Maintenance Team'}});
+  const started=await request('/admin/facility-maintenance/'+id,adminToken,{method:'PATCH',body:{status:'InProgress'}});
   assert.equal(started.status,200);
-  const completedWithoutAssignee=await request('/admin/facility-maintenance/'+id,adminToken,{method:'PATCH',body:{status:'Completed',resolution_note:'Completed without changing the assignee.'}});
-  assert.equal(completedWithoutAssignee.status,200);
-  assert.equal(completedWithoutAssignee.body.request.assigned_to,'Maintenance Team','Omitting assigned_to must preserve the existing assignee.');
+  assert.equal(started.body.request.assigned_to,'Maintenance Team','Omitting assigned_to must preserve the existing assignee.');
   (AuditLogModel as any).create=async()=>{throw new Error('simulated facility completion audit failure');};
   try{
     const failedComplete=await request('/admin/facility-maintenance/'+id,adminToken,{method:'PATCH',body:{status:'Completed',resolution_note:'Repair attempted.'}});
