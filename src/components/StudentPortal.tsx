@@ -63,7 +63,7 @@ interface StudentPortalProps {
 export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite }) => {
   const { user, studentProfile, refreshUser, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'library' | 'transport' | 'idcard' | 'exampass' | 'ai'
+    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'library' | 'transport' | 'idcard' | 'exampass' | 'homework' | 'ai'
   >('overview');
 
   const [student, setStudent] = useState<Student | null>(studentProfile);
@@ -193,6 +193,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const [examPasses, setExamPasses] = useState<Exam[]>([]);
   const [examPassesLoading, setExamPassesLoading] = useState(false);
   const [examPassesError, setExamPassesError] = useState<string | null>(null);
+  const [homeworkItems, setHomeworkItems] = useState<import('../types').HomeworkItem[]>([]);
+  const [homeworkLoading, setHomeworkLoading] = useState(false);
+  const [homeworkError, setHomeworkError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [portalError, setPortalError] = useState<string | null>(null);
   const portalLoadVersionRef = useRef(0);
@@ -373,6 +376,18 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     setPrintingFee(null);
     setPrintingResult(null);
   };
+
+  useEffect(() => {
+    if (activeTab !== 'homework' || !student?.class_name) return;
+    let cancelled = false;
+    setHomeworkLoading(true);
+    setHomeworkError(null);
+    api.getHomework()
+      .then(result => { if (!cancelled) setHomeworkItems(Array.isArray(result?.homework) ? result.homework : []); })
+      .catch((error: any) => { if (!cancelled) setHomeworkError(error?.message || 'Unable to load homework.'); })
+      .finally(() => { if (!cancelled) setHomeworkLoading(false); });
+    return () => { cancelled = true; };
+  }, [activeTab, student?.class_name, student?.section]);
 
   const loadPortalData = async (targetStudentId: string) => {
     const requestVersion = ++portalLoadVersionRef.current;
@@ -1253,6 +1268,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
     { id: 'library', label: 'My Library', icon: BookOpen },
     { id: 'transport', label: 'My Transport', icon: MapPin },
     { id: 'exampass', label: 'Exam Admit Cards', icon: FileText },
+    { id: 'homework', label: 'Homework', icon: BookOpen },
     { id: 'timetable', label: 'Timetable', icon: Clock },
     { id: 'notices', label: 'Announcements', icon: FileText },
     { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadCount },
@@ -1326,6 +1342,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
               {id:'fees',label:'Fees & Payments',icon:CreditCard},
               {id:'idcard',label:'My ID Card',icon:Printer},
               {id:'exampass',label:'Exam Admit Cards',icon:FileText},
+              {id:'homework',label:'Homework',icon:BookOpen},
               {id:'notices',label:'Announcements',icon:Bell},
               {id:'notifications',label:'Notifications',icon:CheckCheck},
               {id:'inquiries',label:'Help & Inquiries',icon:MessageSquareText},
@@ -2298,6 +2315,16 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
         )}
 
         {/* ==================================================== */}
+        {activeTab === 'homework' && (
+          <section className="bg-white rounded-2xl border border-neutral-200 p-4 sm:p-7 shadow-xs space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div><h3 className="text-lg font-bold text-neutral-900">My Homework</h3><p className="text-sm text-neutral-500">Assignments for {student?.class_name || 'your class'} · Section {student?.section || 'A'}</p></div>
+              <button type="button" onClick={() => { if (student?.class_name) { setHomeworkLoading(true); api.getHomework().then(result => setHomeworkItems(result.homework || [])).catch(error => setHomeworkError(error?.message || 'Unable to refresh homework.')).finally(() => setHomeworkLoading(false)); } }} className="inline-flex items-center gap-2 rounded-xl border border-neutral-200 px-3 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"><RefreshCw className="w-3.5 h-3.5" /> Refresh</button>
+            </div>
+            {homeworkLoading ? <p className="rounded-xl bg-neutral-50 p-4 text-sm text-neutral-500">Loading class homework...</p> : homeworkError ? <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">{homeworkError}</p> : homeworkItems.length === 0 ? <div className="rounded-xl border border-dashed border-neutral-300 p-8 text-center"><BookOpen className="mx-auto mb-2 h-8 w-8 text-neutral-300" /><p className="font-semibold text-neutral-700">No homework posted</p><p className="mt-1 text-sm text-neutral-500">New assignments from your teachers will appear here.</p></div> : <div className="grid gap-3">{homeworkItems.map(item => { const overdue = item.due_date && new Date(`${item.due_date}T23:59:59+05:00`) < new Date(); return <article key={item.homework_id || item.id} className="rounded-xl border border-neutral-200 p-4 space-y-2"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-xs font-semibold uppercase tracking-wide text-emerald-800">{item.subject}</p><h4 className="mt-1 font-bold text-neutral-900">{item.title}</h4></div><span className={`rounded-full px-3 py-1 text-xs font-semibold ${overdue ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'}`}>{overdue ? 'Past due' : 'Due ' + item.due_date}</span></div><p className="whitespace-pre-wrap text-sm leading-relaxed text-neutral-700">{item.description}</p>{item.instructions && <p className="rounded-lg bg-neutral-50 p-3 text-xs text-neutral-600"><strong>Instructions:</strong> {item.instructions}</p>}<div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-neutral-100 pt-2 text-xs text-neutral-500"><span>Teacher: {item.teacher_name || 'School faculty'}</span><span>Assigned: {item.assigned_date || '—'}</span>{typeof item.total_marks === 'number' && <span>Total marks: {item.total_marks}</span>}</div></article>; })}</div>}
+          </section>
+        )}
+
         {/* STUDENT / PARENT EXAM ADMIT CARDS */}
         {activeTab === 'exampass' && (
           <section className="space-y-5">
