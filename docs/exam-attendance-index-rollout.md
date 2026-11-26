@@ -29,7 +29,7 @@ db.examattendances.createIndex({ exam_id: 1 }, { name: "exam_id_1" });
 db.examattendances.createIndex({ exam_date: 1 }, { name: "exam_date_1" });
 db.examattendances.createIndex(
   { exam_date: 1, session: 1, "invigilators.teacher_id": 1 },
-  { unique: true, name: "uniq_exam_session_invigilator" }
+  { unique: true, partialFilterExpression: { "invigilators.0": { $exists: true } }, name: "uniq_exam_session_invigilator" }
 );
 ```
 
