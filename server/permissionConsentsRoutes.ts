@@ -144,8 +144,10 @@ permissionConsentsRouter.post('/admin/permission-consents', authenticateToken, r
       const parent = parentId ? await findLiveUserById(parentId, ['parent'], session) : null;
       if (!parent) throw new ConsentOperationError(409, 'This student does not have an active linked parent account for consent.');
       const parentFilters = await getLiveParentStudentFilters(String(parent.record_id || parent._id), session);
+      const canonicalIdentity: Record<string, unknown>[] = [{ record_id: canonicalId }, { admission_no: canonicalId }];
+      if (mongoose.Types.ObjectId.isValid(canonicalId) && /^[a-fA-F0-9]{24}$/.test(canonicalId)) canonicalIdentity.push({ _id: new mongoose.Types.ObjectId(canonicalId) });
       const parentLinkedStudent = parentFilters?.length
-        ? await StudentModel.findOne({ $and: [{ $or: parentFilters }, { record_id: canonicalId }, { academic_status: 'Active' }] }).session(session).select('_id').lean()
+        ? await StudentModel.findOne({ $and: [{ $or: parentFilters }, { $or: canonicalIdentity }, { academic_status: 'Active' }] }).session(session).select('_id').lean()
         : null;
       if (!parentLinkedStudent) throw new ConsentOperationError(403, 'The student is not linked to an active parent account.');
       const duplicate = await PermissionConsentModel.findOne({
