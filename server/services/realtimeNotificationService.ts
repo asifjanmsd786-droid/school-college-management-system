@@ -81,3 +81,17 @@ export function subscribeToNotifications(
 export function getRealtimeNotificationSubscriberCount(): number {
   return subscribers.size;
 }
+
+export function notificationContextChanged(
+  previous: { role: string; userIds: string[] },
+  current: { role: string; userIds: string[] } | null,
+): boolean {
+  if (!current || previous.role !== current.role) return true;
+  const previousIds = new Set(previous.userIds.filter(Boolean));
+  const currentIds = new Set(current.userIds.filter(Boolean));
+  if (previousIds.size !== currentIds.size) return true;
+  for (const id of previousIds) {
+    if (!currentIds.has(id)) return true;
+  }
+  return false;
+}
