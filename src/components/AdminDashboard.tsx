@@ -1522,6 +1522,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'library', label: 'Library Management', icon: BookOpen, teacherAllowed: false },
     { id: 'transport', label: 'Transport Management', icon: Bus, teacherAllowed: false },
     { id: 'inventory', label: 'Inventory & Stock', icon: ClipboardList, teacherAllowed: false },
+    { id: 'document-requests', label: 'Document Requests', icon: FileText, teacherAllowed: false },
     { id: 'messages', label: 'Inquiries', icon: Mail, badge: stats?.unreadMessages, teacherAllowed: false },
     { id: 'settings', label: 'Website CMS & Settings', icon: SettingsIcon, teacherAllowed: false },
   ];
