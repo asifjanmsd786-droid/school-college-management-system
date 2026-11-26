@@ -36,7 +36,7 @@ const EventRSVPSchema = new Schema<IEventRSVP>({
   responded_by_user_id: { type: String, required: true, index: true },
   responded_by_name: { type: String, required: true },
   responded_by_role: { type: String, enum: ['student','parent'], required: true },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
+}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }, autoIndex: false });
 
 EventRSVPSchema.index({ event_id: 1, student_id: 1 }, { unique: true });
 EventRSVPSchema.index({ event_id: 1, response: 1 });
