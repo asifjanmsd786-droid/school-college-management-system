@@ -159,4 +159,10 @@ test('exam attendance requires admin, complete seating roster and atomic audit w
   });
   assert.equal(dutyClash.status, 409);
   assert.match(dutyClash.body.error, /already assigned/i);
+
+  const alternateTeacherIdClash = await call('/admin/exam-attendance/ATT-PLAN-2', adminToken, 'PUT', {
+    invigilator_ids: [String(teacher._id)],
+    marks: [{ student_id: 'ATT-STU-3', status: 'Present' }],
+  });
+  assert.equal(alternateTeacherIdClash.status, 409, 'Mongo _id and record_id aliases must resolve to the same invigilator identity.');
 });
