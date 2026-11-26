@@ -43,7 +43,9 @@ before(async () => {
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error('A dedicated test JWT_SECRET is required.');
   parsed.pathname = '/' + TEST_DATABASE_NAME;
   await mongoose.connect(parsed.toString());
-  await StudentDocumentRequestModel.init();
+  // This process-scoped database is disposable; reset it before creating test-only indexes.
+  await mongoose.connection.db!.dropDatabase();
+  await StudentDocumentRequestModel.createIndexes();
 
   const app = express();
   app.use(express.json());
@@ -58,7 +60,11 @@ before(async () => {
 
 after(async () => {
   if (server) await new Promise<void>((resolve, reject) => server.close((err: Error | undefined) => err ? reject(err) : resolve()));
-  await mongoose.disconnect();
+  if (mongoose.connection.readyState === 1) {
+    // Drop only the PID-scoped document-request test database.
+    await mongoose.connection.db!.dropDatabase();
+    await mongoose.disconnect();
+  }
 });
 
 test('real MongoDB: document requests enforce ownership, role access, concurrency, transitions and audit history', async () => {
