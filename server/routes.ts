@@ -824,6 +824,7 @@ router.get(
           ...status,
           host: 'configured-cluster',
           uriMasked: 'Configured',
+          ...(status.error ? { error: 'Database diagnostics are temporarily unavailable.' } : {}),
         });
         return;
       }
