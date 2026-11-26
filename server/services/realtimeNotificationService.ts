@@ -11,6 +11,16 @@ type NotificationSubscriber = {
 
 const subscribers = new Set<NotificationSubscriber>();
 
+export function buildNotificationVisibilityFilter(userRole:string,allowedUserIds:string[]):Record<string,unknown>{
+  const broadcastRecipient={$or:[{user_id:''},{user_id:null},{user_id:{$exists:false}}]};
+  const clauses:Record<string,unknown>[]=[
+    {user_id:{$in:allowedUserIds}},
+    {role:'all',...broadcastRecipient},
+  ];
+  if(userRole==='admin'||userRole==='super_admin')clauses.push({role:'admin',...broadcastRecipient});
+  return {$or:clauses};
+}
+
 /**
  * Publishes only a notification identifier. The browser then reloads the
  * authenticated notification/task data through the normal API.
