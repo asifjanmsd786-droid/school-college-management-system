@@ -2006,6 +2006,13 @@ test('real MongoDB: student exit requests require all clearances before approval
     student_id: 'EXIT-STUDENT-1', exit_type: 'Transfer', effective_date: effectiveDate,
     destination_school: 'New Test School', reason: 'Family is relocating to another city next month.',
   };
+  const originalAuditCreate=(AuditLogModel as any).create;
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated exit submission audit failure');};
+  try{
+    const failedSubmit=await request('/student/exit-requests',parentToken,{method:'POST',body:{...payload,effective_date:plusDays(8)}});
+    assert.equal(failedSubmit.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal(await StudentExitRequestModel.countDocuments({student_id:'EXIT-STUDENT-1'}),0,'Failed audit must roll back exit submission.');
   const staleLinkDenied = await request('/student/exit-requests', staleStudentToken, { method: 'POST', body: { ...payload, student_id: 'EXIT-STUDENT-2' } });
   assert.equal(staleLinkDenied.status, 403, JSON.stringify(staleLinkDenied.body));
   const concurrentSubmissions = await Promise.all([
@@ -2025,6 +2032,12 @@ test('real MongoDB: student exit requests require all clearances before approval
   });
   assert.equal(earlyApproval.status, 409);
 
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated exit clearance audit failure');};
+  try{
+    const failedFinance=await request('/admin/student-exit-requests/'+encodeURIComponent(requestId)+'/clearance',adminToken,{method:'PATCH',body:{department:'finance',status:'Cleared',note:'Must roll back.'}});
+    assert.equal(failedFinance.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal((await StudentExitRequestModel.findOne({request_id:requestId}).lean())?.clearances.finance.status,'Pending','Failed audit must roll back clearance.');
   const finance = await request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/clearance', adminToken, {
     method: 'PATCH', body: { department: 'finance', status: 'Cleared', note: 'No outstanding balance.' },
   });
@@ -2051,6 +2064,13 @@ test('real MongoDB: student exit requests require all clearances before approval
   assert.equal(fullyCleared?.status, 'ReadyForApproval');
   assert.equal(fullyCleared?.clearances.transport.status, 'Waived');
   assert.equal(fullyCleared?.clearances.academic.status, 'Cleared');
+
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated exit decision audit failure');};
+  try{
+    const failedDecision=await request('/admin/student-exit-requests/'+encodeURIComponent(requestId)+'/decision',adminToken,{method:'PATCH',body:{status:'Approved',decision_note:'Must roll back.'}});
+    assert.equal(failedDecision.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal((await StudentExitRequestModel.findOne({request_id:requestId}).lean())?.status,'ReadyForApproval','Failed audit must roll back final decision.');
 
   const finalDecisions = await Promise.all([
     request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/decision', adminToken, {
@@ -2080,6 +2100,13 @@ test('real MongoDB: student exit requests require all clearances before approval
     body: { ...payload, exit_type: 'Withdrawal', effective_date: (() => { const d = new Date(); d.setUTCDate(d.getUTCDate()+10); return d.toISOString().slice(0,10); })() },
   });
   assert.equal(secondRequest.status, 201, JSON.stringify(secondRequest.body));
+  const secondRequestId=secondRequest.body.request.request_id as string;
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated exit cancellation audit failure');};
+  try{
+    const failedCancel=await request('/student/exit-requests/'+encodeURIComponent(secondRequestId)+'/cancel',parentToken,{method:'PATCH'});
+    assert.equal(failedCancel.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal((await StudentExitRequestModel.findOne({request_id:secondRequestId}).lean())?.status,'PendingClearance','Failed audit must roll back cancellation.');
   await UserModel.updateOne({ _id: parent._id }, { $set: { linked_student_ids: [], linked_id: '' } });
   await StudentModel.updateOne({ record_id: 'EXIT-STUDENT-1' }, { $set: { parent_user_id: '' } });
   const historyAfterUnlink = await request('/student/exit-requests', parentToken);
