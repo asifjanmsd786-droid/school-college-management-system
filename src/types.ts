@@ -708,3 +708,28 @@ export interface PermissionConsent {
   created_at?: string;
   updated_at?: string;
 }
+
+
+export interface StudentBehaviorRecord {
+  record_id: string;
+  student_id: string;
+  student_name: string;
+  class_name: string;
+  section: string;
+  category: 'Merit' | 'Discipline';
+  record_type: 'Achievement' | 'Leadership' | 'GoodConduct' | 'Improvement' | 'Warning' | 'Misconduct' | 'Bullying' | 'Other';
+  severity: 'Low' | 'Medium' | 'High';
+  title: string;
+  description: string;
+  record_date: string;
+  teacher_id: string;
+  teacher_name: string;
+  created_by_user_id: string;
+  created_by_name: string;
+  status: 'PendingReview' | 'Approved' | 'Dismissed';
+  reviewer_note: string;
+  reviewed_by_user_id: string;
+  reviewed_by_name: string;
+  reviewed_at?: string;
+  created_at?: string;
+}
