@@ -27,6 +27,7 @@ import {
   AlertCircle,
   Save,
   Shield,
+  ShieldCheck,
   Printer,
   Phone,
   MapPin,
