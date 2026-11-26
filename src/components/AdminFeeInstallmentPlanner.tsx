@@ -8,9 +8,10 @@ interface AdminFeeInstallmentPlannerProps {
 }
 
 const money = (amount: number) =>
-  new Intl.NumberFormat('en-PK', { style: 'currency', currency: 'PKR', maximumFractionDigits: 0 }).format(amount);
+  new Intl.NumberFormat('en-PK', { style: 'currency', currency: 'PKR', minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(amount);
 
 const schoolToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const validDate=(value:string)=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;const parsed=new Date(value+'T00:00:00Z');return Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===value;};
 const scheduledDate=(startDate:string,index:number,frequency:'weekly'|'biweekly'|'monthly')=>{
   const base=new Date(startDate+'T12:00:00Z');
   if(Number.isNaN(base.getTime()))return '';
@@ -48,18 +49,22 @@ export const AdminFeeInstallmentPlanner: React.FC<AdminFeeInstallmentPlannerProp
   const selectedFee = eligibleFees.find(fee => fee.id === feeId);
   const schedule = useMemo(() => {
     if (!selectedFee || !Number.isFinite(Number(selectedFee.pending_amount))) return [];
-    const total = Math.max(0, Math.round(Number(selectedFee.pending_amount)));
-    const base = Math.floor(total / count);
-    const remainder = total - base * count;
-    if(!/^\d{4}-\d{2}-\d{2}$/.test(startDate)||startDate<schoolToday())return [];
-    return Array.from({ length: count }, (_, index) => ({
-      number: index + 1,
-      dueDate: scheduledDate(startDate,index,frequency),
-      amount: base + (index < remainder ? 1 : 0),
-    }));
+    const totalPaise = Math.max(0, Math.round(Number(selectedFee.pending_amount) * 100));
+    const basePaise = Math.floor(totalPaise / count);
+    const remainderPaise = totalPaise - basePaise * count;
+    if(!validDate(startDate)||startDate<schoolToday())return [];
+    return Array.from({ length: count }, (_, index) => {
+      const amountPaise = basePaise + (index < remainderPaise ? 1 : 0);
+      return {
+        number: index + 1,
+        dueDate: scheduledDate(startDate,index,frequency),
+        amountPaise,
+        amount: amountPaise / 100,
+      };
+    });
   }, [selectedFee, count, frequency, startDate]);
 
-  const totalScheduled = schedule.reduce((sum, item) => sum + item.amount, 0);
+  const totalScheduled = schedule.reduce((sum, item) => sum + item.amountPaise, 0) / 100;
 
   return (
     <div className="space-y-6">
@@ -141,7 +146,7 @@ export const AdminFeeInstallmentPlanner: React.FC<AdminFeeInstallmentPlannerProp
             <table className="w-full text-left text-xs">
               <thead className="bg-neutral-50 text-neutral-600"><tr><th className="px-4 py-3">#</th><th className="px-4 py-3">Due date</th><th className="px-4 py-3 text-right">Installment amount</th><th className="px-4 py-3 text-right">Balance after payment</th></tr></thead>
               <tbody className="divide-y divide-neutral-100">
-                {schedule.map((item, index) => <tr key={item.number}><td className="px-4 py-3 font-semibold">{item.number}</td><td className="px-4 py-3">{item.dueDate}</td><td className="px-4 py-3 text-right font-semibold">{money(item.amount)}</td><td className="px-4 py-3 text-right text-neutral-600">{money(schedule.slice(index + 1).reduce((sum, next) => sum + next.amount, 0))}</td></tr>)}
+                {schedule.map((item, index) => <tr key={item.number}><td className="px-4 py-3 font-semibold">{item.number}</td><td className="px-4 py-3">{item.dueDate}</td><td className="px-4 py-3 text-right font-semibold">{money(item.amount)}</td><td className="px-4 py-3 text-right text-neutral-600">{money(schedule.slice(index + 1).reduce((sum, next) => sum + next.amountPaise, 0) / 100)}</td></tr>)}
               </tbody>
               <tfoot className="bg-neutral-50 font-bold"><tr><td colSpan={2} className="px-4 py-3">Total</td><td className="px-4 py-3 text-right">{money(totalScheduled)}</td><td className="px-4 py-3 text-right">{money(0)}</td></tr></tfoot>
             </table>
