@@ -48,6 +48,7 @@ import { MeetingScheduler } from './MeetingScheduler';
 import { DocumentRequestsPanel } from './DocumentRequestsPanel';
 import { PermissionConsentsPanel } from './PermissionConsentsPanel';
 import { StudentBehaviorPanel } from './StudentBehaviorPanel';
+import { SupportRequestsPanel } from './SupportRequestsPanel';
 import {
   Student,
   AttendanceRecord,
@@ -1348,6 +1349,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
     { id: 'documents', label: 'Document Requests', icon: FileText },
     { id: 'consents', label: 'Consent Forms', icon: ShieldCheck },
     { id: 'behavior', label: 'Merit & Conduct', icon: Award },
+    { id: 'support-requests', label: 'Scholarship & Fee Support', icon: Award },
     ...(user?.role === 'parent' ? [{ id: 'inquiries', label: 'My Inquiries', icon: MessageSquareText }] : []),
     ...(user?.role === 'parent' ? [{ id: 'meetings', label: 'Parent-Teacher Meetings', icon: Calendar }] : []),
     { id: 'ai', label: 'AI Assistant', icon: Sparkles },
@@ -3333,6 +3335,8 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
         {activeTab === 'consents' && (user?.role === 'parent' || user?.role === 'student') && (
           <PermissionConsentsPanel students={user?.role === 'parent' ? linkedStudents : (student ? [student] : [])} role={user.role} />
         )}
+        {activeTab === 'support-requests' && (user?.role === 'student' || user?.role === 'parent') && <SupportRequestsPanel />}
+
         {activeTab === 'behavior' && (user?.role === 'parent' || user?.role === 'student') && <StudentBehaviorPanel />}
 
         {/* TAB: MY INQUIRIES & OFFICIAL RESPONSES (PARENT)      */}
