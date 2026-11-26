@@ -30,6 +30,7 @@ export * from './PasswordResetToken.ts';
 export * from './TeacherTask.ts';
 export * from './Homework.ts';
 export * from './HomeworkSubmission.ts';
+export * from './LeaveRequest.ts';
 export * from './Expense.ts';
 export * from './Payroll.ts';
 export * from './Library.ts';
