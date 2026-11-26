@@ -16,6 +16,6 @@ const StudentPromotionSchema = new Schema<IStudentPromotion>({
   from_academic_year:{type:String,required:true,trim:true},to_academic_year:{type:String,required:true,trim:true},
   decision:{type:String,enum:['Pending','Promoted','Retained','Deferred'],default:'Pending',index:true},
   notes:{type:String,default:'',trim:true},decided_by_name:{type:String,default:'',trim:true},decided_at:{type:Date},
-},{timestamps:{createdAt:'created_at',updatedAt:'updated_at'}});
+},{timestamps:{createdAt:'created_at',updatedAt:'updated_at'},autoIndex:false});
 StudentPromotionSchema.index({student_id:1,to_academic_year:1},{unique:true});
 export const StudentPromotionModel=mongoose.models.StudentPromotion||mongoose.model<IStudentPromotion>('StudentPromotion',StudentPromotionSchema);
