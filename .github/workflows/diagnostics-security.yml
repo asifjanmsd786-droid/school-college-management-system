@@ -8,6 +8,7 @@ on:
       - 'server/routes.ts'
       - 'server/auth.ts'
       - 'server/databaseDiagnostics.security.test.ts'
+      - 'server/databaseDiagnostics.integration.test.ts'
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/diagnostics-security.yml'
@@ -25,7 +26,11 @@ concurrency:
 jobs:
   diagnostics-security:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    env:
+      NODE_ENV: test
+      JWT_SECRET: diagnostics-local-integration-secret-32-chars-minimum
+      MONGODB_TEST_URI: mongodb://127.0.0.1:27017/school_management_integration_test?replicaSet=rs0
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -39,5 +44,23 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Start isolated MongoDB replica set
+        run: |
+          docker run -d --name diagnostics-mongodb -p 27017:27017 mongo:7 mongod --replSet rs0 --bind_ip_all
+          for attempt in $(seq 1 30); do
+            if docker exec diagnostics-mongodb mongosh --quiet --eval "db.adminCommand({ ping: 1 }).ok" >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          docker exec diagnostics-mongodb mongosh --quiet --eval "rs.initiate({_id: 'rs0', members: [{_id: 0, host: '127.0.0.1:27017'}]})"
+          for attempt in $(seq 1 30); do
+            if docker exec diagnostics-mongodb mongosh --quiet --eval "rs.status().myState === 1" | grep -q true; then exit 0; fi
+            sleep 2
+          done
+          echo "MongoDB replica set did not become primary." >&2
+          exit 1
+
       - name: Run focused diagnostics security tests
         run: npm run test:diagnostics
+
+      - name: Run authenticated diagnostics HTTP integration tests
+        run: npm run test:diagnostics:integration
