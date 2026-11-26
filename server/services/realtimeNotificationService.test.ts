@@ -26,6 +26,32 @@ test('delivers a private notification only to its target user', () => {
   unsubscribeOther();
 });
 
+test('a direct recipient remains private when role has the default all value', () => {
+  const received: string[] = [];
+  const unsubscribeTarget = subscribeToNotifications(['student-1'], 'student', () => received.push('target'));
+  const unsubscribeOther = subscribeToNotifications(['student-2'], 'student', () => received.push('other'));
+  const unsubscribeParent = subscribeToNotifications(['parent-1'], 'parent', () => received.push('parent'));
+
+  publishNotificationEvent({ _id: 'direct-default-role', user_id: 'student-1', role: 'all' });
+
+  assert.deepEqual(received, ['target']);
+  unsubscribeTarget();
+  unsubscribeOther();
+  unsubscribeParent();
+});
+
+test('a direct admin notification is not broadcast to every administrator', () => {
+  const received: string[] = [];
+  const unsubscribeTarget = subscribeToNotifications(['admin-1'], 'admin', () => received.push('target'));
+  const unsubscribeOther = subscribeToNotifications(['admin-2'], 'admin', () => received.push('other'));
+
+  publishNotificationEvent({ _id: 'direct-admin', user_id: 'admin-1', role: 'admin' });
+
+  assert.deepEqual(received, ['target']);
+  unsubscribeTarget();
+  unsubscribeOther();
+});
+
 test('delivers admin-role notifications only to administrators', () => {
   const received: string[] = [];
   const unsubscribeAdmin = subscribeToNotifications(['admin-1'], 'admin', event => {
