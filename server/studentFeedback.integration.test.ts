@@ -15,7 +15,7 @@ const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
 
-function token(user: { id: string; email: string; role: 'parent' | 'super_admin' | 'teacher' | 'student'; name: string; linked_student_ids?: string[] }) {
+function token(user: { id: string; email: string; role: 'parent' | 'super_admin' | 'teacher' | 'student'; name: string; linked_id?: string; linked_student_ids?: string[] }) {
   return generateToken({ ...user, linked_student_ids: user.linked_student_ids || [] });
 }
 async function request(path: string, auth: string, init: { method?: string; body?: unknown } = {}) {
@@ -71,7 +71,7 @@ test('real MongoDB: feedback submission enforces linked-student ownership and ad
 
   const parentToken = token({ id: parent.record_id!, email: parent.email, role: 'parent', name: parent.name, linked_student_ids: ['FEEDBACK-STUDENT-A'] });
   const studentToken = token({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name });
-  const staleStudentToken = token({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_student_ids: ['FEEDBACK-STUDENT-B'] });
+  const staleStudentToken = token({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'FEEDBACK-STUDENT-B' });
   const adminToken = token({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
   const outsiderToken = token({ id: outsider.record_id!, email: outsider.email, role: 'parent', name: outsider.name });
   const teacherToken = token({ id: teacher.record_id!, email: teacher.email, role: 'teacher', name: teacher.name });
