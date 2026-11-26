@@ -12448,9 +12448,20 @@ router.get('/homework', authenticateToken, requireExactRole(['student', 'parent'
     let studentScopes: Array<{ class_name: string; section: string }> = [];
 
     if (req.user?.role === 'student') {
-      const ownStudent =
-        (req.user.linked_id ? await findStudentByAnyId(req.user.linked_id) : null) ||
-        await StudentModel.findOne({ user_id: req.user!.id }).lean();
+      // Prefer the student record owned by this live account. A stale or incorrect
+      // linked_id must never override a conflicting user_id ownership record.
+      const liveStudentUser = await findUserByAnyId(req.user!.id);
+      const studentUserIds = [req.user!.id, liveStudentUser?._id?.toString()]
+        .filter((value): value is string => Boolean(value));
+      const ownStudentByUser = await StudentModel.findOne({
+        user_id: { $in: studentUserIds },
+      }).lean();
+      const linkedStudent = req.user.linked_id
+        ? await findStudentByAnyId(req.user.linked_id)
+        : null;
+      const linkedStudentIsOwned = linkedStudent &&
+        (!linkedStudent.user_id || studentUserIds.includes(String(linkedStudent.user_id)));
+      const ownStudent = ownStudentByUser || (linkedStudentIsOwned ? linkedStudent : null);
 
       if (!ownStudent || ownStudent.academic_status !== 'Active') {
         return res.status(404).json({ error: 'Student profile not found or inactive.' });
