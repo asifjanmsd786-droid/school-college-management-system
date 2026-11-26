@@ -240,6 +240,7 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   assert.equal(vehicle.status, 201, JSON.stringify(vehicle.body));
   const transportOverview=await request('/transport/overview',adminToken);
   assert.match(transportOverview.cacheControl,/no-store/i);
+  assert.ok(transportOverview.body.vehicles.every((row:any)=>!Object.prototype.hasOwnProperty.call(row,'capacity_lock')), 'Internal vehicle lock counters must not be exposed by the API.');
 
   const route = await request('/transport/routes', adminToken, {
     method: 'POST', body: { name: 'Resource Route', area: 'Paharpur', vehicle_id: vehicle.body.vehicle_id, monthly_fee: 1000, pickup_points: ['Main Stop'] },
