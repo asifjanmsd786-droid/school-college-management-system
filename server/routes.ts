@@ -12799,7 +12799,7 @@ router.post('/student/leave-requests', authenticateToken, requireExactRole(['stu
         overlap_day_keys: { $in: pendingDayKeys },
       }).session(session).select('_id').lean();
       if (overlapping) {
-        throw Object.assign(new Error('You already have a pending leave request for overlapping dates.'), { status: 409 });
+        throw Object.assign(new Error('These dates overlap an existing pending or approved leave request.'), { status: 409 });
       }
       const created = await LeaveRequestModel.create([{
         request_id: 'leave_' + crypto.randomUUID(),
@@ -12820,7 +12820,7 @@ router.post('/student/leave-requests', authenticateToken, requireExactRole(['stu
     return res.status(201).json({ success: true, request: leaveRequest });
   } catch (err: any) {
     if (err?.status) return res.status(err.status).json({ error: err.message });
-    if (err?.code === 11000) return res.status(409).json({ error: 'You already have a pending leave request for overlapping dates.' });
+    if (err?.code === 11000) return res.status(409).json({ error: 'These dates overlap an existing pending or approved leave request.' });
     return sendRouteError(res, err, 'Failed to submit leave request. No changes were committed.');
   } finally {
     await session.endSession();
