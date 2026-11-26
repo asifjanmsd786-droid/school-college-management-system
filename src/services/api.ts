@@ -19,6 +19,7 @@ import {
   SupabaseServerStatus,
   TeacherTask,
   HomeworkItem,
+  HomeworkSubmission,
   TeacherSignupRequest,
   PaymentTransaction,
   PaymentSettings,
@@ -1148,6 +1149,21 @@ export const api = {
   deleteTeacherHomework: (id: string) =>
     request<{ success: boolean; message: string }>(`/teacher/homework/${id}`, {
       method: 'DELETE',
+    }),
+
+  submitStudentHomework: (id: string, answer_text: string) =>
+    request<{ success: boolean; message: string; submission: HomeworkSubmission }>(`/student/homework/${encodeURIComponent(id)}/submit`, {
+      method: 'POST',
+      body: JSON.stringify({ answer_text }),
+    }),
+
+  getHomeworkSubmissions: (id: string) =>
+    request<{ submissions: HomeworkSubmission[] }>(`/teacher/homework/${encodeURIComponent(id)}/submissions`),
+
+  reviewHomeworkSubmission: (id: string, data: { marks_awarded: number; teacher_feedback: string }) =>
+    request<{ success: boolean; submission: HomeworkSubmission }>(`/teacher/homework-submissions/${encodeURIComponent(id)}/review`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
     }),
 
 
