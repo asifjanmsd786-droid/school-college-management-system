@@ -43,7 +43,7 @@ const AttendanceCorrectionRequestSchema = new Schema<IAttendanceCorrectionReques
   reviewed_by_user_id: { type: String, default: '' },
   reviewed_by_name: { type: String, default: '' },
   reviewed_at: { type: Date },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
+}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }, autoIndex: false });
 
 AttendanceCorrectionRequestSchema.index({ student_id: 1, date: 1, status: 1 });
 // A student/date may have only one active pending request. Historical reviewed rows remain allowed.
