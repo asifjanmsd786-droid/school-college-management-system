@@ -23,7 +23,7 @@ transportRouter.get('/overview',async(_req,res)=>{
  if(!ready(res))return;
  try{
   const [vehicles,routes,assignments]=await Promise.all([
-   TransportVehicleModel.find({active:true}).sort({registration_no:1}).limit(500).lean(),
+   TransportVehicleModel.find({active:true}).select('-capacity_lock').sort({registration_no:1}).limit(500).lean(),
    TransportRouteModel.find({active:true}).sort({name:1}).limit(500).lean(),
    TransportAssignmentModel.find({status:'Active'}).sort({student_name:1}).limit(5000).lean()
   ]);
@@ -74,19 +74,31 @@ transportRouter.post('/assignments',async(req:AuthenticatedRequest,res)=>{
   let row:any=null;
   await session.withTransaction(async()=>{
    const studentClauses:Record<string,unknown>[]=[{record_id:studentId},{admission_no:studentId}];
-   if(mongoose.Types.ObjectId.isValid(studentId))studentClauses.push({_id:new mongoose.Types.ObjectId(studentId)});
+   if(mongoose.Types.ObjectId.isValid(studentId)&&/^[a-fA-F0-9]{24}$/.test(studentId))studentClauses.push({_id:new mongoose.Types.ObjectId(studentId)});
    const student=await StudentModel.findOne({$or:studentClauses}).session(session).lean();
    if(!student||student.academic_status!=='Active')throw new TransportOperationError(404,'Active student record not found.');
    const route=await TransportRouteModel.findOne({route_id:routeId,active:true}).session(session).lean();
    if(!route||!route.pickup_points.includes(point))throw new TransportOperationError(400,'Choose a valid active route and one of its pickup points.');
-   const vehicle=await TransportVehicleModel.findOne({vehicle_id:route.vehicle_id,active:true}).session(session).lean();
-   if(!vehicle)throw new TransportOperationError(409,'Route vehicle is inactive.');
-   const reserved=await TransportRouteModel.findOneAndUpdate(
-    {route_id:routeId,active:true,active_assignments_count:{$lt:vehicle.capacity}},
-    {$inc:{active_assignments_count:1}},
-    {new:true,session},
+
+   // All routes assigned to the same vehicle serialize through one vehicle document.
+   // MongoDB transaction write conflicts make concurrent reservations re-check capacity.
+   const vehicle=await TransportVehicleModel.findOneAndUpdate(
+    {vehicle_id:route.vehicle_id,active:true},
+    {$inc:{capacity_lock:1}},
+    {new:true,session}
    ).lean();
-   if(!reserved)throw new TransportOperationError(409,'Vehicle capacity reached. Increase capacity or choose another route.');
+   if(!vehicle)throw new TransportOperationError(409,'Route vehicle is inactive.');
+
+   const vehicleRoutes=await TransportRouteModel.find({vehicle_id:vehicle.vehicle_id,active:true})
+    .select({route_id:1}).session(session).lean();
+   const vehicleRouteIds=vehicleRoutes.map(item=>item.route_id);
+   const occupied=await TransportAssignmentModel.countDocuments({
+    route_id:{$in:vehicleRouteIds},status:'Active'
+   }).session(session);
+   if(occupied>=vehicle.capacity){
+    throw new TransportOperationError(409,'Vehicle capacity reached across its routes. Increase capacity or choose another vehicle.');
+   }
+
    const studentKey=String(student.record_id||student._id);
    const created=await TransportAssignmentModel.create([{
     assignment_id:id('ta'),student_id:studentKey,student_name:student.full_name,
@@ -94,6 +106,9 @@ transportRouter.post('/assignments',async(req:AuthenticatedRequest,res)=>{
     route_id:routeId,route_name:route.name,pickup_point:point,status:'Active',
    }],{session});
    row=created[0];
+
+   const routeActiveCount=await TransportAssignmentModel.countDocuments({route_id:routeId,status:'Active'}).session(session);
+   await TransportRouteModel.updateOne({route_id:routeId},{$set:{active_assignments_count:routeActiveCount}},{session});
    await audit(session,req,'TRANSPORT_STUDENT_ASSIGNED','TransportAssignment','Assigned '+student.full_name+' to '+route.name+'.');
   });
   return res.status(201).json(row);
@@ -104,20 +119,37 @@ transportRouter.post('/assignments/:id/cancel',async(req:AuthenticatedRequest,re
  if(!ready(res))return;
  const session=await mongoose.startSession();
  try{
-  let row:any=null;
   await session.withTransaction(async()=>{
-   row=await TransportAssignmentModel.findOneAndUpdate(
+   const existing=await TransportAssignmentModel.findOne({
+    assignment_id:clean(req.params.id,100),status:'Active'
+   }).session(session).lean();
+   if(!existing)throw new TransportOperationError(404,'Active assignment not found.');
+   const route=await TransportRouteModel.findOne({route_id:existing.route_id}).session(session).lean();
+   if(!route)throw new TransportOperationError(409,'Transport route not found.');
+
+   // Cancellation uses the same vehicle write lock as assignment creation.
+   const vehicle=await TransportVehicleModel.findOneAndUpdate(
+    {vehicle_id:route.vehicle_id},
+    {$inc:{capacity_lock:1}},
+    {new:true,session}
+   ).lean();
+   if(!vehicle)throw new TransportOperationError(409,'Transport vehicle not found.');
+
+   const row=await TransportAssignmentModel.findOneAndUpdate(
     {assignment_id:clean(req.params.id,100),status:'Active'},
     {$set:{status:'Inactive'}},
-    {new:true,session},
+    {new:true,session}
    );
    if(!row)throw new TransportOperationError(404,'Active assignment not found.');
-   const route=await TransportRouteModel.findOneAndUpdate(
-    {route_id:row.route_id,active_assignments_count:{$gt:0}},
-    {$inc:{active_assignments_count:-1}},
-    {new:true,session},
+
+   const routeActiveCount=await TransportAssignmentModel.countDocuments({
+    route_id:row.route_id,status:'Active'
+   }).session(session);
+   await TransportRouteModel.updateOne(
+    {route_id:row.route_id},
+    {$set:{active_assignments_count:routeActiveCount}},
+    {session}
    );
-   if(!route)throw new TransportOperationError(409,'Route capacity could not be reconciled. Cancellation was not saved.');
    await audit(session,req,'TRANSPORT_ASSIGNMENT_CANCELLED','TransportAssignment','Cancelled transport for '+row.student_name+'.');
   });
   return res.json({success:true,message:'Transport assignment cancelled.'});
