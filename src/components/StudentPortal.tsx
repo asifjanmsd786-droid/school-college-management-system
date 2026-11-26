@@ -44,6 +44,7 @@ import { AiResponseRenderer } from './ui/AiResponseRenderer';
 import { PaymentReceiptModal } from './ui/PaymentReceiptModal';
 import { StudentQrCode } from './StudentQrCode';
 import { LeaveRequestsPanel } from './LeaveRequestsPanel';
+import { MeetingScheduler } from './MeetingScheduler';
 import {
   Student,
   AttendanceRecord,
@@ -64,7 +65,7 @@ interface StudentPortalProps {
 export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite }) => {
   const { user, studentProfile, refreshUser, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'library' | 'transport' | 'idcard' | 'exampass' | 'homework' | 'ai'
+    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'meetings' | 'library' | 'transport' | 'idcard' | 'exampass' | 'homework' | 'ai'
   >('overview');
 
   const [student, setStudent] = useState<Student | null>(studentProfile);
@@ -1342,6 +1343,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
     { id: 'notices', label: 'Announcements', icon: FileText },
     { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadCount },
     ...(user?.role === 'parent' ? [{ id: 'inquiries', label: 'My Inquiries', icon: MessageSquareText }] : []),
+    ...(user?.role === 'parent' ? [{ id: 'meetings', label: 'Parent-Teacher Meetings', icon: Calendar }] : []),
     { id: 'ai', label: 'AI Assistant', icon: Sparkles },
   ];
 
@@ -1415,6 +1417,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
               {id:'notices',label:'Announcements',icon:Bell},
               {id:'notifications',label:'Notifications',icon:CheckCheck},
               {id:'inquiries',label:'Help & Inquiries',icon:MessageSquareText},
+              ...(user?.role === 'parent' ? [{id:'meetings',label:'Parent-Teacher Meetings',icon:Calendar}] : []),
               {id:'ai',label:'AI Study Assistant',icon:Sparkles},
             ].map(item => {
               const Icon = item.icon;
@@ -3312,6 +3315,10 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
         )}
 
         {/* ==================================================== */}
+        {activeTab === 'meetings' && user?.role === 'parent' && (
+          <MeetingScheduler role="parent" students={linkedStudents} />
+        )}
+
         {/* TAB: MY INQUIRIES & OFFICIAL RESPONSES (PARENT)      */}
         {/* ==================================================== */}
         {activeTab === 'inquiries' && (
