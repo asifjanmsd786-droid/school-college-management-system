@@ -12508,7 +12508,8 @@ router.get('/homework', authenticateToken, requireExactRole(['student', 'parent'
 
 // Homework submissions use live account links, not potentially stale JWT link claims.
 async function getLiveHomeworkStudent(req: AuthenticatedRequest, session?: mongoose.ClientSession): Promise<any | null> {
-  const userDoc = await findUserByAnyId(req.user!.id);
+  const userQuery = findUserByAnyId(req.user!.id);
+  const userDoc = await (session ? userQuery.session(session) : userQuery);
   if (!userDoc || userDoc.role !== 'student' || userDoc.status !== 'active') return null;
   const userIds = Array.from(new Set([
     String(req.user!.id || ''),
@@ -12527,11 +12528,12 @@ async function getLiveHomeworkStudent(req: AuthenticatedRequest, session?: mongo
   return linkedStudent;
 }
 
-async function getLiveHomeworkTeacherContext(req: AuthenticatedRequest): Promise<{
+async function getLiveHomeworkTeacherContext(req: AuthenticatedRequest, session?: mongoose.ClientSession): Promise<{
   teacher: TeacherDto;
   teacherIds: string[];
 } | null> {
-  const userDoc = await findUserByAnyId(req.user!.id);
+  const userQuery = findUserByAnyId(req.user!.id);
+  const userDoc = await (session ? userQuery.session(session) : userQuery);
   if (!userDoc || userDoc.role !== 'teacher' || userDoc.status !== 'active') return null;
   const userIds = Array.from(new Set([
     String(userDoc.record_id || ''),
@@ -12539,9 +12541,8 @@ async function getLiveHomeworkTeacherContext(req: AuthenticatedRequest): Promise
   ].filter(Boolean)));
   // Prefer a profile owned by this live account. A stale linked_id must not
   // override a conflicting user_id ownership record.
-  let teacherDoc = userIds.length
-    ? await TeacherModel.findOne({ user_id: { $in: userIds } }).lean()
-    : null;
+  let teacherQuery = userIds.length ? TeacherModel.findOne({ user_id: { $in: userIds } }) : null;
+  let teacherDoc = teacherQuery ? await (session ? teacherQuery.session(session) : teacherQuery).lean() : null;
 
   const liveLinkedId = String(userDoc.linked_id || '').trim();
   if (!teacherDoc && liveLinkedId) {
@@ -12549,14 +12550,16 @@ async function getLiveHomeworkTeacherContext(req: AuthenticatedRequest): Promise
     if (mongoose.Types.ObjectId.isValid(liveLinkedId) && /^[a-fA-F0-9]{24}$/.test(liveLinkedId)) {
       linkedClauses.push({ _id: new mongoose.Types.ObjectId(liveLinkedId) });
     }
-    const linkedTeacher = await TeacherModel.findOne({ $or: linkedClauses }).lean();
+    const linkedQuery = TeacherModel.findOne({ $or: linkedClauses });
+    const linkedTeacher = await (session ? linkedQuery.session(session) : linkedQuery).lean();
     if (linkedTeacher && (!linkedTeacher.user_id || userIds.includes(String(linkedTeacher.user_id)))) {
       teacherDoc = linkedTeacher;
     }
   }
 
   if (!teacherDoc && userDoc.email) {
-    const emailTeacher = await TeacherModel.findOne({ email: String(userDoc.email).trim().toLowerCase() }).lean();
+    const emailQuery = TeacherModel.findOne({ email: String(userDoc.email).trim().toLowerCase() });
+    const emailTeacher = await (session ? emailQuery.session(session) : emailQuery).lean();
     if (emailTeacher && (!emailTeacher.user_id || userIds.includes(String(emailTeacher.user_id)))) {
       teacherDoc = emailTeacher;
     }
@@ -12687,13 +12690,13 @@ router.patch('/teacher/homework-submissions/:id/review', authenticateToken, requ
   if (!submissionId || !Number.isFinite(marks) || marks < 0 || feedback.length > 3000) {
     return res.status(400).json({ error: 'Valid marks and feedback (up to 3000 characters) are required.' });
   }
-  const context = await getLiveHomeworkTeacherContext(req);
-  if (!context) return res.status(404).json({ error: 'Teacher profile not linked.' });
-  const { teacher, teacherIds } = context;
   const session = await mongoose.startSession();
   try {
     let reviewedSubmission: any = null;
     await session.withTransaction(async () => {
+      const context = await getLiveHomeworkTeacherContext(req, session);
+      if (!context) throw Object.assign(new Error('Teacher profile not linked.'), { status: 404 });
+      const { teacher, teacherIds } = context;
       const submission = await HomeworkSubmissionModel.findOne({ submission_id: submissionId }).session(session);
       if (!submission) throw Object.assign(new Error('Submission not found.'), { status: 404 });
       const homework = await HomeworkModel.findOne({
