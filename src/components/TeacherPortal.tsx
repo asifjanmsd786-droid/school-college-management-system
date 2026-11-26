@@ -38,6 +38,7 @@ import { AiResponseRenderer } from './ui/AiResponseRenderer';
 import { TeacherQrAttendance } from './TeacherQrAttendance';
 import { LeaveRequestsPanel } from './LeaveRequestsPanel';
 import { TeacherLessonPlanner } from './TeacherLessonPlanner';
+import { MeetingScheduler } from './MeetingScheduler';
 import { Teacher, Student, AttendanceRecord, TimetableEntry, Exam, ResultRecord, Announcement, TeacherTask, HomeworkItem, HomeworkSubmission } from '../types';
 
 interface TeacherPortalProps {
@@ -47,7 +48,7 @@ interface TeacherPortalProps {
 export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite }) => {
   const { user, teacherProfile, refreshUser, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'tasks' | 'homework' | 'lesson-planner' | 'profile' | 'classes' | 'students' | 'attendance' | 'marks' | 'timetable' | 'notices' | 'notifications' | 'ai'
+    'overview' | 'tasks' | 'homework' | 'lesson-planner' | 'meetings' | 'profile' | 'classes' | 'students' | 'attendance' | 'marks' | 'timetable' | 'notices' | 'notifications' | 'ai'
   >('overview');
 
   // Teacher State
@@ -701,6 +702,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
     { id: 'tasks', label: 'My Responsibilities', icon: ClipboardList, badge: pendingTasksCount },
     { id: 'homework', label: 'Homework', icon: Briefcase },
     { id: 'lesson-planner', label: 'Lesson Planner', icon: BookOpen },
+    { id: 'meetings', label: 'Parent Meetings', icon: Calendar },
     { id: 'classes', label: 'Assigned Classes', icon: BookOpen },
     { id: 'students', label: 'Student Roster', icon: Users },
     { id: 'attendance', label: 'Attendance', icon: Calendar },
@@ -779,6 +781,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
               {id:'timetable',label:'Timetable',icon:Clock},
               {id:'homework',label:'Homework',icon:FileText},
               {id:'lesson-planner',label:'Lesson Planner',icon:BookOpen},
+              {id:'meetings',label:'Parent Meetings',icon:Calendar},
               {id:'tasks',label:'Duties & Tasks',icon:ClipboardList},
               {id:'profile',label:'My Profile',icon:UserIcon},
               {id:'notices',label:'Announcements',icon:Bell},
@@ -1566,6 +1569,8 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
         {activeTab === 'lesson-planner' && (
           <TeacherLessonPlanner classes={teacherProfile?.classes || []} subject={teacherProfile?.subject || ''} />
         )}
+
+        {activeTab === 'meetings' && <MeetingScheduler role="teacher" />}
 
         {/* TAB 5: ATTENDANCE MANAGEMENT & HISTORY              */}
         {/* ==================================================== */}
