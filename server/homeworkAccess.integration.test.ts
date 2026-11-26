@@ -73,7 +73,7 @@ test('real MongoDB: homework feed requires auth and is scoped to current student
   });
   const studentUser = await UserModel.create({
     record_id: 'HW-STUDENT-USER', email: 'hw-student@example.test', password_hash: 'integration-only',
-    name: 'Homework Student', role: 'student', status: 'active', linked_id: 'HW-STUDENT-A',
+    name: 'Homework Student', role: 'student', status: 'active', linked_id: 'HW-STUDENT-C',
   });
   const teacher = await UserModel.create({
     record_id: 'HW-TEACHER', email: 'hw-teacher@example.test', password_hash: 'integration-only',
@@ -104,7 +104,7 @@ test('real MongoDB: homework feed requires auth and is scoped to current student
     {
       record_id: 'HW-STUDENT-C', admission_no: 'HW-ADM-C', roll_no: '03',
       full_name: 'Unlinked Student C', father_name: 'Other Guardian', gender: 'Male',
-      class_name: 'Class 7', section: 'C', parent_user_id: '',
+      class_name: 'Class 7', section: 'C', parent_user_id: '', user_id: 'HW-OTHER-USER',
       academic_status: 'Active',
     },
   ]);
@@ -117,7 +117,7 @@ test('real MongoDB: homework feed requires auth and is scoped to current student
 
   const studentToken = token({
     id: studentUser.record_id!, email: studentUser.email, role: 'student',
-    name: studentUser.name, linked_id: 'HW-STUDENT-A',
+    name: studentUser.name, linked_id: 'HW-STUDENT-C',
   });
   const parentToken = token({
     id: parent.record_id!, email: parent.email, role: 'parent', name: parent.name,
