@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildNotificationVisibilityFilter,
+  notificationContextChanged,
   getRealtimeNotificationSubscriberCount,
   publishNotificationEvent,
   subscribeToNotifications,
@@ -137,4 +138,12 @@ test('removes a subscriber whose event writer throws', () => {
   });
 
   assert.equal(getRealtimeNotificationSubscriberCount(), before);
+});
+
+test('notification streams detect role revocation and parent-link changes', () => {
+  const previous = { role: 'parent', userIds: ['parent-1', 'student-1', 'student-2'] };
+  assert.equal(notificationContextChanged(previous, { role: 'parent', userIds: ['student-2', 'parent-1', 'student-1'] }), false);
+  assert.equal(notificationContextChanged(previous, { role: 'parent', userIds: ['parent-1', 'student-1'] }), true);
+  assert.equal(notificationContextChanged(previous, { role: 'student', userIds: ['parent-1', 'student-1', 'student-2'] }), true);
+  assert.equal(notificationContextChanged(previous, null), true);
 });
