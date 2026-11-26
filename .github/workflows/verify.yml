@@ -49,22 +49,7 @@ jobs:
             }
           '
           for attempt in $(seq 1 30); do
-            if docker exec "$container_id" mongosh --quiet --eval 'rs.status().ok' | grep -q '^1      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - name: Install dependencies
-        run: npm ci
-      - name: Run unit and static regression tests
-        run: npm test
-      - name: Run real MongoDB integration tests
-        run: npm run test:integration
-      - name: Type-check
-        run: npm run lint
-      - name: Build frontend
-        run: npm run build
-; then
+            if docker exec "$container_id" mongosh --quiet --eval 'rs.status().ok' | grep -q '^1'; then
               exit 0
             fi
             sleep 1
