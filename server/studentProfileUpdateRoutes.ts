@@ -34,7 +34,7 @@ async function ownedStudent(req:AuthenticatedRequest,id?:string,session?:mongoos
   const filters=await liveParentFilters(req.user!.id,session);
   if(!filters||!filters.length||!id)return null;
   let query=StudentModel.findOne({$and:[{$or:filters},{$or:identity}]})
-   .select('record_id full_name class_name section academic_status contact_no address emergency_contact');
+   .select('record_id admission_no full_name class_name section academic_status contact_no address emergency_contact');
   if(session)query=query.session(session);
   return query.lean();
  }
@@ -50,7 +50,7 @@ async function ownedStudent(req:AuthenticatedRequest,id?:string,session?:mongoos
  const userIds=Array.from(new Set([req.user!.id,String(liveUser.record_id||''),String((liveUser as any)._id||'')].filter(Boolean)));
 
  let ownQuery=StudentModel.findOne({user_id:{$in:userIds}})
-  .select('record_id full_name class_name section academic_status contact_no address emergency_contact user_id');
+  .select('record_id admission_no full_name class_name section academic_status contact_no address emergency_contact user_id');
  if(session)ownQuery=ownQuery.session(session);
  let student=await ownQuery.lean();
 
@@ -85,10 +85,10 @@ studentProfileUpdateRouter.get('/student/profile-update-requests',authenticateTo
   if(req.user!.role==='parent'){
    const filters=await liveParentFilters(req.user!.id);
    if(filters===null)return res.status(403).json({error:'An active parent account is required.'});
-   if(filters.length){const children=await StudentModel.find({$or:filters}).select('record_id').lean();studentIds=children.map(s=>String(s.record_id||(s as any)._id));}
+   if(filters.length){const children=await StudentModel.find({$and:[{$or:filters},{academic_status:'Active'}]}).select('record_id').lean();studentIds=children.map(s=>String(s.record_id||(s as any)._id));}
   }else{
    const student=await ownedStudent(req);
-   if(!student)return res.status(403).json({error:'An active linked student profile is required.'});
+   if(!student||student.academic_status!=='Active')return res.status(403).json({error:'An active linked student profile is required.'});
    studentIds=[String(student.record_id||(student as any)._id)];
   }
   const rows=await StudentProfileUpdateRequestModel.find({student_id:{$in:studentIds}}).sort({created_at:-1}).limit(100).lean();
