@@ -12535,19 +12535,30 @@ async function getLiveHomeworkTeacherContext(req: AuthenticatedRequest): Promise
     String(userDoc.record_id || ''),
     String(userDoc._id || ''),
   ].filter(Boolean)));
-  const clauses: Record<string, any>[] = [];
+  // Prefer a profile owned by this live account. A stale linked_id must not
+  // override a conflicting user_id ownership record.
+  let teacherDoc = userIds.length
+    ? await TeacherModel.findOne({ user_id: { $in: userIds } }).lean()
+    : null;
+
   const liveLinkedId = String(userDoc.linked_id || '').trim();
-  if (liveLinkedId) {
-    clauses.push({ record_id: liveLinkedId });
+  if (!teacherDoc && liveLinkedId) {
+    const linkedClauses: Record<string, any>[] = [{ record_id: liveLinkedId }];
     if (mongoose.Types.ObjectId.isValid(liveLinkedId) && /^[a-fA-F0-9]{24}$/.test(liveLinkedId)) {
-      clauses.push({ _id: new mongoose.Types.ObjectId(liveLinkedId) });
+      linkedClauses.push({ _id: new mongoose.Types.ObjectId(liveLinkedId) });
+    }
+    const linkedTeacher = await TeacherModel.findOne({ $or: linkedClauses }).lean();
+    if (linkedTeacher && (!linkedTeacher.user_id || userIds.includes(String(linkedTeacher.user_id)))) {
+      teacherDoc = linkedTeacher;
     }
   }
-  if (userIds.length) clauses.push({ user_id: { $in: userIds } });
-  if (userDoc.email) clauses.push({ email: String(userDoc.email).trim().toLowerCase() });
-  if (!clauses.length) return null;
 
-  const teacherDoc = await TeacherModel.findOne({ $or: clauses }).lean();
+  if (!teacherDoc && userDoc.email) {
+    const emailTeacher = await TeacherModel.findOne({ email: String(userDoc.email).trim().toLowerCase() }).lean();
+    if (emailTeacher && (!emailTeacher.user_id || userIds.includes(String(emailTeacher.user_id)))) {
+      teacherDoc = emailTeacher;
+    }
+  }
   if (!teacherDoc) return null;
   const teacher = toTeacherDto(teacherDoc);
   const teacherIds = Array.from(new Set([
