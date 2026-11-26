@@ -589,3 +589,33 @@ export interface LeaveRequest {
   reviewed_at?: string;
   created_at?: string;
 }
+
+
+export interface InventoryItem {
+  id?: string;
+  item_id: string;
+  name: string;
+  category: string;
+  unit: string;
+  description?: string;
+  location?: string;
+  quantity_on_hand: number;
+  reorder_level: number;
+  active: boolean;
+  low_stock?: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+export interface InventoryMovement {
+  movement_id: string;
+  item_id: string;
+  item_name: string;
+  movement_type: 'Stock In' | 'Stock Out';
+  quantity: number;
+  balance_after: number;
+  reason: string;
+  reference?: string;
+  performed_by: string;
+  performed_by_name: string;
+  created_at: string;
+}

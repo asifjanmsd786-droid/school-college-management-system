@@ -21,6 +21,8 @@ import {
   HomeworkItem,
   HomeworkSubmission,
   LeaveRequest,
+  InventoryItem,
+  InventoryMovement,
   TeacherSignupRequest,
   PaymentTransaction,
   PaymentSettings,
@@ -1194,7 +1196,15 @@ export const api = {
     request<{ success: boolean; message: string }>(`/library/loans/${id}/return`, { method: 'POST' }),
 
 
-  // Transport management (administrator-only API)
+    // Inventory management (administrator-only API)
+  getInventoryItems: () => request<InventoryItem[]>('/inventory/items'),
+  createInventoryItem: (data: { name: string; category: string; unit: string; quantity_on_hand: number; reorder_level: number; location?: string; description?: string }) => request<InventoryItem>('/inventory/items', { method: 'POST', body: JSON.stringify(data) }),
+  updateInventoryItem: (id: string, data: Partial<InventoryItem>) => request<InventoryItem>('/inventory/items/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify(data) }),
+  archiveInventoryItem: (id: string) => request<{ success: boolean }>('/inventory/items/' + encodeURIComponent(id), { method: 'DELETE' }),
+  getInventoryMovements: (itemId?: string) => request<InventoryMovement[]>('/inventory/movements' + (itemId ? '?item_id=' + encodeURIComponent(itemId) : '')),
+  recordInventoryMovement: (id: string, data: { movement_type: 'Stock In' | 'Stock Out'; quantity: number; reason: string; reference?: string }) => request<{ movement: InventoryMovement; item: InventoryItem }>('/inventory/items/' + encodeURIComponent(id) + '/movements', { method: 'POST', body: JSON.stringify(data) }),
+
+// Transport management (administrator-only API)
   getStudentAttendanceQrToken: (student_id: string) =>
     request<{ qr_value: string; expires_at: string; expires_in_seconds: number }>('/student/resources/qr-token', { method: 'POST', body: JSON.stringify({ student_id }) }),
   getMyStudentResources: () => request<{ students: Array<{id:string;full_name:string;admission_no:string;class_name:string;section:string;academic_status:string}>; loans: Array<{loan_id:string;book_title:string;issued_at:string;due_date:string;returned_at?:string;status:'Issued'|'Returned'}>; transport: Array<{assignment_id:string;route_name:string;pickup_point:string;status:string}> }>('/student/resources'),
