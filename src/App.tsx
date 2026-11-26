@@ -119,11 +119,10 @@ function SchoolApp() {
       } else if (healthRes.status === 503 || (lastErr as any)?.status === 503) {
         detailedMessage =
           'School services are temporarily unavailable. The system will retry automatically; please try again shortly.';
-      } else if (lastErr?.message) {
-        const message = String(lastErr.message);
-        detailedMessage = /database|mongo|server selection|temporarily unavailable/i.test(message)
-          ? 'School services are temporarily unavailable. Please try again shortly.'
-          : message;
+      } else {
+        // Never render arbitrary backend/transport error text; it may contain internal details.
+        detailedMessage =
+          'Unable to load school portal data at this moment. Please check your connection and retry.';
       }
     } catch {
       if ((lastErr as any)?.status === 404) {
