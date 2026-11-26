@@ -80,6 +80,8 @@ test('real MongoDB: profile update requests enforce ownership, uniqueness, prese
   assert.equal(denied.status, 403, JSON.stringify(denied.body));
   const staleLinkDenied = await request('/student/profile-update-requests', staleStudentToken, { method: 'POST', body: { student_id: 'PROFILE-STUDENT-B', changes: { address: 'Stale token must not access this profile' }, reason: 'Attempt with an outdated student link.' } });
   assert.equal(staleLinkDenied.status, 403, JSON.stringify(staleLinkDenied.body));
+  const malformedObjectId=await request('/student/profile-update-requests',studentToken,{method:'POST',body:{student_id:'abcdefghijkl',changes:{address:'Malformed ID must be denied'},reason:'Malformed ObjectId-shaped student identifier.'}});
+  assert.equal(malformedObjectId.status,403,'Non-hex ObjectId-like student identifiers must be denied without a cast exception.');
   const submitted = await request('/student/profile-update-requests', parentToken, { method: 'POST', body: { student_id: 'PROFILE-STUDENT-A', changes: { address: 'New Address' }, reason: 'Address changed recently.' } });
   assert.match(submitted.cacheControl,/no-store/i);
   assert.equal(submitted.status, 201, JSON.stringify(submitted.body));
