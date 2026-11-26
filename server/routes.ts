@@ -12439,18 +12439,52 @@ router.delete('/teacher/homework/:id', authenticateToken, requireExactRole(['tea
   }
 });
 
-// Public / Portal Homework endpoint
-router.get('/homework', async (req: Request, res: Response) => {
+// Private student/parent homework feed. Never trust client-supplied class or section filters.
+router.get('/homework', authenticateToken, requireExactRole(['student', 'parent']), async (req: AuthenticatedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+  res.setHeader('Vary', 'Cookie, Authorization');
   if (!ensureMongoReady(res)) return;
   try {
-    const filter: Record<string, any> = {};
-    if (req.query.class_name && typeof req.query.class_name === 'string') {
-      filter.class_name = req.query.class_name.trim();
+    let studentScopes: Array<{ class_name: string; section: string }> = [];
+
+    if (req.user?.role === 'student') {
+      const ownStudent =
+        (req.user.linked_id ? await findStudentByAnyId(req.user.linked_id) : null) ||
+        await StudentModel.findOne({ user_id: req.user!.id }).lean();
+
+      if (!ownStudent || ownStudent.academic_status !== 'Active') {
+        return res.status(404).json({ error: 'Student profile not found or inactive.' });
+      }
+      studentScopes = [{ class_name: String(ownStudent.class_name || '').trim(), section: String(ownStudent.section || 'A').trim() }];
+    } else if (req.user?.role === 'parent') {
+      // Resolve links from current MongoDB account records, not stale JWT claims.
+      const linkedStudents = await fetchLinkedStudentsForParentUser(req.user.id, req.user.email);
+      studentScopes = linkedStudents
+        .filter(student => student.academic_status === 'Active')
+        .map(student => ({ class_name: String(student.class_name || '').trim(), section: String(student.section || 'A').trim() }));
     }
-    if (req.query.section && typeof req.query.section === 'string') {
-      filter.section = req.query.section.trim();
+
+    const validScopes = studentScopes.filter(scope => scope.class_name && scope.section);
+    const uniqueScopes = validScopes.filter((scope, index, allScopes) =>
+      allScopes.findIndex(candidate =>
+        candidate.class_name.toLowerCase() === scope.class_name.toLowerCase() &&
+        candidate.section.toLowerCase() === scope.section.toLowerCase()
+      ) === index
+    );
+
+    if (uniqueScopes.length === 0) {
+      return res.json({ homework: [] });
     }
-    const docs = await HomeworkModel.find(filter).sort({ due_date: -1, created_at: -1 }).limit(100).lean();
+
+    const scopeFilter = uniqueScopes.map(scope => ({
+      class_name: { $regex: new RegExp(`^${escapeRegexLiteral(scope.class_name)}$`, 'i') },
+      section: { $regex: new RegExp(`^${escapeRegexLiteral(scope.section)}$`, 'i') },
+    }));
+    const docs = await HomeworkModel.find({ $or: scopeFilter })
+      .sort({ due_date: -1, created_at: -1 })
+      .limit(100)
+      .lean();
+
     return res.json({ homework: docs.map(toHomeworkDto) });
   } catch (err: any) {
     return sendRouteError(res, err, 'Failed to fetch homework');
