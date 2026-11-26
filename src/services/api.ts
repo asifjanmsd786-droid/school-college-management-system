@@ -1153,6 +1153,15 @@ export const api = {
   respondToPermissionConsent: (id: string, response: 'Granted' | 'Declined', note: string) =>
     request<{ success: boolean; consent: PermissionConsent }>('/parent/permission-consents/' + encodeURIComponent(id) + '/respond', { method: 'POST', body: JSON.stringify({ response, note }) }),
 
+  // Student scholarship and fee concession requests
+  getMySupportRequests: () => request<{ requests: StudentSupportRequest[] }>('/student/support-requests'),
+  createSupportRequest: (data: { student_id: string; request_type: StudentSupportRequest['request_type']; academic_year: string; reason: string; requested_support?: string }) =>
+    request<{ success: boolean; request: StudentSupportRequest }>('/student/support-requests', { method: 'POST', body: JSON.stringify(data) }),
+  withdrawSupportRequest: (id: string) => request<{ success: boolean; request: StudentSupportRequest }>('/student/support-requests/' + encodeURIComponent(id) + '/withdraw', { method: 'PATCH' }),
+  getAdminSupportRequests: () => request<{ requests: StudentSupportRequest[] }>('/admin/support-requests'),
+  reviewSupportRequest: (id: string, status: 'Approved' | 'Rejected', review_note?: string) =>
+    request<{ success: boolean; request: StudentSupportRequest }>('/admin/support-requests/' + encodeURIComponent(id) + '/review', { method: 'PATCH', body: JSON.stringify({ status, review_note }) }),
+
   // Student Document Requests
   getMyDocumentRequests: () => request<{ requests: StudentDocumentRequest[] }>('/student/document-requests'),
   createDocumentRequest: (data: { student_id: string; document_type: StudentDocumentRequest['document_type']; purpose: string; copies: number }) =>
