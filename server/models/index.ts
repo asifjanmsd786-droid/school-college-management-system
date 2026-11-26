@@ -38,3 +38,5 @@ export * from './Library.ts';
 
 export * from './Transport.ts';
 export * from './QrAttendanceToken.ts';
+
+export * from './LessonPlan.ts';
