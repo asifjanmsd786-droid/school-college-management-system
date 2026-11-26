@@ -43,6 +43,7 @@ before(async () => {
   // Reset it before each run so a reused process ID cannot inherit stale fixtures.
   await mongoose.connection.db!.dropDatabase();
   await Promise.all([UserModel.init(), InventoryItemModel.init(), InventoryMovementModel.init(), AuditLogModel.init()]);
+  await Promise.all([InventoryItemModel.createIndexes(),InventoryMovementModel.createIndexes()]);
   const app = express();
   app.use(express.json());
   app.use(router);
