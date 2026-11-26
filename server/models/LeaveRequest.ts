@@ -11,7 +11,8 @@ export interface ILeaveRequest extends Document {
   from_date: string;
   to_date: string;
   reason: string;
-  pending_day_keys: string[];
+  overlap_day_keys: string[];
+  active_for_overlap: boolean;
   status: LeaveRequestStatus;
   reviewer_id?: string;
   reviewer_name?: string;
@@ -30,7 +31,8 @@ const LeaveRequestSchema = new Schema<ILeaveRequest>({
   from_date: { type: String, required: true, index: true },
   to_date: { type: String, required: true },
   reason: { type: String, required: true, trim: true, maxlength: 1000 },
-  pending_day_keys: { type: [String], default: [] },
+  overlap_day_keys: { type: [String], default: [] },
+  active_for_overlap: { type: Boolean, default: true, index: true },
   status: { type: String, enum: ['Pending', 'Approved', 'Rejected'], default: 'Pending', index: true },
   reviewer_id: { type: String, default: '' },
   reviewer_name: { type: String, default: '' },
