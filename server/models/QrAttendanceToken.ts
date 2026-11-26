@@ -18,7 +18,7 @@ const QrAttendanceTokenSchema = new Schema<IQrAttendanceToken>({
   used_at: { type: Date },
   used_by_teacher_user_id: { type: String, default: '' },
   created_at: { type: Date, default: Date.now },
-});
+}, { autoIndex: false });
 
 QrAttendanceTokenSchema.index({ expires_at: 1 }, { expireAfterSeconds: 0 });
 QrAttendanceTokenSchema.index({ student_id: 1, used_at: 1, expires_at: 1 });
