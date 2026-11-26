@@ -2,9 +2,9 @@ name: Verify application
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, "fix/**", "integration/**", "feature/**", "security/**"]
   push:
-    branches: [main, "fix/**", "integration/**", "feature/**"]
+    branches: [main, "fix/**", "integration/**", "feature/**", "security/**"]
 
 permissions:
   contents: read
