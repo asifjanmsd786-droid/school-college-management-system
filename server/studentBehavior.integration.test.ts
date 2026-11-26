@@ -90,7 +90,8 @@ test('real MongoDB: teacher scope, pending privacy, admin review races and audit
   const staleParent = token('BEHAV-PARENT', 'behav-parent@example.test', 'parent', 'Behavior Parent', ['BEHAV-STUDENT-B'], 'BEHAV-STUDENT-B');
   const staleStudent = token('BEHAV-STUDENT-USER', 'behav-student@example.test', 'student', 'Behavior Student', [], 'BEHAV-STUDENT-B');
   const otherParent = token('BEHAV-OTHER-PARENT', 'behav-other@example.test', 'parent', 'Other Parent', ['BEHAV-STUDENT-B']);
-  const recordDate = new Date().toISOString().slice(0, 10);
+  const recordDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const futureRecordDate = new Date(Date.parse(recordDate + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
   const payload = (studentId: string, title: string) => ({
     student_id: studentId, category: 'Merit', record_type: 'Achievement', severity: 'Low',
     title, description: 'Excellent classroom participation', record_date: recordDate,
@@ -100,6 +101,8 @@ test('real MongoDB: teacher scope, pending privacy, admin review races and audit
   assert.equal(deniedWrongClass.status, 403);
   const invalidCombination = await request('/teacher/behavior-records', teacher, { method: 'POST', body: { ...payload('BEHAV-STUDENT-A', 'Wrong type'), category: 'Merit', record_type: 'Misconduct' } });
   assert.equal(invalidCombination.status, 400);
+  const futureDateDenied = await request('/teacher/behavior-records', teacher, { method: 'POST', body: { ...payload('BEHAV-STUDENT-A', 'Future record date'), record_date: futureRecordDate } });
+  assert.equal(futureDateDenied.status, 400, 'The API must reject future record dates even when called outside the UI.');
 
   const originalAuditCreate = (AuditLogModel as any).create;
   (AuditLogModel as any).create = async () => { throw new Error('simulated behavior creation audit failure'); };
