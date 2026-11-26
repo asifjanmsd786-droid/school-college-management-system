@@ -26,6 +26,7 @@ import {
   LessonPlan,
   ParentTeacherMeeting,
   StudentDocumentRequest,
+  PermissionConsent,
   TeacherSignupRequest,
   PaymentTransaction,
   PaymentSettings,
@@ -1131,7 +1132,17 @@ export const api = {
       body: JSON.stringify(data),
     }),
 
-        // Student Document Requests
+          // Parent permission consent workflow
+  getMyPermissionConsents: () => request<{ consents: PermissionConsent[] }>('/student/permission-consents'),
+  createPermissionConsent: (data: { student_id: string; consent_type: PermissionConsent['consent_type']; title: string; description: string; event_date: string; due_date: string }) =>
+    request<{ success: boolean; consent: PermissionConsent }>('/admin/permission-consents', { method: 'POST', body: JSON.stringify(data) }),
+  getAdminPermissionConsents: () => request<{ consents: PermissionConsent[] }>('/admin/permission-consents'),
+  cancelPermissionConsent: (id: string) =>
+    request<{ success: boolean; consent: PermissionConsent }>('/admin/permission-consents/' + encodeURIComponent(id) + '/cancel', { method: 'PATCH' }),
+  respondToPermissionConsent: (id: string, response: 'Granted' | 'Declined', note: string) =>
+    request<{ success: boolean; consent: PermissionConsent }>('/parent/permission-consents/' + encodeURIComponent(id) + '/respond', { method: 'POST', body: JSON.stringify({ response, note }) }),
+
+// Student Document Requests
   getMyDocumentRequests: () => request<{ requests: StudentDocumentRequest[] }>('/student/document-requests'),
   createDocumentRequest: (data: { student_id: string; document_type: StudentDocumentRequest['document_type']; purpose: string; copies: number }) =>
     request<{ success: boolean; request: StudentDocumentRequest }>('/student/document-requests', { method: 'POST', body: JSON.stringify(data) }),
