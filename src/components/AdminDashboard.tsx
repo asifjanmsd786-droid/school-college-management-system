@@ -1525,6 +1525,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'inventory', label: 'Inventory & Stock', icon: ClipboardList, teacherAllowed: false },
     { id: 'document-requests', label: 'Document Requests', icon: FileText, teacherAllowed: false },
     { id: 'permission-consents', label: 'Parent Consent', icon: ShieldCheck, teacherAllowed: false },
+    { id: 'behavior-records', label: 'Behavior & Merit', icon: Award, teacherAllowed: true },
     { id: 'messages', label: 'Inquiries', icon: Mail, badge: stats?.unreadMessages, teacherAllowed: false },
     { id: 'settings', label: 'Website CMS & Settings', icon: SettingsIcon, teacherAllowed: false },
   ];
@@ -1717,6 +1718,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {activeSection === 'inventory' && <AdminInventoryManagement />}
         {activeSection === 'document-requests' && <AdminDocumentRequests />}
         {activeSection === 'permission-consents' && <AdminPermissionConsents students={students} />}
+        {activeSection === 'behavior-records' && <AdminBehaviorRecords students={students} />}
 
         {activeSection === 'ai-assistant' && (
           <div className="space-y-4">
