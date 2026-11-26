@@ -613,3 +613,25 @@ export interface LessonPlan {
   created_at?: string;
   updated_at?: string;
 }
+
+
+export interface ParentTeacherMeeting {
+  meeting_id: string;
+  student_id: string;
+  student_name: string;
+  class_name: string;
+  section: string;
+  parent_user_id: string;
+  parent_name: string;
+  teacher_id: string;
+  teacher_name: string;
+  subject: string;
+  meeting_date: string;
+  meeting_time: string;
+  topic: string;
+  parent_message: string;
+  status: 'Requested' | 'Approved' | 'Rejected' | 'Completed' | 'Cancelled';
+  teacher_response: string;
+  created_at?: string;
+  updated_at?: string;
+}
