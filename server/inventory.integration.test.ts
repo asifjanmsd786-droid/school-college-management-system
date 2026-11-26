@@ -39,6 +39,9 @@ before(async () => {
   }
   parsed.pathname = '/' + TEST_DATABASE_NAME;
   await mongoose.connect(parsed.toString());
+  // This PID-scoped database is disposable and isolated from the shared integration DB.
+  // Reset it before each run so a reused process ID cannot inherit stale fixtures.
+  await mongoose.connection.db!.dropDatabase();
   await Promise.all([UserModel.init(), InventoryItemModel.init(), InventoryMovementModel.init(), AuditLogModel.init()]);
   const app = express();
   app.use(express.json());
@@ -54,6 +57,8 @@ before(async () => {
 after(async () => {
   if (server) await new Promise<void>((resolve, reject) => server.close((error: Error | undefined) => error ? reject(error) : resolve()));
   if (mongoose.connection.readyState === 1) {
+      // Drop only the PID-scoped database after the isolated test server has closed.
+      await mongoose.connection.db!.dropDatabase();
       await mongoose.disconnect();
   }
 });
