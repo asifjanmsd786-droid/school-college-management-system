@@ -43,7 +43,7 @@ const PermissionConsentSchema = new Schema<IPermissionConsent>({
   responded_at: { type: Date },
   created_by_user_id: { type: String, required: true },
   created_by_name: { type: String, required: true },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
+}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }, autoIndex: false });
 
 PermissionConsentSchema.index({ student_id:  1, status: 1, due_date: 1 });
 PermissionConsentSchema.index({ parent_user_id: 1, created_at: -1 });
