@@ -33,6 +33,18 @@ async function request(path: string, auth: string, init: { method?: string; body
   return { status: response.status, body, cacheControl: response.headers.get('cache-control') || '' };
 }
 
+async function requestAnonymous(path: string, init: { method?: string; body?: unknown } = {}) {
+  const response = await fetch(baseUrl + path, {
+    method: init.method || 'GET',
+    headers: init.body === undefined ? {} : { 'Content-Type': 'application/json' },
+    ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+  });
+  const raw = await response.text();
+  let body: any = null;
+  try { body = raw ? JSON.parse(raw) : null; } catch { body = raw; }
+  return { status: response.status, body, cacheControl: response.headers.get('cache-control') || '' };
+}
+
 before(async () => {
   if (!mongoUri) throw new Error('MONGODB_TEST_URI is required for the real MongoDB integration suite.');
   const parsed = new URL(mongoUri);
@@ -130,6 +142,13 @@ test('real MongoDB: student ownership, unique submissions, teacher scope, atomic
     { homework_id: 'HW-LEGACY-B-WORK', title: 'Stale legacy link', description: 'Stale link', class_name: 'Class 9', section: 'B', subject: 'Math', teacher_id: 'HW-TEACHER', teacher_name: 'Homework Teacher', assigned_date: pastDate, due_date: futureDate, total_marks: 10 },
   ]);
 
+  const anonymousSubmit = await requestAnonymous('/student/homework/HW-MATH-1/submit', { method: 'POST', body: { answer_text: 'No token' } });
+  assert.equal(anonymousSubmit.status, 401);
+  const anonymousHistory = await requestAnonymous('/student/homework/submissions/mine');
+  assert.equal(anonymousHistory.status, 401);
+  const anonymousTeacherList = await requestAnonymous('/teacher/homework/HW-MATH-1/submissions');
+  assert.equal(anonymousTeacherList.status, 401);
+
   const parentBlocked = await request('/student/homework/HW-MATH-1/submit', parentToken, { method: 'POST', body: { answer_text: 'Not allowed' } });
   assert.equal(parentBlocked.status, 403);
   const parentHistoryDenied = await request('/student/homework/submissions/mine', parentToken);
@@ -186,6 +205,11 @@ test('real MongoDB: student ownership, unique submissions, teacher scope, atomic
   assert.ok(concurrent.some(result => result.status === 200));
   assert.equal(await HomeworkSubmissionModel.countDocuments({ homework_id: 'HW-MATH-RACE', student_id: 'HW-STUDENT' }), 1);
 
+  const studentCannotReadTeacherSubmissions = await request('/teacher/homework/HW-MATH-1/submissions', studentToken);
+  assert.equal(studentCannotReadTeacherSubmissions.status, 403);
+  const parentCannotReadTeacherSubmissions = await request('/teacher/homework/HW-MATH-1/submissions', parentToken);
+  assert.equal(parentCannotReadTeacherSubmissions.status, 403);
+
   const teacherList = await request('/teacher/homework/HW-MATH-1/submissions', teacherToken);
   assert.equal(teacherList.status, 200);
   assert.match(teacherList.cacheControl,/no-store/i);
@@ -218,6 +242,15 @@ test('real MongoDB: student ownership, unique submissions, teacher scope, atomic
   assert.equal(unauthorizedList.status, 404);
 
   const submissionId = first.body.submission.submission_id;
+  const studentCannotReview = await request('/teacher/homework-submissions/' + submissionId + '/review', studentToken, {
+    method: 'PATCH', body: { marks_awarded: 8, teacher_feedback: 'Wrong role' },
+  });
+  assert.equal(studentCannotReview.status, 403);
+  const parentCannotReview = await request('/teacher/homework-submissions/' + submissionId + '/review', parentToken, {
+    method: 'PATCH', body: { marks_awarded: 8, teacher_feedback: 'Wrong role' },
+  });
+  assert.equal(parentCannotReview.status, 403);
+
   const unauthorizedReview = await request('/teacher/homework-submissions/' + submissionId + '/review', otherTeacherToken, {
     method: 'PATCH', body: { marks_awarded: 8, teacher_feedback: 'Not your class' },
   });
