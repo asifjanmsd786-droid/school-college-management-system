@@ -12379,11 +12379,13 @@ router.get('/homework', authenticateToken, requireExactRole(['student', 'parent'
         .map(student => ({ class_name: String(student.class_name || '').trim(), section: String(student.section || 'A').trim() }));
     }
 
-    const uniqueScopes = Array.from(new Map(
-      studentScopes
-        .filter(scope => scope.class_name && scope.section)
-        .map(scope => [`${scope.class_name.toLowerCase()}::${scope.section.toLowerCase()}`, scope])
-    ).values());
+    const validScopes = studentScopes.filter(scope => scope.class_name && scope.section);
+    const uniqueScopes = validScopes.filter((scope, index, allScopes) =>
+      allScopes.findIndex(candidate =>
+        candidate.class_name.toLowerCase() === scope.class_name.toLowerCase() &&
+        candidate.section.toLowerCase() === scope.section.toLowerCase()
+      ) === index
+    );
 
     if (uniqueScopes.length === 0) {
       return res.json({ homework: [] });
