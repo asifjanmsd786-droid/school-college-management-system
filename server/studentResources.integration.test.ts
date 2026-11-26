@@ -269,6 +269,27 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   });
   assert.equal(printedIdQr.status, 400, 'Printed ID-card QR codes must not be accepted for attendance.');
 
+  const originalQrAuditCreate = (AuditLogModel as any).create;
+  (AuditLogModel as any).create = async () => { throw new Error('simulated QR attendance audit failure'); };
+  try {
+    const failedQrCheckin = await request('/teacher/attendance/qr-checkin', teacherToken, {
+      method: 'POST', body: { qr_value: parentQr.body.qr_value, date: today, class_name: 'Class 5', section: 'A' },
+    });
+    assert.equal(failedQrCheckin.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalQrAuditCreate;
+  }
+  assert.equal(
+    await QrAttendanceTokenModel.countDocuments({ token_hash: qrHash, used_at: { $exists: true } }),
+    0,
+    'A failed audit must roll back QR token consumption.',
+  );
+  assert.equal(
+    await AttendanceModel.countDocuments({ student_id: 'RESOURCE-STUDENT-A', date: today }),
+    0,
+    'A failed audit must roll back the attendance record.',
+  );
+
   const qrCheckin = await request('/teacher/attendance/qr-checkin', teacherToken, {
     method: 'POST', body: { qr_value: parentQr.body.qr_value, date: today, class_name: 'Class 5', section: 'A' },
   });
