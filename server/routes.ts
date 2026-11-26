@@ -12507,7 +12507,7 @@ router.get('/homework', authenticateToken, requireExactRole(['student', 'parent'
 });
 
 // Homework submissions use live account links, not potentially stale JWT link claims.
-async function getLiveHomeworkStudent(req: AuthenticatedRequest, session: mongoose.ClientSession): Promise<any | null> {
+async function getLiveHomeworkStudent(req: AuthenticatedRequest, session?: mongoose.ClientSession): Promise<any | null> {
   const userDoc = await findUserByAnyId(req.user!.id);
   if (!userDoc || userDoc.role !== 'student' || userDoc.status !== 'active') return null;
   const userIds = Array.from(new Set([
@@ -12515,12 +12515,14 @@ async function getLiveHomeworkStudent(req: AuthenticatedRequest, session: mongoo
     String(userDoc.record_id || ''),
     String(userDoc._id || ''),
   ].filter(Boolean)));
-  const ownStudent = await StudentModel.findOne({ user_id: { $in: userIds } }).session(session).lean();
+  const ownStudentQuery = StudentModel.findOne({ user_id: { $in: userIds } });
+  const ownStudent = await (session ? ownStudentQuery.session(session) : ownStudentQuery).lean();
   if (ownStudent) return ownStudent;
 
   const liveLinkedId = String(userDoc.linked_id || '').trim();
   if (!liveLinkedId) return null;
-  const linkedStudent = await findStudentByAnyId(liveLinkedId).session(session).lean();
+  const linkedStudentQuery = findStudentByAnyId(liveLinkedId);
+  const linkedStudent = await (session ? linkedStudentQuery.session(session) : linkedStudentQuery).lean();
   if (!linkedStudent || (linkedStudent.user_id && !userIds.includes(String(linkedStudent.user_id)))) return null;
   return linkedStudent;
 }
@@ -12569,6 +12571,24 @@ async function getLiveHomeworkTeacherContext(req: AuthenticatedRequest): Promise
   ].filter(Boolean)));
   return { teacher, teacherIds };
 }
+
+router.get('/student/homework/submissions/mine', authenticateToken, requireExactRole(['student']), async (req: AuthenticatedRequest, res: Response) => {
+  res.set('Cache-Control', 'private, no-store');
+  res.set('Vary', 'Cookie, Authorization');
+  if (!ensureMongoReady(res)) return;
+  try {
+    const studentDoc = await getLiveHomeworkStudent(req);
+    if (!studentDoc || studentDoc.academic_status !== 'Active') {
+      return res.status(404).json({ error: 'An active linked student profile is required.' });
+    }
+    const studentId = String(studentDoc.record_id || studentDoc._id);
+    const submissions = await HomeworkSubmissionModel.find({ student_id: studentId })
+      .sort({ submitted_at: -1 }).limit(100).lean();
+    return res.json({ submissions });
+  } catch (err: any) {
+    return sendRouteError(res, err, 'Failed to fetch homework submissions.');
+  }
+});
 
 router.post('/student/homework/:id/submit', authenticateToken, requireExactRole(['student']), async (req: AuthenticatedRequest, res: Response) => {
   res.set('Cache-Control', 'private, no-store');
