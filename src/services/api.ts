@@ -1202,6 +1202,6 @@ export const api = {
   recordFinanceSalaryPayment: (id: string, data: { amount: number; payment_date: string; payment_method: string; idempotency_key: string }) =>
     request<PayrollRecord>(`/finance/payroll/${id}/payment`, { method: 'POST', body: JSON.stringify(data) }),
 
-  getPublicHomework: () => request<{ homework: HomeworkItem[] }>('/homework'),
+  getHomework: () => request<{ homework: HomeworkItem[] }>('/homework'),
 };
 
