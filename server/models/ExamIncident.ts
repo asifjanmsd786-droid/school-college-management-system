@@ -27,6 +27,6 @@ const schema=new Schema<IExamIncident>({
   resolution_note:{type:String,default:'',maxlength:1500},
   reported_by_user_id:{type:String,required:true}, reported_by_name:{type:String,required:true},
   reviewed_by_name:{type:String,default:''},
-},{timestamps:{createdAt:'created_at',updatedAt:'updated_at'}});
+},{timestamps:{createdAt:'created_at',updatedAt:'updated_at'},autoIndex:false});
 schema.index({plan_id:1,created_at:-1});
 export const ExamIncidentModel=mongoose.models.ExamIncident||mongoose.model<IExamIncident>('ExamIncident',schema);
