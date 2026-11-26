@@ -2,7 +2,7 @@ import express, { type Response } from 'express';
 import mongoose, { type ClientSession } from 'mongoose';
 import crypto from 'crypto';
 import { authenticateToken, requireExactRole, type AuthenticatedRequest } from './auth.ts';
-import { TeacherModel, TeacherLeaveRequestModel, TeacherSubstitutionModel, AuditLogModel } from './models/index.ts';
+import { UserModel, TeacherModel, TeacherLeaveRequestModel, TeacherSubstitutionModel, AuditLogModel } from './models/index.ts';
 import { canAssignTeacherHomework } from './teacherHomeworkAccess.ts';
 
 export const teacherSubstitutionRouter = express.Router();
@@ -11,6 +11,7 @@ const clean=(v:unknown,n:number)=>String(v??'').trim().slice(0,n);
 const validDate=(v:string)=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
 const validTime=(v:string)=>/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v);
 const pakistanToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const pakistanClockMinutes=()=>{const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Karachi',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const values=Object.fromEntries(parts.map(part=>[part.type,part.value]));return Number(values.hour)*60+Number(values.minute);};
 const minuteSlots=(start:string,end:string)=>{
   const [sh,sm]=start.split(':').map(Number),[eh,em]=end.split(':').map(Number);
   const from=sh*60+sm,to=eh*60+em,slots:string[]=[];
@@ -31,12 +32,28 @@ function failure(res:Response,error:any,fallback:string){
   return res.status(500).json({error:fallback});
 }
 async function resolveTeacher(req:AuthenticatedRequest,session?:ClientSession){
-  const ids=[req.user?.id,req.user?.linked_id].filter((v):v is string=>Boolean(v));
-  const clauses:Record<string,unknown>[]=ids.flatMap(id=>[{user_id:id},{record_id:id}]);
-  if(req.user?.linked_id&&mongoose.Types.ObjectId.isValid(req.user.linked_id))clauses.push({_id:req.user.linked_id});
-  let query=clauses.length?TeacherModel.findOne({$or:clauses,status:'Active'}):null;
-  if(query&&session)query=query.session(session);
-  const doc=query?await query.lean():null;
+  const userIdentity:Record<string,unknown>[]=[{record_id:req.user!.id}];
+  if(mongoose.Types.ObjectId.isValid(req.user!.id)&&/^[a-fA-F0-9]{24}$/.test(req.user!.id))userIdentity.push({_id:new mongoose.Types.ObjectId(req.user!.id)});
+  let userQuery=UserModel.findOne({$and:[{$or:userIdentity},{role:'teacher'},{status:'active'}]}).select('record_id linked_id');
+  if(session)userQuery=userQuery.session(session);
+  const liveUser=await userQuery.lean();
+  if(!liveUser)return null;
+  const userIds=Array.from(new Set([req.user!.id,String(liveUser.record_id||''),String((liveUser as any)._id||'')].filter(Boolean)));
+
+  let teacherQuery=TeacherModel.findOne({user_id:{$in:userIds},status:'Active'});
+  if(session)teacherQuery=teacherQuery.session(session);
+  let doc=await teacherQuery.lean();
+
+  // Legacy teacher profiles may not have user_id; only their current DB linked_id is a safe fallback.
+  if(!doc){
+    const linkedId=String(liveUser.linked_id||'').trim();
+    if(!linkedId)return null;
+    const linkedIdentity:Record<string,unknown>[]=[{record_id:linkedId}];
+    if(mongoose.Types.ObjectId.isValid(linkedId)&&/^[a-fA-F0-9]{24}$/.test(linkedId))linkedIdentity.push({_id:new mongoose.Types.ObjectId(linkedId)});
+    let linkedQuery=TeacherModel.findOne({$and:[{$or:linkedIdentity},{status:'Active'},{$or:[{user_id:{$exists:false}},{user_id:null},{user_id:{$in:userIds}}]}]});
+    if(session)linkedQuery=linkedQuery.session(session);
+    doc=await linkedQuery.lean();
+  }
   if(!doc)return null;
   return {id:String(doc.record_id||doc._id),name:String(doc.name||''),subject:String(doc.subject||''),classes:Array.isArray(doc.classes)?doc.classes.map(String):[]};
 }
@@ -93,7 +110,7 @@ teacherSubstitutionRouter.post('/admin/substitutions',authenticateToken,requireE
   const leaveId=clean(req.body?.leave_request_id,120),absentId=clean(req.body?.absent_teacher_id,100),substituteId=clean(req.body?.substitute_teacher_id,100);
   const date=clean(req.body?.date,10),start=clean(req.body?.start_time,5),end=clean(req.body?.end_time,5);
   const period=clean(req.body?.period_label,80),className=clean(req.body?.class_name,120),section=clean(req.body?.section,60),subject=clean(req.body?.subject,120),reason=clean(req.body?.reason,600);
-  if(!leaveId||!absentId||!substituteId||absentId===substituteId||!validDate(date)||date<pakistanToday()||!validTime(start)||!validTime(end)||end<=start||!period||!className||!section||!subject){
+  if(!leaveId||!absentId||!substituteId||absentId===substituteId||!validDate(date)||date<pakistanToday()||!validTime(start)||!validTime(end)||end<=start||(date===pakistanToday()&&Number(start.slice(0,2))*60+Number(start.slice(3,5))<=pakistanClockMinutes())||!period||!className||!section||!subject){
     return res.status(400).json({error:'Choose an approved leave, two different teachers, a future date, valid time range, period, class, section and subject.'});
   }
   const slots=minuteSlots(start,end);
