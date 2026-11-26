@@ -1157,7 +1157,7 @@ export const api = {
 
   // School Visitor Check-in & Check-out
   getSchoolVisitors: (status?: SchoolVisitor['status']) => request<{ visitors: SchoolVisitor[] }>('/admin/visitors' + (status ? '?status=' + encodeURIComponent(status) : '')),
-  checkInSchoolVisitor: (data: { visitor_name: string; phone: string; purpose: string; person_to_visit: string; student_name?: string; vehicle_number?: string; remarks?: string }) => request<{ success: boolean; visitor: SchoolVisitor }>('/admin/visitors', { method: 'POST', body: JSON.stringify(data) }),
+  checkInSchoolVisitor: (data: { visitor_name: string; phone: string; purpose: string; person_to_visit: string; student_id?: string; vehicle_number?: string; remarks?: string }) => request<{ success: boolean; visitor: SchoolVisitor }>('/admin/visitors', { method: 'POST', body: JSON.stringify(data) }),
   checkOutSchoolVisitor: (id: string) => request<{ success: boolean; visitor: SchoolVisitor }>('/admin/visitors/' + encodeURIComponent(id) + '/checkout', { method: 'PATCH' }),
 
   // Student Document Requests
