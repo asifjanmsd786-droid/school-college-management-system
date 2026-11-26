@@ -9,7 +9,7 @@ import{ExamModel}from'./models/Exam.ts';
 import{StudentModel}from'./models/Student.ts';
 import{ExamSeatingPlanModel}from'./models/ExamSeatingPlan.ts';
 import{AuditLogModel}from'./models/AuditLog.ts';
-const DB='school_management_integration_test',uri=process.env.MONGODB_TEST_URI||'';
+const BASE_DB='school_management_integration_test',DB=`school_mgmt_it_exam_seating_${process.pid}`,uri=process.env.MONGODB_TEST_URI||'';
 let server:any,base='';
 const token=(id:string,role:'super_admin'|'teacher')=>generateToken({id,email:id+'@example.test',role,name:'Test',linked_student_ids:[]});
 async function call(path:string,t:string,method='GET',body?:unknown){
@@ -19,18 +19,17 @@ async function call(path:string,t:string,method='GET',body?:unknown){
 }
 before(async()=>{
  if(!uri)throw new Error('MONGODB_TEST_URI required');
- const u=new URL(uri);if(!['127.0.0.1','localhost'].includes(u.hostname)||u.pathname.slice(1)!==DB)throw new Error('Refusing non-local integration database');
+ const u=new URL(uri);if(!['127.0.0.1','localhost'].includes(u.hostname)||u.pathname.slice(1)!==BASE_DB)throw new Error('Refusing non-local integration database');
  if(!process.env.JWT_SECRET||process.env.JWT_SECRET.length<32)throw new Error('Dedicated test JWT_SECRET required');
- await mongoose.connect(uri);await mongoose.connection.db!.dropDatabase();
- await ExamSeatingPlanModel.createCollection();await ExamSeatingPlanModel.init();await AuditLogModel.createCollection();
+ u.pathname='/'+DB;await mongoose.connect(u.toString());await mongoose.connection.db!.dropDatabase();
+ await ExamSeatingPlanModel.createCollection();await ExamSeatingPlanModel.createIndexes();await AuditLogModel.createCollection();
  const app=express();app.use(express.json());app.use(examSeatingRouter);
  server=app.listen(0,'127.0.0.1');await new Promise<void>((resolve,reject)=>{server.once('listening',resolve);server.once('error',reject);});
  base='http://127.0.0.1:'+server.address().port;
 });
 after(async()=>{
  if(server)await new Promise<void>((resolve,reject)=>server.close((err:Error|undefined)=>err?reject(err):resolve()));
- if(mongoose.connection.readyState===1)await mongoose.connection.db!.dropDatabase();
- await mongoose.disconnect();
+ if(mongoose.connection.readyState===1){await mongoose.connection.db!.dropDatabase();await mongoose.disconnect();}
 });
 test('MongoDB seating planner enforces roles, canonical students, capacity and room conflicts atomically',async()=>{
  const admin=await UserModel.create({record_id:'SEAT-ADMIN',email:'seat.admin@example.test',password_hash:'test',name:'Admin',role:'super_admin',status:'active'});
@@ -55,6 +54,8 @@ test('MongoDB seating planner enforces roles, canonical students, capacity and r
  assert.equal(made.status,201,JSON.stringify(made.body));assert.match(made.cacheControl,/no-store/i);
  assert.equal(made.body.plan.seats.length,2);
  assert.equal(made.body.plan.seats[0].student_id,'SEAT-STU-1','Mongo _id inputs must be stored as canonical student IDs.');
+ const examAliasConflict=await call('/admin/exam-seating',a,'POST',{...payload,exam_id:String((await ExamModel.findOne({record_id:'EXAM-SEAT-1'}).lean())?._id),capacity:2,room:'Hall C',student_ids:['SEAT-STU-1']});
+ assert.equal(examAliasConflict.status,409,'Record ID and Mongo _id aliases must resolve to the same canonical exam identity.');
  await ExamModel.create({record_id:'EXAM-SEAT-2',title:'Supplementary Test',term:'Supplementary',academic_year:'2026-2027',start_date:'2026-11-18',end_date:'2026-11-20',classes:['Class 8'],status:'Scheduled'});
  const crossExamConflict=await call('/admin/exam-seating',a,'POST',{...payload,exam_id:'EXAM-SEAT-2',capacity:2,room:'Hall B',student_ids:['SEAT-STU-1']});
  assert.equal(crossExamConflict.status,409);assert.match(crossExamConflict.body.error,/already has a seat/i);
