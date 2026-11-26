@@ -18,7 +18,7 @@ const SchemaDef = new Schema<IParentTeacherMeeting>({
   parent_message: { type: String, default: '', maxlength: 1200 },
   status: { type: String, enum: ['Requested','Approved','Rejected','Completed','Cancelled'], default: 'Requested', index: true },
   teacher_response: { type: String, default: '', maxlength: 1000 },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
+}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }, autoIndex: false });
 SchemaDef.index({ teacher_id: 1, meeting_date: 1, meeting_time: 1, status: 1 });
 SchemaDef.index({ teacher_id: 1, meeting_date: 1, meeting_time: 1 }, { unique: true, partialFilterExpression: { status: 'Approved' } });
 // Prevent concurrent duplicate active requests from the same parent for the same child and slot.
