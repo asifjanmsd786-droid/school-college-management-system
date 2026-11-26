@@ -43,7 +43,11 @@ const StudentDocumentRequestSchema = new Schema<IStudentDocumentRequest>({
   reviewed_by_name: { type: String, default: '' },
   reviewed_at: { type: Date },
   issued_at: { type: Date },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
+}, {
+  timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
+  // Existing production records require a read-only duplicate preflight before this unique index is created.
+  autoIndex: false,
+});
 
 StudentDocumentRequestSchema.index({ requested_by_user_id: 1, created_at: -1 });
 StudentDocumentRequestSchema.index({ student_id: 1, status: 1 });
