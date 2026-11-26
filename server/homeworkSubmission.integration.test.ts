@@ -291,6 +291,14 @@ test('real MongoDB: student ownership, unique submissions, teacher scope, atomic
   assert.ok(saved?.reviewed_at);
   assert.ok(saved?.reviewed_by);
   assert.ok([7, 8].includes(Number(saved?.marks_awarded)));
+  await TeacherModel.updateOne({ record_id: 'HW-TEACHER' }, { $set: { status: 'Suspended' } });
+  const suspendedTeacherList = await request('/teacher/homework/HW-MATH-1/submissions', teacherToken);
+  assert.equal(suspendedTeacherList.status, 404, 'An active login must not bypass a suspended teacher profile.');
+  const suspendedTeacherReview = await request('/teacher/homework-submissions/' + submissionId + '/review', teacherToken, {
+    method: 'PATCH', body: { marks_awarded: 9, teacher_feedback: 'Suspended teacher must be blocked' },
+  });
+  assert.equal(suspendedTeacherReview.status, 404, 'Suspended teacher profiles must not review homework.');
+
   const audits = await AuditLogModel.find({ target_type: 'HomeworkSubmission' }).lean();
   assert.ok(audits.some(row => row.action === 'Submitted Homework'));
   assert.equal(audits.filter(row => row.action === 'Reviewed Homework Submission').length, 1);
