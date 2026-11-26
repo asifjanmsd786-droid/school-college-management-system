@@ -17,7 +17,8 @@
     "seed:demo": "tsx scripts/seed-demo-data.ts",
     "test": "node --import tsx --test server/financeUtils.test.ts server/paymentUtils.test.ts server/notificationUtils.test.ts server/notificationAccess.test.ts server/roleAccess.test.ts server/authSecurity.test.ts server/config/runtime.test.ts server/adminAiRouteSecurity.test.ts server/parentAccess.test.ts server/classAccess.test.ts server/teacherAccess.test.ts server/e2eHarnessSafety.test.ts server/smsNotificationService.test.ts server/paymentDecisionRecovery.test.ts server/attendanceIntegrity.test.ts server/teacherQueryScoping.test.ts server/parentLinkConcurrency.test.ts server/studentParentDataAccess.test.ts server/parentPaymentWorkflow.test.ts",
     "test:integration": "node --import tsx --test server/parentPayment.integration.test.ts",
-    "test:diagnostics": "node --import tsx --test server/databaseDiagnostics.security.test.ts"
+    "test:diagnostics": "node --import tsx --test server/databaseDiagnostics.security.test.ts",
+    "test:diagnostics:integration": "node --import tsx --test --test-concurrency=1 server/databaseDiagnostics.integration.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.32.0",
