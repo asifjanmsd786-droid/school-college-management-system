@@ -140,9 +140,9 @@ teacherLessonPlannerRouter.patch('/:id', async (req: AuthenticatedRequest, res: 
       if(!current)throw Object.assign(new Error('Lesson plan not found.'),{status:404});
       const teacherIds = teacher.ids;
       if(!await canAssignTeacherHomework(teacher,teacherIds,current.class_name,current.section,current.subject,session))throw Object.assign(new Error('Your teaching assignment no longer permits this lesson plan.'),{status:403});
+      if(status==='Taught'&&current.lesson_date>pakistanToday())throw Object.assign(new Error('A future lesson cannot be marked as taught.'),{status:400});
       const transitions:Record<string,string[]>={Draft:['Planned'],Planned:['Taught'],Taught:[]};
       if(!transitions[current.status]?.includes(status))throw Object.assign(new Error('This lesson status transition is not allowed.'),{status:409});
-      if(status==='Taught'&&current.lesson_date>pakistanToday())throw Object.assign(new Error('A future lesson cannot be marked as taught.'),{status:400});
       updated=await LessonPlanModel.findOneAndUpdate(
         {plan_id:planId,teacher_id:teacher.id,status:current.status},
         {$set:{status}},
