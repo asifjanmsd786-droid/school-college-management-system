@@ -199,6 +199,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const [homeworkAnswers, setHomeworkAnswers] = useState<Record<string, string>>({});
   const [homeworkSubmittingId, setHomeworkSubmittingId] = useState<string | null>(null);
   const [homeworkSubmissionMessages, setHomeworkSubmissionMessages] = useState<Record<string, string>>({});
+  const [homeworkSubmissionErrorIds, setHomeworkSubmissionErrorIds] = useState<Record<string, boolean>>({});
   const [homeworkSubmissionResults, setHomeworkSubmissionResults] = useState<Record<string, import('../types').HomeworkSubmission>>({});
   const homeworkScopeVersionRef = useRef(0);
   useEffect(() => {
@@ -206,6 +207,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     setHomeworkAnswers({});
     setHomeworkSubmittingId(null);
     setHomeworkSubmissionMessages({});
+    setHomeworkSubmissionErrorIds({});
     setHomeworkSubmissionResults({});
   }, [selectedStudentId, user?.id]);
   const [loading, setLoading] = useState(true);
@@ -401,8 +403,11 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         try {
           const history = await api.getMyHomeworkSubmissions();
           if (scopeVersion !== homeworkScopeVersionRef.current) return;
-          const mapped = Object.fromEntries((history.submissions || []).map(item => [item.homework_id, item]));
+          const submissions = history.submissions || [];
+          const mapped = Object.fromEntries(submissions.map(item => [item.homework_id, item]));
+          const savedAnswers = Object.fromEntries(submissions.map(item => [item.homework_id, item.answer_text]));
           setHomeworkSubmissionResults(mapped);
+          setHomeworkAnswers(prev => ({ ...savedAnswers, ...prev }));
           setHomeworkSubmissionMessages(prev => ({ ...prev, __load: '' }));
         } catch {
           if (scopeVersion === homeworkScopeVersionRef.current) {
@@ -429,19 +434,23 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     const answer = (homeworkAnswers[homeworkId] || '').trim();
     if (!answer) {
       setHomeworkSubmissionMessages(prev => ({ ...prev, [homeworkId]: 'Please write your answer before submitting.' }));
+      setHomeworkSubmissionErrorIds(prev => ({ ...prev, [homeworkId]: true }));
       return;
     }
     setHomeworkSubmittingId(homeworkId);
     setHomeworkSubmissionMessages(prev => ({ ...prev, [homeworkId]: '' }));
+    setHomeworkSubmissionErrorIds(prev => ({ ...prev, [homeworkId]: false }));
     try {
       const result = await api.submitStudentHomework(homeworkId, answer);
       if (scopeVersion === homeworkScopeVersionRef.current) {
         setHomeworkSubmissionResults(prev => ({ ...prev, [homeworkId]: result.submission }));
         setHomeworkSubmissionMessages(prev => ({ ...prev, [homeworkId]: result.message }));
+        setHomeworkSubmissionErrorIds(prev => ({ ...prev, [homeworkId]: false }));
       }
     } catch (error: any) {
       if (scopeVersion === homeworkScopeVersionRef.current) {
         setHomeworkSubmissionMessages(prev => ({ ...prev, [homeworkId]: error?.message || 'Submission failed. Please try again.' }));
+        setHomeworkSubmissionErrorIds(prev => ({ ...prev, [homeworkId]: true }));
       }
     } finally {
       if (scopeVersion === homeworkScopeVersionRef.current) setHomeworkSubmittingId(null);
@@ -2454,7 +2463,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
                               </div>
                             </>
                           )}
-                          {homeworkSubmissionMessages[homeworkId] && <p role="status" className="text-xs text-emerald-700">{homeworkSubmissionMessages[homeworkId]}</p>}
+                          {homeworkSubmissionMessages[homeworkId] && <p role={homeworkSubmissionErrorIds[homeworkId] ? 'alert' : 'status'} className={`text-xs ${homeworkSubmissionErrorIds[homeworkId] ? 'text-rose-700' : 'text-emerald-700'}`}>{homeworkSubmissionMessages[homeworkId]}</p>}
                         </div>
                       )}
                     </article>
