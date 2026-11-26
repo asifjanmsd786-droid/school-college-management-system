@@ -12,7 +12,7 @@ async function audit(session:mongoose.ClientSession,req:AuthenticatedRequest,act
 }
 async function liveParentFilters(userId:string,session?:mongoose.ClientSession){
  const parentIdentity:Record<string,unknown>[]=[{record_id:userId}];
- if(mongoose.Types.ObjectId.isValid(userId))parentIdentity.push({_id:new mongoose.Types.ObjectId(userId)});
+ if(mongoose.Types.ObjectId.isValid(userId)&&/^[a-fA-F0-9]{24}$/.test(userId))parentIdentity.push({_id:new mongoose.Types.ObjectId(userId)});
  let query=UserModel.findOne({$and:[{$or:parentIdentity},{role:'parent'},{status:'active'}]}).select('record_id linked_id linked_student_ids');
  if(session)query=query.session(session);
  const parent=await query.lean();if(!parent)return null;
@@ -20,7 +20,7 @@ async function liveParentFilters(userId:string,session?:mongoose.ClientSession){
  const linked=Array.from(new Set([...(Array.isArray(parent.linked_student_ids)?parent.linked_student_ids.map(String):[]),String(parent.linked_id||'')].map(v=>v.trim()).filter(Boolean)));
  if(!linked.length)return [];
  const studentIdentity:Record<string,unknown>[]=[{record_id:{$in:linked}}];
- const objectIds=linked.filter(v=>mongoose.Types.ObjectId.isValid(v)).map(v=>new mongoose.Types.ObjectId(v));
+ const objectIds=linked.filter(v=>mongoose.Types.ObjectId.isValid(v)&&/^[a-fA-F0-9]{24}$/.test(v)).map(v=>new mongoose.Types.ObjectId(v));
  if(objectIds.length)studentIdentity.push({_id:{$in:objectIds}});
  return [{$and:[{parent_user_id:{$in:parentIds}},{$or:studentIdentity}]}];
 }
@@ -28,7 +28,7 @@ async function ownedStudent(req:AuthenticatedRequest,id?:string,session?:mongoos
  const identity:Record<string,unknown>[]=[];
  if(id){
   identity.push({record_id:id},{admission_no:id});
-  if(mongoose.Types.ObjectId.isValid(id))identity.push({_id:new mongoose.Types.ObjectId(id)});
+  if(mongoose.Types.ObjectId.isValid(id)&&/^[a-fA-F0-9]{24}$/.test(id))identity.push({_id:new mongoose.Types.ObjectId(id)});
  }
  if(req.user!.role==='parent'){
   const filters=await liveParentFilters(req.user!.id,session);
@@ -162,7 +162,7 @@ studentProfileUpdateRouter.patch('/admin/profile-update-requests/:id/review',aut
    if(!row)throw Object.assign(new Error('Pending profile update request not found or already reviewed.'),{status:409});
    if(status==='Approved'){
     const identity:Record<string,unknown>[]=[{record_id:row.student_id}];
-    if(mongoose.Types.ObjectId.isValid(row.student_id))identity.push({_id:new mongoose.Types.ObjectId(row.student_id)});
+    if(mongoose.Types.ObjectId.isValid(row.student_id)&&/^[a-fA-F0-9]{24}$/.test(row.student_id))identity.push({_id:new mongoose.Types.ObjectId(row.student_id)});
     const student=await StudentModel.findOne({$or:identity}).session(session);
     if(!student)throw Object.assign(new Error('Student record was not found; no changes were applied.'),{status:404});
     if(student.academic_status!=='Active')throw Object.assign(new Error('Only an active student profile can be updated. No changes were applied.'),{status:409});
