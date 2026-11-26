@@ -68,6 +68,10 @@ test('real MongoDB: live student/parent ownership, active account checks, duplic
     record_id: 'SUPPORT-PARENT-USER', email: 'support-parent@example.test', password_hash: 'integration-only',
     name: 'Support Parent', role: 'parent', status: 'active', linked_id: 'SUPPORT-STUDENT-A', linked_student_ids: ['SUPPORT-STUDENT-A'],
   });
+  const legacyAdmissionStudentUser = await UserModel.create({
+    record_id: 'SUPPORT-LEGACY-ADMISSION-USER', email: 'support-legacy-admission@example.test', password_hash: 'integration-only',
+    name: 'Legacy Admission Student', role: 'student', status: 'active', linked_id: 'SUPPORT-LEGACY-ADM',
+  });
   const admin = await UserModel.create({
     record_id: 'SUPPORT-ADMIN', email: 'support-admin@example.test', password_hash: 'integration-only',
     name: 'Support Admin', role: 'admin', status: 'active',
@@ -83,9 +87,11 @@ test('real MongoDB: live student/parent ownership, active account checks, duplic
   await StudentModel.create([
     { record_id: 'SUPPORT-STUDENT-A', admission_no: 'SUPPORT-ADM-A', roll_no: 'S-01', full_name: 'Support Student A', father_name: 'Parent A', gender: 'Male', class_name: 'Class 5', section: 'A', parent_user_id: parentUser.record_id, academic_status: 'Active' },
     { record_id: 'SUPPORT-STUDENT-B', user_id: otherStudentUser.record_id, admission_no: 'SUPPORT-ADM-B', roll_no: 'S-02', full_name: 'Other Student B', father_name: 'Parent B', gender: 'Female', class_name: 'Class 6', section: 'B', academic_status: 'Active' },
+    { record_id: 'SUPPORT-LEGACY-ADMISSION', admission_no: 'SUPPORT-LEGACY-ADM', roll_no: 'S-03', full_name: 'Legacy Admission Student', father_name: 'Parent Legacy', gender: 'Male', class_name: 'Class 7', section: 'A', academic_status: 'Active' },
   ]);
 
   const studentToken = token(studentUser.record_id!, studentUser.email, 'student', studentUser.name, 'SUPPORT-STUDENT-B');
+  const legacyAdmissionToken = token(legacyAdmissionStudentUser.record_id!, legacyAdmissionStudentUser.email, 'student', legacyAdmissionStudentUser.name, 'SUPPORT-LEGACY-ADM');
   const parentToken = token(parentUser.record_id!, parentUser.email, 'parent', parentUser.name, 'SUPPORT-STUDENT-B', ['SUPPORT-STUDENT-B']);
   const adminToken = token(admin.record_id!, admin.email, 'admin', admin.name);
   const inactiveAdminToken = token(inactiveAdmin.record_id!, inactiveAdmin.email, 'admin', inactiveAdmin.name);
@@ -109,6 +115,10 @@ test('real MongoDB: live student/parent ownership, active account checks, duplic
   const created = await request('/student/support-requests', studentToken, { method: 'POST', body: payload });
   assert.equal(created.status, 201, JSON.stringify(created.body));
   assert.equal(created.body.request.student_id, 'SUPPORT-STUDENT-A');
+  const legacyAdmissionCreated = await request('/student/support-requests', legacyAdmissionToken, { method: 'POST', body: { ...payload, student_id: 'SUPPORT-LEGACY-ADM', request_type: 'FeeConcession' } });
+  assert.equal(legacyAdmissionCreated.status, 201, 'Legacy student links using admission_no must resolve to the live student profile.');
+  assert.equal(legacyAdmissionCreated.body.request.student_id, 'SUPPORT-LEGACY-ADMISSION');
+
   const staleStudentDenied = await request('/student/support-requests', studentToken, { method: 'POST', body: { ...payload, student_id: 'SUPPORT-STUDENT-B', request_type: 'FeeConcession' } });
   assert.equal(staleStudentDenied.status, 403);
 
