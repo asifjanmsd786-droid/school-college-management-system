@@ -18,7 +18,7 @@ const schema=new Schema<IStudentProfileUpdateRequest>({
  original_values:{contact_no:{type:String,default:''},address:{type:String,default:''},emergency_contact:{type:String,default:''}},
  reason:{type:String,required:true,maxlength:1000},status:{type:String,enum:['Pending','Approved','Rejected'],default:'Pending',index:true},
  review_note:{type:String,default:'',maxlength:1000},reviewed_by_user_id:{type:String,default:''},reviewed_by_name:{type:String,default:''},reviewed_at:{type:Date}
-},{timestamps:{createdAt:'created_at',updatedAt:'updated_at'}});
+},{timestamps:{createdAt:'created_at',updatedAt:'updated_at'},autoIndex:false});
 schema.index({student_id:1,created_at:-1});
 schema.index({student_id:1},{unique:true,partialFilterExpression:{status:'Pending'},name:'student_id_1_pending_profile_update_unique'});
 export const StudentProfileUpdateRequestModel=mongoose.models.StudentProfileUpdateRequest||mongoose.model<IStudentProfileUpdateRequest>('StudentProfileUpdateRequest',schema);
