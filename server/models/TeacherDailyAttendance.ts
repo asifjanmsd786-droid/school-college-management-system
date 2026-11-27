@@ -17,7 +17,7 @@ const TeacherDailyAttendanceSchema = new Schema<ITeacherDailyAttendance>({
   check_out_at:{type:Date,default:null},
   check_in_note:{type:String,default:'',maxlength:300},
   check_out_note:{type:String,default:'',maxlength:300},
-},{timestamps:{createdAt:'created_at',updatedAt:'updated_at'}});
+},{timestamps:{createdAt:'created_at',updatedAt:'updated_at'},autoIndex:false});
 TeacherDailyAttendanceSchema.index({teacher_id:1,date_key:1},{unique:true});
 TeacherDailyAttendanceSchema.index({date_key:1,status:1});
 TeacherDailyAttendanceSchema.index({teacher_user_id:1,date_key:-1});
