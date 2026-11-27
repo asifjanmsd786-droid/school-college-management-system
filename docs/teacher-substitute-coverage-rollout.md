@@ -21,7 +21,7 @@ Check duplicate timetable_id + date_key assignments before creating the unique p
 
 - Active administrators create, cancel, or complete assignments.
 - Selected date must match the weekly timetable day; past dates and Sundays are rejected.
-- Only active teacher profiles can be selected; a teacher cannot substitute for themselves.
+- Only active teacher profiles can be selected; a teacher cannot substitute for themselves, and approved leave blocks assignment.
 - Substitute regular weekly timetable and existing same-date substitute assignments are checked for overlapping time periods.
 - The same timetable slot cannot receive multiple active assignments for one date.
 - Create, cancel and complete actions are audited in the same MongoDB transaction.
