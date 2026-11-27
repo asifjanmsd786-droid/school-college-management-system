@@ -1155,6 +1155,7 @@ export const api = {
   getAdminTeacherSubstitutions: (params: { start_date: string; end_date: string }) => request<any>('/admin/teacher-substitutions?' + new URLSearchParams(params).toString()),
   createTeacherSubstitution: (data: { timetable_id: string; substitute_teacher_id: string; date_key: string; reason: string; notes?: string }) => request<any>('/admin/teacher-substitutions', { method: 'POST', body: JSON.stringify(data) }),
   cancelTeacherSubstitution: (id: string, reason: string) => request<any>('/admin/teacher-substitutions/' + encodeURIComponent(id) + '/cancel', { method: 'PATCH', body: JSON.stringify({ reason }) }),
+  completeTeacherSubstitution: (id: string) => request<any>('/admin/teacher-substitutions/' + encodeURIComponent(id) + '/complete', { method: 'PATCH', body: JSON.stringify({}) }),
   getMyTeacherSubstitutions: () => request<any>('/teacher/substitutions'),
   updateStaffTrainingStatus: (id:string,status:StaffTraining['status']) => request<{success:boolean;training:StaffTraining}>('/admin/staff-training/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({status})}),
   deleteStaffTraining: (id:string) => request<{success:boolean}>('/admin/staff-training/'+encodeURIComponent(id),{method:'DELETE'}),
