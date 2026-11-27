@@ -50,3 +50,5 @@ export * from './QrAttendanceToken.ts';
 export * from './StaffPerformanceReview.ts';
 
 export * from './TeacherDailyAttendance.ts';
+
+export * from './TeacherSubstitution.ts';
