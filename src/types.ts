@@ -763,7 +763,7 @@ export interface StaffPerformanceReview {
 
 export interface StaffWorkloadAnalytics {
   range: { start_date: string; end_date: string };
-  summary: { active_staff: number; total_weekly_timetable_hours: number; approved_leave_days: number; pending_leave_requests: number; completed_training_hours: number; average_latest_performance_score: number | null };
+  summary: { active_staff: number; on_leave_staff: number; total_weekly_timetable_hours: number; approved_leave_days: number; pending_leave_requests: number; completed_training_hours: number; average_latest_performance_score: number | null };
   rows: Array<{ teacher_id: string; teacher_name: string; subject: string; classes: string[]; status: string; weekly_timetable_sessions: number; weekly_timetable_hours: number; approved_leave_days: number; pending_leave_requests: number; completed_training_hours: number; review_count: number; latest_performance_score: number | null; latest_review_period: string }>;
   data_notes: { teacher_daily_attendance: 'not_tracked' | string; workload_source: string; leave_source: string; training_source: string; performance_source: string };
 }
