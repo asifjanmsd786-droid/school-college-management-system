@@ -35,3 +35,7 @@ Check duplicate timetable_id + date_key assignments before creating the unique p
 ## Deployment gate
 
 MongoDB transactions require a replica set or sharded deployment. Keep the pull request Draft until isolated MongoDB integration tests, TypeScript check and frontend production build pass on the exact PR head. No production data or credentials are part of this change.
+
+## Assignment eligibility and approved leave
+
+A coverage assignment requires an active original-teacher profile with an approved leave request whose `day_keys` includes the coverage date. Both the original teacher and substitute must have a matching class, section, and subject scope through their teacher profile and/or teacher-assignment records. The substitute must not have approved leave on that date. These checks are performed server-side inside the assignment transaction; UI selections are not treated as authorization.
