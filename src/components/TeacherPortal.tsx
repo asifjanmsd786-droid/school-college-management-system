@@ -39,6 +39,7 @@ import { TeacherQrAttendance } from './TeacherQrAttendance';
 import { LeaveRequestsPanel } from './LeaveRequestsPanel';
 import { TeacherLessonPlanner } from './TeacherLessonPlanner';
 import { TeacherLeaveManagement } from './TeacherLeaveManagement';
+import { TeacherDailyAttendance } from './TeacherDailyAttendance';
 import { MeetingScheduler } from './MeetingScheduler';
 import { Teacher, Student, AttendanceRecord, TimetableEntry, Exam, ResultRecord, Announcement, TeacherTask, HomeworkItem, HomeworkSubmission } from '../types';
 
@@ -49,7 +50,7 @@ interface TeacherPortalProps {
 export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite }) => {
   const { user, teacherProfile, refreshUser, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'tasks' | 'homework' | 'lesson-planner' | 'meetings' | 'leave-requests' | 'profile' | 'classes' | 'students' | 'attendance' | 'marks' | 'timetable' | 'notices' | 'notifications' | 'ai'
+    'overview' | 'tasks' | 'homework' | 'lesson-planner' | 'meetings' | 'leave-requests' | 'daily-attendance' | 'profile' | 'classes' | 'students' | 'attendance' | 'marks' | 'timetable' | 'notices' | 'notifications' | 'ai'
   >('overview');
 
   // Teacher State
@@ -708,6 +709,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
     { id: 'students', label: 'Student Roster', icon: Users },
     { id: 'attendance', label: 'Attendance', icon: Calendar },
     { id: 'leave-requests', label: 'My Leave Requests', icon: Calendar },
+    { id: 'daily-attendance', label: 'Daily Attendance', icon: Clock },
     { id: 'marks', label: 'Exams & Marks', icon: Award },
     { id: 'timetable', label: 'Timetable', icon: Clock },
     { id: 'profile', label: 'My Profile', icon: GraduationCap },
@@ -1577,6 +1579,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
         {/* TAB 5: ATTENDANCE MANAGEMENT & HISTORY              */}
         {/* ==================================================== */}
         {activeTab === 'leave-requests' && <TeacherLeaveManagement />}
+        {activeTab === 'daily-attendance' && <TeacherDailyAttendance />}
 
         {activeTab === 'attendance' && (
           <div className="space-y-6">
