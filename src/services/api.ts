@@ -1157,6 +1157,8 @@ export const api = {
   cancelTeacherSubstitution: (id: string, reason: string) => request<any>('/admin/teacher-substitutions/' + encodeURIComponent(id) + '/cancel', { method: 'PATCH', body: JSON.stringify({ reason }) }),
   completeTeacherSubstitution: (id: string) => request<any>('/admin/teacher-substitutions/' + encodeURIComponent(id) + '/complete', { method: 'PATCH', body: JSON.stringify({}) }),
   getMyTeacherSubstitutions: () => request<any>('/teacher/substitutions'),
+  acknowledgeMyTeacherSubstitution: (id: string) => request<any>('/teacher/substitutions/' + encodeURIComponent(id) + '/acknowledge', { method: 'PATCH', body: JSON.stringify({}) }),
+  completeMyTeacherSubstitution: (id: string) => request<any>('/teacher/substitutions/' + encodeURIComponent(id) + '/complete', { method: 'PATCH', body: JSON.stringify({}) }),
   updateStaffTrainingStatus: (id:string,status:StaffTraining['status']) => request<{success:boolean;training:StaffTraining}>('/admin/staff-training/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({status})}),
   deleteStaffTraining: (id:string) => request<{success:boolean}>('/admin/staff-training/'+encodeURIComponent(id),{method:'DELETE'}),
 
