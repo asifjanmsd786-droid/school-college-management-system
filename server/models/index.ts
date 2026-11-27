@@ -48,3 +48,5 @@ export * from './Transport.ts';
 export * from './QrAttendanceToken.ts';
 
 export * from './StaffPerformanceReview.ts';
+
+export * from './TeacherDailyAttendance.ts';
