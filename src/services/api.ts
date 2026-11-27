@@ -1136,6 +1136,12 @@ export const api = {
       body: JSON.stringify(data),
     }),
 
+  // Staff Training & Development (admin only)
+  getStaffTraining: () => request<{ trainings: StaffTraining[] }>('/admin/staff-training'),
+  createStaffTraining: (data: { teacher_id:string; title:string; provider?:string; training_type?:string; start_date:string; end_date:string; hours:number; notes?:string }) => request<{ success:boolean; training:StaffTraining }>('/admin/staff-training',{method:'POST',body:JSON.stringify(data)}),
+  updateStaffTrainingStatus: (id:string,status:StaffTraining['status']) => request<{success:boolean;training:StaffTraining}>('/admin/staff-training/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({status})}),
+  deleteStaffTraining: (id:string) => request<{success:boolean}>('/admin/staff-training/'+encodeURIComponent(id),{method:'DELETE'}),
+
                 // Teacher leave management
   getMyTeacherLeaveRequests: () => request<{ requests: TeacherLeaveRequest[] }>('/teacher/leave-requests'),
   createTeacherLeaveRequest: (data: { leave_type: TeacherLeaveRequest['leave_type']; from_date: string; to_date: string; reason: string }) =>
