@@ -69,6 +69,7 @@ test('real MongoDB: teacher scope, pending privacy, admin review races and audit
     { record_id: 'BEHAV-ADMIN-B', email: 'behav-admin-b@example.test', name: 'Behavior Admin B', role: 'admin' },
     { record_id: 'BEHAV-TEACHER-USER', email: 'behav-teacher@example.test', name: 'Behavior Teacher', role: 'teacher', linked_id: 'BEHAV-TEACHER' },
     { record_id: 'BEHAV-OTHER-TEACHER-USER', email: 'behav-other-teacher@example.test', name: 'Other Teacher', role: 'teacher', linked_id: 'BEHAV-TEACHER-OTHER' },
+    { record_id: 'BEHAV-LEGACY-TEACHER-USER', email: 'behav-legacy-teacher@example.test', name: 'Legacy Teacher', role: 'teacher', linked_id: 'BEHAV-TEACHER-LEGACY' },
     { record_id: 'BEHAV-STUDENT-USER', email: 'behav-student@example.test', name: 'Behavior Student', role: 'student', linked_id: 'BEHAV-STUDENT-A' },
     { record_id: 'BEHAV-PARENT', email: 'behav-parent@example.test', name: 'Behavior Parent', role: 'parent', linked_student_ids: ['BEHAV-STUDENT-A'] },
     { record_id: 'BEHAV-OTHER-PARENT', email: 'behav-other@example.test', name: 'Other Parent', role: 'parent', linked_student_ids: ['BEHAV-STUDENT-B'] },
@@ -77,6 +78,7 @@ test('real MongoDB: teacher scope, pending privacy, admin review races and audit
   await TeacherModel.create([
     { record_id: 'BEHAV-TEACHER', name: 'Behavior Teacher', subject: 'Math', classes: ['Class 5'], status: 'Active' },
     { record_id: 'BEHAV-TEACHER-OTHER', user_id: 'BEHAV-OTHER-TEACHER-USER', name: 'Other Teacher', subject: 'Science', classes: ['Class 7'], status: 'Active' },
+    { record_id: 'BEHAV-TEACHER-LEGACY', name: 'Legacy Teacher', subject: 'Math', classes: ['Class 5'], status: 'Active' },
   ]);
   await TeacherAssignmentModel.create([
     { teacher_id: 'BEHAV-TEACHER', teacher_name: 'Behavior Teacher', class_name: 'Class 5', section: 'A', subject: 'Math', academic_session: '2026-2027', assigned_date: '2026-11-01' },
@@ -90,6 +92,7 @@ test('real MongoDB: teacher scope, pending privacy, admin review races and audit
   const adminA = token('BEHAV-ADMIN-A', 'behav-admin-a@example.test', 'admin', 'Behavior Admin A');
   const adminB = token('BEHAV-ADMIN-B', 'behav-admin-b@example.test', 'admin', 'Behavior Admin B');
   const teacher = token('BEHAV-TEACHER-USER', 'behav-teacher@example.test', 'teacher', 'Behavior Teacher', [], 'BEHAV-TEACHER-OTHER');
+  const legacyTeacher = token('BEHAV-LEGACY-TEACHER-USER', 'behav-legacy-teacher@example.test', 'teacher', 'Legacy Teacher', [], 'BEHAV-TEACHER-LEGACY');
   const student = token('BEHAV-STUDENT-USER', 'behav-student@example.test', 'student', 'Behavior Student', [], 'BEHAV-STUDENT-A');
   const parent = token('BEHAV-PARENT', 'behav-parent@example.test', 'parent', 'Behavior Parent', ['BEHAV-STUDENT-A']);
   const staleParent = token('BEHAV-PARENT', 'behav-parent@example.test', 'parent', 'Behavior Parent', ['BEHAV-STUDENT-B'], 'BEHAV-STUDENT-B');
@@ -104,6 +107,8 @@ test('real MongoDB: teacher scope, pending privacy, admin review races and audit
 
   const deniedWrongClass = await request('/teacher/behavior-records', teacher, { method: 'POST', body: payload('BEHAV-STUDENT-B', 'Wrong class') });
   assert.equal(deniedWrongClass.status, 403);
+  const deniedWithoutSectionAssignment = await request('/teacher/behavior-records', legacyTeacher, { method: 'POST', body: payload('BEHAV-STUDENT-A', 'Missing section assignment') });
+  assert.equal(deniedWithoutSectionAssignment.status, 403, 'A legacy class-only profile must not authorize behavior records for every section.');
   const invalidCombination = await request('/teacher/behavior-records', teacher, { method: 'POST', body: { ...payload('BEHAV-STUDENT-A', 'Wrong type'), category: 'Merit', record_type: 'Misconduct' } });
   assert.equal(invalidCombination.status, 400);
   const futureDateDenied = await request('/teacher/behavior-records', teacher, { method: 'POST', body: { ...payload('BEHAV-STUDENT-A', 'Future record date'), record_date: futureRecordDate } });
