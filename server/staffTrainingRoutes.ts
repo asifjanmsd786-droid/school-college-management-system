@@ -2,13 +2,26 @@ import express,{type Response}from'express';
 import mongoose from'mongoose';
 import crypto from'crypto';
 import{authenticateToken,requireExactRole,type AuthenticatedRequest}from'./auth.ts';
-import{AuditLogModel,StaffTrainingModel,TeacherModel}from'./models/index.ts';
+import{AuditLogModel,StaffTrainingModel,TeacherModel,UserModel}from'./models/index.ts';
 export const staffTrainingRouter=express.Router();
 const statuses=['Planned','In Progress','Completed','Cancelled'] as const;
 const transitions:Record<string,string[]>={Planned:['In Progress','Completed','Cancelled'],'In Progress':['Completed','Cancelled'],Completed:[],Cancelled:[]};
 const clean=(value:unknown,max:number)=>String(value??'').trim().slice(0,max);
 const validDate=(value:unknown)=>{if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;const date=new Date(value+'T00:00:00Z');return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===value;};
 const ready=(res:Response)=>{if(mongoose.connection.readyState===1)return true;res.status(503).json({error:'Staff training service is temporarily unavailable.'});return false;};
+
+staffTrainingRouter.use(authenticateToken,requireExactRole(['admin','super_admin']),async(req:AuthenticatedRequest,res:Response,next)=>{
+ res.set('Cache-Control','private, no-store');
+ if(!ready(res))return;
+ try{
+  const id=String(req.user?.id||'');
+  const identity:Record<string,unknown>[]=[{record_id:id}];
+  if(mongoose.Types.ObjectId.isValid(id)&&/^[a-fA-F0-9]{24}$/.test(id))identity.push({_id:new mongoose.Types.ObjectId(id)});
+  const admin=await UserModel.findOne({$and:[{$or:identity},{role:{$in:['admin','super_admin']}},{status:'active'}]}).select('_id').lean();
+  if(!admin)return res.status(403).json({error:'An active school administrator account is required.'});
+  return next();
+ }catch{return res.status(500).json({error:'Unable to verify administrator access.'});}
+});
 const toDto=(row:any)=>({
  training_id:String(row.training_id),teacher_id:String(row.teacher_id),teacher_name:String(row.teacher_name),
  title:String(row.title),provider:String(row.provider||''),training_type:String(row.training_type||''),
@@ -18,7 +31,7 @@ const toDto=(row:any)=>({
 async function audit(session:mongoose.ClientSession,req:AuthenticatedRequest,action:string,id:string,details:string){
  await AuditLogModel.create([{user_id:req.user!.id,user_name:req.user!.name||'School Admin',user_role:req.user!.role,action,target_type:'StaffTraining',target_id:id,details,timestamp:new Date().toISOString()}],{session});
 }
-staffTrainingRouter.get('/admin/staff-training',authenticateToken,requireExactRole(['admin','super_admin']),async(_req:AuthenticatedRequest,res:Response)=>{
+staffTrainingRouter.get('/admin/staff-training',async(_req:AuthenticatedRequest,res:Response)=>{
  res.set('Cache-Control','private, no-store');if(!ready(res))return;
  try{const rows=await StaffTrainingModel.find({}).sort({start_date:-1,created_at:-1}).limit(500).lean();return res.json({trainings:rows.map(toDto)});}
  catch{return res.status(500).json({error:'Unable to load staff training records.'});}
@@ -32,7 +45,7 @@ staffTrainingRouter.post('/admin/staff-training',authenticateToken,requireExactR
  try{
   let dto:any=null;
   await session.withTransaction(async()=>{
-   const teacher=await TeacherModel.findOne({$or:[{record_id:teacherId},...(mongoose.Types.ObjectId.isValid(teacherId)?[{_id:teacherId}]:[])]}).session(session).lean();
+   const teacher=await TeacherModel.findOne({$and:[{$or:[{record_id:teacherId},...(mongoose.Types.ObjectId.isValid(teacherId)?[{_id:teacherId}]:[])]},{status:'Active'}]}).session(session).lean();
    if(!teacher)throw Object.assign(new Error('Teacher not found.'),{status:404});
    const id='training_'+crypto.randomUUID();
    const created=await StaffTrainingModel.create([{
