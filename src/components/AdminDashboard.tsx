@@ -68,6 +68,7 @@ import { TeacherLeaveManagement } from './TeacherLeaveManagement';
 import { AdminStaffTraining } from './AdminStaffTraining';
 import { AdminStaffPerformanceReviews } from './AdminStaffPerformanceReviews';
 import { AdminStaffWorkloadAnalytics } from './AdminStaffWorkloadAnalytics';
+import { AdminTeacherDailyAttendance } from './AdminTeacherDailyAttendance';
 import { StudentQrCode } from './StudentQrCode';
 import { AdminExamAdmitCards } from './AdminExamAdmitCards';
 import {
@@ -1538,6 +1539,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'staff-training', label: 'Staff Training & Development', icon: BookOpen, teacherAllowed: false },
     { id: 'staff-performance', label: 'Staff Performance Reviews', icon: Award, teacherAllowed: false },
     { id: 'staff-workload', label: 'Staff Attendance & Workload', icon: ChartNoAxesCombined, teacherAllowed: false },
+    { id: 'teacher-daily-attendance', label: 'Teacher Daily Attendance', icon: Calendar, teacherAllowed: false },
     { id: 'teacher-leave', label: 'Teacher Leave Requests', icon: Calendar, teacherAllowed: false },
     { id: 'messages', label: 'Inquiries', icon: Mail, badge: stats?.unreadMessages, teacherAllowed: false },
     { id: 'settings', label: 'Website CMS & Settings', icon: SettingsIcon, teacherAllowed: false },
@@ -1736,6 +1738,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {activeSection === 'staff-training' && <AdminStaffTraining teachers={teachers} />}
         {activeSection === 'staff-performance' && <AdminStaffPerformanceReviews teachers={teachers} />}
         {activeSection === 'staff-workload' && <AdminStaffWorkloadAnalytics />}
+        {activeSection === 'teacher-daily-attendance' && <AdminTeacherDailyAttendance />}
         {activeSection === 'teacher-leave' && <TeacherLeaveManagement />
 
         {activeSection === 'ai-assistant' && (
