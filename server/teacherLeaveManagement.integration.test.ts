@@ -105,6 +105,18 @@ test('real MongoDB: live teacher ownership, overlapping dates, cancellation, act
   const duplicateOverlap = await request('/teacher/leave-requests', teacherToken, { method: 'POST', body: { ...payload, from_date: from, to_date: from } });
   assert.equal(duplicateOverlap.status, 409);
 
+  // Two simultaneous submissions for the same dates must not both reserve the leave days.
+  const concurrentDate = new Date(date);
+  concurrentDate.setUTCDate(concurrentDate.getUTCDate() + 2);
+  const concurrentDay = concurrentDate.toISOString().slice(0, 10);
+  const concurrentPayload = { ...payload, from_date: concurrentDay, to_date: concurrentDay };
+  const concurrentResults = await Promise.all([
+    request('/teacher/leave-requests', teacherToken, { method: 'POST', body: concurrentPayload }),
+    request('/teacher/leave-requests', teacherToken, { method: 'POST', body: concurrentPayload }),
+  ]);
+  assert.deepEqual(concurrentResults.map(result => result.status).sort(), [201, 409],
+    'Exactly one concurrent request may reserve the same teacher/day.');
+
   const originalAuditCreate = (AuditLogModel as any).create;
   (AuditLogModel as any).create = async () => { throw new Error('simulated leave audit failure'); };
   try {
