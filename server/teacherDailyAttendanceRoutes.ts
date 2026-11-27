@@ -43,12 +43,12 @@ teacherDailyAttendanceRouter.post('/teacher/daily-attendance/check-out',authenti
 });
 teacherDailyAttendanceRouter.post('/admin/teacher-daily-attendance/absence',authenticateToken,requireExactRole(['admin','super_admin']),async(req:AuthenticatedRequest,res:Response)=>{
  if(!ready(res))return;const teacherId=clean(req.body?.teacher_id,120),day=clean(req.body?.date_key,10),reason=clean(req.body?.reason,500);
- const valid=(v:string)=>/^\\d{4}-\\d{2}-\\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
+ const valid=(v:string)=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
  if(!teacherId||!valid(day)||reason.length<8)return res.status(400).json({error:'Select a teacher and valid date, and provide an absence reason of at least 8 characters.'});
  if(day>dateKey()||(day===dateKey()&&minutesInPakistan(new Date())<17*60))return res.status(409).json({error:'An absence can only be recorded after 17:00 Pakistan time for today, or for a previous date.'});
  const session=await mongoose.startSession();try{let row:any=null;await session.withTransaction(async()=>{
   const admin=await liveUser(String(req.user?.id||''),['admin','super_admin'],session);if(!admin)throw new AttendanceError(403,'An active school administrator account is required.');
-  const ids:Record<string,unknown>[]=[{record_id:teacherId}];if(/^[a-f\\d]{24}$/i.test(teacherId))ids.push({_id:new mongoose.Types.ObjectId(teacherId)});
+  const ids:Record<string,unknown>[]=[{record_id:teacherId}];if(/^[a-f\d]{24}$/i.test(teacherId))ids.push({_id:new mongoose.Types.ObjectId(teacherId)});
   const teacher=await TeacherModel.findOne({$and:[{$or:ids},{status:'Active'}]}).session(session).lean();if(!teacher)throw new AttendanceError(404,'Active teacher profile not found.');
   const id=String(teacher.record_id||teacher._id);
   const leave=await TeacherLeaveRequestModel.findOne({teacher_id:id,status:'Approved',day_keys:day}).session(session).select('_id').lean();if(leave)throw new AttendanceError(409,'Approved leave exists for this date; absence cannot be marked.');
