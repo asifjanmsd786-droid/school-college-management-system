@@ -67,6 +67,7 @@ import { AdminSupportRequests } from './AdminSupportRequests';
 import { TeacherLeaveManagement } from './TeacherLeaveManagement';
 import { AdminStaffTraining } from './AdminStaffTraining';
 import { AdminStaffPerformanceReviews } from './AdminStaffPerformanceReviews';
+import { AdminStaffWorkloadAnalytics } from './AdminStaffWorkloadAnalytics';
 import { StudentQrCode } from './StudentQrCode';
 import { AdminExamAdmitCards } from './AdminExamAdmitCards';
 import {
@@ -1536,6 +1537,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'support-requests', label: 'Scholarship & Fee Concessions', icon: Award, teacherAllowed: false },
     { id: 'staff-training', label: 'Staff Training & Development', icon: BookOpen, teacherAllowed: false },
     { id: 'staff-performance', label: 'Staff Performance Reviews', icon: Award, teacherAllowed: false },
+    { id: 'staff-workload', label: 'Staff Attendance & Workload', icon: ChartNoAxesCombined, teacherAllowed: false },
     { id: 'teacher-leave', label: 'Teacher Leave Requests', icon: Calendar, teacherAllowed: false },
     { id: 'messages', label: 'Inquiries', icon: Mail, badge: stats?.unreadMessages, teacherAllowed: false },
     { id: 'settings', label: 'Website CMS & Settings', icon: SettingsIcon, teacherAllowed: false },
@@ -1733,6 +1735,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {activeSection === 'support-requests' && <AdminSupportRequests />}
         {activeSection === 'staff-training' && <AdminStaffTraining teachers={teachers} />}
         {activeSection === 'staff-performance' && <AdminStaffPerformanceReviews teachers={teachers} />}
+        {activeSection === 'staff-workload' && <AdminStaffWorkloadAnalytics />}
         {activeSection === 'teacher-leave' && <TeacherLeaveManagement />
 
         {activeSection === 'ai-assistant' && (
