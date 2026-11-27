@@ -1151,6 +1151,7 @@ export const api = {
   teacherDailyCheckIn: (note='') => request<any>('/teacher/daily-attendance/check-in', { method: 'POST', body: JSON.stringify({ note }) }),
   teacherDailyCheckOut: (note='') => request<any>('/teacher/daily-attendance/check-out', { method: 'POST', body: JSON.stringify({ note }) }),
   getAdminTeacherDailyAttendance: (params: { start_date: string; end_date: string }) => request<any>('/admin/teacher-daily-attendance?' + new URLSearchParams(params).toString()),
+  recordTeacherAbsence: (data: { teacher_id: string; date_key: string; reason: string }) => request<any>('/admin/teacher-daily-attendance/absence', { method: 'POST', body: JSON.stringify(data) }),
   updateStaffTrainingStatus: (id:string,status:StaffTraining['status']) => request<{success:boolean;training:StaffTraining}>('/admin/staff-training/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({status})}),
   deleteStaffTraining: (id:string) => request<{success:boolean}>('/admin/staff-training/'+encodeURIComponent(id),{method:'DELETE'}),
 
