@@ -3,7 +3,8 @@ import mongoose, { type ClientSession } from 'mongoose';
 import crypto from 'crypto';
 import { authenticateToken, requireExactRole, type AuthenticatedRequest } from './auth.ts';
 import { UserModel, StudentModel, TeacherModel, TeacherAssignmentModel, ParentTeacherMeetingModel, AuditLogModel } from './models/index.ts';
-import { canAssignTeacherHomework } from './teacherHomeworkAccess.ts';
+import { getTeacherAssignmentScopes } from './teacherHomeworkAccess.ts';
+import { isClassAssignedToTeacher } from './classAccess.ts';
 
 export const parentTeacherMeetingsRouter = express.Router();
 parentTeacherMeetingsRouter.use((_req,res,next)=>{res.set('Cache-Control','private, no-store');res.set('Vary','Cookie, Authorization');next();});
@@ -56,6 +57,19 @@ async function parentStudent(req:AuthenticatedRequest,studentId:string,session?:
   let query=StudentModel.findOne({$and:[{$or:filters},{$or:identity}]});
   if(session)query=query.session(session);
   return query.lean();
+}
+
+async function hasExplicitMeetingAssignment(teacher: { classes: string[] }, teacherIds: string[], className: string, section: string, subject: string, session?: ClientSession) {
+  const targetSection = String(section || '').trim().replace(/^section\s+/i, '').toLowerCase();
+  const targetSubject = String(subject || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!targetSection || !targetSubject || !isClassAssignedToTeacher(teacher.classes || [], className)) return false;
+  const scopes = await getTeacherAssignmentScopes(teacherIds, session);
+  return scopes.some(scope => {
+    const assignedSection = String(scope.section || '').trim().replace(/^section\s+/i, '').toLowerCase();
+    const assignedSubject = String(scope.subject || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    return isClassAssignedToTeacher([scope.class_name], className) &&
+      assignedSection === targetSection && assignedSubject === targetSubject;
+  });
 }
 
 async function hasActiveTeacherAccount(teacher: any, session?: ClientSession): Promise<boolean> {
@@ -171,7 +185,7 @@ parentTeacherMeetingsRouter.post('/parent/meetings', authenticateToken, requireE
       if (!teacherDoc) throw new MeetingOperationError(404,'Assigned teacher not found.');
       if (!await hasActiveTeacherAccount(teacherDoc,session)) throw new MeetingOperationError(404,'An active linked teacher account is required for meeting requests.');
       const resolvedId=String(teacherDoc.record_id || teacherDoc._id);
-      const allowed=await canAssignTeacherHomework({id:resolvedId,subject:String(teacherDoc.subject||''),classes:Array.isArray(teacherDoc.classes)?teacherDoc.classes.map(String):[]},Array.from(new Set([resolvedId,String(teacherDoc._id||''),String(teacherDoc.user_id||'')].filter(Boolean))),String(student.class_name),String(student.section),subject,session);
+      const allowed=await hasExplicitMeetingAssignment({classes:Array.isArray(teacherDoc.classes)?teacherDoc.classes.map(String):[]},Array.from(new Set([resolvedId,String(teacherDoc._id||''),String(teacherDoc.user_id||'')].filter(Boolean))),String(student.class_name),String(student.section),subject,session);
       if (!allowed) throw new MeetingOperationError(403,'Selected teacher is not assigned to this child and subject.');
       const conflict=await ParentTeacherMeetingModel.findOne({teacher_id:resolvedId,meeting_date:date,meeting_time:time,status:'Approved'}).session(session).select('_id').lean();
       if (conflict) throw new MeetingOperationError(409,'This teacher already has an approved meeting at that time. Please choose another slot.');
@@ -225,7 +239,7 @@ parentTeacherMeetingsRouter.get('/teacher/meetings', authenticateToken, requireE
     const teacherIds = teacher.ids;
     const rows=[];
     for (const row of candidates) {
-      if (await canAssignTeacherHomework(teacher,teacherIds,row.class_name,row.section,row.subject)) rows.push(row);
+      if (await hasExplicitMeetingAssignment(teacher,teacherIds,row.class_name,row.section,row.subject)) rows.push(row);
     }
     return res.json({meetings:rows});
   } catch { return res.status(500).json({error:'Unable to load meeting requests.'}); }
@@ -244,7 +258,7 @@ parentTeacherMeetingsRouter.patch('/teacher/meetings/:id', authenticateToken, re
       const current=await ParentTeacherMeetingModel.findOne({meeting_id:clean(req.params.id,120),teacher_id:teacher.id}).session(session);
       if (!current) throw new MeetingOperationError(404,'Meeting request not found.');
       const teacherIds = teacher.ids;
-      if (!await canAssignTeacherHomework(teacher,teacherIds,current.class_name,current.section,current.subject,session)) throw new MeetingOperationError(403,'Your teaching assignment no longer permits this meeting.');
+      if (!await hasExplicitMeetingAssignment(teacher,teacherIds,current.class_name,current.section,current.subject,session)) throw new MeetingOperationError(403,'Your teaching assignment no longer permits this meeting.');
       const expectedStatus=status==='Completed'?'Approved':'Requested';
       if (current.status!==expectedStatus) throw new MeetingOperationError(409,'This request has already been changed and can no longer be updated.');
       if (status==='Approved') {
