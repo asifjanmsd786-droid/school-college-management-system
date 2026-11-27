@@ -67,13 +67,13 @@ async function resolveTeacher(req: AuthenticatedRequest, session?: ClientSession
 }
 async function teacherCanAccessStudent(teacher: { id: string; ids: string[]; name: string; classes: string[] }, student: any, session?: ClientSession) {
   const className = String(student.class_name || '').trim();
-  const section = String(student.section || '').trim().replace(/^section\\s+/i, '').toLowerCase();
+  const section = String(student.section || '').trim().replace(/^section\s+/i, '').toLowerCase();
   if (!className || !section || !isClassAssignedToTeacher(teacher.classes, className)) return false;
   const scopes = await getTeacherAssignmentScopes(teacher.ids, session);
   // Behavior records require an explicit live class + section assignment. A legacy
   // class-only teacher profile must not implicitly gain access to every section.
   return scopes.some(scope => {
-    const assignedSection = String(scope.section || '').trim().replace(/^section\\s+/i, '').toLowerCase();
+    const assignedSection = String(scope.section || '').trim().replace(/^section\s+/i, '').toLowerCase();
     return assignedSection === section && isClassAssignedToTeacher([scope.class_name], className);
   });
 }
