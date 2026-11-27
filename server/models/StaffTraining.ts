@@ -20,6 +20,6 @@ const StaffTrainingSchema = new Schema<IStaffTraining>({
   notes: { type: String, default: '', maxlength: 2000 },
   created_by_user_id: { type: String, required: true },
   created_by_name: { type: String, required: true },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
+}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }, autoIndex: false });
 StaffTrainingSchema.index({ teacher_id: 1, start_date: -1 });
 export const StaffTrainingModel = mongoose.models.StaffTraining || mongoose.model<IStaffTraining>('StaffTraining', StaffTrainingSchema);
