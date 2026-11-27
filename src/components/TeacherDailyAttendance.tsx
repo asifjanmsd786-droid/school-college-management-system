@@ -1,7 +1,7 @@
 import React,{useCallback,useEffect,useState}from'react';
 import{Clock3,LogIn,LogOut,RefreshCw,ShieldCheck}from'lucide-react';
 import{api}from'../services/api';
-type RecordRow={attendance_id:string;date_key:string;status:'Present'|'Late';check_in_at?:string|null;check_out_at?:string|null};
+type RecordRow={attendance_id:string;date_key:string;status:'Present'|'Late'|'Absent';check_in_at?:string|null;check_out_at?:string|null};
 export const TeacherDailyAttendance:React.FC=()=>{
  const[data,setData]=useState<{date:string;attendance:RecordRow|null;approved_leave:boolean;leave_type:string|null;late_after:string;timezone:string}|null>(null);
  const[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[note,setNote]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
