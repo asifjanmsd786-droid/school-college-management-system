@@ -3,7 +3,8 @@ import mongoose, { type ClientSession } from 'mongoose';
 import crypto from 'crypto';
 import { authenticateToken, requireExactRole, type AuthenticatedRequest } from './auth.ts';
 import { UserModel, StudentModel, TeacherModel, StudentBehaviorRecordModel, AuditLogModel } from './models/index.ts';
-import { getTeacherAssignmentScopes, isTeacherAssignedToClassSection } from './teacherHomeworkAccess.ts';
+import { getTeacherAssignmentScopes } from './teacherHomeworkAccess.ts';
+import { isClassAssignedToTeacher } from './classAccess.ts';
 
 export const studentBehaviorRouter = express.Router();
 studentBehaviorRouter.use((_req,res,next)=>{res.set('Cache-Control','private, no-store');res.set('Vary','Cookie, Authorization');next();});
@@ -65,8 +66,16 @@ async function resolveTeacher(req: AuthenticatedRequest, session?: ClientSession
   return { id, ids, name: String(teacher.name || ''), classes: Array.isArray(teacher.classes) ? teacher.classes.map(String) : [] };
 }
 async function teacherCanAccessStudent(teacher: { id: string; ids: string[]; name: string; classes: string[] }, student: any, session?: ClientSession) {
+  const className = String(student.class_name || '').trim();
+  const section = String(student.section || '').trim().replace(/^section\\s+/i, '').toLowerCase();
+  if (!className || !section || !isClassAssignedToTeacher(teacher.classes, className)) return false;
   const scopes = await getTeacherAssignmentScopes(teacher.ids, session);
-  return isTeacherAssignedToClassSection(teacher.classes, scopes, String(student.class_name || ''), String(student.section || ''));
+  // Behavior records require an explicit live class + section assignment. A legacy
+  // class-only teacher profile must not implicitly gain access to every section.
+  return scopes.some(scope => {
+    const assignedSection = String(scope.section || '').trim().replace(/^section\\s+/i, '').toLowerCase();
+    return assignedSection === section && isClassAssignedToTeacher([scope.class_name], className);
+  });
 }
 async function getLiveParentStudentFilters(userId: string, session?: ClientSession) {
   const parent = await findLiveUserById(userId, ['parent'], session);
