@@ -41,4 +41,6 @@ const StaffPerformanceReviewSchema = new Schema<IStaffPerformanceReview>({
   reviewed_by_name: { type: String, required: true },
 }, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }, autoIndex: false });
 StaffPerformanceReviewSchema.index({ teacher_id: 1, created_at: -1 });
+// A teacher receives at most one appraisal for a given review period.
+StaffPerformanceReviewSchema.index({ teacher_id: 1, review_period: 1 }, { unique: true, name: 'uniq_staff_review_teacher_period' });
 export const StaffPerformanceReviewModel = mongoose.models.StaffPerformanceReview || mongoose.model<IStaffPerformanceReview>('StaffPerformanceReview', StaffPerformanceReviewSchema);
