@@ -31,9 +31,11 @@ after(async()=>{if(server)await new Promise<void>((resolve,reject)=>server.close
 test('real MongoDB: admins manage staff training; teachers are denied and invalid data is rejected',async()=>{
  const admin=await UserModel.create({record_id:'STAFF-TRAINING-ADMIN',email:'staff.training.admin@example.test',password_hash:'test-only',name:'Test Admin',role:'super_admin',status:'active'});
  const teacherUser=await UserModel.create({record_id:'STAFF-TRAINING-TEACHER-USER',email:'staff.training.teacher@example.test',password_hash:'test-only',name:'Test Teacher',role:'teacher',status:'active'});
+ const inactiveAdmin=await UserModel.create({record_id:'STAFF-TRAINING-INACTIVE-ADMIN',email:'staff.training.inactive@example.test',password_hash:'test-only',name:'Inactive Admin',role:'super_admin',status:'inactive'});
  const profile=await TeacherModel.create({record_id:'STAFF-TRAINING-TEACHER',user_id:teacherUser.record_id,name:'Test Teacher',subject:'Science',status:'Active'});
- const adminToken=makeToken(admin.record_id!,'super_admin'),teacherToken=makeToken(teacherUser.record_id!,'teacher');
+ const adminToken=makeToken(admin.record_id!,'super_admin'),teacherToken=makeToken(teacherUser.record_id!,'teacher'),inactiveToken=makeToken(inactiveAdmin.record_id!,'super_admin');
  assert.equal((await request('/admin/staff-training',teacherToken)).status,403);
+ assert.equal((await request('/admin/staff-training',inactiveToken)).status,403,'Inactive administrator accounts must be denied.');
  const invalid=await request('/admin/staff-training',adminToken,{method:'POST',body:{teacher_id:profile.record_id,title:'Workshop',start_date:'2026-02-30',end_date:'2026-03-01',hours:4}});
  assert.equal(invalid.status,400);
  assert.equal((await request('/admin/staff-training',adminToken,{method:'POST',body:{teacher_id:profile.record_id,title:'Workshop',start_date:'2026-11-01',end_date:'2026-11-02',hours:1.25}})).status,400,'Training hours must use half-hour increments.');
