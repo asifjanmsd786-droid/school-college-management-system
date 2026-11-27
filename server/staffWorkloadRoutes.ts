@@ -46,10 +46,22 @@ staffWorkloadRouter.get('/admin/staff-workload-analytics',async(req:Authenticate
       StaffTrainingModel.find({status:'Completed',start_date:{$lte:end},end_date:{$gte:start}}).select('teacher_id hours').limit(20000).lean(),
       StaffPerformanceReviewModel.find({}).select('teacher_id overall_score created_at review_period').sort({created_at:-1}).limit(20000).lean(),
     ]);
+    const teacherNameCounts=new Map<string,number>();
+    for(const teacher of teachers){
+      const key=String(teacher.name||'').trim().toLocaleLowerCase();
+      if(key)teacherNameCounts.set(key,(teacherNameCounts.get(key)||0)+1);
+    }
+    const ambiguousTimetableNames=new Set(timetable
+      .map(slot=>String(slot.teacher_name||'').trim().toLocaleLowerCase())
+      .filter(name=>Boolean(name)&&(teacherNameCounts.get(name)||0)>1));
     const rows=teachers.map(teacher=>{
       const id=String(teacher.record_id||teacher._id);
       const teacherName=String(teacher.name||'').trim().toLocaleLowerCase();
-      const slots=timetable.filter(slot=>String(slot.teacher_name||'').trim().toLocaleLowerCase()===teacherName);
+      // Timetable currently stores teacher_name, not a stable teacher profile ID.
+      // Never attribute a shared name's slots to multiple teacher profiles.
+      const slots=(teacherNameCounts.get(teacherName)===1)
+        ?timetable.filter(slot=>String(slot.teacher_name||'').trim().toLocaleLowerCase()===teacherName)
+        :[];
       let weeklyMinutes=0,validSlots=0;
       for(const slot of slots){const from=minutesOf(slot.start_time),to=minutesOf(slot.end_time);if(from!==null&&to!==null&&to>from){weeklyMinutes+=to-from;validSlots++;}}
       const teacherLeaves=leaves.filter(row=>String(row.teacher_id)===id);
@@ -73,9 +85,9 @@ staffWorkloadRouter.get('/admin/staff-workload-analytics',async(req:Authenticate
     const scored=rows.filter(row=>row.latest_performance_score!==null);
     const avgScore=scored.length?Number((scored.reduce((sum,row)=>sum+(row.latest_performance_score||0),0)/scored.length).toFixed(2)):null;
     return res.json({
-      range:{start_date:start,end_date:end},summary:{active_staff:rows.filter(row=>row.status==='Active').length,on_leave_staff:rows.filter(row=>row.status==='On Leave').length,total_weekly_timetable_hours:Number(totalWeeklyHours.toFixed(2)),approved_leave_days:totalApprovedLeaveDays,pending_leave_requests:totalPending,completed_training_hours:Number(totalTraining.toFixed(2)),average_latest_performance_score:avgScore},
+      range:{start_date:start,end_date:end},summary:{active_staff:rows.filter(row=>row.status==='Active').length,on_leave_staff:rows.filter(row=>row.status==='On Leave').length,total_weekly_timetable_hours:Number(totalWeeklyHours.toFixed(2)),approved_leave_days:totalApprovedLeaveDays,pending_leave_requests:totalPending,completed_training_hours:Number(totalTraining.toFixed(2)),average_latest_performance_score:avgScore,ambiguous_timetable_teacher_names:ambiguousTimetableNames.size},
       rows,
-      data_notes:{teacher_daily_attendance:'not_tracked',workload_source:'weekly timetable slots matched by teacher name',leave_source:'approved and pending teacher leave requests',training_source:'completed training records overlapping the selected date range',performance_source:'latest admin performance review per teacher'},
+      data_notes:{teacher_daily_attendance:'not_tracked',workload_source:'weekly timetable slots matched by unique active teacher name; ambiguous names are excluded',leave_source:'approved and pending teacher leave requests',training_source:'completed training records overlapping the selected date range',performance_source:'latest admin performance review per teacher'},
     });
   }catch{return res.status(500).json({error:'Unable to calculate staff workload analytics.'});}
 });
