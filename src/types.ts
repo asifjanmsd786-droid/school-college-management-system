@@ -751,3 +751,11 @@ export interface TeacherLeaveRequest {
   status: 'Pending' | 'Approved' | 'Rejected' | 'Cancelled';
   review_note?: string; reviewed_by_user_id?: string; reviewed_by_name?: string; reviewed_at?: string; created_at?: string;
 }
+
+
+export interface StaffPerformanceReview {
+  review_id: string; teacher_id: string; teacher_name: string; subject: string; review_period: string;
+  ratings: { teaching_quality: 1|2|3|4|5; punctuality: 1|2|3|4|5; classroom_management: 1|2|3|4|5; student_engagement: 1|2|3|4|5 };
+  overall_score: number; strengths: string; improvement_areas: string; goals: string; confidential_note: string;
+  reviewed_by_name: string; created_at?: string;
+}
