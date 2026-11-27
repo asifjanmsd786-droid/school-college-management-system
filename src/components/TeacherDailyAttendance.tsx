@@ -1,12 +1,12 @@
-import React,{useCallback,useEffect,useState}from'react';
+import React,{useCallback,useEffect,useRef,useState}from'react';
 import{Clock3,LogIn,LogOut,RefreshCw,ShieldCheck}from'lucide-react';
 import{api}from'../services/api';
 type RecordRow={attendance_id:string;date_key:string;status:'Present'|'Late'|'Absent';check_in_at?:string|null;check_out_at?:string|null};
 export const TeacherDailyAttendance:React.FC=()=>{
  const[data,setData]=useState<{date:string;attendance:RecordRow|null;approved_leave:boolean;leave_type:string|null;late_after:string;timezone:string}|null>(null);
- const[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[note,setNote]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
- const load=useCallback(async()=>{setLoading(true);setError('');try{setData(await api.getMyDailyAttendance());}catch(e:any){setError(e?.message||'Unable to load attendance.');}finally{setLoading(false);}},[]);
- useEffect(()=>{void load();},[load]);
+ const[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[note,setNote]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');const requestVersion=useRef(0);
+ const load=useCallback(async()=>{const version=++requestVersion.current;setLoading(true);setError('');try{const result=await api.getMyDailyAttendance();if(version===requestVersion.current)setData(result);}catch(e:any){if(version===requestVersion.current)setError(e?.message||'Unable to load attendance.');}finally{if(version===requestVersion.current)setLoading(false);}},[]);
+ useEffect(()=>{void load();return()=>{requestVersion.current+=1;};},[load]);
  const act=async(kind:'check-in'|'check-out')=>{setBusy(true);setError('');setNotice('');try{await(kind==='check-in'?api.teacherDailyCheckIn(note):api.teacherDailyCheckOut(note));setNote('');setNotice(kind==='check-in'?'Your check-in has been recorded.':'Your check-out has been recorded.');await load();}catch(e:any){setError(e?.message||'Attendance action failed.');}finally{setBusy(false);}};
  const fmt=(v?:string|null)=>v?new Intl.DateTimeFormat('en-PK',{timeZone:'Asia/Karachi',dateStyle:'medium',timeStyle:'short'}).format(new Date(v)):'—';
  const row=data?.attendance,closed=Boolean(row?.check_out_at);
