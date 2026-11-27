@@ -86,6 +86,10 @@ test('real MongoDB: parent ownership, teacher authorization, duplicate races, ap
     record_id: 'PTM-OTHER-TEACHER-USER', email: 'ptm-other-teacher@example.test', password_hash: 'integration-only',
     name: 'Other Teacher', role: 'teacher', status: 'active', linked_id: 'PTM-OTHER-TEACHER',
   });
+  const classOnlyTeacherUser = await UserModel.create({
+    record_id: 'PTM-CLASS-ONLY-USER', email: 'ptm-class-only@example.test', password_hash: 'integration-only',
+    name: 'Class Only Teacher', role: 'teacher', status: 'active', linked_id: 'PTM-CLASS-ONLY',
+  });
   const inactiveTeacherUser = await UserModel.create({
     record_id: 'PTM-INACTIVE-TEACHER-USER', email: 'ptm-inactive-teacher@example.test', password_hash: 'integration-only',
     name: 'Inactive Teacher', role: 'teacher', status: 'inactive', linked_id: 'PTM-INACTIVE-TEACHER',
@@ -98,6 +102,7 @@ test('real MongoDB: parent ownership, teacher authorization, duplicate races, ap
     { record_id: 'PTM-TEACHER', user_id: teacherUser.record_id, name: 'Meeting Teacher', subject: 'Math', classes: ['Class 5'], status: 'Active' },
     { record_id: 'PTM-OTHER-TEACHER', user_id: otherTeacherUser.record_id, name: 'Other Teacher', subject: 'Math', classes: ['Class 5'], status: 'Active' },
     { record_id: 'PTM-INACTIVE-TEACHER', user_id: inactiveTeacherUser.record_id, name: 'Inactive Teacher', subject: 'Math', classes: ['Class 5'], status: 'Active' },
+    { record_id: 'PTM-CLASS-ONLY', user_id: classOnlyTeacherUser.record_id, name: 'Class Only Teacher', subject: 'Math', classes: ['Class 5'], status: 'Active' },
   ]);
   await TeacherAssignmentModel.create({
     teacher_id: 'PTM-TEACHER', teacher_name: 'Meeting Teacher', class_name: 'Class 5',
@@ -116,6 +121,7 @@ test('real MongoDB: parent ownership, teacher authorization, duplicate races, ap
   const staleParentToken = token({ id: parentA.record_id!, email: parentA.email, role: 'parent', name: parentA.name, linked_id: 'PTM-STUDENT-B', linked_student_ids: ['PTM-STUDENT-B'] });
   const parentBToken = token({ id: parentB.record_id!, email: parentB.email, role: 'parent', name: parentB.name, linked_student_ids: ['PTM-STUDENT-B'] });
   const teacherToken = token({ id: teacherUser.record_id!, email: teacherUser.email, role: 'teacher', name: teacherUser.name, linked_id: 'PTM-TEACHER' });
+  const classOnlyTeacherToken = token({ id: classOnlyTeacherUser.record_id!, email: classOnlyTeacherUser.email, role: 'teacher', name: classOnlyTeacherUser.name, linked_id: 'PTM-CLASS-ONLY' });
   const staleTeacherToken = token({ id: teacherUser.record_id!, email: teacherUser.email, role: 'teacher', name: teacherUser.name, linked_id: 'PTM-OTHER-TEACHER' });
   const otherTeacherToken = token({ id: otherTeacherUser.record_id!, email: otherTeacherUser.email, role: 'teacher', name: otherTeacherUser.name, linked_id: 'PTM-OTHER-TEACHER' });
   const studentToken = token({ id: 'PTM-STUDENT-USER', email: 'ptm-student@example.test', role: 'student', name: 'Student User', linked_id: 'PTM-STUDENT-A' });
@@ -133,6 +139,8 @@ test('real MongoDB: parent ownership, teacher authorization, duplicate races, ap
   assert.equal(assignedTeachers.body.teachers.some((row:any)=>row.id==='PTM-INACTIVE-TEACHER'),false,'Inactive teacher accounts must not appear as bookable meeting recipients.');
   const inactiveTeacherBooking=await request('/parent/meetings',parentAToken,{method:'POST',body:{...payload('PTM-STUDENT-A','09:00','Inactive teacher booking'),teacher_id:'PTM-INACTIVE-TEACHER'}});
   assert.equal(inactiveTeacherBooking.status,404,'Parents must not create meetings for a disabled teacher account.');
+  const classOnlyTeacherBooking=await request('/parent/meetings',parentAToken,{method:'POST',body:{...payload('PTM-STUDENT-A','09:30','Class-only teacher must be denied'),teacher_id:'PTM-CLASS-ONLY'}});
+  assert.equal(classOnlyTeacherBooking.status,403,'A teacher class list without an explicit live class/section/subject assignment must not authorize meetings.');
 
   const intruder = await request('/parent/meetings', parentBToken, { method: 'POST', body: payload('PTM-STUDENT-A', '10:00', 'Unauthorized child') });
   assert.equal(intruder.status, 403, JSON.stringify(intruder.body));
