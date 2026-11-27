@@ -36,6 +36,9 @@ test('real MongoDB: admin sees aggregated teacher workload while teacher role is
  await TeacherLeaveRequestModel.create([{request_id:'LEAVE-WORK-1',teacher_id:profile.record_id,teacher_name:'Test Teacher',teacher_user_id:teacherUser.record_id,leave_type:'Sick',from_date:'2026-11-10',to_date:'2026-11-11',total_days:2,day_keys:['2026-11-10','2026-11-11'],reason:'Medical appointment',status:'Approved'},{request_id:'LEAVE-WORK-2',teacher_id:profile.record_id,teacher_name:'Test Teacher',teacher_user_id:teacherUser.record_id,leave_type:'Casual',from_date:'2026-11-20',to_date:'2026-11-20',total_days:1,day_keys:['2026-11-20'],reason:'Family matter',status:'Pending'}]);
  await StaffTrainingModel.create([{training_id:'TRAIN-WORK-1',teacher_id:profile.record_id,teacher_name:'Test Teacher',title:'Science Workshop',provider:'Test Provider',training_type:'Workshop',start_date:'2026-11-01',end_date:'2026-11-02',hours:6,status:'Completed',created_by_user_id:admin.record_id,created_by_name:admin.name}]);
  await StaffPerformanceReviewModel.create([{review_id:'REVIEW-WORK-1',teacher_id:profile.record_id,teacher_name:'Test Teacher',subject:'Science',review_period:'Term 1 2026',ratings:{teaching_quality:4,punctuality:4,classroom_management:4,student_engagement:4,professional_development:4},overall_score:4,reviewed_by_user_id:admin.record_id,reviewed_by_name:admin.name}]);
+ const sharedA=await TeacherModel.create({record_id:'STAFF-SHARED-A',name:'Shared Name',subject:'Math',classes:['7'],status:'Active'});
+ await TeacherModel.create({record_id:'STAFF-SHARED-B',name:'Shared Name',subject:'Math',classes:['8'],status:'Active'});
+ await TimetableModel.create({record_id:'TW-SHARED-1',class_name:'Class 7',section:'A',subject:'Math',teacher_name:'Shared Name',day:'Wednesday',start_time:'10:00 AM',end_time:'11:00 AM',room:'R2'});
  const adminToken=token(admin.record_id!,'super_admin'),teacherToken=token(teacherUser.record_id!,'teacher');
  const denied=await request('/admin/staff-workload-analytics',teacherToken);assert.equal(denied.status,403);
  const result=await request('/admin/staff-workload-analytics?start_date=2026-11-01&end_date=2026-11-30',adminToken);
@@ -43,6 +46,8 @@ test('real MongoDB: admin sees aggregated teacher workload while teacher role is
  assert.equal(result.body.summary.active_staff,1);assert.equal(result.body.summary.total_weekly_timetable_hours,1.75);
  assert.equal(result.body.summary.approved_leave_days,2);assert.equal(result.body.summary.pending_leave_requests,1);
  assert.equal(result.body.summary.completed_training_hours,6);assert.equal(result.body.summary.average_latest_performance_score,4);
- assert.equal(result.body.rows[0].latest_performance_score,4);assert.equal(result.body.data_notes.teacher_daily_attendance,'not_tracked');
+ const primary=result.body.rows.find((row:any)=>row.teacher_id===profile.record_id);assert.equal(primary.latest_performance_score,4);
+ const sharedRows=result.body.rows.filter((row:any)=>row.teacher_name==='Shared Name');assert.equal(sharedRows.length,2);assert.ok(sharedRows.every((row:any)=>row.weekly_timetable_sessions===0&&row.weekly_timetable_hours===0));
+ assert.equal(result.body.summary.ambiguous_timetable_teacher_names,1);assert.equal(result.body.data_notes.teacher_daily_attendance,'not_tracked');
  const invalid=await request('/admin/staff-workload-analytics?start_date=2026-12-01&end_date=2026-11-01',adminToken);assert.equal(invalid.status,400);
 });
