@@ -1,5 +1,5 @@
 import React,{useCallback,useEffect,useMemo,useState}from'react';
-import{Activity,CalendarDays,Clock3,GraduationCap,Users,RefreshCw,Search,AlertCircle,Award}from'lucide-react';
+import{CalendarDays,Clock3,GraduationCap,Users,RefreshCw,Search,AlertCircle,Award}from'lucide-react';
 import{api}from'../services/api';
 import type{StaffWorkloadAnalytics}from'../types';
 
@@ -13,6 +13,7 @@ export const AdminStaffWorkloadAnalytics:React.FC=()=>{
  const summary=data?.summary;
  const metrics=[
   {label:'Active staff',value:summary?.active_staff??0,icon:Users},
+  {label:'Currently on leave',value:summary?.on_leave_staff??0,icon:CalendarDays},
   {label:'Weekly timetable hours',value:number(summary?.total_weekly_timetable_hours??0),icon:Clock3},
   {label:'Approved leave days',value:summary?.approved_leave_days??0,icon:CalendarDays},
   {label:'Pending leave requests',value:summary?.pending_leave_requests??0,icon:AlertCircle},
