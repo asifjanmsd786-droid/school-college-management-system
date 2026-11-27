@@ -73,7 +73,7 @@ staffWorkloadRouter.get('/admin/staff-workload-analytics',async(req:Authenticate
     const scored=rows.filter(row=>row.latest_performance_score!==null);
     const avgScore=scored.length?Number((scored.reduce((sum,row)=>sum+(row.latest_performance_score||0),0)/scored.length).toFixed(2)):null;
     return res.json({
-      range:{start_date:start,end_date:end},summary:{active_staff:rows.length,total_weekly_timetable_hours:Number(totalWeeklyHours.toFixed(2)),approved_leave_days:totalApprovedLeaveDays,pending_leave_requests:totalPending,completed_training_hours:Number(totalTraining.toFixed(2)),average_latest_performance_score:avgScore},
+      range:{start_date:start,end_date:end},summary:{active_staff:rows.filter(row=>row.status==='Active').length,on_leave_staff:rows.filter(row=>row.status==='On Leave').length,total_weekly_timetable_hours:Number(totalWeeklyHours.toFixed(2)),approved_leave_days:totalApprovedLeaveDays,pending_leave_requests:totalPending,completed_training_hours:Number(totalTraining.toFixed(2)),average_latest_performance_score:avgScore},
       rows,
       data_notes:{teacher_daily_attendance:'not_tracked',workload_source:'weekly timetable slots matched by teacher name',leave_source:'approved and pending teacher leave requests',training_source:'completed training records overlapping the selected date range',performance_source:'latest admin performance review per teacher'},
     });
