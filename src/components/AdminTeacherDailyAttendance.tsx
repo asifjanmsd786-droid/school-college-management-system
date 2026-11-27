@@ -5,7 +5,8 @@ const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'n
 const initial=()=>({start_date:today(),end_date:today()});
 const time=(value?:string|null)=>value?new Intl.DateTimeFormat('en-PK',{timeZone:'Asia/Karachi',dateStyle:'medium',timeStyle:'short'}).format(new Date(value)):'—';
 export const AdminTeacherDailyAttendance:React.FC=()=>{
- const[range,setRange]=useState(initial),[data,setData]=useState<any>(null),[loading,setLoading]=useState(true),[error,setError]=useState('');\n const[absenceTeacher,setAbsenceTeacher]=useState(''),[absenceDate,setAbsenceDate]=useState(today),[absenceReason,setAbsenceReason]=useState(''),[absenceBusy,setAbsenceBusy]=useState(false),[notice,setNotice]=useState('');
+ const[range,setRange]=useState(initial),[data,setData]=useState<any>(null),[loading,setLoading]=useState(true),[error,setError]=useState('');
+ const[absenceTeacher,setAbsenceTeacher]=useState(''),[absenceDate,setAbsenceDate]=useState(today),[absenceReason,setAbsenceReason]=useState(''),[absenceBusy,setAbsenceBusy]=useState(false),[notice,setNotice]=useState('');
  const load=useCallback(async()=>{setLoading(true);setError('');try{setData(await api.getAdminTeacherDailyAttendance(range));}catch(e:any){setError(e?.message||'Unable to load teacher attendance report.');}finally{setLoading(false);}},[range.start_date,range.end_date]);
  useEffect(()=>{void load();},[load]);
  const markAbsent=async(e:React.FormEvent)=>{e.preventDefault();setAbsenceBusy(true);setError('');setNotice('');try{await api.recordTeacherAbsence({teacher_id:absenceTeacher,date_key:absenceDate,reason:absenceReason});setNotice('Absence record saved and audited.');setAbsenceReason('');await load();}catch(e:any){setError(e?.message||'Unable to record absence.');}finally{setAbsenceBusy(false);}};
