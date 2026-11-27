@@ -32,6 +32,7 @@ import {
   TeacherLeaveRequest,
   StaffTraining,
   StaffPerformanceReview,
+  StaffWorkloadAnalytics,
   TeacherSignupRequest,
   PaymentTransaction,
   PaymentSettings,
@@ -1145,6 +1146,7 @@ export const api = {
   getStaffPerformanceReviews: () => request<{ reviews: StaffPerformanceReview[] }>('/admin/staff-performance-reviews'),
   createStaffPerformanceReview: (data: { teacher_id: string; review_period: string; ratings: StaffPerformanceReview['ratings']; strengths?: string; improvement_areas?: string; goals?: string; confidential_note?: string }) => request<{ success: boolean; review: StaffPerformanceReview }>('/admin/staff-performance-reviews', { method: 'POST', body: JSON.stringify(data) }),
   deleteStaffPerformanceReview: (id: string) => request<{ success: boolean }>('/admin/staff-performance-reviews/' + encodeURIComponent(id), { method: 'DELETE' }),
+  getStaffWorkloadAnalytics: (params: { start_date: string; end_date: string }) => request<StaffWorkloadAnalytics>('/admin/staff-workload-analytics?' + new URLSearchParams(params).toString()),
   updateStaffTrainingStatus: (id:string,status:StaffTraining['status']) => request<{success:boolean;training:StaffTraining}>('/admin/staff-training/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({status})}),
   deleteStaffTraining: (id:string) => request<{success:boolean}>('/admin/staff-training/'+encodeURIComponent(id),{method:'DELETE'}),
 
