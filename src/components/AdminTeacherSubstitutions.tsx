@@ -1,5 +1,5 @@
 import React,{useCallback,useEffect,useMemo,useState}from'react';
-import{CalendarClock,ClipboardCheck,RefreshCw,UserRound,XCircle}from'lucide-react';
+import{CalendarClock,ClipboardCheck,RefreshCw,XCircle}from'lucide-react';
 import{api}from'../services/api';
 const localDate=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const plusDays=(date:string,n:number)=>{const d=new Date(date+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
@@ -16,7 +16,6 @@ export const AdminTeacherSubstitutions:React.FC=()=>{
  const availableTeachers=useMemo(()=>teachers.filter(t=>t.name.trim().toLowerCase()!==selectedSlot?.teacher_name?.trim().toLowerCase()),[teachers,teacherId,selectedSlot]);
  const assign=async(e:React.FormEvent)=>{e.preventDefault();setSaving(true);setError('');setNotice('');try{await api.createTeacherSubstitution({timetable_id:slotId,substitute_teacher_id:teacherId,date_key:date,reason,notes});setNotice('Substitute teacher assigned and audit record saved.');setReason('');setNotes('');await load();}catch(e:any){setError(e?.message||'Unable to assign substitute teacher.');}finally{setSaving(false);}};
  const complete=async(id:string)=>{setSaving(true);setError('');try{await api.completeTeacherSubstitution(id);setNotice('Coverage marked completed and audited.');await load();}catch(e:any){setError(e?.message||'Unable to complete assignment.');}finally{setSaving(false);}};
- const complete=async(id:string)=>{setSaving(true);setError('');try{await api.completeTeacherSubstitution(id);setNotice('Coverage marked completed and audited.');await load();}catch(e:any){setError(e?.message||'Unable to complete coverage.');}finally{setSaving(false);}};
  const cancel=async(id:string)=>{if(cancelReason.trim().length<8){setError('Cancellation reason must contain at least 8 characters.');return;}setSaving(true);setError('');try{await api.cancelTeacherSubstitution(id,cancelReason);setNotice('Assignment cancelled and audited.');setCancelId('');setCancelReason('');await load();}catch(e:any){setError(e?.message||'Unable to cancel assignment.');}finally{setSaving(false);}};
  return <section className="space-y-5">
   <header className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-bold text-neutral-900">Teacher Substitute & Class Coverage</h2><p className="text-sm text-neutral-500">Assign active teachers to cover a timetable period without changing the original timetable</p></div><button onClick={()=>void load()} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm"><RefreshCw className={'h-4 w-4 '+(loading?'animate-spin':'')}/>Refresh</button></header>
