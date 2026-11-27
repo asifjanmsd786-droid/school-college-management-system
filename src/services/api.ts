@@ -30,6 +30,7 @@ import {
   StudentBehaviorRecord,
   StudentSupportRequest,
   TeacherLeaveRequest,
+  StaffTraining,
   TeacherSignupRequest,
   PaymentTransaction,
   PaymentSettings,
