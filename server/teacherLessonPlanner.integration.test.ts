@@ -78,6 +78,10 @@ test('real MongoDB: teacher lesson plan ownership, assignment scope, validation,
     record_id: 'LESSON-LEGACY-USER', email: 'lesson-legacy@example.test', password_hash: 'integration-only',
     name: 'Legacy Teacher', role: 'teacher', status: 'active',
   });
+  const classOnlyTeacherUser = await UserModel.create({
+    record_id: 'LESSON-CLASS-ONLY-USER', email: 'lesson-class-only@example.test', password_hash: 'integration-only',
+    name: 'Class Only Teacher', role: 'teacher', status: 'active', linked_id: 'LESSON-CLASS-ONLY',
+  });
   const parentUser = await UserModel.create({
     record_id: 'LESSON-PARENT-USER', email: 'lesson-parent@example.test', password_hash: 'integration-only',
     name: 'Parent User', role: 'parent', status: 'active',
@@ -86,6 +90,7 @@ test('real MongoDB: teacher lesson plan ownership, assignment scope, validation,
     { record_id: 'LESSON-TEACHER', user_id: teacherUser.record_id, name: 'Lesson Teacher', subject: 'Math', classes: ['Class 5'], status: 'Active' },
     { record_id: 'LESSON-OTHER', user_id: otherTeacherUser.record_id, name: 'Other Teacher', subject: 'Math', classes: ['Class 9'], status: 'Active' },
     { record_id: 'LESSON-LEGACY', email: 'lesson-legacy@example.test', name: 'Legacy Teacher', subject: 'Science', classes: ['Class 7'], status: 'Active' },
+    { record_id: 'LESSON-CLASS-ONLY', user_id: 'LESSON-CLASS-ONLY-USER', name: 'Class Only Teacher', subject: 'Math', classes: ['Class 5'], status: 'Active' },
   ]);
   await TeacherAssignmentModel.create({
     teacher_id: 'LESSON-TEACHER', teacher_name: 'Lesson Teacher', class_name: 'Class 5',
@@ -100,6 +105,7 @@ test('real MongoDB: teacher lesson plan ownership, assignment scope, validation,
   const staleTeacherToken = token({ id: teacherUser.record_id!, email: teacherUser.email, role: 'teacher', name: teacherUser.name, linked_id: 'LESSON-OTHER' });
   const otherTeacherToken = token({ id: otherTeacherUser.record_id!, email: otherTeacherUser.email, role: 'teacher', name: otherTeacherUser.name, linked_id: 'LESSON-OTHER' });
   const legacyTeacherToken = token({ id: legacyTeacherUser.record_id!, email: legacyTeacherUser.email, role: 'teacher', name: legacyTeacherUser.name });
+  const classOnlyTeacherToken = token({ id: classOnlyTeacherUser.record_id!, email: classOnlyTeacherUser.email, role: 'teacher', name: classOnlyTeacherUser.name, linked_id: 'LESSON-CLASS-ONLY' });
   const parentToken = token({ id: parentUser.record_id!, email: parentUser.email, role: 'parent', name: parentUser.name });
 
   const future = new Date();
@@ -121,6 +127,8 @@ test('real MongoDB: teacher lesson plan ownership, assignment scope, validation,
   assert.equal(invalidDuration.status, 400);
   const wrongAssignment = await request('/teacher/lesson-plans', teacherToken, { method: 'POST', body: payload(futureDate, 'Wrong section', { section: 'B' }) });
   assert.equal(wrongAssignment.status, 403);
+  const classOnlyPlan = await request('/teacher/lesson-plans', classOnlyTeacherToken, { method: 'POST', body: payload(futureDate, 'No explicit assignment') });
+  assert.equal(classOnlyPlan.status, 403, 'A class-only teacher profile without a live section/subject assignment must not authorize lesson planning.');
   const wrongSubject = await request('/teacher/lesson-plans', teacherToken, { method: 'POST', body: payload(futureDate, 'Wrong subject', { subject: 'Physics' }) });
   assert.equal(wrongSubject.status, 403);
   const staleLinkWrongClass = await request('/teacher/lesson-plans', staleTeacherToken, { method: 'POST', body: payload(futureDate, 'Stale link wrong class', { class_name: 'Class 9', section: 'B' }) });
