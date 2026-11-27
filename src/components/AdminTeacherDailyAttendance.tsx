@@ -1,14 +1,14 @@
-import React,{useCallback,useEffect,useState}from'react';
+import React,{useCallback,useEffect,useRef,useState}from'react';
 import{CalendarDays,Clock3,RefreshCw,Users,AlertTriangle}from'lucide-react';
 import{api}from'../services/api';
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const initial=()=>({start_date:today(),end_date:today()});
 const time=(value?:string|null)=>value?new Intl.DateTimeFormat('en-PK',{timeZone:'Asia/Karachi',dateStyle:'medium',timeStyle:'short'}).format(new Date(value)):'—';
 export const AdminTeacherDailyAttendance:React.FC=()=>{
- const[range,setRange]=useState(initial),[data,setData]=useState<any>(null),[loading,setLoading]=useState(true),[error,setError]=useState('');
+ const[range,setRange]=useState(initial),[data,setData]=useState<any>(null),[loading,setLoading]=useState(true),[error,setError]=useState('');const requestVersion=useRef(0);
  const[absenceTeacher,setAbsenceTeacher]=useState(''),[absenceDate,setAbsenceDate]=useState(today),[absenceReason,setAbsenceReason]=useState(''),[absenceBusy,setAbsenceBusy]=useState(false),[notice,setNotice]=useState('');
- const load=useCallback(async()=>{setLoading(true);setError('');try{setData(await api.getAdminTeacherDailyAttendance(range));}catch(e:any){setError(e?.message||'Unable to load teacher attendance report.');}finally{setLoading(false);}},[range.start_date,range.end_date]);
- useEffect(()=>{void load();},[load]);
+ const load=useCallback(async()=>{const version=++requestVersion.current;setLoading(true);setError('');try{const result=await api.getAdminTeacherDailyAttendance(range);if(version===requestVersion.current)setData(result);}catch(e:any){if(version===requestVersion.current)setError(e?.message||'Unable to load teacher attendance report.');}finally{if(version===requestVersion.current)setLoading(false);}},[range.start_date,range.end_date]);
+ useEffect(()=>{void load();return()=>{requestVersion.current+=1;};},[load]);
  const markAbsent=async(e:React.FormEvent)=>{e.preventDefault();setAbsenceBusy(true);setError('');setNotice('');try{await api.recordTeacherAbsence({teacher_id:absenceTeacher,date_key:absenceDate,reason:absenceReason});setNotice('Absence record saved and audited.');setAbsenceReason('');await load();}catch(e:any){setError(e?.message||'Unable to record absence.');}finally{setAbsenceBusy(false);}};
  return <section className="space-y-5">
   <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-bold text-neutral-900">Teacher Daily Attendance</h2><p className="text-sm text-neutral-500">Verified teacher check-in/check-out records · Asia/Karachi</p></div><button type="button" onClick={()=>void load()} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm"><RefreshCw className={'h-4 w-4 '+(loading?'animate-spin':'')}/>Refresh</button></div>
