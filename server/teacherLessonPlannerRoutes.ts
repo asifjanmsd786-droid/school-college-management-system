@@ -3,7 +3,8 @@ import mongoose, { type ClientSession } from 'mongoose';
 import crypto from 'crypto';
 import { authenticateToken, requireExactRole, type AuthenticatedRequest } from './auth.ts';
 import { UserModel, TeacherModel, LessonPlanModel, AuditLogModel } from './models/index.ts';
-import { canAssignTeacherHomework } from './teacherHomeworkAccess.ts';
+import { getTeacherAssignmentScopes } from './teacherHomeworkAccess.ts';
+import { isClassAssignedToTeacher } from './classAccess.ts';
 
 export const teacherLessonPlannerRouter = express.Router();
 teacherLessonPlannerRouter.use((_req,res,next)=>{res.set('Cache-Control','private, no-store');res.set('Vary','Cookie, Authorization');next();});
@@ -14,6 +15,19 @@ const validDate = (value: string) => {
   const date = new Date(value + 'T00:00:00.000Z');
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 };
+async function hasExplicitLessonAssignment(teacher: { classes: string[] }, teacherIds: string[], className: string, section: string, subject: string, session?: ClientSession) {
+  const targetSection = String(section || '').trim().replace(/^section\s+/i, '').toLowerCase();
+  const targetSubject = String(subject || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!targetSection || !targetSubject || !isClassAssignedToTeacher(teacher.classes || [], className)) return false;
+  const scopes = await getTeacherAssignmentScopes(teacherIds, session);
+  return scopes.some(scope => {
+    const assignedSection = String(scope.section || '').trim().replace(/^section\s+/i, '').toLowerCase();
+    const assignedSubject = String(scope.subject || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    return isClassAssignedToTeacher([scope.class_name], className) &&
+      assignedSection === targetSection && assignedSubject === targetSubject;
+  });
+}
+
 async function resolveTeacher(req: AuthenticatedRequest, session?: ClientSession) {
   const rawId = String(req.user?.id || '').trim();
   if (!rawId) return null;
@@ -107,7 +121,7 @@ teacherLessonPlannerRouter.post('/', async (req: AuthenticatedRequest, res: Resp
       const teacher=await resolveTeacher(req,session);
       if(!teacher)throw Object.assign(new Error('An active linked teacher profile is required.'),{status:403});
       const teacherIds = teacher.ids;
-      const allowed=await canAssignTeacherHomework(teacher,teacherIds,className,section,subject,session);
+      const allowed=await hasExplicitLessonAssignment(teacher,teacherIds,className,section,subject,session);
       if(!allowed)throw Object.assign(new Error('You may only plan lessons for your assigned class, section and subject.'),{status:403});
       const created=await LessonPlanModel.create([{
         plan_id:'lesson_'+crypto.randomUUID(),teacher_id:teacher.id,teacher_name:teacher.name,
@@ -139,7 +153,7 @@ teacherLessonPlannerRouter.patch('/:id', async (req: AuthenticatedRequest, res: 
       const current=await LessonPlanModel.findOne({plan_id:planId,teacher_id:teacher.id}).session(session);
       if(!current)throw Object.assign(new Error('Lesson plan not found.'),{status:404});
       const teacherIds = teacher.ids;
-      if(!await canAssignTeacherHomework(teacher,teacherIds,current.class_name,current.section,current.subject,session))throw Object.assign(new Error('Your teaching assignment no longer permits this lesson plan.'),{status:403});
+      if(!await hasExplicitLessonAssignment(teacher,teacherIds,current.class_name,current.section,current.subject,session))throw Object.assign(new Error('Your teaching assignment no longer permits this lesson plan.'),{status:403});
       if(status==='Taught'&&current.lesson_date>pakistanToday())throw Object.assign(new Error('A future lesson cannot be marked as taught.'),{status:400});
       const transitions:Record<string,string[]>={Draft:['Planned'],Planned:['Taught'],Taught:[]};
       if(!transitions[current.status]?.includes(status))throw Object.assign(new Error('This lesson status transition is not allowed.'),{status:409});
