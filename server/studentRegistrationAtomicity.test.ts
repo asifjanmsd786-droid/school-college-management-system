@@ -48,3 +48,16 @@ test('student signup requires a valid non-future date of birth instead of storin
   assert.match(route, /parsedDob\.getTime\(\) > Date\.now\(\)/);
   assert.doesNotMatch(route, /'2010-01-01'/);
 });
+
+
+test('student registration integration suite refuses non-local or non-isolated MongoDB databases before dropping data', () => {
+  const integration = readFileSync(new URL('./parentRegistration.integration.test.ts', import.meta.url), 'utf8');
+  assert.match(integration, /const BASE_TEST_DATABASE_NAME = 'school_management_integration_test'/);
+  assert.match(integration, /const TEST_DATABASE_NAME = `school_mgmt_it_parent_registration_\$\{process\.pid\}`/);
+  assert.match(integration, /\['127\.0\.0\.1', 'localhost'\]\.includes\(parsed\.hostname\)/);
+  assert.match(integration, /databaseName !== BASE_TEST_DATABASE_NAME/);
+  assert.match(integration, /parsed\.pathname = '\/' \+ TEST_DATABASE_NAME/);
+  assert.match(integration, /const hello = await mongoose\.connection\.db!\.admin\(\)\.command\(\{ hello: 1 \}\)/);
+  assert.match(integration, /if \(!hello\?\.setName && hello\?\.msg !== 'isdbgrid'\)/);
+  assert.ok(integration.indexOf('if (!hello?.setName') < integration.indexOf('dropDatabase()'));
+});
