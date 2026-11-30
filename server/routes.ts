@@ -6484,67 +6484,81 @@ router.post('/attendance/batch', authenticateToken, requireRole(['super_admin', 
       }
     }
 
-    for (const { rec, studentDoc, canonicalStudentId, candidateIds } of resolvedEntries) {
-      const existing = await AttendanceModel.findOne({
-        student_id: { $in: candidateIds },
-        date: cleanDate,
-      }).lean();
-
-      const nextRemarks =
-        rec.remarks !== undefined && rec.remarks !== ''
-          ? String(rec.remarks)
-          : existing?.remarks || '';
-
-      if (existing) {
-        await AttendanceModel.findByIdAndUpdate(
-          existing._id,
-          {
-            $set: {
-              record_id:
-                existing.record_id ||
-                `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-              student_id: canonicalStudentId,
-              student_name: rec.student_name || studentDoc.full_name,
-              class_name: rec.class_name || studentDoc.class_name,
-              section: rec.section || studentDoc.section || 'A',
-              date: cleanDate,
-              status: rec.status,
-              remarks: nextRemarks,
-              marked_by: user?.name || 'Staff',
-            },
-          },
-          { returnDocument: 'after' }
-        );
-      } else {
-        await AttendanceModel.findOneAndUpdate(
-          { student_id: canonicalStudentId, date: cleanDate },
-          {
-            $set: {
-              student_id: canonicalStudentId,
-              student_name: rec.student_name || studentDoc.full_name,
-              class_name: rec.class_name || studentDoc.class_name,
-              section: rec.section || studentDoc.section || 'A',
-              date: cleanDate,
-              status: rec.status,
-              remarks: rec.remarks ? String(rec.remarks) : '',
-              marked_by: user?.name || 'Staff',
-            },
-            $setOnInsert: {
-              record_id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-            },
-          },
-          { upsert: true, returnDocument: 'after' }
-        );
-      }
+    if (!(await doesMongoSupportTransactions())) {
+      return res.status(503).json({
+        error: 'Atomic attendance updates require MongoDB replica-set or sharded-cluster transaction support.',
+      });
     }
 
-    await recordMongoAudit(
-      user!,
-      'Marked Class Attendance',
-      'Attendance',
-      undefined,
-      `Date: ${cleanDate}, Records: ${records.length}`
-    );
+    const session = await mongoose.startSession();
+    try {
+      await session.withTransaction(async () => {
+        for (const { rec, studentDoc, canonicalStudentId, candidateIds } of resolvedEntries) {
+          const existing = await AttendanceModel.findOne({
+            student_id: { $in: candidateIds },
+            date: cleanDate,
+          }).session(session).lean();
+
+          const nextRemarks =
+            rec.remarks !== undefined && rec.remarks !== ''
+              ? String(rec.remarks)
+              : existing?.remarks || '';
+
+          if (existing) {
+            await AttendanceModel.findByIdAndUpdate(
+              existing._id,
+              {
+                $set: {
+                  record_id:
+                    existing.record_id ||
+                    `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                  student_id: canonicalStudentId,
+                  student_name: rec.student_name || studentDoc.full_name,
+                  class_name: rec.class_name || studentDoc.class_name,
+                  section: rec.section || studentDoc.section || 'A',
+                  date: cleanDate,
+                  status: rec.status,
+                  remarks: nextRemarks,
+                  marked_by: user?.name || 'Staff',
+                },
+              },
+              { returnDocument: 'after', session }
+            );
+          } else {
+            await AttendanceModel.findOneAndUpdate(
+              { student_id: canonicalStudentId, date: cleanDate },
+              {
+                $set: {
+                  student_id: canonicalStudentId,
+                  student_name: rec.student_name || studentDoc.full_name,
+                  class_name: rec.class_name || studentDoc.class_name,
+                  section: rec.section || studentDoc.section || 'A',
+                  date: cleanDate,
+                  status: rec.status,
+                  remarks: rec.remarks ? String(rec.remarks) : '',
+                  marked_by: user?.name || 'Staff',
+                },
+                $setOnInsert: {
+                  record_id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                },
+              },
+              { upsert: true, returnDocument: 'after', session }
+            );
+          }
+        }
+
+        await recordMongoAudit(
+          user!,
+          'Marked Class Attendance',
+          'Attendance',
+          undefined,
+          `Date: ${cleanDate}, Records: ${records.length}`,
+          session
+        );
+      });
+    } finally {
+      await session.endSession();
+    }
 
     return res.json({ message: `Saved attendance for ${records.length} students on ${cleanDate}` });
   } catch (err: any) {
