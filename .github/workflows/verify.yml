@@ -1,8 +1,8 @@
 name: Verify application
 
 on:
+  # Validate PRs stacked on feature/security branches as well as PRs targeting main.
   pull_request:
-    branches: [main]
   push:
     branches: [main, "fix/**", "integration/**"]
 
