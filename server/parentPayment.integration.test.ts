@@ -13,12 +13,19 @@ import { NotificationModel } from './models/Notification.ts';
 import { TeacherModel } from './models/Teacher.ts';
 import { TeacherAssignmentModel } from './models/TeacherAssignment.ts';
 import { AttendanceModel } from './models/Attendance.ts';
+import { AttendanceCorrectionRequestModel } from './models/AttendanceCorrectionRequest.ts';
 import { ExamModel } from './models/Exam.ts';
 import { ResultModel } from './models/Result.ts';
 import { ExpenseModel } from './models/Expense.ts';
 import { PayrollModel } from './models/Payroll.ts';
+import { TeacherLeaveRequestModel } from './models/TeacherLeaveRequest.ts';
+import { TeacherSubstitutionModel } from './models/TeacherSubstitution.ts';
+import { StudentExitRequestModel } from './models/StudentExitRequest.ts';
+import { StudentPickupContactModel } from './models/StudentPickupContact.ts';
+import { AuditLogModel } from './models/AuditLog.ts';
 
-const TEST_DATABASE_NAME = 'school_management_integration_test';
+const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
+const TEST_DATABASE_NAME = `school_mgmt_it_student_exit_${process.pid}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
@@ -46,17 +53,21 @@ before(async () => {
   if (!mongoUri) throw new Error('MONGODB_TEST_URI is required for the real MongoDB integration suite.');
   const parsed = new URL(mongoUri);
   const databaseName = parsed.pathname.replace(/^\//, '');
-  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || databaseName !== TEST_DATABASE_NAME) {
-    throw new Error(`Integration tests may only use localhost database "${TEST_DATABASE_NAME}". Refusing to connect to any other database.`);
+  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || databaseName !== BASE_TEST_DATABASE_NAME) {
+    throw new Error(`Integration tests may only use localhost database "${BASE_TEST_DATABASE_NAME}". Refusing to connect to any other database.`);
   }
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
     throw new Error('A dedicated 32+ character test JWT_SECRET must be provided by CI.');
   }
 
-  await mongoose.connect(mongoUri);
+  parsed.pathname = '/' + TEST_DATABASE_NAME;
+  await mongoose.connect(parsed.toString());
   await mongoose.connection.db!.dropDatabase();
   // Build the sparse unique transaction_id index before concurrent duplicate-slip tests start.
   await FeePaymentModel.createIndexes();
+  await TeacherLeaveRequestModel.createIndexes();
+  await TeacherSubstitutionModel.createIndexes();
+  await StudentExitRequestModel.createIndexes();
 
   const app = express();
   app.use(express.json());
@@ -76,8 +87,8 @@ after(async () => {
   }
   if (mongoose.connection.readyState === 1) {
     await mongoose.connection.db!.dropDatabase();
+    await mongoose.disconnect();
   }
-  await mongoose.disconnect();
 });
 
 test('real MongoDB: stale parent session loses unlinked-child access and payment workflows remain isolated', async () => {
@@ -1633,6 +1644,13 @@ test('real MongoDB: permission consents are scoped to linked parents and student
     },
   });
   assert.equal(created.status, 201, JSON.stringify(created.body));
+  const originalAuditCreate=(AuditLogModel as any).create;
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated pickup review audit failure');};
+  try{
+    const failedReview=await request('/admin/pickup-contacts/'+encodeURIComponent(created.body.contact.contact_id)+'/review',adminToken,{method:'PATCH',body:{status:'Approved',review_note:'Must roll back.'}});
+    assert.equal(failedReview.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal((await StudentPickupContactModel.findOne({contact_id:created.body.contact.contact_id}).lean())?.status,'Pending','Failed audit must roll back pickup approval.');
   const consentId = created.body.consent.consent_id as string;
   assert.equal(created.body.consent.status, 'Pending');
 
@@ -1907,10 +1925,13 @@ test('real MongoDB: class cover requires approved leave and assigned replacement
   });
   await TeacherModel.create([
     { record_id: 'COVER-ABSENT', user_id: absentUser.record_id, name: 'Absent Teacher', subject: 'English', classes: ['Class 9'], status: 'Active' },
-    { record_id: 'COVER-SUB', user_id: substituteUser.record_id, name: 'Substitute Teacher', subject: 'English', classes: ['Class 9'], status: 'Active' },
+    // Legacy substitute profile intentionally has no user_id; the live user's linked_id is authoritative.
+    { record_id: 'COVER-SUB', name: 'Substitute Teacher', subject: 'English', classes: ['Class 9'], status: 'Active' },
+    { record_id: 'COVER-SUB-OTHER', name: 'Other Substitute', subject: 'English', classes: ['Class 9'], status: 'Active' },
   ]);
   const absentToken = authToken({ id: absentUser.record_id!, email: absentUser.email, role: 'teacher', name: absentUser.name, linked_id: 'COVER-ABSENT' });
   const substituteToken = authToken({ id: substituteUser.record_id!, email: substituteUser.email, role: 'teacher', name: substituteUser.name, linked_id: 'COVER-SUB' });
+  const staleSubstituteToken = authToken({ id: substituteUser.record_id!, email: substituteUser.email, role: 'teacher', name: substituteUser.name, linked_id: 'COVER-SUB-OTHER' });
   const adminToken = authToken({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
   const plusDays = (days: number) => {
     const date = new Date();
@@ -1933,6 +1954,9 @@ test('real MongoDB: class cover requires approved leave and assigned replacement
     date: fromDate, start_time: '08:30', end_time: '09:15', period_label: 'Period 1',
     class_name: 'Class 9', section: 'A', subject: 'English', reason: 'Continue Unit 4 reading lesson.',
   };
+  const pastToday = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const pastPeriod = await request('/admin/substitutions',adminToken,{method:'POST',body:{...payload,date:pastToday,start_time:'00:00',end_time:'00:15'}});
+  assert.equal(pastPeriod.status,400,'Same-day cover periods that have already started must be rejected.');
   const created = await request('/admin/substitutions', adminToken, { method: 'POST', body: payload });
   assert.equal(created.status, 201, JSON.stringify(created.body));
   const substitutionId = created.body.substitution.substitution_id as string;
@@ -1942,6 +1966,7 @@ test('real MongoDB: class cover requires approved leave and assigned replacement
   assert.equal(conflict.status, 409);
 
   const substituteList = await request('/teacher/substitutions', substituteToken);
+  assert.match(substituteList.cacheControl, /no-store/i);
   assert.ok(substituteList.body.substitutions.some((row: any) => row.substitution_id === substitutionId));
   const absentList = await request('/teacher/substitutions', absentToken);
   assert.equal(absentList.body.substitutions.some((row: any) => row.substitution_id === substitutionId), false);
@@ -1957,7 +1982,107 @@ test('real MongoDB: class cover requires approved leave and assigned replacement
   assert.equal(completed.body.substitution.status, 'Completed');
 
   const adminList = await request('/admin/substitutions', adminToken);
+  assert.match(adminList.cacheControl, /no-store/i);
   assert.ok(adminList.body.substitutions.some((row: any) => row.substitution_id === substitutionId && row.status === 'Completed'));
+});
+
+
+
+test('real MongoDB: class cover minute-slot conflicts, status races and audit rollback are atomic', async () => {
+  const absentUser = await UserModel.findOne({ record_id: 'COVER-ABSENT-USER' });
+  const substituteUser = await UserModel.findOne({ record_id: 'COVER-SUB-USER' });
+  const admin = await UserModel.findOne({ record_id: 'COVER-ADMIN' });
+  assert.ok(absentUser && substituteUser && admin, 'The base substitution integration test must seed the teacher profiles.');
+  const absentToken = authToken({ id: absentUser.record_id!, email: absentUser.email, role: 'teacher', name: absentUser.name, linked_id: 'COVER-ABSENT' });
+  const substituteToken = authToken({ id: substituteUser.record_id!, email: substituteUser.email, role: 'teacher', name: substituteUser.name, linked_id: 'COVER-SUB' });
+  const staleSubstituteToken = authToken({ id: substituteUser.record_id!, email: substituteUser.email, role: 'teacher', name: substituteUser.name, linked_id: 'COVER-SUB-OTHER' });
+  const adminToken = authToken({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
+  const plusDays = (days: number) => {
+    const date = new Date();
+    date.setUTCDate(date.getUTCDate() + days);
+    return date.toISOString().slice(0, 10);
+  };
+  const fromDate = plusDays(6), toDate = plusDays(7);
+  const leave = await request('/teacher/leave-requests', absentToken, {
+    method: 'POST', body: { leave_type: 'Sick', from_date: fromDate, to_date: toDate, reason: 'Medical leave for follow-up and recovery.' },
+  });
+  assert.equal(leave.status, 201, JSON.stringify(leave.body));
+  const leaveId = leave.body.request.request_id;
+  const approved = await request('/admin/teacher-leave-requests/' + leaveId + '/review', adminToken, { method: 'PATCH', body: { status: 'Approved', review_note: 'Approved.' } });
+  assert.equal(approved.status, 200);
+
+  const payload = (start: string, end: string, date = fromDate) => ({
+    leave_request_id: leaveId, absent_teacher_id: 'COVER-ABSENT', substitute_teacher_id: 'COVER-SUB',
+    date, start_time: start, end_time: end, period_label: 'Coverage period',
+    class_name: 'Class 9', section: 'A', subject: 'English', reason: 'Cover scheduled lesson.',
+  });
+  const originalAuditCreate = (AuditLogModel as any).create;
+  (AuditLogModel as any).create = async () => { throw new Error('simulated substitution creation audit failure'); };
+  try {
+    const failedCreate = await request('/admin/substitutions', adminToken, { method: 'POST', body: payload('08:30', '09:15') });
+    assert.equal(failedCreate.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+  assert.equal(await TeacherSubstitutionModel.countDocuments({ date: fromDate }), 0, 'Failed audit must roll back cover assignment creation.');
+
+  const overlapRace = await Promise.all([
+    request('/admin/substitutions', adminToken, { method: 'POST', body: payload('09:30', '10:15') }),
+    request('/admin/substitutions', adminToken, { method: 'POST', body: payload('10:00', '10:45') }),
+  ]);
+  assert.deepEqual(overlapRace.map(result => result.status).sort(), [201, 409], JSON.stringify(overlapRace));
+  const winner = overlapRace.find(result => result.status === 201)!;
+  const winnerId = winner.body.substitution.substitution_id;
+
+  // A different substitute must still be blocked from the same class/section minute.
+  const classConflict = await request('/admin/substitutions', adminToken, { method: 'POST', body: { ...payload('09:45', '10:00'), substitute_teacher_id: 'COVER-SUB-OTHER' } });
+  assert.equal(classConflict.status, 409, 'Class/section overlap must be rejected even for a different substitute.');
+  // The same substitute must not be booked for a different class during an overlapping minute.
+  const teacherConflict = await request('/admin/substitutions', adminToken, { method: 'POST', body: { ...payload('09:45', '10:00'), class_name: 'Class 10' } });
+  assert.equal(teacherConflict.status, 409, 'Substitute-teacher overlap must be rejected even for a different class.');
+
+  (AuditLogModel as any).create = async () => { throw new Error('simulated substitution acknowledgement audit failure'); };
+  try {
+    const failedAck = await request('/teacher/substitutions/' + winnerId, substituteToken, { method: 'PATCH', body: { status: 'Acknowledged', teacher_note: 'Will cover.' } });
+    assert.equal(failedAck.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+  let winnerRow = await TeacherSubstitutionModel.findOne({ substitution_id: winnerId }).lean();
+  assert.equal(winnerRow?.status, 'Assigned', 'Failed acknowledgement audit must roll back status.');
+
+  const ackRace = await Promise.all([
+    request('/teacher/substitutions/' + winnerId, substituteToken, { method: 'PATCH', body: { status: 'Acknowledged', teacher_note: 'Ready.' } }),
+    request('/teacher/substitutions/' + winnerId, substituteToken, { method: 'PATCH', body: { status: 'Acknowledged', teacher_note: 'Second acknowledgement.' } }),
+  ]);
+  assert.deepEqual(ackRace.map(result => result.status).sort(), [200, 409], JSON.stringify(ackRace));
+  const completed = await request('/teacher/substitutions/' + winnerId, substituteToken, { method: 'PATCH', body: { status: 'Completed', teacher_note: 'Period completed.' } });
+  assert.equal(completed.status, 200);
+
+  const otherTeacherAssignment = await request('/admin/substitutions',adminToken,{method:'POST',body:{...payload,substitute_teacher_id:'COVER-SUB-OTHER',start_time:'12:00',end_time:'12:45'}});
+  assert.equal(otherTeacherAssignment.status,201,JSON.stringify(otherTeacherAssignment.body));
+  const staleTeacherAttempt=await request('/teacher/substitutions/'+encodeURIComponent(otherTeacherAssignment.body.substitution.substitution_id),staleSubstituteToken,{method:'PATCH',body:{status:'Acknowledged',teacher_note:'Stale token must not act as another teacher.'}});
+  assert.equal(staleTeacherAttempt.status,404,JSON.stringify(staleTeacherAttempt.body));
+
+  const cancelRaceCreate = await request('/admin/substitutions', adminToken, { method: 'POST', body: payload('11:00', '11:45', toDate) });
+  assert.equal(cancelRaceCreate.status, 201);
+  const cancelRaceId = cancelRaceCreate.body.substitution.substitution_id;
+  const cancelAckRace = await Promise.all([
+    request('/admin/substitutions/' + cancelRaceId + '/cancel', adminToken, { method: 'PATCH' }),
+    request('/teacher/substitutions/' + cancelRaceId, substituteToken, { method: 'PATCH', body: { status: 'Acknowledged', teacher_note: 'Ready.' } }),
+  ]);
+  assert.equal(cancelAckRace.filter(result => result.status === 200).length, 1, JSON.stringify(cancelAckRace));
+  assert.ok(cancelAckRace.every(result => [200, 409].includes(result.status)));
+  const finalRow = await TeacherSubstitutionModel.findOne({ substitution_id: cancelRaceId }).lean();
+  assert.ok(['Cancelled', 'Acknowledged'].includes(finalRow?.status || ''));
+
+  const teacherUnique = TeacherSubstitutionModel.schema.indexes().some(([keys, options]: any) =>
+    keys.substitute_teacher_id === 1 && keys.date === 1 && keys.minute_slots === 1 && options.unique === true
+  );
+  const classUnique = TeacherSubstitutionModel.schema.indexes().some(([keys, options]: any) =>
+    keys.date === 1 && keys.class_name === 1 && keys.section === 1 && keys.minute_slots === 1 && options.unique === true
+  );
+  assert.ok(teacherUnique && classUnique, 'Unique minute-slot indexes must protect substitute and class availability.');
 });
 
 
@@ -1986,8 +2111,14 @@ test('real MongoDB: student exit requests require all clearances before approval
     gender: 'Female', class_name: 'Class 10', section: 'A', user_id: studentUser.record_id,
     parent_user_id: parent.record_id, academic_status: 'Active',
   });
+  await StudentModel.create({
+    record_id: 'EXIT-STUDENT-2', admission_no: 'EXIT-ADM-2', roll_no: '52',
+    full_name: 'Unlinked Exit Student', father_name: 'Other Parent', gender: 'Male',
+    class_name: 'Class 9', section: 'B', academic_status: 'Active',
+  });
   const parentToken = authToken({ id: parent.record_id!, email: parent.email, role: 'parent', name: parent.name, linked_id: 'EXIT-STUDENT-1', linked_student_ids: ['EXIT-STUDENT-1'] });
   const studentToken = authToken({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'EXIT-STUDENT-1' });
+  const staleStudentToken = authToken({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'EXIT-STUDENT-2' });
   const adminToken = authToken({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
   const otherToken = authToken({ id: otherParent.record_id!, email: otherParent.email, role: 'parent', name: otherParent.name });
   const effectiveDate = (() => { const d = new Date(); d.setUTCDate(d.getUTCDate()+7); return d.toISOString().slice(0,10); })();
@@ -1995,10 +2126,23 @@ test('real MongoDB: student exit requests require all clearances before approval
     student_id: 'EXIT-STUDENT-1', exit_type: 'Transfer', effective_date: effectiveDate,
     destination_school: 'New Test School', reason: 'Family is relocating to another city next month.',
   };
-  const created = await request('/student/exit-requests', parentToken, { method: 'POST', body: payload });
-  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const originalAuditCreate=(AuditLogModel as any).create;
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated exit submission audit failure');};
+  try{
+    const failedSubmit=await request('/student/exit-requests',parentToken,{method:'POST',body:{...payload,effective_date:plusDays(8)}});
+    assert.equal(failedSubmit.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal(await StudentExitRequestModel.countDocuments({student_id:'EXIT-STUDENT-1'}),0,'Failed audit must roll back exit submission.');
+  const staleLinkDenied = await request('/student/exit-requests', staleStudentToken, { method: 'POST', body: { ...payload, student_id: 'EXIT-STUDENT-2' } });
+  assert.equal(staleLinkDenied.status, 403, JSON.stringify(staleLinkDenied.body));
+  const concurrentSubmissions = await Promise.all([
+    request('/student/exit-requests', parentToken, { method: 'POST', body: payload }),
+    request('/student/exit-requests', parentToken, { method: 'POST', body: payload }),
+  ]);
+  assert.deepEqual(concurrentSubmissions.map(result => result.status).sort((a,b)=>a-b), [201,409], JSON.stringify(concurrentSubmissions));
+  const created = concurrentSubmissions.find(result => result.status === 201)!;
+  const duplicate = concurrentSubmissions.find(result => result.status === 409)!;
   const requestId = created.body.request.request_id as string;
-  const duplicate = await request('/student/exit-requests', parentToken, { method: 'POST', body: payload });
   assert.equal(duplicate.status, 409);
   const unrelated = await request('/student/exit-requests', otherToken, { method: 'POST', body: payload });
   assert.equal(unrelated.status, 403);
@@ -2008,6 +2152,12 @@ test('real MongoDB: student exit requests require all clearances before approval
   });
   assert.equal(earlyApproval.status, 409);
 
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated exit clearance audit failure');};
+  try{
+    const failedFinance=await request('/admin/student-exit-requests/'+encodeURIComponent(requestId)+'/clearance',adminToken,{method:'PATCH',body:{department:'finance',status:'Cleared',note:'Must roll back.'}});
+    assert.equal(failedFinance.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal((await StudentExitRequestModel.findOne({request_id:requestId}).lean())?.clearances.finance.status,'Pending','Failed audit must roll back clearance.');
   const finance = await request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/clearance', adminToken, {
     method: 'PATCH', body: { department: 'finance', status: 'Cleared', note: 'No outstanding balance.' },
   });
@@ -2020,34 +2170,80 @@ test('real MongoDB: student exit requests require all clearances before approval
     method: 'PATCH', body: { department: 'transport', status: 'Waived' },
   });
   assert.equal(waiveWithoutReason.status, 400);
-  const transport = await request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/clearance', adminToken, {
-    method: 'PATCH', body: { department: 'transport', status: 'Waived', note: 'No transport assignment on record.' },
-  });
-  assert.equal(transport.status, 200);
-  assert.equal(transport.body.request.status, 'PendingClearance');
-  const academic = await request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/clearance', adminToken, {
-    method: 'PATCH', body: { department: 'academic', status: 'Cleared', note: 'Academic file checked.' },
-  });
-  assert.equal(academic.status, 200);
-  assert.equal(academic.body.request.status, 'ReadyForApproval');
+  const [transport, academic] = await Promise.all([
+    request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/clearance', adminToken, {
+      method: 'PATCH', body: { department: 'transport', status: 'Waived', note: 'No transport assignment on record.' },
+    }),
+    request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/clearance', adminToken, {
+      method: 'PATCH', body: { department: 'academic', status: 'Cleared', note: 'Academic file checked.' },
+    }),
+  ]);
+  assert.equal(transport.status, 200, JSON.stringify(transport.body));
+  assert.equal(academic.status, 200, JSON.stringify(academic.body));
+  const fullyCleared = await StudentExitRequestModel.findOne({ request_id: requestId }).lean();
+  assert.equal(fullyCleared?.status, 'ReadyForApproval');
+  assert.equal(fullyCleared?.clearances.transport.status, 'Waived');
+  assert.equal(fullyCleared?.clearances.academic.status, 'Cleared');
 
-  const finalApproval = await request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/decision', adminToken, {
-    method: 'PATCH', body: { status: 'Approved', decision_note: 'All departments have completed clearance.' },
-  });
-  assert.equal(finalApproval.status, 200, JSON.stringify(finalApproval.body));
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated exit decision audit failure');};
+  try{
+    const failedDecision=await request('/admin/student-exit-requests/'+encodeURIComponent(requestId)+'/decision',adminToken,{method:'PATCH',body:{status:'Approved',decision_note:'Must roll back.'}});
+    assert.equal(failedDecision.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal((await StudentExitRequestModel.findOne({request_id:requestId}).lean())?.status,'ReadyForApproval','Failed audit must roll back final decision.');
+
+  const finalDecisions = await Promise.all([
+    request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/decision', adminToken, {
+      method: 'PATCH', body: { status: 'Approved', decision_note: 'All departments have completed clearance.' },
+    }),
+    request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/decision', adminToken, {
+      method: 'PATCH', body: { status: 'Approved', decision_note: 'Concurrent approval must not be duplicated.' },
+    }),
+  ]);
+  assert.deepEqual(finalDecisions.map(result => result.status).sort((a,b)=>a-b), [200,409], JSON.stringify(finalDecisions));
+  const finalApproval = finalDecisions.find(result => result.status === 200)!;
   assert.equal(finalApproval.body.request.status, 'Approved');
 
   const parentHistory = await request('/student/exit-requests', parentToken);
+  assert.match(parentHistory.cacheControl, /no-store/i);
   assert.ok(parentHistory.body.requests.some((row: any) => row.request_id === requestId));
   const studentHistory = await request('/student/exit-requests', studentToken);
+  assert.match(studentHistory.cacheControl, /no-store/i);
   assert.ok(studentHistory.body.requests.some((row: any) => row.request_id === requestId));
   const adminHistory = await request('/admin/student-exit-requests', adminToken);
+  assert.match(adminHistory.cacheControl, /no-store/i);
   assert.ok(adminHistory.body.requests.some((row: any) => row.request_id === requestId));
   assert.equal((await StudentModel.findOne({ record_id: 'EXIT-STUDENT-1' }).lean())?.academic_status, 'Active');
+
+  const secondRequest = await request('/student/exit-requests', parentToken, {
+    method: 'POST',
+    body: { ...payload, exit_type: 'Withdrawal', effective_date: (() => { const d = new Date(); d.setUTCDate(d.getUTCDate()+10); return d.toISOString().slice(0,10); })() },
+  });
+  assert.equal(secondRequest.status, 201, JSON.stringify(secondRequest.body));
+  const secondRequestId=secondRequest.body.request.request_id as string;
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated exit cancellation audit failure');};
+  try{
+    const failedCancel=await request('/student/exit-requests/'+encodeURIComponent(secondRequestId)+'/cancel',parentToken,{method:'PATCH'});
+    assert.equal(failedCancel.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal((await StudentExitRequestModel.findOne({request_id:secondRequestId}).lean())?.status,'PendingClearance','Failed audit must roll back cancellation.');
+  await UserModel.updateOne({ _id: parent._id }, { $set: { linked_student_ids: [], linked_id: '' } });
+  await StudentModel.updateOne({ record_id: 'EXIT-STUDENT-1' }, { $set: { parent_user_id: '' } });
+  const historyAfterUnlink = await request('/student/exit-requests', parentToken);
+  assert.equal(historyAfterUnlink.status, 200);
+  assert.equal(historyAfterUnlink.body.requests.length, 0);
+  const submitAfterUnlink = await request('/student/exit-requests', parentToken, {
+    method: 'POST',
+    body: { ...payload, effective_date: (() => { const d = new Date(); d.setUTCDate(d.getUTCDate()+12); return d.toISOString().slice(0,10); })() },
+  });
+  assert.equal(submitAfterUnlink.status, 403);
+  const cancelAfterUnlink = await request('/student/exit-requests/' + encodeURIComponent(secondRequest.body.request.request_id) + '/cancel', parentToken, { method: 'PATCH' });
+  assert.equal(cancelAfterUnlink.status, 403);
 });
 
 
 test('real MongoDB: authorized pickup contacts require parent link and admin approval', async () => {
+  await StudentPickupContactModel.createIndexes();
   const parent = await UserModel.create({
     record_id: 'PICKUP-PARENT-1', email: 'pickup.parent@example.test',
     password_hash: 'integration-only-hash', name: 'Pickup Parent', role: 'parent',
@@ -2072,19 +2268,44 @@ test('real MongoDB: authorized pickup contacts require parent link and admin app
     gender: 'Male', class_name: 'Class 4', section: 'C', user_id: studentUser.record_id,
     parent_user_id: parent.record_id, academic_status: 'Active',
   });
+  await StudentModel.create({
+    record_id: 'PICKUP-STUDENT-2', admission_no: 'PICKUP-ADM-2', roll_no: '62',
+    full_name: 'Unlinked Pickup Student', father_name: 'Other Parent', gender: 'Female',
+    class_name: 'Class 5', section: 'A', academic_status: 'Active',
+  });
   const parentToken = authToken({ id: parent.record_id!, email: parent.email, role: 'parent', name: parent.name, linked_id: 'PICKUP-STUDENT-1', linked_student_ids: ['PICKUP-STUDENT-1'] });
   const studentToken = authToken({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'PICKUP-STUDENT-1' });
+  const staleStudentToken = authToken({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'PICKUP-STUDENT-2' });
   const adminToken = authToken({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
   const otherToken = authToken({ id: otherParent.record_id!, email: otherParent.email, role: 'parent', name: otherParent.name });
   const payload = {
     student_id: 'PICKUP-STUDENT-1', contact_name: 'Ahmed Khan', relationship: 'Uncle',
     phone: '03001234567', note: 'Authorized for regular school pickup.',
   };
+  const originalAuditCreate=(AuditLogModel as any).create;
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated pickup create audit failure');};
+  try{
+    const failedCreate=await request('/parent/pickup-contacts',parentToken,{method:'POST',body:{...payload,phone:'03008887766'}});
+    assert.equal(failedCreate.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal(await StudentPickupContactModel.countDocuments({phone:'03008887766'}),0,'Failed audit must roll back pickup contact creation.');
+  await StudentPickupContactModel.create({
+    contact_id: 'pickup_unlinked_student_fixture', student_id: 'PICKUP-STUDENT-2',
+    student_name: 'Unlinked Pickup Student', class_name: 'Class 5', section: 'A',
+    contact_name: 'Other Authorized Contact', relationship: 'Aunt', phone: '03009998877',
+    note: '', status: 'Approved', created_by_user_id: 'OTHER-PARENT', created_by_name: 'Other Parent',
+  });
   const created = await request('/parent/pickup-contacts', parentToken, { method: 'POST', body: payload });
   assert.equal(created.status, 201, JSON.stringify(created.body));
   const contactId = created.body.contact.contact_id as string;
   const duplicate = await request('/parent/pickup-contacts', parentToken, { method: 'POST', body: payload });
   assert.equal(duplicate.status, 409);
+  const racePayload={...payload,phone:'03006665555',contact_name:'Concurrent Contact'};
+  const race=await Promise.all([
+    request('/parent/pickup-contacts',parentToken,{method:'POST',body:racePayload}),
+    request('/parent/pickup-contacts',parentToken,{method:'POST',body:racePayload}),
+  ]);
+  assert.deepEqual(race.map((row:any)=>row.status).sort(),[201,409],'The unique active-contact index must prevent concurrent duplicates.');
   const invalidPhone = await request('/parent/pickup-contacts', parentToken, { method: 'POST', body: { ...payload, phone: '12345' } });
   assert.equal(invalidPhone.status, 400);
   const unrelated = await request('/parent/pickup-contacts', otherToken, { method: 'POST', body: payload });
@@ -2095,21 +2316,72 @@ test('real MongoDB: authorized pickup contacts require parent link and admin app
   const pendingStudentList = await request('/student/pickup-contacts', studentToken);
   assert.equal(pendingStudentList.status, 200);
   assert.equal(pendingStudentList.body.contacts.some((row: any) => row.contact_id === contactId), false);
+  const staleStudentList=await request('/student/pickup-contacts',staleStudentToken);
+  assert.equal(staleStudentList.status,200);
+  assert.equal(staleStudentList.body.contacts.some((row:any)=>row.contact_id==='pickup_unlinked_student_fixture'),false,'A stale JWT linked_id must not expose another student pickup contacts.');
 
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated pickup review audit failure');};
+  try{
+    const failedReview=await request('/admin/pickup-contacts/'+encodeURIComponent(contactId)+'/review',adminToken,{method:'PATCH',body:{status:'Approved',review_note:'Must roll back.'}});
+    assert.equal(failedReview.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal((await StudentPickupContactModel.findOne({contact_id:contactId}).lean())?.status,'Pending','Failed audit must roll back pickup approval.');
   const approved = await request('/admin/pickup-contacts/' + encodeURIComponent(contactId) + '/review', adminToken, {
     method: 'PATCH', body: { status: 'Approved', review_note: 'Parent relationship verified.' },
   });
   assert.equal(approved.status, 200, JSON.stringify(approved.body));
   const studentList = await request('/student/pickup-contacts', studentToken);
+  assert.match(studentList.cacheControl, /no-store/i);
   assert.ok(studentList.body.contacts.some((row: any) => row.contact_id === contactId));
+  assert.equal(studentList.body.contacts[0].created_by_user_id, undefined);
+  assert.equal(studentList.body.contacts[0].note, undefined);
   const parentList = await request('/student/pickup-contacts', parentToken);
+  assert.match(parentList.cacheControl, /no-store/i);
   assert.ok(parentList.body.contacts.some((row: any) => row.contact_id === contactId));
+  assert.equal(parentList.body.contacts[0].created_by_user_id, undefined);
 
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated pickup revoke audit failure');};
+  try{
+    const failedRevoke=await request('/parent/pickup-contacts/'+encodeURIComponent(contactId)+'/revoke',parentToken,{method:'PATCH'});
+    assert.equal(failedRevoke.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal((await StudentPickupContactModel.findOne({contact_id:contactId}).lean())?.status,'Approved','Failed audit must roll back pickup revocation.');
   const revoked = await request('/parent/pickup-contacts/' + encodeURIComponent(contactId) + '/revoke', parentToken, { method: 'PATCH' });
   assert.equal(revoked.status, 200);
   assert.equal(revoked.body.contact.status, 'Revoked');
   const afterRevoke = await request('/student/pickup-contacts', studentToken);
   assert.equal(afterRevoke.body.contacts.some((row: any) => row.contact_id === contactId), false);
+
+  const secondContact = await request('/parent/pickup-contacts', parentToken, {
+    method: 'POST',
+    body: { ...payload, contact_name: 'Sara Khan', phone: '03007654321' },
+  });
+  assert.equal(secondContact.status, 201, JSON.stringify(secondContact.body));
+  const secondApproved = await request('/admin/pickup-contacts/' + encodeURIComponent(secondContact.body.contact.contact_id) + '/review', adminToken, {
+    method: 'PATCH', body: { status: 'Approved' },
+  });
+  assert.equal(secondApproved.status, 200);
+
+  // A previously issued parent token must not retain pickup history or write
+  // access after the live parent-child relationship is removed.
+  await UserModel.updateOne(
+    { _id: parent._id },
+    { $set: { linked_student_ids: [], linked_id: '' } },
+  );
+  await StudentModel.updateOne(
+    { record_id: 'PICKUP-STUDENT-1' },
+    { $set: { parent_user_id: '' } },
+  );
+  const pickupHistoryAfterUnlink = await request('/student/pickup-contacts', parentToken);
+  assert.equal(pickupHistoryAfterUnlink.status, 200);
+  assert.equal(pickupHistoryAfterUnlink.body.contacts.length, 0);
+  const pickupSubmitAfterUnlink = await request('/parent/pickup-contacts', parentToken, {
+    method: 'POST',
+    body: { ...payload, phone: '03001112223' },
+  });
+  assert.equal(pickupSubmitAfterUnlink.status, 403);
+  const pickupRevokeAfterUnlink = await request('/parent/pickup-contacts/' + encodeURIComponent(secondContact.body.contact.contact_id) + '/revoke', parentToken, { method: 'PATCH' });
+  assert.equal(pickupRevokeAfterUnlink.status, 403);
 });
 
 
@@ -2138,12 +2410,36 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
     gender: 'Female', class_name: 'Class 5', section: 'B', user_id: studentUser.record_id,
     parent_user_id: parent.record_id, academic_status: 'Active',
   });
+  await StudentModel.create({
+    record_id: 'ATT-CORR-STUDENT-2', admission_no: 'ATT-CORR-ADM-2', roll_no: '72',
+    full_name: 'Unlinked Attendance Student', father_name: 'Other Parent', gender: 'Male',
+    class_name: 'Class 6', section: 'A', academic_status: 'Active',
+  });
   const parentToken = authToken({ id: parent.record_id!, email: parent.email, role: 'parent', name: parent.name, linked_id: 'ATT-CORR-STUDENT', linked_student_ids: ['ATT-CORR-STUDENT'] });
   const studentToken = authToken({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'ATT-CORR-STUDENT' });
+  const staleStudentToken = authToken({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'ATT-CORR-STUDENT-2' });
   const adminToken = authToken({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
   const otherToken = authToken({ id: otherParent.record_id!, email: otherParent.email, role: 'parent', name: otherParent.name });
-  const daysAgo = (days: number) => { const d = new Date(); d.setUTCDate(d.getUTCDate()-days); return d.toISOString().slice(0,10); };
+  const schoolTodayParts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date());
+  const schoolTodayValues = Object.fromEntries(schoolTodayParts.map(part => [part.type, part.value]));
+  const schoolToday = schoolTodayValues.year + '-' + schoolTodayValues.month + '-' + schoolTodayValues.day;
+  const daysAgo = (days: number) => {
+    const d = new Date(schoolToday + 'T00:00:00Z');
+    d.setUTCDate(d.getUTCDate() - days);
+    return d.toISOString().slice(0, 10);
+  };
   const date = daysAgo(1), staleDate = daysAgo(2), missingDate = daysAgo(3);
+  const futureDate = daysAgo(-1), expiredDate = daysAgo(15);
+  const futureWindow = await request('/student/attendance-corrections', parentToken, {
+    method: 'POST', body: { student_id: 'ATT-CORR-STUDENT', date: futureDate, requested_status: 'Present', reason: 'Future attendance must not be editable.' },
+  });
+  assert.equal(futureWindow.status, 400);
+  const expiredWindow = await request('/student/attendance-corrections', parentToken, {
+    method: 'POST', body: { student_id: 'ATT-CORR-STUDENT', date: expiredDate, requested_status: 'Present', reason: 'Old attendance is outside the allowed correction window.' },
+  });
+  assert.equal(expiredWindow.status, 400);
   await AttendanceModel.create({
     student_id: 'ATT-CORR-STUDENT', student_name: 'Attendance Test Student',
     class_name: 'Class 5', section: 'B', date, status: 'Absent', marked_by: 'Class Teacher',
@@ -2157,10 +2453,47 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
   const created = await request('/student/attendance-corrections', parentToken, { method: 'POST', body: payload });
   assert.equal(created.status, 201, JSON.stringify(created.body));
   const requestId = created.body.request.request_id as string;
+
+  const pendingQueue = await request('/admin/attendance-corrections?page=1&page_size=1&status=Pending', adminToken);
+  assert.equal(pendingQueue.status, 200, JSON.stringify(pendingQueue.body));
+  assert.equal(pendingQueue.body.requests.length, 1);
+  assert.equal(pendingQueue.body.pagination.page, 1);
+  assert.equal(pendingQueue.body.pagination.page_size, 1);
+  assert.equal(pendingQueue.body.pagination.total, 1);
+  assert.equal(pendingQueue.body.pagination.total_pages, 1);
+  assert.equal(pendingQueue.body.counts.Pending, 1);
+  assert.equal(pendingQueue.body.counts.Approved, 0);
+
+  const correctionAudit = await request('/admin/attendance-corrections/' + encodeURIComponent(requestId) + '/audit', adminToken);
+  assert.equal(correctionAudit.status, 200, JSON.stringify(correctionAudit.body));
+  assert.equal(correctionAudit.body.entries.length, 1);
+  assert.equal(correctionAudit.body.entries[0].action, 'Submitted attendance correction request');
+  assert.equal(correctionAudit.body.entries[0].user_role, 'parent');
+  const parentAuditDenied = await request('/admin/attendance-corrections/' + encodeURIComponent(requestId) + '/audit', parentToken);
+  assert.equal(parentAuditDenied.status, 403);
+  const missingAudit = await request('/admin/attendance-corrections/does-not-exist/audit', adminToken);
+  assert.equal(missingAudit.status, 404);
+
+  const invalidQueueFilter = await request('/admin/attendance-corrections?status=Unknown', adminToken);
+  assert.equal(invalidQueueFilter.status, 400);
+  const cappedQueue = await request('/admin/attendance-corrections?page=1&page_size=1000&status=Pending', adminToken);
+  assert.equal(cappedQueue.status, 200);
+  assert.equal(cappedQueue.body.pagination.page_size, 50, 'Page size must be capped at 50.');
+  const outOfRangeQueue = await request('/admin/attendance-corrections?page=99&page_size=1&status=Pending', adminToken);
+  assert.equal(outOfRangeQueue.status, 200);
+  assert.equal(outOfRangeQueue.body.requests.length, 0);
+  assert.equal(outOfRangeQueue.body.pagination.total, 1);
+  const malformedPage = await request('/admin/attendance-corrections?page=1.5&page_size=1.5&status=Pending', adminToken);
+  assert.equal(malformedPage.status, 200);
+  assert.equal(malformedPage.body.pagination.page, 1);
+  assert.equal(malformedPage.body.pagination.page_size, 20);
+
   const duplicate = await request('/student/attendance-corrections', parentToken, { method: 'POST', body: payload });
   assert.equal(duplicate.status, 409);
   const unrelated = await request('/student/attendance-corrections', otherToken, { method: 'POST', body: payload });
   assert.equal(unrelated.status, 403);
+  const staleLinkDenied = await request('/student/attendance-corrections', staleStudentToken, { method: 'POST', body: { ...payload, student_id: 'ATT-CORR-STUDENT-2' } });
+  assert.equal(staleLinkDenied.status, 403, JSON.stringify(staleLinkDenied.body));
 
   const beforeApproval = await AttendanceModel.findOne({ student_id: 'ATT-CORR-STUDENT', date }).lean();
   assert.equal(beforeApproval?.status, 'Absent');
@@ -2172,6 +2505,45 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
   assert.equal(corrected?.status, 'Present');
   assert.match(String(corrected?.marked_by), /Admin Correction/);
 
+  // A later authorized batch attendance edit remains authoritative without
+  // reopening the already-reviewed correction request or duplicating records.
+  const laterBatchEdit = await request('/attendance/batch', adminToken, {
+    method: 'POST',
+    body: {
+      date,
+      records: [{
+        student_id: 'ATT-CORR-STUDENT',
+        student_name: 'Attendance Correction Student',
+        class_name: 'Class 5',
+        section: 'A',
+        status: 'Late',
+        remarks: 'Later staff correction.',
+      }],
+    },
+  });
+  assert.equal(laterBatchEdit.status, 200, JSON.stringify(laterBatchEdit.body));
+  assert.equal(await AttendanceModel.countDocuments({ student_id: 'ATT-CORR-STUDENT', date }), 1);
+  assert.equal((await AttendanceModel.findOne({ student_id: 'ATT-CORR-STUDENT', date }).lean())?.status, 'Late');
+  assert.equal((await AttendanceCorrectionRequestModel.findOne({ request_id: requestId }).lean())?.status, 'Approved');
+
+  const approvalAudit = await AuditLogModel.find({
+    target_type: 'AttendanceCorrectionRequest',
+    target_id: requestId,
+  }).lean();
+  assert.equal(approvalAudit.length, 2, 'Submission and approval must each create one audit entry.');
+  const approvalEntry = approvalAudit.find((entry: any) => entry.action === 'Reviewed attendance correction request');
+  assert.ok(approvalEntry, 'The approval decision must be audited.');
+  assert.equal(approvalEntry.user_id, admin.record_id);
+  assert.equal(approvalEntry.user_role, 'super_admin');
+  const reviewedAuditHistory = await request('/admin/attendance-corrections/' + encodeURIComponent(requestId) + '/audit', adminToken);
+  assert.equal(reviewedAuditHistory.status, 200, JSON.stringify(reviewedAuditHistory.body));
+  assert.equal(reviewedAuditHistory.body.entries.length, 2);
+  assert.equal(reviewedAuditHistory.body.entries[0].action, 'Reviewed attendance correction request', 'Audit history must be newest-first.');
+  assert.equal(reviewedAuditHistory.body.entries[1].action, 'Submitted attendance correction request');
+  assert.equal(reviewedAuditHistory.body.entries[0].user_role, 'super_admin');
+  const studentAuditDenied = await request('/admin/attendance-corrections/' + encodeURIComponent(requestId) + '/audit', studentToken);
+  assert.equal(studentAuditDenied.status, 403);
+
   const staleRequest = await request('/student/attendance-corrections', parentToken, {
     method: 'POST', body: { ...payload, date: staleDate },
   });
@@ -2182,6 +2554,12 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
   });
   assert.equal(staleApproval.status, 409);
   assert.equal((await AttendanceModel.findOne({ student_id: 'ATT-CORR-STUDENT', date: staleDate }).lean())?.status, 'Late');
+  const staleApprovalAudit = await AuditLogModel.find({
+    target_type: 'AttendanceCorrectionRequest',
+    target_id: staleRequest.body.request.request_id,
+  }).lean();
+  assert.equal(staleApprovalAudit.length, 1, 'A rejected stale approval must not write a review audit entry.');
+  assert.equal(staleApprovalAudit[0].action, 'Submitted attendance correction request');
 
   const studentRequest = await request('/student/attendance-corrections', studentToken, {
     method: 'POST', body: { student_id: 'ATT-CORR-STUDENT', date: missingDate, requested_status: 'Leave', reason: 'I was on approved school leave for this date.' },
@@ -2191,10 +2569,358 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
     method: 'PATCH', body: { status: 'Approved' },
   });
   assert.equal(studentApproved.status, 200);
-  assert.equal((await AttendanceModel.findOne({ student_id: 'ATT-CORR-STUDENT', date: missingDate }).lean())?.status, 'Leave');
+  const createdFromMissingAttendance = await AttendanceModel.findOne({
+    student_id: 'ATT-CORR-STUDENT',
+    date: missingDate,
+  }).lean();
+  assert.equal(createdFromMissingAttendance?.status, 'Leave');
+  assert.equal(createdFromMissingAttendance?.student_name, 'Attendance Test Student');
+  assert.equal(createdFromMissingAttendance?.class_name, 'Class 5');
+  assert.equal(createdFromMissingAttendance?.section, 'B');
+  assert.equal(createdFromMissingAttendance?.date, missingDate);
+  assert.match(String(createdFromMissingAttendance?.record_id || ''), /^att_corr_/);
+  assert.match(String(createdFromMissingAttendance?.marked_by || ''), /Admin Correction/);
+  assert.match(String(createdFromMissingAttendance?.remarks || ''), /Approved attendance correction/);
+  assert.equal(
+    await AttendanceModel.countDocuments({ student_id: 'ATT-CORR-STUDENT', date: missingDate }),
+    1,
+    'Approving a missing-attendance correction must create exactly one canonical attendance row.',
+  );
+
+  // Older attendance rows may still use the student's admission number instead
+  // of the canonical record_id. Requests and approvals must resolve that alias.
+  const legacyDate = daysAgo(9);
+  await AttendanceModel.create({
+    student_id: 'ATT-CORR-ADM',
+    student_name: 'Attendance Test Student',
+    class_name: 'Class 5',
+    section: 'B',
+    date: legacyDate,
+    status: 'Absent',
+    marked_by: 'Legacy Attendance Import',
+  });
+  const legacyRequest = await request('/student/attendance-corrections', parentToken, {
+    method: 'POST',
+    body: {
+      student_id: 'ATT-CORR-STUDENT',
+      date: legacyDate,
+      requested_status: 'Present',
+      reason: 'The legacy attendance row uses the admission number identifier.',
+    },
+  });
+  assert.equal(legacyRequest.status, 201, JSON.stringify(legacyRequest.body));
+  assert.equal(legacyRequest.body.request.current_status, 'Absent');
+  const legacyApproved = await request(
+    '/admin/attendance-corrections/' + encodeURIComponent(legacyRequest.body.request.request_id) + '/review',
+    adminToken,
+    { method: 'PATCH', body: { status: 'Approved', review_note: 'Legacy identifier verified.' } },
+  );
+  assert.equal(legacyApproved.status, 200, JSON.stringify(legacyApproved.body));
+  const canonicalizedLegacyAttendance = await AttendanceModel.findOne({ date: legacyDate }).lean();
+  assert.equal(canonicalizedLegacyAttendance?.student_id, 'ATT-CORR-STUDENT');
+  assert.equal(canonicalizedLegacyAttendance?.status, 'Present');
+  assert.equal(await AttendanceModel.countDocuments({ date: legacyDate }), 1);
+
+  // If canonical and legacy aliases both exist for one school date, neither
+  // submission nor approval may choose an arbitrary row.
+  const ambiguousDate = daysAgo(10);
+  await AttendanceModel.create({
+    student_id: 'ATT-CORR-STUDENT',
+    student_name: 'Attendance Test Student',
+    class_name: 'Class 5',
+    section: 'B',
+    date: ambiguousDate,
+    status: 'Absent',
+    marked_by: 'Canonical Attendance Import',
+  });
+  const ambiguousRequest = await request('/student/attendance-corrections', parentToken, {
+    method: 'POST',
+    body: {
+      student_id: 'ATT-CORR-STUDENT',
+      date: ambiguousDate,
+      requested_status: 'Present',
+      reason: 'The original attendance record needs a verified correction.',
+    },
+  });
+  assert.equal(ambiguousRequest.status, 201, JSON.stringify(ambiguousRequest.body));
+  await AttendanceModel.create({
+    student_id: 'ATT-CORR-ADM',
+    student_name: 'Attendance Test Student',
+    class_name: 'Class 5',
+    section: 'B',
+    date: ambiguousDate,
+    status: 'Absent',
+    marked_by: 'Legacy Attendance Import',
+  });
+  const ambiguousApproval = await request(
+    '/admin/attendance-corrections/' + encodeURIComponent(ambiguousRequest.body.request.request_id) + '/review',
+    adminToken,
+    { method: 'PATCH', body: { status: 'Approved' } },
+  );
+  assert.equal(ambiguousApproval.status, 409);
+  assert.equal(
+    (await AttendanceCorrectionRequestModel.findOne({ request_id: ambiguousRequest.body.request.request_id }).lean())?.status,
+    'Pending',
+  );
+  assert.equal(await AttendanceModel.countDocuments({ date: ambiguousDate }), 2);
+  assert.equal(await AttendanceModel.countDocuments({ date: ambiguousDate, status: 'Absent' }), 2);
+
+  const ambiguousSubmissionDate = daysAgo(11);
+  await AttendanceModel.create({
+    student_id: 'ATT-CORR-STUDENT',
+    student_name: 'Attendance Test Student',
+    class_name: 'Class 5',
+    section: 'B',
+    date: ambiguousSubmissionDate,
+    status: 'Absent',
+    marked_by: 'Canonical Attendance Import',
+  });
+  await AttendanceModel.create({
+    student_id: 'ATT-CORR-ADM',
+    student_name: 'Attendance Test Student',
+    class_name: 'Class 5',
+    section: 'B',
+    date: ambiguousSubmissionDate,
+    status: 'Absent',
+    marked_by: 'Legacy Attendance Import',
+  });
+  const ambiguousSubmission = await request('/student/attendance-corrections', parentToken, {
+    method: 'POST',
+    body: {
+      student_id: 'ATT-CORR-STUDENT',
+      date: ambiguousSubmissionDate,
+      requested_status: 'Present',
+      reason: 'Multiple matching attendance rows must be reconciled first.',
+    },
+  });
+  assert.equal(ambiguousSubmission.status, 409);
+  assert.equal(await AttendanceCorrectionRequestModel.countDocuments({ date: ambiguousSubmissionDate }), 0);
 
   const history = await request('/student/attendance-corrections', parentToken);
+  assert.match(history.cacheControl, /no-store/i);
   assert.ok(history.body.requests.some((row: any) => row.request_id === requestId));
+  assert.ok(history.body.requests.some((row: any) => row.request_id === studentRequest.body.request.request_id),
+    'A parent must be able to review correction requests submitted by their currently linked child.');
+  const studentHistory = await request('/student/attendance-corrections', studentToken);
+  assert.ok(studentHistory.body.requests.every((row: any) => row.requested_by_user_id === studentUser.record_id),
+    'A student must see only their own correction requests.');
   const adminQueue = await request('/admin/attendance-corrections', adminToken);
+  assert.match(adminQueue.cacheControl, /no-store/i);
   assert.ok(adminQueue.body.requests.some((row: any) => row.request_id === requestId && row.status === 'Approved'));
+
+  // Parallel submissions for one student/date must have exactly one pending winner.
+  const concurrentDate = daysAgo(4);
+  const concurrentPayload = {
+    student_id: 'ATT-CORR-STUDENT',
+    date: concurrentDate,
+    requested_status: 'Present',
+    reason: 'The student attended this school day and the register needs correction.',
+  };
+  const concurrentSubmissions = await Promise.all([
+    request('/student/attendance-corrections', parentToken, { method: 'POST', body: concurrentPayload }),
+    request('/student/attendance-corrections', parentToken, { method: 'POST', body: concurrentPayload }),
+  ]);
+  assert.deepEqual(concurrentSubmissions.map(result => result.status).sort(), [201, 409], JSON.stringify(concurrentSubmissions));
+  const winningRequestId = concurrentSubmissions.find(result => result.status === 201)!.body.request.request_id as string;
+
+  // Two administrators racing to review the same request must commit only one decision.
+  const concurrentReviews = await Promise.all([
+    request('/admin/attendance-corrections/' + encodeURIComponent(winningRequestId) + '/review', adminToken, {
+      method: 'PATCH', body: { status: 'Approved', review_note: 'Concurrent review A.' },
+    }),
+    request('/admin/attendance-corrections/' + encodeURIComponent(winningRequestId) + '/review', adminToken, {
+      method: 'PATCH', body: { status: 'Approved', review_note: 'Concurrent review B.' },
+    }),
+  ]);
+  assert.deepEqual(concurrentReviews.map(result => result.status).sort(), [200, 409], JSON.stringify(concurrentReviews));
+  assert.equal(await AttendanceModel.countDocuments({ student_id: 'ATT-CORR-STUDENT', date: concurrentDate, status: 'Present' }), 1);
+
+  // A requester withdrawal racing an administrator review must have one winner.
+  const cancelRaceDate = daysAgo(6);
+  const cancelRaceSubmission = await request('/student/attendance-corrections', parentToken, {
+    method: 'POST',
+    body: {
+      student_id: 'ATT-CORR-STUDENT',
+      date: cancelRaceDate,
+      requested_status: 'Present',
+      reason: 'Race test: parent withdrawal versus administrator review.',
+    },
+  });
+  assert.equal(cancelRaceSubmission.status, 201, JSON.stringify(cancelRaceSubmission.body));
+  const cancelRaceId = cancelRaceSubmission.body.request.request_id as string;
+  const cancelRaceResults = await Promise.all([
+    request('/student/attendance-corrections/' + encodeURIComponent(cancelRaceId) + '/cancel', parentToken, {
+      method: 'PATCH',
+      body: {},
+    }),
+    request('/admin/attendance-corrections/' + encodeURIComponent(cancelRaceId) + '/review', adminToken, {
+      method: 'PATCH',
+      body: { status: 'Approved', review_note: 'Race test review.' },
+    }),
+  ]);
+  const cancelRaceStatuses = cancelRaceResults.map(result => result.status);
+  assert.equal(cancelRaceStatuses.filter(status => status === 200).length, 1, JSON.stringify(cancelRaceResults));
+  assert.ok(cancelRaceStatuses.every(status => status === 200 || status === 404 || status === 409), JSON.stringify(cancelRaceResults));
+  const cancelRaceFinal = await AttendanceCorrectionRequestModel.findOne({ request_id: cancelRaceId }).lean();
+  assert.ok(['Withdrawn', 'Approved'].includes(String(cancelRaceFinal?.status)));
+  assert.equal(
+    await AuditLogModel.countDocuments({
+      target_type: 'AttendanceCorrectionRequest',
+      target_id: cancelRaceId,
+    }),
+    2,
+    'Submission plus exactly one winning cancel/review decision must be audited.',
+  );
+  assert.equal(
+    await AttendanceModel.countDocuments({ student_id: 'ATT-CORR-STUDENT', date: cancelRaceDate }),
+    cancelRaceFinal?.status === 'Approved' ? 1 : 0,
+    'Only a winning approval may create attendance; withdrawal must leave attendance untouched.',
+  );
+
+  // Non-admin roles must not read or mutate the administrator review queue.
+  const parentAdminQueue = await request('/admin/attendance-corrections', parentToken);
+  assert.equal(parentAdminQueue.status, 403);
+  const studentAdminQueue = await request('/admin/attendance-corrections', studentToken);
+  assert.equal(studentAdminQueue.status, 403);
+  const studentReviewAttempt = await request('/admin/attendance-corrections/' + encodeURIComponent(winningRequestId) + '/review', studentToken, {
+    method: 'PATCH', body: { status: 'Rejected', review_note: 'Not authorized.' },
+  });
+  assert.equal(studentReviewAttempt.status, 403);
+
+  // Rejection records the decision but must never change attendance.
+  const rejectedDate = daysAgo(5);
+  const rejectedRequest = await request('/student/attendance-corrections', parentToken, {
+    method: 'POST',
+    body: {
+      student_id: 'ATT-CORR-STUDENT',
+      date: rejectedDate,
+      requested_status: 'Late',
+      reason: 'The student arrived late and the register needs this correction.',
+    },
+  });
+  assert.equal(rejectedRequest.status, 201, JSON.stringify(rejectedRequest.body));
+  const rejected = await request('/admin/attendance-corrections/' + encodeURIComponent(rejectedRequest.body.request.request_id) + '/review', adminToken, {
+    method: 'PATCH',
+    body: { status: 'Rejected', review_note: 'The class register and teacher confirmation do not support this change.' },
+  });
+  assert.equal(rejected.status, 200, JSON.stringify(rejected.body));
+  assert.equal(rejected.body.request.status, 'Rejected');
+  assert.equal((await AttendanceModel.findOne({ student_id: 'ATT-CORR-STUDENT', date: rejectedDate }).lean()), null);
+  const rejectionAudit = await AuditLogModel.find({
+    target_type: 'AttendanceCorrectionRequest',
+    target_id: rejectedRequest.body.request.request_id,
+  }).lean();
+  assert.equal(rejectionAudit.length, 2);
+  assert.deepEqual(
+    new Set(rejectionAudit.map((entry: any) => entry.action)),
+    new Set(['Submitted attendance correction request', 'Reviewed attendance correction request']),
+  );
+
+  // A requester may withdraw only their own pending request; the date can then be requested again.
+  const cancelledDate = daysAgo(7);
+  const cancellable = await request('/student/attendance-corrections', parentToken, {
+    method: 'POST',
+    body: {
+      student_id: 'ATT-CORR-STUDENT',
+      date: cancelledDate,
+      requested_status: 'Absent',
+      reason: 'The student was absent and the attendance record needs correction.',
+    },
+  });
+  assert.equal(cancellable.status, 201, JSON.stringify(cancellable.body));
+  const cancelledId = cancellable.body.request.request_id as string;
+  const cancelled = await request('/student/attendance-corrections/' + encodeURIComponent(cancelledId) + '/cancel', parentToken, { method: 'PATCH' });
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
+  assert.equal(cancelled.body.request.status, 'Withdrawn');
+  const cancellationAudit = await AuditLogModel.find({
+    target_type: 'AttendanceCorrectionRequest',
+    target_id: cancelledId,
+  }).lean();
+  assert.equal(cancellationAudit.length, 2, 'Submission and withdrawal must each create one audit entry.');
+  const cancellationEntry = cancellationAudit.find((entry: any) => entry.action === 'Cancelled attendance correction request');
+  assert.ok(cancellationEntry, 'The withdrawal decision must be audited.');
+  assert.equal(cancellationEntry.user_id, parent.record_id);
+  assert.equal(cancellationEntry.user_role, 'parent');
+  const otherParentCancel = await request('/student/attendance-corrections/' + encodeURIComponent(cancelledId) + '/cancel', otherToken, { method: 'PATCH' });
+  assert.equal(otherParentCancel.status, 404);
+  const replacement = await request('/student/attendance-corrections', parentToken, {
+    method: 'POST',
+    body: {
+      student_id: 'ATT-CORR-STUDENT',
+      date: cancelledDate,
+      requested_status: 'Absent',
+      reason: 'The original request was withdrawn and this correction is still needed.',
+    },
+  });
+  assert.equal(replacement.status, 201, JSON.stringify(replacement.body));
+
+  // Cancellation and admin approval racing on the same pending request must have one winner.
+  const cancelReviewDate = daysAgo(8);
+  const cancelReviewRequest = await request('/student/attendance-corrections', parentToken, {
+    method: 'POST',
+    body: {
+      student_id: 'ATT-CORR-STUDENT',
+      date: cancelReviewDate,
+      requested_status: 'Late',
+      reason: 'The student arrived late and this attendance entry needs a correction.',
+    },
+  });
+  assert.equal(cancelReviewRequest.status, 201, JSON.stringify(cancelReviewRequest.body));
+  const cancelReviewId = cancelReviewRequest.body.request.request_id as string;
+  const competingActions = await Promise.all([
+    request('/student/attendance-corrections/' + encodeURIComponent(cancelReviewId) + '/cancel', parentToken, { method: 'PATCH' }),
+    request('/admin/attendance-corrections/' + encodeURIComponent(cancelReviewId) + '/review', adminToken, {
+      method: 'PATCH',
+      body: { status: 'Approved', review_note: 'Reviewed while cancellation was requested.' },
+    }),
+  ]);
+  const competingStatuses = competingActions.map(result => result.status);
+  assert.equal(competingStatuses.filter(status => status === 200).length, 1, JSON.stringify(competingActions));
+  assert.ok(competingStatuses.every(status => status === 200 || status === 404 || status === 409), JSON.stringify(competingActions));
+  const finalCompetingRequest = await AttendanceCorrectionRequestModel.findOne({ request_id: cancelReviewId }).lean();
+  assert.ok(finalCompetingRequest);
+  const competingAttendance = await AttendanceModel.findOne({
+    student_id: 'ATT-CORR-STUDENT',
+    date: cancelReviewDate,
+  }).lean();
+  if (finalCompetingRequest.status === 'Approved') {
+    assert.equal(competingAttendance?.status, 'Late');
+  } else {
+    assert.equal(finalCompetingRequest.status, 'Withdrawn');
+    assert.equal(competingAttendance, null);
+  }
+  const competingAudit = await AuditLogModel.find({
+    target_type: 'AttendanceCorrectionRequest',
+    target_id: cancelReviewId,
+  }).lean();
+  assert.equal(competingAudit.length, 2, 'Submission plus exactly one winning transition must be audited.');
+  assert.equal(
+    competingAudit.filter((entry: any) => entry.action === 'Cancelled attendance correction request' || entry.action === 'Reviewed attendance correction request').length,
+    1,
+  );
+
+  // A still-valid JWT must lose access immediately after the parent-child link is removed.
+  await UserModel.updateOne(
+    { _id: parent._id },
+    { $pull: { linked_student_ids: 'ATT-CORR-STUDENT' }, $set: { linked_id: '' } },
+  );
+  const staleTokenAfterUnlink = await request('/student/attendance-corrections', parentToken, {
+    method: 'POST',
+    body: {
+      student_id: 'ATT-CORR-STUDENT',
+      date: daysAgo(6),
+      requested_status: 'Present',
+      reason: 'A stale parent token must not retain access after unlinking.',
+    },
+  });
+  assert.equal(staleTokenAfterUnlink.status, 403, JSON.stringify(staleTokenAfterUnlink.body));
+  // The Student-side claim may still be present briefly; the live parent-side
+  // unlink must already deny access before that second cleanup completes.
+  await StudentModel.updateOne(
+    { record_id: 'ATT-CORR-STUDENT' },
+    { $set: { parent_user_id: '' } },
+  );
+  const historyAfterUnlink = await request('/student/attendance-corrections', parentToken);
+  assert.equal(historyAfterUnlink.status, 200);
+  assert.equal(historyAfterUnlink.body.requests.length, 0);
 });

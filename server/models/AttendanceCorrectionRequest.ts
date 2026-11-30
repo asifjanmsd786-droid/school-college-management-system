@@ -27,7 +27,7 @@ export interface IAttendanceCorrectionRequest extends Document {
 
 const AttendanceCorrectionRequestSchema = new Schema<IAttendanceCorrectionRequest>({
   request_id: { type: String, required: true, unique: true, index: true },
-  student_id: { type: String, required: true, index: true },
+  student_id: { type: String, required: true },
   student_name: { type: String, required: true },
   class_name: { type: String, required: true },
   section: { type: String, required: true },
@@ -35,7 +35,7 @@ const AttendanceCorrectionRequestSchema = new Schema<IAttendanceCorrectionReques
   current_status: { type: String, default: 'Missing' },
   requested_status: { type: String, enum: ['Present','Absent','Late','Leave'], required: true },
   reason: { type: String, required: true, maxlength: 1200 },
-  requested_by_user_id: { type: String, required: true, index: true },
+  requested_by_user_id: { type: String, required: true },
   requested_by_name: { type: String, required: true },
   requested_by_role: { type: String, enum: ['student','parent'], required: true },
   status: { type: String, enum: ['Pending','Approved','Rejected','Withdrawn'], default: 'Pending', index: true },
@@ -43,8 +43,13 @@ const AttendanceCorrectionRequestSchema = new Schema<IAttendanceCorrectionReques
   reviewed_by_user_id: { type: String, default: '' },
   reviewed_by_name: { type: String, default: '' },
   reviewed_at: { type: Date },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
+}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }, autoIndex: false });
 
 AttendanceCorrectionRequestSchema.index({ student_id: 1, date: 1, status: 1 });
+// A student/date may have only one active pending request. Historical reviewed rows remain allowed.
+AttendanceCorrectionRequestSchema.index(
+  { student_id: 1, date: 1 },
+  { unique: true, partialFilterExpression: { status: 'Pending' }, name: 'student_id_1_date_1_pending_unique' },
+);
 AttendanceCorrectionRequestSchema.index({ requested_by_user_id: 1, created_at: -1 });
 export const AttendanceCorrectionRequestModel = mongoose.models.AttendanceCorrectionRequest || mongoose.model<IAttendanceCorrectionRequest>('AttendanceCorrectionRequest', AttendanceCorrectionRequestSchema);

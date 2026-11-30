@@ -1214,7 +1214,18 @@ export const api = {
   getMyAttendanceCorrections: () => request<{ requests: AttendanceCorrectionRequest[] }>('/student/attendance-corrections'),
   createAttendanceCorrection: (data: { student_id: string; date: string; requested_status: AttendanceCorrectionRequest['requested_status']; reason: string }) => request<{ success: boolean; request: AttendanceCorrectionRequest }>('/student/attendance-corrections', { method: 'POST', body: JSON.stringify(data) }),
   cancelAttendanceCorrection: (id: string) => request<{ success: boolean; request: AttendanceCorrectionRequest }>('/student/attendance-corrections/' + encodeURIComponent(id) + '/cancel', { method: 'PATCH' }),
-  getAdminAttendanceCorrections: () => request<{ requests: AttendanceCorrectionRequest[] }>('/admin/attendance-corrections'),
+  getAdminAttendanceCorrections: (params?: { page?: number; page_size?: number; status?: string }) => {
+    const query = new URLSearchParams(params as any).toString();
+    return request<{
+      requests: AttendanceCorrectionRequest[];
+      pagination: { page: number; page_size: number; total: number; total_pages: number };
+      counts: Record<'Pending'|'Approved'|'Rejected'|'Withdrawn', number>;
+    }>(`/admin/attendance-corrections${query ? `?${query}` : ''}`);
+  },
+  getAttendanceCorrectionAudit: (id: string) =>
+    request<{ entries: Array<{ user_name: string; user_role: string; action: string; details: string; timestamp: string }> }>(
+      '/admin/attendance-corrections/' + encodeURIComponent(id) + '/audit',
+    ),
   reviewAttendanceCorrection: (id: string, status: 'Approved'|'Rejected', review_note?: string) => request<{ success: boolean; request: AttendanceCorrectionRequest }>('/admin/attendance-corrections/' + encodeURIComponent(id) + '/review', { method: 'PATCH', body: JSON.stringify({ status, review_note }) }),
 
   // Teacher Homework Management
