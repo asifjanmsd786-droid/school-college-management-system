@@ -408,7 +408,7 @@ test('admin parent linking uses the same atomic one-owner claim as parent self-s
   const end = routes.indexOf("// 6. Admin Unlink Student from Parent", start);
   assert.ok(start >= 0 && end > start);
   const route = routes.slice(start, end);
-  assert.match(route, /claimStudentForParent\(studentDoc, canonicalParentId, parentUser\._id\.toString\(\)\)/);
+  assert.match(route, /claimStudentForParent\(\s*currentStudent, canonicalParentId, currentParent\._id\.toString\(\), session\)/);
   assert.match(route, /already linked to another parent account/);
   assert.doesNotMatch(route, /studentDoc\.parent_user_id\s*=\s*canonicalParentId/);
 });
@@ -422,16 +422,21 @@ test('parent child discovery queries only unclaimed students or records owned by
   assert.doesNotMatch(route, /StudentModel\.find\(\)\.lean\(\)/);
 });
 
-test('public parent signup uses atomic child claim instead of overwriting an existing parent link', () => {
+test('public parent signup atomically creates account and child claim with its audit', () => {
   const start = routes.indexOf("router.post('/auth/register-parent'");
-  const end = routes.indexOf('\n});', start) + 4;
+  const end = routes.indexOf("// Teacher self-signup", start);
   assert.ok(start >= 0 && end > start);
   const route = routes.slice(start, end);
-  assert.match(route, /claimStudentForParent\(\s*pendingStudentDoc, newUserId, createdUser\._id\.toString\(\)/);
-  assert.match(route, /if \(!claimedStudent\)[\s\S]*deleteOne\(\{ _id: createdUser\._id \}\)[\s\S]*409/);
-  assert.doesNotMatch(route, /studentDoc\.parent_user_id\s*=\s*newUserId/);
-  assert.match(route, /ParentModel\.create\([\s\S]*catch \(parentCreateError\)/);
-  assert.match(route, /parent_user_id: newUserId[\s\S]*parent_user_id: ''/);
+  assert.match(route, /doesMongoSupportTransactions\(\)/);
+  assert.match(route, /session\.withTransaction\(async \(\) =>/);
+  assert.match(route, /UserModel\.create\(\[[\s\S]*role: 'parent'[\s\S]*\]\s*,\s*\{ session \}\)/);
+  assert.match(route, /claimStudentForParent\([\s\S]*session\)/);
+  assert.match(route, /ParentModel\.create\([\s\S]*\{ session \}\)/);
+  assert.match(route, /recordMongoAudit\([\s\S]*session\s*\)/);
+  assert.match(route, /PARENT_STUDENT_ALREADY_LINKED/);
+  assert.match(route, /status\(409\)/);
+  assert.doesNotMatch(route, /UserModel\.deleteOne\(/);
+  assert.doesNotMatch(route, /parentCreateError/);
 });
 
 test('public teacher directory excludes private identity and contact fields', () => {
