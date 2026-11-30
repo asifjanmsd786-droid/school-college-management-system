@@ -1611,9 +1611,17 @@ router.post('/auth/register-student', authRateLimiter, async (req: Request, res:
     let createdStudent: any = null;
     const session = await mongoose.startSession();
     try {
-      await session.withTransaction(async () => {
-        // Allocate admission and class roll numbers against the same transaction snapshot.
+      let duplicateNumberRetries = 0;
+      while (true) {
+        try {
+          await session.withTransaction(async () => {
+        // Reset callback outputs because withTransaction may retry after transient conflicts.
         admission_no = '';
+        roll_no = '';
+        createdUser = null;
+        createdStudent = null;
+
+        // Allocate admission and class roll numbers against the same transaction snapshot.
         for (let attempt = 0; attempt < 10; attempt++) {
           const candidate = `SSC-${year}-${Math.floor(1000 + Math.random() * 9000)}`;
           const exists = await StudentModel.exists({ admission_no: candidate }).session(session);
@@ -1697,8 +1705,21 @@ router.post('/auth/register-student', authRateLimiter, async (req: Request, res:
           `Class: ${cleanClassName}`,
           session
         );
-      });
-    } catch (err: any) {
+          });
+          break;
+        } catch (err: any) {
+          const duplicateStudentNumber =
+            err?.code === 11000 &&
+            (Boolean(err?.keyPattern?.admission_no) ||
+              Boolean(err?.keyPattern?.roll_no) ||
+              /admission_no|class_name_1_section_1_roll_no_1/i.test(String(err?.message || '')));
+          if (duplicateStudentNumber && duplicateNumberRetries < 3) {
+            duplicateNumberRetries += 1;
+            continue;
+          }
+          throw err;
+        }
+      }    } catch (err: any) {
       if (err?.code === 'STUDENT_ADMISSION_NUMBER_COLLISION') {
         return res.status(409).json({ error: err.message });
       }
