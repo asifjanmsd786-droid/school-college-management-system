@@ -850,3 +850,60 @@ test('real MongoDB: admin unlink cleans stale former-parent aliases without clea
   assert.deepEqual(current?.linked_student_ids, ['PARENT-ADMIN-TRANSFER-STUDENT']);
   assert.deepEqual(formerLegacy?.linked_students, []);
 });
+
+
+test('real MongoDB: duplicate legacy-profile key rolls back the earlier admin student and parent writes', async () => {
+  const admin = await UserModel.findOne({ record_id: 'PARENT-LINK-ADMIN' });
+  const parent = await UserModel.create({
+    record_id: 'PARENT-LINK-DUPLICATE-PROFILE',
+    email: 'parent-duplicate-profile@example.test',
+    password_hash: 'integration-only',
+    name: 'Duplicate Profile Guardian',
+    role: 'parent',
+    status: 'active',
+    linked_id: '',
+    linked_student_ids: [],
+  });
+  await StudentModel.create({
+    record_id: 'PARENT-LINK-DUPLICATE-PROFILE-STUDENT',
+    admission_no: 'PL-DUPLICATE-PROFILE',
+    roll_no: 'PL-DUPLICATE-PROFILE',
+    full_name: 'Duplicate Profile Student',
+    father_name: 'Duplicate Profile Guardian',
+    gender: 'Female',
+    class_name: 'Class 3',
+    section: 'C',
+    academic_status: 'Active',
+    parent_user_id: '',
+  });
+
+  // Force a real unique-index failure after the transaction has already claimed
+  // the student and updated the parent account, but before the audit can commit.
+  await ParentModel.create({
+    record_id: 'prt_PARENT-LINK-DUPLICATE-PROFILE',
+    user_id: 'UNRELATED-LEGACY-PARENT',
+    name: 'Unrelated Legacy Profile',
+    father_name: 'Unrelated Legacy Profile',
+    phone: '',
+    email: 'unrelated-legacy-profile@example.test',
+    linked_students: [],
+  });
+
+  const result = await request(
+    '/admin/parent-links/link',
+    token(admin!.record_id!, admin!.email, 'super_admin', admin!.name),
+    { parent_id: parent.record_id, student_id: 'PARENT-LINK-DUPLICATE-PROFILE-STUDENT' }
+  );
+  assert.equal(result.status, 500, JSON.stringify(result.body));
+
+  const persistedParent = await UserModel.findById(parent._id).lean();
+  const persistedStudent = await StudentModel.findOne({ record_id: 'PARENT-LINK-DUPLICATE-PROFILE-STUDENT' }).lean();
+  const auditCount = await AuditLogModel.countDocuments({
+    action: 'Admin Linked Student to Parent',
+    target_id: 'PARENT-LINK-DUPLICATE-PROFILE-STUDENT',
+  });
+  assert.deepEqual(persistedParent?.linked_student_ids, []);
+  assert.equal(persistedParent?.linked_id || '', '');
+  assert.equal(persistedStudent?.parent_user_id || '', '');
+  assert.equal(auditCount, 0);
+});
