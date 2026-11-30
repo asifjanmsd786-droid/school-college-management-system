@@ -2467,6 +2467,50 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
   assert.deepEqual(concurrentReviews.map(result => result.status).sort(), [200, 409], JSON.stringify(concurrentReviews));
   assert.equal(await AttendanceModel.countDocuments({ student_id: 'ATT-CORR-STUDENT', date: concurrentDate, status: 'Present' }), 1);
 
+  // A requester withdrawal racing an administrator review must have one winner.
+  const cancelRaceDate = daysAgo(6);
+  const cancelRaceSubmission = await request('/student/attendance-corrections', parentToken, {
+    method: 'POST',
+    body: {
+      student_id: 'ATT-CORR-STUDENT',
+      date: cancelRaceDate,
+      requested_status: 'Present',
+      reason: 'Race test: parent withdrawal versus administrator review.',
+    },
+  });
+  assert.equal(cancelRaceSubmission.status, 201, JSON.stringify(cancelRaceSubmission.body));
+  const cancelRaceId = cancelRaceSubmission.body.request.request_id as string;
+  const cancelRaceResults = await Promise.all([
+    request('/student/attendance-corrections/' + encodeURIComponent(cancelRaceId) + '/cancel', parentToken, {
+      method: 'PATCH',
+      body: {},
+    }),
+    request('/admin/attendance-corrections/' + encodeURIComponent(cancelRaceId) + '/review', adminToken, {
+      method: 'PATCH',
+      body: { status: 'Approved', review_note: 'Race test review.' },
+    }),
+  ]);
+  assert.deepEqual(
+    cancelRaceResults.map(result => result.status).sort((a, b) => a - b),
+    [200, 404].sort((a, b) => a - b).map(x => x === 404 ? 404 : x),
+    JSON.stringify(cancelRaceResults),
+  );
+  const cancelRaceFinal = await AttendanceCorrectionRequestModel.findOne({ request_id: cancelRaceId }).lean();
+  assert.ok(['Withdrawn', 'Approved'].includes(String(cancelRaceFinal?.status)));
+  assert.equal(
+    await AuditLogModel.countDocuments({
+      target_type: 'AttendanceCorrectionRequest',
+      target_id: cancelRaceId,
+    }),
+    2,
+    'Submission plus exactly one winning cancel/review decision must be audited.',
+  );
+  assert.equal(
+    await AttendanceModel.countDocuments({ student_id: 'ATT-CORR-STUDENT', date: cancelRaceDate }),
+    cancelRaceFinal?.status === 'Approved' ? 1 : 0,
+    'Only a winning approval may create attendance; withdrawal must leave attendance untouched.',
+  );
+
   // Non-admin roles must not read or mutate the administrator review queue.
   const parentAdminQueue = await request('/admin/attendance-corrections', parentToken);
   assert.equal(parentAdminQueue.status, 403);
