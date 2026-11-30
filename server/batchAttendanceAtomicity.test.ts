@@ -32,9 +32,9 @@ test('batch attendance writes every correction and audit record in one transacti
 
 test('batch attendance rejects duplicate student aliases before opening a transaction', () => {
   const start = routes.indexOf("router.post('/attendance/batch'");
-  const end = routes.indexOf("\\n});", start);
+  const end = routes.indexOf("\n});", start);
   const route = routes.slice(start, end);
-  assert.match(route, /const seenStudentIds = new Set<string>\\(\\)/);
-  assert.match(route, /seenStudentIds\\.has\\(canonicalStudentId\\)/);
+  assert.match(route, /const seenStudentIds = new Set<string>\(\)/);
+  assert.match(route, /seenStudentIds\.has\(canonicalStudentId\)/);
   assert.ok(route.indexOf('seenStudentIds.has(canonicalStudentId)') < route.indexOf('mongoose.startSession()'));
 });
