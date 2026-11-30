@@ -8,7 +8,7 @@ const validDate = (value: unknown): value is string => typeof value === 'string'
 const clean = (value: unknown, max = 120) => String(value ?? '').trim().slice(0,max);
 const pakistanToday = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const dateDaysAgo = (date:string, days:number) => new Date(Date.parse(date+'T00:00:00Z')-days*86400000).toISOString().slice(0,10);
-const minutesOf = (value: unknown) => {
+const timeMinutes = (value: unknown): number | null => {
   const match = String(value ?? '').trim().match(/^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?$/i);
   if(!match)return null;
   let hours=Number(match[1]),minutes=Number(match[2]);
@@ -16,6 +16,17 @@ const minutesOf = (value: unknown) => {
   const suffix=(match[3]||'').toUpperCase();
   if(suffix){if(hours<1||hours>12)return null;hours=hours%12+(suffix==='PM'?12:0);}
   return hours*60+minutes;
+};
+const intervalDuration = (start: unknown, end: unknown): number | null => {
+  const parsedStart=timeMinutes(start),parsedEnd=timeMinutes(end);
+  if(parsedStart===null||parsedEnd===null)return null;
+  let startMinutes=parsedStart,endMinutes=parsedEnd;
+  // Match the school timetable convention for unsuffixed afternoon times.
+  const startHasMeridiem=/\s*(?:AM|PM)$/i.test(String(start??'').trim());
+  const endHasMeridiem=/\s*(?:AM|PM)$/i.test(String(end??'').trim());
+  if(!startHasMeridiem&&startMinutes>=60&&startMinutes<420)startMinutes+=720;
+  if(!endHasMeridiem&&endMinutes>=60&&endMinutes<420&&startMinutes>=420&&startMinutes<1080)endMinutes+=720;
+  return endMinutes>startMinutes?endMinutes-startMinutes:null;
 };
 const ready = (res:Response) => {if(mongoose.connection.readyState===1)return true;res.status(503).json({error:'Staff analytics service is temporarily unavailable.'});return false;};
 staffWorkloadRouter.use(authenticateToken,requireExactRole(['admin','super_admin']),async(req:AuthenticatedRequest,res:Response,next)=>{
@@ -63,7 +74,7 @@ staffWorkloadRouter.get('/admin/staff-workload-analytics',async(req:Authenticate
         ?timetable.filter(slot=>String(slot.teacher_name||'').trim().toLocaleLowerCase()===teacherName)
         :[];
       let weeklyMinutes=0,validSlots=0;
-      for(const slot of slots){const from=minutesOf(slot.start_time),to=minutesOf(slot.end_time);if(from!==null&&to!==null&&to>from){weeklyMinutes+=to-from;validSlots++;}}
+      for(const slot of slots){const duration=intervalDuration(slot.start_time,slot.end_time);if(duration!==null){weeklyMinutes+=duration;validSlots++;}}
       const teacherLeaves=leaves.filter(row=>String(row.teacher_id)===id);
       const approvedLeaveDays=teacherLeaves.filter(row=>row.status==='Approved').reduce((sum,row)=>sum+(Array.isArray(row.day_keys)?row.day_keys.filter(day=>day>=start&&day<=end).length:0),0);
       const pendingLeaveRequests=teacherLeaves.filter(row=>row.status==='Pending').length;
