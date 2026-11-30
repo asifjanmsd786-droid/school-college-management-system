@@ -461,3 +461,24 @@ test('teacher dashboard timetable uses exact teacher-name matching', () => {
   assert.match(route, /=== String\(teacher\.name/);
   assert.doesNotMatch(route, /teacher_name\.toLowerCase\(\)\.includes/);
 });
+
+
+test('parent attendance list and student history require a current live child link', () => {
+  const listStart = routes.indexOf("router.get('/attendance'");
+  const listEnd = routes.indexOf("\\n});", listStart) + 4;
+  assert.ok(listStart >= 0 && listEnd > listStart);
+  const listRoute = routes.slice(listStart, listEnd);
+  assert.match(listRoute, /req\\.user\\?\\.role === 'parent'[\\s\\S]*getLinkedStudentIdsForParent\\(req\\.user\\)/);
+  assert.match(listRoute, /student_id && !parentStudentIds\\.has\\(String\\(student_id\\)\\)/);
+  assert.match(listRoute, /student_id: \\{ \\$in: allowedIds \\}/);
+  assert.doesNotMatch(listRoute, /parent_user_id:\\s*req\\.user/);
+
+  const historyStart = routes.indexOf("router.get('/attendance/student/:studentId'");
+  const historyEnd = routes.indexOf('\\n});', historyStart) + 4;
+  assert.ok(historyStart >= 0 && historyEnd > historyStart);
+  const historyRoute = routes.slice(historyStart, historyEnd);
+  assert.match(historyRoute, /req\\.user\\?\\.role === 'parent'[\\s\\S]*getLinkedStudentIdsForParent\\(req\\.user\\)/);
+  assert.match(historyRoute, /Boolean\\(targetStudent\\) && Array\\.from\\(targetIds\\)\\.some\\(tid => parentStudentIds\\.has\\(tid\\)\\)/);
+  assert.match(historyRoute, /status\\(403\\)/);
+  assert.ok(historyRoute.indexOf('getLinkedStudentIdsForParent(req.user)') < historyRoute.indexOf('AttendanceModel.find'));
+});
