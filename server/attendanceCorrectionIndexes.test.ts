@@ -4,7 +4,7 @@ import { AttendanceCorrectionRequestModel } from './models/AttendanceCorrectionR
 
 test('attendance correction schema keeps only purposeful indexes', () => {
   const indexes = AttendanceCorrectionRequestModel.schema.indexes();
-  const byName = new Map(indexes.map(([keys, options]) => [options.name || Object.keys(keys).join('_'), { keys, options }]));
+  const byName = new Map(indexes.map(([keys, options]) => [options.name || Object.entries(keys).map(([key, direction]) => `${key}_${direction}`).join('_'), { keys, options }]));
 
   assert.equal(AttendanceCorrectionRequestModel.schema.options.autoIndex, false);
   assert.deepEqual(byName.get('request_id_1')?.keys, { request_id: 1 });
