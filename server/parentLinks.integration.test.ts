@@ -71,16 +71,21 @@ test('real MongoDB: admin parent linking is atomic, rejects a competing parent, 
   const adminId = 'PARENT-LINK-ADMIN-' + suffix;
   const parentAId = 'PARENT-LINK-A-' + suffix;
   const parentBId = 'PARENT-LINK-B-' + suffix;
+  const parentCId = 'PARENT-LINK-C-' + suffix;
   const studentId = 'PARENT-LINK-STUDENT-' + suffix;
+  const rollbackStudentId = 'PARENT-LINK-ROLLBACK-STUDENT-' + suffix;
   const emailA = 'parent-link-a-' + suffix + '@example.test';
   const emailB = 'parent-link-b-' + suffix + '@example.test';
+  const emailC = 'parent-link-c-' + suffix + '@example.test';
 
-  const [admin, parentA, parentB] = await UserModel.create([
+  const [admin, parentA, parentB, parentC] = await UserModel.create([
     { record_id: adminId, email: 'parent-link-admin-' + suffix + '@example.test', password_hash: 'integration-only', name: 'Link Admin', role: 'super_admin', status: 'active' },
     { record_id: parentAId, email: emailA, password_hash: 'integration-only', name: 'Parent A', role: 'parent', status: 'active', linked_student_ids: [], linked_id: '' },
     { record_id: parentBId, email: emailB, password_hash: 'integration-only', name: 'Parent B', role: 'parent', status: 'active', linked_student_ids: [], linked_id: '' },
+    { record_id: parentCId, email: emailC, password_hash: 'integration-only', name: 'Parent C', role: 'parent', status: 'active', linked_student_ids: [], linked_id: '' },
   ]);
-  await StudentModel.create({
+  await StudentModel.create([
+    {
     record_id: studentId,
     admission_no: 'ADM-' + suffix,
     roll_no: '01-' + suffix,
@@ -91,6 +96,30 @@ test('real MongoDB: admin parent linking is atomic, rejects a competing parent, 
     class_name: 'Class 5',
     section: 'A',
     academic_status: 'Active',
+    },
+    {
+      record_id: rollbackStudentId,
+      admission_no: 'ADM-ROLLBACK-' + suffix,
+      roll_no: '02-' + suffix,
+      full_name: 'Rollback Integration Child',
+      father_name: 'Parent C',
+      dob: '2013-06-07',
+      gender: 'Female',
+      class_name: 'Class 6',
+      section: 'B',
+      academic_status: 'Active',
+    },
+  ]);
+
+  // Force a deterministic downstream unique-index failure after the student claim
+  // and parent account update have been attempted inside the transaction.
+  await ParentModel.create({
+    record_id: 'prt_' + parentCId,
+    user_id: 'UNRELATED-PARENT-' + suffix,
+    name: 'Unrelated Legacy Parent',
+    phone: '',
+    email: 'unrelated-legacy-' + suffix + '@example.test',
+    linked_students: [],
   });
 
   const auth = generateToken({
@@ -115,6 +144,18 @@ test('real MongoDB: admin parent linking is atomic, rejects a competing parent, 
   assert.equal(updatedParentA?.linked_id, studentId);
   assert.deepEqual(legacyA?.linked_students, [studentId]);
   assert.equal(linkAudit.length, 1);
+
+  const rollbackAttempt = await request('/admin/parent-links/link', auth, { parent_id: parentC.record_id, student_id: rollbackStudentId });
+  assert.equal(rollbackAttempt.status, 500, JSON.stringify(rollbackAttempt.body));
+  const [rolledBackStudent, rolledBackParent, rollbackAudit] = await Promise.all([
+    StudentModel.findOne({ record_id: rollbackStudentId }).lean(),
+    UserModel.findOne({ record_id: parentCId }).lean(),
+    AuditLogModel.find({ action: 'Admin Linked Student to Parent', target_id: rollbackStudentId }).lean(),
+  ]);
+  assert.ok(!rolledBackStudent?.parent_user_id);
+  assert.deepEqual(rolledBackParent?.linked_student_ids, []);
+  assert.equal(rolledBackParent?.linked_id, '');
+  assert.equal(rollbackAudit.length, 0);
 
   const competingLink = await request('/admin/parent-links/link', auth, { parent_id: parentB.record_id, student_id: studentId });
   assert.equal(competingLink.status, 409, JSON.stringify(competingLink.body));
