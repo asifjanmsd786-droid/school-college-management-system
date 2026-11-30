@@ -468,3 +468,23 @@ test('teacher dashboard timetable uses exact teacher-name matching', () => {
   assert.match(route, /=== String\(teacher\.name/);
   assert.doesNotMatch(route, /teacher_name\.toLowerCase\(\)\.includes/);
 });
+
+
+test('admin parent unlink is atomic and cannot clear a child claimed by another parent', () => {
+  const start = routes.indexOf("router.post('/admin/parent-links/unlink'");
+  const end = routes.indexOf("router.get('/auth/me'", start);
+  assert.ok(start >= 0 && end > start);
+  const route = routes.slice(start, end);
+  assert.match(route, /doesMongoSupportTransactions\(\)/);
+  assert.match(route, /mongoose\.startSession\(\)/);
+  assert.match(route, /session\.withTransaction\(async \(\) =>/);
+  assert.match(route, /UserModel\.findOne\([\s\S]*role: 'parent'[\s\S]*\.session\(session\)/);
+  assert.match(route, /currentParent\.save\(\{ session \}\)/);
+  assert.match(route, /StudentModel\.updateOne\([\s\S]*parent_user_id:[\s\S]*canonicalParentId[\s\S]*\{ session \}/);
+  assert.match(route, /ParentModel\.updateMany\([\s\S]*\{ session \}\)/);
+  assert.match(route, /recordMongoAudit\([\s\S]*session\s*\)/);
+  assert.match(route, /finally \{[\s\S]*await session\.endSession\(\)/);
+  assert.match(route, /status\(503\)[\s\S]*transaction support/);
+  assert.doesNotMatch(route, /studentDoc\.parent_user_id\s*=\s*''/);
+  assert.doesNotMatch(route, /await parentUser\.save\(\)/);
+});
