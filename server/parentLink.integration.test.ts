@@ -256,3 +256,59 @@ test('real MongoDB: concurrent admin claims for one student produce exactly one 
   assert.equal(owners.length, 1);
   assert.equal(await AuditLogModel.countDocuments({ action: 'Admin Linked Student to Parent', target_id: 'PARENT-LINK-RACE-STUDENT' }), 1);
 });
+
+
+test('real MongoDB: concurrent parent self-service admission verification creates one live relationship', async () => {
+  const [parentA, parentB] = await UserModel.create([
+    {
+      record_id: 'PARENT-SELF-RACE-A',
+      email: 'parent-self-race-a@example.test',
+      password_hash: 'integration-only',
+      name: 'Self Service Guardian A',
+      role: 'parent',
+      status: 'active',
+      linked_student_ids: [],
+    },
+    {
+      record_id: 'PARENT-SELF-RACE-B',
+      email: 'parent-self-race-b@example.test',
+      password_hash: 'integration-only',
+      name: 'Self Service Guardian B',
+      role: 'parent',
+      status: 'active',
+      linked_student_ids: [],
+    },
+  ]);
+  await StudentModel.create({
+    record_id: 'PARENT-SELF-RACE-STUDENT',
+    admission_no: 'PARENT-SELF-RACE-ADM',
+    dob: '2010-05-06',
+    roll_no: 'PS-01',
+    full_name: 'Self Service Race Student',
+    father_name: 'Self Service Guardian',
+    gender: 'Male',
+    class_name: 'Class 8',
+    section: 'A',
+    academic_status: 'Active',
+    parent_user_id: '',
+  });
+
+  const results = await Promise.all([
+    request('/parents/link-student', token(parentA.record_id!, parentA.email, 'parent', parentA.name), {
+      admission_no: 'PARENT-SELF-RACE-ADM',
+      dob: '2010-05-06',
+    }),
+    request('/parents/link-student', token(parentB.record_id!, parentB.email, 'parent', parentB.name), {
+      admission_no: 'PARENT-SELF-RACE-ADM',
+      dob: '2010-05-06',
+    }),
+  ]);
+  assert.deepEqual(results.map(result => result.status).sort(), [200, 409]);
+  const student = await StudentModel.findOne({ record_id: 'PARENT-SELF-RACE-STUDENT' }).lean();
+  assert.ok([parentA.record_id, parentB.record_id].includes(student?.parent_user_id || ''));
+  const persistedA = await UserModel.findById(parentA._id).lean();
+  const persistedB = await UserModel.findById(parentB._id).lean();
+  const owners = [persistedA, persistedB].filter(parent => parent?.linked_student_ids?.includes('PARENT-SELF-RACE-STUDENT'));
+  assert.equal(owners.length, 1);
+  assert.equal(await AuditLogModel.countDocuments({ action: 'Linked Student to Parent', target_id: 'PARENT-SELF-RACE-STUDENT' }), 1);
+});
