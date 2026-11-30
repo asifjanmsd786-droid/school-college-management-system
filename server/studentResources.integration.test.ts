@@ -335,10 +335,20 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
     'A failed audit must roll back the attendance record.',
   );
 
-  const qrCheckin = await request('/teacher/attendance/qr-checkin', teacherToken, {
-    method: 'POST', body: { qr_value: parentQr.body.qr_value, date: today, class_name: 'Class 5', section: 'A' },
-  });
-  assert.equal(qrCheckin.status, 201, JSON.stringify(qrCheckin.body));
+  const concurrentQrCheckins = await Promise.all([
+    request('/teacher/attendance/qr-checkin', teacherToken, {
+      method: 'POST', body: { qr_value: parentQr.body.qr_value, date: today, class_name: 'Class 5', section: 'A' },
+    }),
+    request('/teacher/attendance/qr-checkin', teacherToken, {
+      method: 'POST', body: { qr_value: parentQr.body.qr_value, date: today, class_name: 'Class 5', section: 'A' },
+    }),
+  ]);
+  assert.deepEqual(concurrentQrCheckins.map(result => result.status).sort(), [201, 409], JSON.stringify(concurrentQrCheckins));
+  assert.equal(
+    await AttendanceModel.countDocuments({ student_id: 'RESOURCE-STUDENT-A', date: today }),
+    1,
+    'Two simultaneous scans of one live QR must create exactly one attendance record.',
+  );
   assert.ok(await QrAttendanceTokenModel.findOne({ token_hash: qrHash, used_at: { $exists: true } }), 'A successful check-in must consume its live QR token.');
 
   const duplicateQr = await request('/teacher/attendance/qr-checkin', teacherToken, {
