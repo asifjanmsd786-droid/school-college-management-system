@@ -171,6 +171,10 @@ test('real MongoDB: live student/parent ownership, active account checks, duplic
   assert.equal(parentAfterUnlink.body.requests.length, 0, 'Parent must lose visibility after unlink.');
   const parentCreateAfterUnlink = await request('/student/support-requests', parentToken, { method: 'POST', body: { ...payload, request_type: 'FeeConcession' } });
   assert.equal(parentCreateAfterUnlink.status, 403);
+  const withdrawAfterUnlink = await request('/student/support-requests/' + parentCreated.body.request.request_id + '/withdraw', parentToken, { method: 'PATCH' });
+  assert.equal(withdrawAfterUnlink.status, 403, 'A parent must not mutate a child request after the live parent-child link is revoked.');
+  const requestAfterUnlink = await StudentSupportRequestModel.findOne({ request_id: parentCreated.body.request.request_id }).lean();
+  assert.equal(requestAfterUnlink?.status, 'Pending', 'A revoked parent must not change the request status.');
 
   const activeUniqueIndex = StudentSupportRequestModel.schema.indexes().find(([keys, options]: any) => keys.student_id === 1 && keys.academic_year === 1 && keys.request_type === 1 && options.unique === true);
   assert.ok(activeUniqueIndex, 'A partial unique index must prevent concurrent active requests.');
