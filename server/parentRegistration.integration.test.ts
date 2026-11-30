@@ -382,3 +382,32 @@ test('real MongoDB: concurrent student registrations in one class allocate disti
   assert.ok(students.every(student => student.class_name === 'Class 9' && student.section === 'A'));
   assert.equal(await EnrollmentModel.countDocuments({ student_id: { $in: studentIds }, status: 'Active' }), 2);
 });
+
+
+test('real MongoDB: student signup rejects missing or impossible date of birth without creating records', async () => {
+  const register = (email: string, dob?: string) => fetch(`${baseUrl}/auth/register-student`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      full_name: 'Invalid DOB Student',
+      email,
+      password: 'student-test-password',
+      confirm_password: 'student-test-password',
+      father_name: 'Invalid DOB Father',
+      class_name: 'Class 8',
+      section: 'A',
+      ...(dob ? { dob } : {}),
+    }),
+  });
+
+  const missingDob = await register('student-missing-dob@example.test');
+  assert.equal(missingDob.status, 400);
+  const impossibleDob = await register('student-impossible-dob@example.test', '2011-02-30');
+  assert.equal(impossibleDob.status, 400);
+
+  assert.equal(await UserModel.countDocuments({
+    email: { $in: ['student-missing-dob@example.test', 'student-impossible-dob@example.test'] },
+  }), 0);
+  assert.equal(await StudentModel.countDocuments({ full_name: 'Invalid DOB Student' }), 0);
+  assert.equal(await EnrollmentModel.countDocuments({ student_name: 'Invalid DOB Student' }), 0);
+});
