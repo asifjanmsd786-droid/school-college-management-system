@@ -1710,14 +1710,6 @@ router.post('/auth/register-student', authRateLimiter, async (req: Request, res:
     const userDto = toUserDto(createdUser);
     const studentDto = toStudentDto(createdStudent);
 
-    await recordMongoAudit(
-      { id: userDto.id, name: userDto.name, role: userDto.role },
-      'Student Account Registered',
-      'Student',
-      studentDto.id,
-      `Class: ${studentDto.class_name}`
-    );
-
     const token = generateToken({
       id: userDto.id,
       email: userDto.email,
