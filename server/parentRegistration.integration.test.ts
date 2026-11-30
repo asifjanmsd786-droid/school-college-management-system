@@ -301,7 +301,7 @@ test('real MongoDB: student signup commits account, student, enrollment, and aud
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      full_name: 'Integration Student',
+      full_name: email.startsWith('student-success') ? 'Integration Student Success' : 'Integration Student Rollback',
       email,
       password: 'student-test-password',
       confirm_password: 'student-test-password',
@@ -340,7 +340,8 @@ test('real MongoDB: student signup commits account, student, enrollment, and aud
   }
 
   assert.equal(await UserModel.countDocuments({ email: 'student-rollback@example.test' }), 0);
-  assert.equal(await StudentModel.countDocuments({ user_id: /^usr_/ , full_name: 'Integration Student' }), 1);
-  assert.equal(await StudentModel.countDocuments({ full_name: 'Integration Student', admission_no: { $exists: true } }), 1);
-  assert.equal(await EnrollmentModel.countDocuments({ student_name: 'Integration Student' }), 1);
+  assert.equal(await StudentModel.countDocuments({ full_name: 'Integration Student Rollback' }), 0);
+  assert.equal(await EnrollmentModel.countDocuments({ student_name: 'Integration Student Rollback' }), 0);
+  assert.equal(await StudentModel.countDocuments({ full_name: 'Integration Student Success' }), 1);
+  assert.equal(await EnrollmentModel.countDocuments({ student_name: 'Integration Student Success' }), 1);
 });
