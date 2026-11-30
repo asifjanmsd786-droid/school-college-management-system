@@ -1805,62 +1805,72 @@ router.post('/auth/register-parent', authRateLimiter, async (req: Request, res: 
     const cleanAddress = address ? sanitizePlainText(address, 300) : '';
     const cleanOccupation = occupation ? sanitizePlainText(occupation, 150) : '';
 
-    const createdUser = await UserModel.create({
-      record_id: newUserId,
-      email: cleanEmail,
-      password_hash,
-      name: cleanName,
-      role: 'parent',
-      phone: cleanPhone,
-      linked_id: linkedStudentIds[0] || '',
-      linked_student_ids: linkedStudentIds,
-      status: 'active',
-    });
-
-    if (pendingStudentDoc) {
-      const claimedStudent = await claimStudentForParent(
-        pendingStudentDoc, newUserId, createdUser._id.toString()
-      );
-      if (!claimedStudent) {
-        await UserModel.deleteOne({ _id: createdUser._id });
-        return res.status(409).json({
-          error: 'This student is already linked to another parent account. Please contact the school administration.',
-        });
-      }
-      linkedStudentDtos.push(toStudentDto(claimedStudent));
+    if (!(await doesMongoSupportTransactions())) {
+      return res.status(503).json({
+        error: 'Atomic parent registration requires MongoDB replica-set or sharded-cluster transaction support.',
+      });
     }
 
+    let createdUser: any = null;
+    const session = await mongoose.startSession();
     try {
-      await ParentModel.create({
-        record_id: `prt_${newUserId}`,
-        user_id: newUserId,
-        name: cleanName,
-        father_name: cleanName,
-        phone: cleanPhone,
-        email: cleanEmail,
-        address: cleanAddress,
-        occupation: cleanOccupation,
-        linked_students: linkedStudentIds,
+      await session.withTransaction(async () => {
+        const createdUsers = await UserModel.create([{
+          record_id: newUserId,
+          email: cleanEmail,
+          password_hash,
+          name: cleanName,
+          role: 'parent',
+          phone: cleanPhone,
+          linked_id: linkedStudentIds[0] || '',
+          linked_student_ids: linkedStudentIds,
+          status: 'active',
+        }], { session });
+        createdUser = createdUsers[0];
+
+        if (pendingStudentDoc) {
+          const claimedStudent = await claimStudentForParent(
+            pendingStudentDoc, newUserId, createdUser._id.toString(), session
+          );
+          if (!claimedStudent) {
+            const conflict: any = new Error('This student is already linked to another parent account. Please contact the school administration.');
+            conflict.code = 'PARENT_STUDENT_ALREADY_LINKED';
+            throw conflict;
+          }
+          linkedStudentDtos.push(toStudentDto(claimedStudent));
+        }
+
+        await ParentModel.create([{
+          record_id: `prt_${newUserId}`,
+          user_id: newUserId,
+          name: cleanName,
+          father_name: cleanName,
+          phone: cleanPhone,
+          email: cleanEmail,
+          address: cleanAddress,
+          occupation: cleanOccupation,
+          linked_students: linkedStudentIds,
+        }], { session });
+
+        await recordMongoAudit(
+          { id: newUserId, name: cleanName, role: 'parent' },
+          'Parent Account Registered',
+          'Parent',
+          newUserId,
+          `Linked students: ${linkedStudentIds.length}`,
+          session
+        );
       });
-    } catch (parentCreateError) {
-      if (pendingStudentDoc) {
-        await StudentModel.updateOne(
-          { _id: pendingStudentDoc._id, parent_user_id: newUserId },
-          { $set: { parent_user_id: '' } }
-        ).catch(() => {});
+    } catch (err: any) {
+      if (err?.code === 'PARENT_STUDENT_ALREADY_LINKED') {
+        return res.status(409).json({ error: err.message });
       }
-      await UserModel.deleteOne({ _id: createdUser._id }).catch(() => {});
-      throw parentCreateError;
+      throw err;
+    } finally {
+      await session.endSession();
     }
 
     const userDto = toUserDto(createdUser);
-    await recordMongoAudit(
-      { id: userDto.id, name: userDto.name, role: userDto.role },
-      'Parent Account Registered',
-      'Parent',
-      userDto.id,
-      `Linked students: ${linkedStudentIds.length}`
-    );
 
     const token = generateToken({
       id: userDto.id,
