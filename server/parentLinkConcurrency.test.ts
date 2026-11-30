@@ -488,3 +488,31 @@ test('admin parent unlink is atomic and cannot clear a child claimed by another 
   assert.doesNotMatch(route, /studentDoc\.parent_user_id\s*=\s*''/);
   assert.doesNotMatch(route, /await parentUser\.save\(\)/);
 });
+
+
+test('parent self-service linking commits child claim, account aliases, legacy link, and audit together', () => {
+  const helperStart = routes.indexOf('async function claimStudentForParent');
+  const helperEnd = routes.indexOf('// Parent link student endpoint', helperStart);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart);
+  assert.match(routes.slice(helperStart, helperEnd), /session\?: mongoose\.ClientSession/);
+  assert.match(routes.slice(helperStart, helperEnd), /\.\.\.\(session \? \{ session \} : \{\}\)/);
+
+  for (const marker of [
+    "router.post('/parents/link-student'",
+    "router.post('/parents/confirm-link-child'",
+  ]) {
+    const start = routes.indexOf(marker);
+    const end = routes.indexOf('\n});', start) + 4;
+    assert.ok(start >= 0 && end > start, marker);
+    const route = routes.slice(start, end);
+    assert.match(route, /doesMongoSupportTransactions\(\)/);
+    assert.match(route, /mongoose\.startSession\(\)/);
+    assert.match(route, /session\.withTransaction\(async \(\) =>/);
+    assert.match(route, /claimStudentForParent\([\s\S]*session\)/);
+    assert.match(route, /UserModel\.findOneAndUpdate\([\s\S]*role: 'parent'[\s\S]*session/);
+    assert.match(route, /ParentModel\.findOneAndUpdate\([\s\S]*upsert: true, session/);
+    assert.match(route, /recordMongoAudit\([\s\S]*session\s*\)/);
+    assert.match(route, /finally \{[\s\S]*await session\.endSession\(\)/);
+    assert.match(route, /status\(409\)/);
+  }
+});
