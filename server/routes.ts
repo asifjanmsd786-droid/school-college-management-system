@@ -1837,7 +1837,7 @@ router.post('/auth/register-parent', authRateLimiter, async (req: Request, res: 
             conflict.code = 'PARENT_STUDENT_ALREADY_LINKED';
             throw conflict;
           }
-          linkedStudentDtos.push(toStudentDto(claimedStudent));
+          linkedStudentDtos.splice(0, linkedStudentDtos.length, toStudentDto(claimedStudent));
         }
 
         await ParentModel.create([{
