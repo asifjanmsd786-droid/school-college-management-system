@@ -11,6 +11,7 @@ import { FeeModel } from './models/Fee.ts';
 import { FeePaymentModel } from './models/FeePayment.ts';
 import { NotificationModel } from './models/Notification.ts';
 import { TeacherModel } from './models/Teacher.ts';
+import { TeacherSubstitutionModel } from './models/TeacherSubstitution.ts';
 import { TeacherAssignmentModel } from './models/TeacherAssignment.ts';
 import { AttendanceModel } from './models/Attendance.ts';
 import { ExamModel } from './models/Exam.ts';
@@ -61,6 +62,7 @@ before(async () => {
   await mongoose.connection.db!.dropDatabase();
   // Build the sparse unique transaction_id index before concurrent duplicate-slip tests start.
   await FeePaymentModel.createIndexes();
+  await TeacherSubstitutionModel.createIndexes();
 
   const app = express();
   app.use(express.json());
@@ -1912,6 +1914,7 @@ test('real MongoDB: class cover requires approved leave and assigned replacement
   await TeacherModel.create([
     { record_id: 'COVER-ABSENT', user_id: absentUser.record_id, name: 'Absent Teacher', subject: 'English', classes: ['Class 9'], status: 'Active' },
     { record_id: 'COVER-SUB', user_id: substituteUser.record_id, name: 'Substitute Teacher', subject: 'English', classes: ['Class 9'], status: 'Active' },
+    { record_id: 'COVER-SUB-OTHER', name: 'Other Substitute', subject: 'English', classes: ['Class 9'], status: 'Active' },
   ]);
   const absentToken = authToken({ id: absentUser.record_id!, email: absentUser.email, role: 'teacher', name: absentUser.name, linked_id: 'COVER-ABSENT' });
   const substituteToken = authToken({ id: substituteUser.record_id!, email: substituteUser.email, role: 'teacher', name: substituteUser.name, linked_id: 'COVER-SUB' });
@@ -2201,6 +2204,104 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
   assert.ok(history.body.requests.some((row: any) => row.request_id === requestId));
   const adminQueue = await request('/admin/attendance-corrections', adminToken);
   assert.ok(adminQueue.body.requests.some((row: any) => row.request_id === requestId && row.status === 'Approved'));
+});
+
+
+test('real MongoDB: class cover minute-slot conflicts, status races and audit rollback are atomic', async () => {
+  const absentUser = await UserModel.findOne({ record_id: 'COVER-ABSENT-USER' });
+  const substituteUser = await UserModel.findOne({ record_id: 'COVER-SUB-USER' });
+  const admin = await UserModel.findOne({ record_id: 'COVER-ADMIN' });
+  assert.ok(absentUser && substituteUser && admin, 'The base substitution integration test must seed the teacher profiles.');
+  const absentToken = authToken({ id: absentUser.record_id!, email: absentUser.email, role: 'teacher', name: absentUser.name, linked_id: 'COVER-ABSENT' });
+  const substituteToken = authToken({ id: substituteUser.record_id!, email: substituteUser.email, role: 'teacher', name: substituteUser.name, linked_id: 'COVER-SUB' });
+  const staleSubstituteToken = authToken({ id: substituteUser.record_id!, email: substituteUser.email, role: 'teacher', name: substituteUser.name, linked_id: 'COVER-SUB-OTHER' });
+  const adminToken = authToken({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
+  const plusDays = (days: number) => {
+    const date = new Date();
+    date.setUTCDate(date.getUTCDate() + days);
+    return date.toISOString().slice(0, 10);
+  };
+  const fromDate = plusDays(6), toDate = plusDays(7);
+  const leave = await request('/teacher/leave-requests', absentToken, {
+    method: 'POST', body: { leave_type: 'Sick', from_date: fromDate, to_date: toDate, reason: 'Medical leave for follow-up and recovery.' },
+  });
+  assert.equal(leave.status, 201, JSON.stringify(leave.body));
+  const leaveId = leave.body.request.request_id;
+  const approved = await request('/admin/teacher-leave-requests/' + leaveId + '/review', adminToken, { method: 'PATCH', body: { status: 'Approved', review_note: 'Approved.' } });
+  assert.equal(approved.status, 200);
+
+  const payload = (start: string, end: string, date = fromDate) => ({
+    leave_request_id: leaveId, absent_teacher_id: 'COVER-ABSENT', substitute_teacher_id: 'COVER-SUB',
+    date, start_time: start, end_time: end, period_label: 'Coverage period',
+    class_name: 'Class 9', section: 'A', subject: 'English', reason: 'Cover scheduled lesson.',
+  });
+  const originalAuditCreate = (AuditLogModel as any).create;
+  (AuditLogModel as any).create = async () => { throw new Error('simulated substitution creation audit failure'); };
+  try {
+    const failedCreate = await request('/admin/substitutions', adminToken, { method: 'POST', body: payload('08:30', '09:15') });
+    assert.equal(failedCreate.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+  assert.equal(await TeacherSubstitutionModel.countDocuments({ date: fromDate }), 0, 'Failed audit must roll back cover assignment creation.');
+
+  const overlapRace = await Promise.all([
+    request('/admin/substitutions', adminToken, { method: 'POST', body: payload('09:30', '10:15') }),
+    request('/admin/substitutions', adminToken, { method: 'POST', body: payload('10:00', '10:45') }),
+  ]);
+  assert.deepEqual(overlapRace.map(result => result.status).sort(), [201, 409], JSON.stringify(overlapRace));
+  const winner = overlapRace.find(result => result.status === 201)!;
+  const winnerId = winner.body.substitution.substitution_id;
+
+  // A different substitute must still be blocked from the same class/section minute.
+  const classConflict = await request('/admin/substitutions', adminToken, { method: 'POST', body: { ...payload('09:45', '10:00'), substitute_teacher_id: 'COVER-SUB-OTHER' } });
+  assert.equal(classConflict.status, 409, 'Class/section overlap must be rejected even for a different substitute.');
+  // The same substitute must not be booked for a different class during an overlapping minute.
+  const teacherConflict = await request('/admin/substitutions', adminToken, { method: 'POST', body: { ...payload('09:45', '10:00'), class_name: 'Class 10' } });
+  assert.equal(teacherConflict.status, 409, 'Substitute-teacher overlap must be rejected even for a different class.');
+
+  (AuditLogModel as any).create = async () => { throw new Error('simulated substitution acknowledgement audit failure'); };
+  try {
+    const failedAck = await request('/teacher/substitutions/' + winnerId, substituteToken, { method: 'PATCH', body: { status: 'Acknowledged', teacher_note: 'Will cover.' } });
+    assert.equal(failedAck.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+  let winnerRow = await TeacherSubstitutionModel.findOne({ substitution_id: winnerId }).lean();
+  assert.equal(winnerRow?.status, 'Assigned', 'Failed acknowledgement audit must roll back status.');
+
+  const ackRace = await Promise.all([
+    request('/teacher/substitutions/' + winnerId, substituteToken, { method: 'PATCH', body: { status: 'Acknowledged', teacher_note: 'Ready.' } }),
+    request('/teacher/substitutions/' + winnerId, substituteToken, { method: 'PATCH', body: { status: 'Acknowledged', teacher_note: 'Second acknowledgement.' } }),
+  ]);
+  assert.deepEqual(ackRace.map(result => result.status).sort(), [200, 409], JSON.stringify(ackRace));
+  const completed = await request('/teacher/substitutions/' + winnerId, substituteToken, { method: 'PATCH', body: { status: 'Completed', teacher_note: 'Period completed.' } });
+  assert.equal(completed.status, 200);
+
+  const otherTeacherAssignment = await request('/admin/substitutions',adminToken,{method:'POST',body:{...payload,substitute_teacher_id:'COVER-SUB-OTHER',start_time:'12:00',end_time:'12:45'}});
+  assert.equal(otherTeacherAssignment.status,201,JSON.stringify(otherTeacherAssignment.body));
+  const staleTeacherAttempt=await request('/teacher/substitutions/'+encodeURIComponent(otherTeacherAssignment.body.substitution.substitution_id),staleSubstituteToken,{method:'PATCH',body:{status:'Acknowledged',teacher_note:'Stale token must not act as another teacher.'}});
+  assert.equal(staleTeacherAttempt.status,404,JSON.stringify(staleTeacherAttempt.body));
+
+  const cancelRaceCreate = await request('/admin/substitutions', adminToken, { method: 'POST', body: payload('11:00', '11:45', toDate) });
+  assert.equal(cancelRaceCreate.status, 201);
+  const cancelRaceId = cancelRaceCreate.body.substitution.substitution_id;
+  const cancelAckRace = await Promise.all([
+    request('/admin/substitutions/' + cancelRaceId + '/cancel', adminToken, { method: 'PATCH' }),
+    request('/teacher/substitutions/' + cancelRaceId, substituteToken, { method: 'PATCH', body: { status: 'Acknowledged', teacher_note: 'Ready.' } }),
+  ]);
+  assert.equal(cancelAckRace.filter(result => result.status === 200).length, 1, JSON.stringify(cancelAckRace));
+  assert.ok(cancelAckRace.every(result => [200, 409].includes(result.status)));
+  const finalRow = await TeacherSubstitutionModel.findOne({ substitution_id: cancelRaceId }).lean();
+  assert.ok(['Cancelled', 'Acknowledged'].includes(finalRow?.status || ''));
+
+  const teacherUnique = TeacherSubstitutionModel.schema.indexes().some(([keys, options]: any) =>
+    keys.substitute_teacher_id === 1 && keys.date === 1 && keys.minute_slots === 1 && options.unique === true
+  );
+  const classUnique = TeacherSubstitutionModel.schema.indexes().some(([keys, options]: any) =>
+    keys.date === 1 && keys.class_name === 1 && keys.section === 1 && keys.minute_slots === 1 && options.unique === true
+  );
+  assert.ok(teacherUnique && classUnique, 'Unique minute-slot indexes must protect substitute and class availability.');
 });
 
 
