@@ -6439,6 +6439,7 @@ router.post('/attendance/batch', authenticateToken, requireRole(['super_admin', 
       canonicalStudentId: string;
       candidateIds: string[];
     }> = [];
+    const seenStudentIds = new Set<string>();
 
     for (const rec of records) {
       if (!rec || !validStatuses.includes(rec.status)) {
@@ -6452,7 +6453,11 @@ router.post('/attendance/batch', authenticateToken, requireRole(['super_admin', 
           error: `Referenced student ID "${rec.student_id}" does not exist in the school database.`,
         });
       }
-      const canonicalStudentId = studentDoc.record_id || studentDoc._id.toString();
+      const canonicalStudentId = String(studentDoc.record_id || studentDoc._id);
+      if (seenStudentIds.has(canonicalStudentId)) {
+        return res.status(400).json({ error: 'Duplicate student entries are not allowed in one attendance submission.' });
+      }
+      seenStudentIds.add(canonicalStudentId);
       const candidateIds = Array.from(
         new Set([canonicalStudentId, studentDoc._id.toString(), String(rec.student_id)].filter(Boolean))
       );
