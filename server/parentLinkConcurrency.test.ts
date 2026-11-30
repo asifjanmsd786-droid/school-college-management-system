@@ -38,8 +38,8 @@ test('both parent linking endpoints use one atomic conditional ownership update'
   assert.ok(firstStart >= 0 && secondStart > firstStart && unlinkStart > secondStart);
   const firstFlow = routes.slice(firstStart, secondStart);
   const secondFlow = routes.slice(secondStart, unlinkStart);
-  assert.match(firstFlow, /claimStudentForParent\\(currentStudentDoc, canonicalUserId, userDoc\\._id\\.toString\\(\\), session\\)/);
-  assert.match(secondFlow, /claimStudentForParent\\(currentStudentDoc, canonicalUserId, userDoc\\._id\\.toString\\(\\), session\\)/);
+  assert.match(firstFlow, /claimStudentForParent\(currentStudentDoc, canonicalUserId, userDoc\._id\.toString\(\), session\)/);
+  assert.match(secondFlow, /claimStudentForParent\(currentStudentDoc, canonicalUserId, userDoc\._id\.toString\(\), session\)/);
   assert.match(firstFlow, /\$addToSet: \{ linked_student_ids: canonicalStudentId \}/);
   assert.match(secondFlow, /\$addToSet: \{ linked_student_ids: canonicalStudentId \}/);
   assert.doesNotMatch(firstFlow, /studentDoc\.save\(\)/);
