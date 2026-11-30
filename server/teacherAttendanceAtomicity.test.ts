@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const routes = readFileSync(new URL('./routes.ts', import.meta.url), 'utf8');
+
+test('teacher class attendance requires transaction support before writing attendance', () => {
+  const start = routes.indexOf("router.post('/teacher/attendance'");
+  const end = routes.indexOf('// 20.6 Exam Results', start);
+  assert.ok(start >= 0 && end > start, 'teacher attendance route must exist');
+  const route = routes.slice(start, end);
+  const capabilityCheck = route.indexOf('doesMongoSupportTransactions()');
+  const sessionStart = route.indexOf('mongoose.startSession()');
+  assert.ok(capabilityCheck >= 0, 'route must check MongoDB transaction support');
+  assert.ok(sessionStart > capabilityCheck, 'transaction support must be checked before starting the session');
+  assert.match(route, /status\(503\)[\s\S]*replica-set or sharded-cluster transaction support/);
+});
+
+test('teacher class attendance writes records and audit within the same transaction', () => {
+  const start = routes.indexOf("router.post('/teacher/attendance'");
+  const end = routes.indexOf('// 20.6 Exam Results', start);
+  const route = routes.slice(start, end);
+  assert.match(route, /session\.withTransaction\(async \(\) =>/);
+  assert.match(route, /existingAtt\.save\(\{ session \}\)/);
+  assert.match(route, /AttendanceModel\.create\(\[[\s\S]*\]\s*,\s*\{ session \}\)/);
+  assert.match(route, /recordMongoAudit\([\s\S]*'Marked Class Attendance'[\s\S]*session\s*\)/);
+  assert.match(route, /finally \{[\s\S]*await session\.endSession\(\)/);
+});
+
+test('teacher class attendance rejects duplicate student aliases before opening a transaction', () => {
+  const start = routes.indexOf("router.post('/teacher/attendance'");
+  const end = routes.indexOf('// 20.6 Exam Results', start);
+  const route = routes.slice(start, end);
+  assert.match(route, /const seenStudentIds = new Set<string>\(\)/);
+  assert.match(route, /seenStudentIds\.has\(canonicalStudentId\)/);
+  assert.ok(route.indexOf('seenStudentIds.has(canonicalStudentId)') < route.indexOf('mongoose.startSession()'));
+});
