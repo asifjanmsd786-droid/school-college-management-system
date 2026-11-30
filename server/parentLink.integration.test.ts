@@ -571,3 +571,157 @@ test('real MongoDB: audit failure rolls back parent self-service unlink across a
   assert.equal(persistedStudent?.parent_user_id, parent.record_id);
   assert.deepEqual(legacyParent?.linked_students, ['PARENT-SELF-UNLINK-ROLLBACK-STUDENT']);
 });
+
+
+test('real MongoDB: concurrent parent self-service claims for one child produce exactly one owner', async () => {
+  const [parentA, parentB] = await UserModel.create([
+    {
+      record_id: 'PARENT-SELF-RACE-A',
+      email: 'parent-self-race-a@example.test',
+      password_hash: 'integration-only',
+      name: 'Self Race Guardian A',
+      role: 'parent',
+      status: 'active',
+      linked_student_ids: [],
+    },
+    {
+      record_id: 'PARENT-SELF-RACE-B',
+      email: 'parent-self-race-b@example.test',
+      password_hash: 'integration-only',
+      name: 'Self Race Guardian B',
+      role: 'parent',
+      status: 'active',
+      linked_student_ids: [],
+    },
+  ]);
+  await StudentModel.create({
+    record_id: 'PARENT-SELF-RACE-STUDENT',
+    admission_no: 'PL-SELF-RACE',
+    roll_no: 'PL-SELF-RACE',
+    full_name: 'Self Race Student',
+    father_name: 'Shared Guardian',
+    dob: '2014-08-18',
+    gender: 'Male',
+    class_name: 'Class 5',
+    section: 'C',
+    academic_status: 'Active',
+    parent_user_id: '',
+  });
+
+  const results = await Promise.all([
+    request('/parents/link-student', token(parentA.record_id!, parentA.email, 'parent', parentA.name), {
+      admission_no: 'PL-SELF-RACE', dob: '2014-08-18',
+    }),
+    request('/parents/link-student', token(parentB.record_id!, parentB.email, 'parent', parentB.name), {
+      admission_no: 'PL-SELF-RACE', dob: '2014-08-18',
+    }),
+  ]);
+
+  assert.deepEqual(results.map(result => result.status).sort(), [200, 409], JSON.stringify(results));
+  const student = await StudentModel.findOne({ record_id: 'PARENT-SELF-RACE-STUDENT' }).lean();
+  assert.ok([parentA.record_id, parentB.record_id].includes(student?.parent_user_id || ''));
+  const persistedA = await UserModel.findById(parentA._id).lean();
+  const persistedB = await UserModel.findById(parentB._id).lean();
+  const owners = [persistedA, persistedB].filter(parent => parent?.linked_student_ids?.includes('PARENT-SELF-RACE-STUDENT'));
+  assert.equal(owners.length, 1);
+  assert.equal(await AuditLogModel.countDocuments({ action: 'Linked Student to Parent', target_id: 'PARENT-SELF-RACE-STUDENT' }), 1);
+});
+
+test('real MongoDB: confirm-link-child atomically updates all parent relationship records', async () => {
+  const parent = await UserModel.create({
+    record_id: 'PARENT-CONFIRM-LINK',
+    email: 'parent-confirm-link@example.test',
+    password_hash: 'integration-only',
+    name: 'Confirm Link Guardian',
+    role: 'parent',
+    status: 'active',
+    linked_id: '',
+    linked_student_ids: [],
+  });
+  await StudentModel.create({
+    record_id: 'PARENT-CONFIRM-STUDENT',
+    admission_no: 'PL-CONFIRM-01',
+    roll_no: 'PL-CONFIRM-01',
+    full_name: 'Confirm Link Student',
+    father_name: 'Confirm Link Guardian',
+    dob: '2015-09-19',
+    gender: 'Female',
+    class_name: 'Class 4',
+    section: 'B',
+    academic_status: 'Active',
+    parent_user_id: '',
+  });
+
+  const result = await request(
+    '/parents/confirm-link-child',
+    token(parent.record_id!, parent.email, 'parent', parent.name),
+    { student_id: 'PARENT-CONFIRM-STUDENT', father_name: 'Confirm Link Guardian' }
+  );
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+
+  const persistedParent = await UserModel.findById(parent._id).lean();
+  const persistedStudent = await StudentModel.findOne({ record_id: 'PARENT-CONFIRM-STUDENT' }).lean();
+  const legacyParent = await ParentModel.findOne({ user_id: parent.record_id }).lean();
+  assert.deepEqual(persistedParent?.linked_student_ids, ['PARENT-CONFIRM-STUDENT']);
+  assert.equal(persistedParent?.linked_id, 'PARENT-CONFIRM-STUDENT');
+  assert.equal(persistedStudent?.parent_user_id, parent.record_id);
+  assert.deepEqual(legacyParent?.linked_students, ['PARENT-CONFIRM-STUDENT']);
+  assert.equal(await AuditLogModel.countDocuments({ action: 'Linked Student to Guardian Account', target_id: 'PARENT-CONFIRM-STUDENT' }), 1);
+});
+
+test('real MongoDB: audit failure rolls back admin parent unlink across all relationship records', async () => {
+  const admin = await UserModel.findOne({ record_id: 'PARENT-LINK-ADMIN' });
+  const parent = await UserModel.create({
+    record_id: 'PARENT-ADMIN-UNLINK-ROLLBACK',
+    email: 'parent-admin-unlink-rollback@example.test',
+    password_hash: 'integration-only',
+    name: 'Admin Unlink Rollback Guardian',
+    role: 'parent',
+    status: 'active',
+    linked_id: 'PARENT-ADMIN-UNLINK-ROLLBACK-STUDENT',
+    linked_student_ids: ['PARENT-ADMIN-UNLINK-ROLLBACK-STUDENT'],
+  });
+  await StudentModel.create({
+    record_id: 'PARENT-ADMIN-UNLINK-ROLLBACK-STUDENT',
+    admission_no: 'PL-ADMIN-UNLINK-ROLLBACK',
+    roll_no: 'PL-ADMIN-UNLINK-ROLLBACK',
+    full_name: 'Admin Unlink Rollback Student',
+    father_name: 'Admin Unlink Rollback Guardian',
+    gender: 'Male',
+    class_name: 'Class 3',
+    section: 'A',
+    academic_status: 'Active',
+    parent_user_id: parent.record_id,
+  });
+  await ParentModel.create({
+    record_id: 'prt_PARENT-ADMIN-UNLINK-ROLLBACK',
+    user_id: parent.record_id!,
+    name: parent.name,
+    father_name: parent.name,
+    phone: '',
+    email: parent.email,
+    linked_students: ['PARENT-ADMIN-UNLINK-ROLLBACK-STUDENT'],
+  });
+
+  const originalCreate = (AuditLogModel as any).create;
+  (AuditLogModel as any).create = async () => { throw new Error('simulated admin-unlink audit failure'); };
+  let result: { status: number; body: any };
+  try {
+    result = await request(
+      '/admin/parent-links/unlink',
+      token(admin!.record_id!, admin!.email, 'super_admin', admin!.name),
+      { parent_id: parent.record_id, student_id: 'PARENT-ADMIN-UNLINK-ROLLBACK-STUDENT' }
+    );
+  } finally {
+    (AuditLogModel as any).create = originalCreate;
+  }
+
+  assert.equal(result!.status, 500);
+  const persistedParent = await UserModel.findById(parent._id).lean();
+  const persistedStudent = await StudentModel.findOne({ record_id: 'PARENT-ADMIN-UNLINK-ROLLBACK-STUDENT' }).lean();
+  const legacyParent = await ParentModel.findOne({ user_id: parent.record_id }).lean();
+  assert.deepEqual(persistedParent?.linked_student_ids, ['PARENT-ADMIN-UNLINK-ROLLBACK-STUDENT']);
+  assert.equal(persistedParent?.linked_id, 'PARENT-ADMIN-UNLINK-ROLLBACK-STUDENT');
+  assert.equal(persistedStudent?.parent_user_id, parent.record_id);
+  assert.deepEqual(legacyParent?.linked_students, ['PARENT-ADMIN-UNLINK-ROLLBACK-STUDENT']);
+});
