@@ -34,7 +34,7 @@ async function request(path: string, auth: string, body: unknown) {
 before(async () => {
   if (!mongoUri) throw new Error('MONGODB_TEST_URI is required for parent-link integration tests.');
   const parsed = new URL(mongoUri);
-  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || parsed.pathname.replace(/^\\//, '') !== BASE_TEST_DATABASE_NAME) {
+  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || parsed.pathname.replace(/^\//, '') !== BASE_TEST_DATABASE_NAME) {
     throw new Error('Parent-link tests may only use localhost and the isolated integration-test database. Refusing any other database.');
   }
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
