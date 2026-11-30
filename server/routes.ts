@@ -11917,6 +11917,12 @@ router.post('/teacher/attendance', authenticateToken, requireExactRole(['teacher
       });
     }
 
+    if (!(await doesMongoSupportTransactions())) {
+      return res.status(503).json({
+        error: 'Atomic teacher attendance updates require MongoDB replica-set or sharded-cluster transaction support.',
+      });
+    }
+
     const session = await mongoose.startSession();
     try {
       await session.withTransaction(async () => {
