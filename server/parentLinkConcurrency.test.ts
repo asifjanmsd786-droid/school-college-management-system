@@ -516,3 +516,24 @@ test('parent self-service linking commits child claim, account aliases, legacy l
     assert.match(route, /status\(409\)/);
   }
 });
+
+
+test('public parent registration creates account, optional child claim, legacy profile, and audit atomically', () => {
+  const start = routes.indexOf("router.post('/auth/register-parent'");
+  const end = routes.indexOf("// Teacher self-signup", start);
+  assert.ok(start >= 0 && end > start);
+  const route = routes.slice(start, end);
+  assert.match(route, /doesMongoSupportTransactions\(\)/);
+  assert.match(route, /mongoose\.startSession\(\)/);
+  assert.match(route, /session\.withTransaction\(async \(\) =>/);
+  assert.match(route, /UserModel\.create\(\[[\s\S]*role: 'parent'[\s\S]*\]\s*,\s*\{ session \}\)/);
+  assert.match(route, /claimStudentForParent\([\s\S]*session\)/);
+  assert.match(route, /ParentModel\.create\(\[[\s\S]*linked_students: linkedStudentIds[\s\S]*\]\s*,\s*\{ session \}\)/);
+  assert.match(route, /recordMongoAudit\([\s\S]*session\s*\)/);
+  assert.match(route, /PARENT_STUDENT_ALREADY_LINKED/);
+  assert.match(route, /status\(409\)/);
+  assert.match(route, /finally \{[\s\S]*await session\.endSession\(\)/);
+  assert.match(route, /status\(503\)[\s\S]*transaction support/);
+  assert.doesNotMatch(route, /UserModel\.deleteOne\(/);
+  assert.doesNotMatch(route, /StudentModel\.updateOne\([\s\S]*parent_user_id: newUserId/);
+});
