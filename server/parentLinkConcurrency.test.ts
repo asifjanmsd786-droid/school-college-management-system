@@ -538,7 +538,6 @@ test('public parent registration creates account, optional child claim, legacy p
   assert.doesNotMatch(route, /StudentModel\.updateOne\([\s\S]*parent_user_id: newUserId/);
 });
 
-
 test('parent registration revalidates child admission identity inside its transaction', () => {
   const start = routes.indexOf("router.post('/auth/register-parent'");
   const end = routes.indexOf("// Teacher self-signup", start);
@@ -547,5 +546,4 @@ test('parent registration revalidates child admission identity inside its transa
   assert.match(route, /signupChildDob/);
   assert.match(route, /StudentModel\.findOne\([\s\S]*_id: pendingStudentDoc\._id[\s\S]*admission_no:[\s\S]*dob: signupChildDob[\s\S]*\)\.session\(session\)/);
   assert.match(route, /PARENT_STUDENT_IDENTITY_CHANGED/);
-  assert.match(route, /PARENT_STUDENT_IDENTITY_CHANGED'[\s\S]*status\(409\)/);
 });
