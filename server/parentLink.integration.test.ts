@@ -347,3 +347,118 @@ test('real MongoDB: audit failure rolls back parent self-service linking across 
   assert.equal(persistedStudent?.parent_user_id || '', '');
   assert.equal(legacyParent, null);
 });
+
+
+test('real MongoDB: parent signup atomically creates the account, links the verified child, and writes the legacy profile and audit', async () => {
+  await StudentModel.create({
+    record_id: 'PARENT-SIGNUP-STUDENT',
+    admission_no: 'PL-SIGNUP-01',
+    roll_no: 'PL-SIGNUP-01',
+    full_name: 'Signup Child',
+    father_name: 'Signup Guardian',
+    dob: '2013-03-11',
+    gender: 'Male',
+    class_name: 'Class 6',
+    section: 'A',
+    academic_status: 'Active',
+    parent_user_id: '',
+  });
+
+  const result = await request('/auth/register-parent', '', {
+    full_name: 'Signup Guardian',
+    email: 'parent-signup@example.test',
+    password: 'ParentPass123',
+    confirm_password: 'ParentPass123',
+    child_admission_no: 'PL-SIGNUP-01',
+    child_dob: '2013-03-11',
+  });
+  assert.equal(result.status, 201, JSON.stringify(result.body));
+
+  const user = await UserModel.findOne({ email: 'parent-signup@example.test' }).lean();
+  const student = await StudentModel.findOne({ record_id: 'PARENT-SIGNUP-STUDENT' }).lean();
+  const legacyParent = await ParentModel.findOne({ email: 'parent-signup@example.test' }).lean();
+  assert.ok(user);
+  assert.equal(user?.role, 'parent');
+  assert.deepEqual(user?.linked_student_ids, ['PARENT-SIGNUP-STUDENT']);
+  assert.equal(user?.linked_id, 'PARENT-SIGNUP-STUDENT');
+  assert.equal(student?.parent_user_id, user?.record_id);
+  assert.deepEqual(legacyParent?.linked_students, ['PARENT-SIGNUP-STUDENT']);
+  assert.equal(await AuditLogModel.countDocuments({ action: 'Parent Account Registered', target_id: user?.record_id }), 1);
+});
+
+test('real MongoDB: parent signup audit failure rolls back the new account, child claim, and legacy profile', async () => {
+  await StudentModel.create({
+    record_id: 'PARENT-SIGNUP-ROLLBACK-STUDENT',
+    admission_no: 'PL-SIGNUP-ROLLBACK',
+    roll_no: 'PL-SIGNUP-ROLLBACK',
+    full_name: 'Signup Rollback Child',
+    father_name: 'Signup Rollback Guardian',
+    dob: '2012-02-10',
+    gender: 'Female',
+    class_name: 'Class 7',
+    section: 'B',
+    academic_status: 'Active',
+    parent_user_id: '',
+  });
+
+  const originalCreate = (AuditLogModel as any).create;
+  (AuditLogModel as any).create = async () => { throw new Error('simulated parent-signup audit failure'); };
+  let result: { status: number; body: any };
+  try {
+    result = await request('/auth/register-parent', '', {
+      full_name: 'Signup Rollback Guardian',
+      email: 'parent-signup-rollback@example.test',
+      password: 'ParentPass123',
+      confirm_password: 'ParentPass123',
+      child_admission_no: 'PL-SIGNUP-ROLLBACK',
+      child_dob: '2012-02-10',
+    });
+  } finally {
+    (AuditLogModel as any).create = originalCreate;
+  }
+
+  assert.equal(result!.status, 500);
+  assert.equal(await UserModel.countDocuments({ email: 'parent-signup-rollback@example.test' }), 0);
+  assert.equal(await ParentModel.countDocuments({ email: 'parent-signup-rollback@example.test' }), 0);
+  const student = await StudentModel.findOne({ record_id: 'PARENT-SIGNUP-ROLLBACK-STUDENT' }).lean();
+  assert.equal(student?.parent_user_id || '', '');
+});
+
+test('real MongoDB: parent signup refuses a child already claimed by another parent without creating an account', async () => {
+  const owner = await UserModel.create({
+    record_id: 'PARENT-SIGNUP-EXISTING-OWNER',
+    email: 'parent-signup-owner@example.test',
+    password_hash: 'integration-only',
+    name: 'Existing Owner',
+    role: 'parent',
+    status: 'active',
+    linked_student_ids: [],
+  });
+  await StudentModel.create({
+    record_id: 'PARENT-SIGNUP-CONFLICT-STUDENT',
+    admission_no: 'PL-SIGNUP-CONFLICT',
+    roll_no: 'PL-SIGNUP-CONFLICT',
+    full_name: 'Signup Conflict Child',
+    father_name: 'Existing Owner',
+    dob: '2011-01-09',
+    gender: 'Male',
+    class_name: 'Class 8',
+    section: 'C',
+    academic_status: 'Active',
+    parent_user_id: owner.record_id,
+  });
+
+  const result = await request('/auth/register-parent', '', {
+    full_name: 'New Guardian',
+    email: 'parent-signup-conflict@example.test',
+    password: 'ParentPass123',
+    confirm_password: 'ParentPass123',
+    child_admission_no: 'PL-SIGNUP-CONFLICT',
+    child_dob: '2011-01-09',
+  });
+
+  assert.equal(result.status, 409, JSON.stringify(result.body));
+  assert.equal(await UserModel.countDocuments({ email: 'parent-signup-conflict@example.test' }), 0);
+  const student = await StudentModel.findOne({ record_id: 'PARENT-SIGNUP-CONFLICT-STUDENT' }).lean();
+  assert.equal(student?.parent_user_id, owner.record_id);
+});
