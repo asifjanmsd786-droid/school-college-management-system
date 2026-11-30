@@ -11,6 +11,7 @@ import { AuditLogModel } from './models/AuditLog.ts';
 import { RateLimitBucketModel } from './models/RateLimitBucket.ts';
 import { TeacherModel } from './models/Teacher.ts';
 import { NotificationModel } from './models/Notification.ts';
+import { EnrollmentModel } from './models/Enrollment.ts';
 
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
 const TEST_DATABASE_NAME = `school_mgmt_it_parent_registration_${process.pid}`;
@@ -66,6 +67,7 @@ before(async () => {
     RateLimitBucketModel.init(),
     TeacherModel.init(),
     NotificationModel.init(),
+    EnrollmentModel.init(),
   ]);
 
   const app = express();
@@ -291,4 +293,54 @@ test('real MongoDB: concurrent parent child unlinks recompute the active child f
   assert.ok(!studentB?.parent_user_id);
   const legacyParent = await ParentModel.findOne({ user_id: parentUser.record_id }).lean();
   assert.deepEqual(legacyParent?.linked_students, []);
+});
+
+
+test('real MongoDB: student signup commits account, student, enrollment, and audit atomically; audit failure rolls all records back', async () => {
+  const signup = (email: string) => fetch(`${baseUrl}/auth/register-student`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      full_name: 'Integration Student',
+      email,
+      password: 'student-test-password',
+      confirm_password: 'student-test-password',
+      father_name: 'Integration Father',
+      class_name: '7',
+      section: 'A',
+      dob: '2011-04-04',
+      gender: 'Male',
+    }),
+  });
+
+  const successResponse = await signup('student-success@example.test');
+  assert.equal(successResponse.status, 201, await successResponse.text());
+  const successfulUser = await UserModel.findOne({ email: 'student-success@example.test' }).lean();
+  assert.ok(successfulUser);
+  const successfulStudent = await StudentModel.findOne({ user_id: successfulUser.record_id }).lean();
+  assert.ok(successfulStudent);
+  assert.equal(successfulStudent.academic_status, 'Active');
+  assert.equal(successfulUser.role, 'student');
+  assert.equal(successfulUser.linked_id, successfulStudent.record_id);
+  const enrollment = await EnrollmentModel.findOne({ student_id: successfulStudent.record_id }).lean();
+  assert.ok(enrollment);
+  assert.equal(enrollment.enrollment_date, successfulStudent.admission_date);
+  assert.equal(await AuditLogModel.countDocuments({
+    action: 'Student Account Registered',
+    target_id: successfulStudent.record_id,
+  }), 1);
+
+  const originalAuditCreate = AuditLogModel.create.bind(AuditLogModel);
+  try {
+    (AuditLogModel as any).create = async () => { throw new Error('simulated student audit persistence failure'); };
+    const failedResponse = await signup('student-rollback@example.test');
+    assert.equal(failedResponse.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+
+  assert.equal(await UserModel.countDocuments({ email: 'student-rollback@example.test' }), 0);
+  assert.equal(await StudentModel.countDocuments({ user_id: /^usr_/ , full_name: 'Integration Student' }), 1);
+  assert.equal(await StudentModel.countDocuments({ full_name: 'Integration Student', admission_no: { $exists: true } }), 1);
+  assert.equal(await EnrollmentModel.countDocuments({ student_name: 'Integration Student' }), 1);
 });
