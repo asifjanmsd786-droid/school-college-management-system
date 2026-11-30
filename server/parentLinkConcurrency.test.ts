@@ -567,3 +567,21 @@ test('admin parent linking updates the student claim, parent records, and audit 
   assert.match(route, /status\(503\)[\s\S]*transaction support/);
   assert.doesNotMatch(route, /StudentModel\.updateOne\([\s\S]*parent_user_id: canonicalParentId/);
 });
+
+
+test('parent self-service unlink verifies current ownership and commits all relationship cleanup with its audit', () => {
+  const start = routes.indexOf("router.post('/parents/unlink-child'");
+  const end = routes.indexOf('// Parent directory & profile CRUD', start);
+  assert.ok(start >= 0 && end > start);
+  const route = routes.slice(start, end);
+  assert.match(route, /doesMongoSupportTransactions\(\)/);
+  assert.match(route, /mongoose\.startSession\(\)/);
+  assert.match(route, /session\.withTransaction\(async \(\) =>/);
+  assert.match(route, /parent_user_id: \{ \$in: \[canonicalUserId, userDoc\._id\.toString\(\), null, ''\] \}/);
+  assert.match(route, /matchedCount !== 1/);
+  assert.match(route, /UserModel\.updateOne\([\s\S]*\{ session \}\)/);
+  assert.match(route, /ParentModel\.updateMany\([\s\S]*\{ session \}\)/);
+  assert.match(route, /recordMongoAudit\([\s\S]*session\s*\)/);
+  assert.match(route, /status\(409\)/);
+  assert.match(route, /finally \{[\s\S]*await session\.endSession\(\)/);
+});
