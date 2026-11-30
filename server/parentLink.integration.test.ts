@@ -204,3 +204,55 @@ test('real MongoDB: audit failure rolls back admin parent linking across student
   assert.equal(persistedParent?.linked_id || '', '');
   assert.equal(legacyParent, null);
 });
+
+
+test('real MongoDB: concurrent admin claims for one student produce exactly one owner', async () => {
+  const admin = await UserModel.findOne({ record_id: 'PARENT-LINK-ADMIN' });
+  const [parentA, parentB] = await UserModel.create([
+    {
+      record_id: 'PARENT-LINK-RACE-A',
+      email: 'parent-link-race-a@example.test',
+      password_hash: 'integration-only',
+      name: 'Race Guardian A',
+      role: 'parent',
+      status: 'active',
+      linked_student_ids: [],
+    },
+    {
+      record_id: 'PARENT-LINK-RACE-B',
+      email: 'parent-link-race-b@example.test',
+      password_hash: 'integration-only',
+      name: 'Race Guardian B',
+      role: 'parent',
+      status: 'active',
+      linked_student_ids: [],
+    },
+  ]);
+  await StudentModel.create({
+    record_id: 'PARENT-LINK-RACE-STUDENT',
+    admission_no: 'PL-ADM-RACE',
+    roll_no: 'PL-04',
+    full_name: 'Concurrent Claim Student',
+    father_name: 'Race Guardian',
+    gender: 'Female',
+    class_name: 'Class 7',
+    section: 'C',
+    academic_status: 'Active',
+    parent_user_id: '',
+  });
+
+  const adminToken = token(admin!.record_id!, admin!.email, 'super_admin', admin!.name);
+  const results = await Promise.all([
+    request('/admin/parent-links/link', adminToken, { parent_id: parentA.record_id, student_id: 'PARENT-LINK-RACE-STUDENT' }),
+    request('/admin/parent-links/link', adminToken, { parent_id: parentB.record_id, student_id: 'PARENT-LINK-RACE-STUDENT' }),
+  ]);
+
+  assert.deepEqual(results.map(result => result.status).sort(), [200, 409]);
+  const student = await StudentModel.findOne({ record_id: 'PARENT-LINK-RACE-STUDENT' }).lean();
+  assert.ok([parentA.record_id, parentB.record_id].includes(student?.parent_user_id || ''));
+  const persistedA = await UserModel.findById(parentA._id).lean();
+  const persistedB = await UserModel.findById(parentB._id).lean();
+  const owners = [persistedA, persistedB].filter(parent => parent?.linked_student_ids?.includes('PARENT-LINK-RACE-STUDENT'));
+  assert.equal(owners.length, 1);
+  assert.equal(await AuditLogModel.countDocuments({ action: 'Admin Linked Student to Parent', target_id: 'PARENT-LINK-RACE-STUDENT' }), 1);
+});
