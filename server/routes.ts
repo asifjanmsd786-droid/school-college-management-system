@@ -2436,7 +2436,7 @@ router.post('/parents/unlink-child', authenticateToken, requireRole(['parent']),
         const unlinkResult = await StudentModel.updateOne(
           {
             _id: studentDoc._id,
-            parent_user_id: { $in: [canonicalUserId, userDoc._id.toString()] },
+            parent_user_id: { $in: [canonicalUserId, userDoc._id.toString(), null, ''] },
           },
           { $set: { parent_user_id: '' } },
           { session }
