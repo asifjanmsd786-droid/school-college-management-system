@@ -165,6 +165,13 @@ test('unlink removes all known child aliases from user and parent relationship r
   assert.match(unlink, /\$pull: \{ linked_student_ids: \{ \$in: Array\.from\(idsToPull\) \} \}/);
   assert.match(unlink, /parent_user_id: \{ \$in:/);
   assert.match(unlink, /ParentModel\.updateMany\([\s\S]*\$pull: \{ linked_students: \{ \$in: Array\.from\(idsToPull\) \} \}/);
+  assert.match(unlink, /doesMongoSupportTransactions\(\)/);
+  assert.match(unlink, /session\.withTransaction\(async \(\) =>/);
+  assert.match(unlink, /StudentModel\.updateOne\([\s\S]*parent_user_id: \{ \$in:/);
+  assert.match(unlink, /if \(unlinkResult\.matchedCount !== 1\) return/);
+  assert.ok(unlink.indexOf('StudentModel.updateOne') < unlink.indexOf('UserModel.updateOne'));
+  assert.match(unlink, /recordMongoAudit\([\s\S]*session/);
+  assert.match(unlink, /ownershipConfirmed\)[\s\S]*status\(409\)/);
 });
 
 test('parent document downloads require a current child link even when parent uploaded the file', () => {
