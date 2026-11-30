@@ -44,6 +44,10 @@ before(async () => {
 
   parsed.pathname = '/' + TEST_DATABASE_NAME;
   await mongoose.connect(parsed.toString());
+  const hello = await mongoose.connection.db!.admin().command({ hello: 1 });
+  if (!hello?.setName && hello?.msg !== 'isdbgrid') {
+    throw new Error('Parent-link integration tests require a transaction-capable MongoDB replica set or sharded cluster.');
+  }
   await mongoose.connection.db!.dropDatabase();
   await Promise.all([UserModel.init(), StudentModel.init(), ParentModel.init(), AuditLogModel.init(), RateLimitBucketModel.init()]);
 
