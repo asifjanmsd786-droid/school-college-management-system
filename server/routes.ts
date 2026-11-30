@@ -2124,11 +2124,16 @@ async function fetchLinkedStudentsForParentUser(userId: string, email?: string):
   return docs.map(toStudentDto);
 }
 
-async function claimStudentForParent(studentDoc: any, canonicalUserId: string, mongoUserId: string): Promise<any | null> {
+async function claimStudentForParent(
+  studentDoc: any,
+  canonicalUserId: string,
+  mongoUserId: string,
+  session?: mongoose.ClientSession
+): Promise<any | null> {
   return StudentModel.findOneAndUpdate(
     buildStudentParentClaimFilter(studentDoc._id, canonicalUserId, mongoUserId),
     { $set: { parent_user_id: canonicalUserId } },
-    { returnDocument: 'after', runValidators: true }
+    { returnDocument: 'after', runValidators: true, ...(session ? { session } : {}) }
   );
 }
 
@@ -2163,45 +2168,63 @@ router.post('/parents/link-student', sensitiveActionRateLimiter, authenticateTok
     const canonicalStudentId = studentDoc.record_id || studentDoc._id.toString();
     const canonicalUserId = userDoc.record_id || userDoc._id.toString();
 
-    const claimedStudent = await claimStudentForParent(studentDoc, canonicalUserId, userDoc._id.toString());
+    if (!(await doesMongoSupportTransactions())) {
+      return res.status(503).json({
+        error: 'Atomic parent linking requires MongoDB replica-set or sharded-cluster transaction support.',
+      });
+    }
+
+    const session = await mongoose.startSession();
+    let claimedStudent: any | null = null;
+    try {
+      await session.withTransaction(async () => {
+        claimedStudent = await claimStudentForParent(studentDoc, canonicalUserId, userDoc._id.toString(), session);
+        if (!claimedStudent) return;
+
+        const updatedUser = await UserModel.findOneAndUpdate(
+          { _id: userDoc._id, role: 'parent' },
+          {
+            $addToSet: { linked_student_ids: canonicalStudentId },
+            $set: { linked_id: canonicalStudentId },
+          },
+          { returnDocument: 'after', runValidators: true, session }
+        );
+        if (!updatedUser) throw new Error('Parent account no longer exists.');
+
+        await ParentModel.findOneAndUpdate(
+          { $or: [{ user_id: canonicalUserId }, { email: userDoc.email.toLowerCase() }] },
+          {
+            $setOnInsert: {
+              record_id: `prt_${canonicalUserId}`,
+              user_id: canonicalUserId,
+              name: userDoc.name,
+              father_name: userDoc.name,
+              phone: userDoc.phone || '',
+              email: userDoc.email.toLowerCase(),
+            },
+            $addToSet: { linked_students: canonicalStudentId },
+          },
+          { upsert: true, session }
+        );
+
+        await recordMongoAudit(
+          req.user!,
+          'Linked Student to Parent',
+          'Student',
+          canonicalStudentId,
+          `Admission No: ${studentDoc.admission_no}`,
+          session
+        );
+      });
+    } finally {
+      await session.endSession();
+    }
+
     if (!claimedStudent) {
       return res.status(409).json({
         error: 'This student is already linked to another parent account. Please contact school administration.',
       });
     }
-
-    await UserModel.findOneAndUpdate(
-      { _id: userDoc._id },
-      {
-        $addToSet: { linked_student_ids: canonicalStudentId },
-        $set: { linked_id: canonicalStudentId },
-      },
-      { returnDocument: 'after', runValidators: true }
-    );
-
-    await ParentModel.findOneAndUpdate(
-      { $or: [{ user_id: canonicalUserId }, { email: userDoc.email.toLowerCase() }] },
-      {
-        $setOnInsert: {
-          record_id: `prt_${canonicalUserId}`,
-          user_id: canonicalUserId,
-          name: userDoc.name,
-          father_name: userDoc.name,
-          phone: userDoc.phone || '',
-          email: userDoc.email.toLowerCase(),
-        },
-        $addToSet: { linked_students: canonicalStudentId },
-      },
-      { upsert: true }
-    );
-
-    await recordMongoAudit(
-      req.user!,
-      'Linked Student to Parent',
-      'Student',
-      canonicalStudentId,
-      `Admission No: ${studentDoc.admission_no}`
-    );
 
     const linkedStudents = await fetchLinkedStudentsForParentUser(canonicalUserId, userDoc.email);
     return res.json({
@@ -2322,45 +2345,63 @@ router.post('/parents/confirm-link-child', sensitiveActionRateLimiter, authentic
     const canonicalStudentId = studentDoc.record_id || studentDoc._id.toString();
     const canonicalUserId = userDoc.record_id || userDoc._id.toString();
 
-    const claimedStudent = await claimStudentForParent(studentDoc, canonicalUserId, userDoc._id.toString());
+    if (!(await doesMongoSupportTransactions())) {
+      return res.status(503).json({
+        error: 'Atomic parent linking requires MongoDB replica-set or sharded-cluster transaction support.',
+      });
+    }
+
+    const session = await mongoose.startSession();
+    let claimedStudent: any | null = null;
+    try {
+      await session.withTransaction(async () => {
+        claimedStudent = await claimStudentForParent(studentDoc, canonicalUserId, userDoc._id.toString(), session);
+        if (!claimedStudent) return;
+
+        const updatedUser = await UserModel.findOneAndUpdate(
+          { _id: userDoc._id, role: 'parent' },
+          {
+            $addToSet: { linked_student_ids: canonicalStudentId },
+            $set: { linked_id: canonicalStudentId },
+          },
+          { returnDocument: 'after', runValidators: true, session }
+        );
+        if (!updatedUser) throw new Error('Parent account no longer exists.');
+
+        await ParentModel.findOneAndUpdate(
+          { $or: [{ user_id: canonicalUserId }, { email: userDoc.email.toLowerCase() }] },
+          {
+            $setOnInsert: {
+              record_id: `prt_${canonicalUserId}`,
+              user_id: canonicalUserId,
+              name: userDoc.name,
+              father_name: userDoc.name,
+              phone: userDoc.phone || '',
+              email: userDoc.email.toLowerCase(),
+            },
+            $addToSet: { linked_students: canonicalStudentId },
+          },
+          { upsert: true, session }
+        );
+
+        await recordMongoAudit(
+          req.user!,
+          'Linked Student to Guardian Account',
+          'Student',
+          canonicalStudentId,
+          `Name: ${studentDoc.full_name}, Class: ${studentDoc.class_name}, Roll: ${studentDoc.roll_no}`,
+          session
+        );
+      });
+    } finally {
+      await session.endSession();
+    }
+
     if (!claimedStudent) {
       return res.status(409).json({
         error: 'This student is already linked to another parent account. Please contact school administration.',
       });
     }
-
-    await UserModel.findOneAndUpdate(
-      { _id: userDoc._id },
-      {
-        $addToSet: { linked_student_ids: canonicalStudentId },
-        $set: { linked_id: canonicalStudentId },
-      },
-      { returnDocument: 'after', runValidators: true }
-    );
-
-    await ParentModel.findOneAndUpdate(
-      { $or: [{ user_id: canonicalUserId }, { email: userDoc.email.toLowerCase() }] },
-      {
-        $setOnInsert: {
-          record_id: `prt_${canonicalUserId}`,
-          user_id: canonicalUserId,
-          name: userDoc.name,
-          father_name: userDoc.name,
-          phone: userDoc.phone || '',
-          email: userDoc.email.toLowerCase(),
-        },
-        $addToSet: { linked_students: canonicalStudentId },
-      },
-      { upsert: true }
-    );
-
-    await recordMongoAudit(
-      req.user!,
-      'Linked Student to Guardian Account',
-      'Student',
-      canonicalStudentId,
-      `Name: ${studentDoc.full_name}, Class: ${studentDoc.class_name}, Roll: ${studentDoc.roll_no}`
-    );
 
     const allLinked = await fetchLinkedStudentsForParentUser(canonicalUserId, userDoc.email);
     return res.json({
