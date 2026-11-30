@@ -41,18 +41,12 @@ Run these commands only after the read-only preflight above returns no duplicate
 // Run only if the collection does not already exist.
 db.createCollection("attendancecorrectionrequests");
 
-// Match the indexes declared by AttendanceCorrectionRequestSchema.
+// Match the indexes declared by AttendanceCorrectionRequestSchema. The
+// student_id and requested_by_user_id single-field indexes are intentionally
+// omitted: their compound indexes below cover those leading-field lookups.
 db.attendancecorrectionrequests.createIndex(
   { request_id: 1 },
   { unique: true, name: "request_id_1" }
-);
-db.attendancecorrectionrequests.createIndex(
-  { student_id: 1 },
-  { name: "student_id_1" }
-);
-db.attendancecorrectionrequests.createIndex(
-  { requested_by_user_id: 1 },
-  { name: "requested_by_user_id_1" }
 );
 db.attendancecorrectionrequests.createIndex(
   { status: 1 },
@@ -76,4 +70,4 @@ db.attendancecorrectionrequests.createIndex(
 );
 ```
 
-The commands above are an operator-run migration, not an automated action. Verify the resulting indexes with `db.attendancecorrectionrequests.getIndexes()` before enabling the feature. If the collection already exists, do not run `createCollection` again; proceed with the index steps after checking existing index definitions.
+The commands above are an operator-run migration, not an automated action. Verify the resulting indexes with `db.attendancecorrectionrequests.getIndexes()` before enabling the feature. If the collection already exists, do not run `createCollection` again; proceed with the index steps after checking existing index definitions. Existing `student_id_1` and `requested_by_user_id_1` single-field indexes from an earlier rollout are redundant with the compound indexes above; review query plans and index usage before any separately approved removal. This migration does not drop existing indexes.
