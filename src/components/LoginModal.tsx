@@ -194,7 +194,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     }
 
     const cleanDob = stdDob.trim();
-    const parsedDob = /^\\d{4}-\\d{2}-\\d{2}$/.test(cleanDob)
+    const parsedDob = /^\d{4}-\d{2}-\d{2}$/.test(cleanDob)
       ? new Date(`${cleanDob}T00:00:00.000Z`)
       : new Date(Number.NaN);
     const isValidDob =
