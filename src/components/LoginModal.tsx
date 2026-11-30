@@ -188,8 +188,21 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   // Handle Student Registration Submit
   const handleStudentSignup = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!stdFullName || !stdEmail || !stdPassword || !stdFatherName || !stdClassName) {
+    if (!stdFullName || !stdEmail || !stdPassword || !stdFatherName || !stdClassName || !stdDob.trim()) {
       setError('Please complete all required student fields marked with (*).');
+      return;
+    }
+
+    const cleanDob = stdDob.trim();
+    const parsedDob = /^\\d{4}-\\d{2}-\\d{2}$/.test(cleanDob)
+      ? new Date(`${cleanDob}T00:00:00.000Z`)
+      : new Date(Number.NaN);
+    const isValidDob =
+      !Number.isNaN(parsedDob.getTime()) &&
+      parsedDob.toISOString().slice(0, 10) === cleanDob &&
+      parsedDob.getTime() <= Date.now();
+    if (!isValidDob) {
+      setError('Please enter a valid date of birth that is not in the future.');
       return;
     }
 
@@ -211,7 +224,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         email: stdEmail.trim().toLowerCase(),
         password: stdPassword,
         confirm_password: stdConfirmPassword,
-        dob: stdDob,
+        dob: cleanDob,
         gender: stdGender,
         father_name: stdFatherName.trim(),
         phone: stdPhone.trim(),
