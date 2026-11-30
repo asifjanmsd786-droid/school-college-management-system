@@ -11,6 +11,19 @@ test('student signup collects a real date of birth and does not ship a sample DO
   assert.match(loginModal, /dob: stdDob/);
 });
 
+test('student signup validates DOB before sending the registration request', () => {
+  const start = loginModal.indexOf('const handleStudentSignup = async');
+  const end = loginModal.indexOf('// Handle Parent Registration Submit', start);
+  assert.ok(start >= 0 && end > start);
+  const handler = loginModal.slice(start, end);
+  assert.match(handler, /!stdDob\\.trim\\(\\)/);
+  assert.match(handler, /const cleanDob = stdDob\\.trim\\(\\)/);
+  assert.match(handler, /parsedDob\\.toISOString\\(\\)\\.slice\\(0, 10\\) === cleanDob/);
+  assert.match(handler, /parsedDob\\.getTime\\(\\) <= Date\\.now\\(\\)/);
+  assert.match(handler, /dob: cleanDob/);
+  assert.doesNotMatch(handler, /dob: stdDob/);
+});
+
 test('parent signup requires child DOB when admission number is supplied and sends normalized values', () => {
   assert.match(loginModal, /const cleanChildAdmissionNo = childAdmNo\.trim\(\)/);
   assert.match(loginModal, /const cleanChildDob = childDob\.trim\(\)/);
