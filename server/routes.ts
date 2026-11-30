@@ -2419,35 +2419,64 @@ router.post('/parents/unlink-child', authenticateToken, requireRole(['parent']),
         ? filteredIds[0] || ''
         : userDoc.linked_id;
 
-    await UserModel.updateOne(
-      { _id: userDoc._id },
-      {
-        $pull: { linked_student_ids: { $in: Array.from(idsToPull) } },
-        $set: { linked_id: nextActiveChildId },
-      }
-    );
+    if (!(await doesMongoSupportTransactions())) {
+      return res.status(503).json({
+        error: 'Atomic parent unlink requires MongoDB replica-set or sharded-cluster transaction support.',
+      });
+    }
 
-    // Conditional update prevents a stale unlink request from clearing a new parent's claim.
-    await StudentModel.updateOne(
-      {
-        _id: studentDoc._id,
-        parent_user_id: { $in: [canonicalUserId, userDoc._id.toString()] },
-      },
-      { $set: { parent_user_id: '' } }
-    );
+    const session = await mongoose.startSession();
+    let ownershipConfirmed = false;
+    try {
+      await session.withTransaction(async () => {
+        ownershipConfirmed = false;
 
-    await ParentModel.updateMany(
-      { $or: [{ user_id: canonicalUserId }, { email: userDoc.email.toLowerCase() }] },
-      { $pull: { linked_students: { $in: Array.from(idsToPull) } } }
-    );
+        // Confirm the current child claim first. If ownership changed, do not mutate
+        // the former parent's account or relationship records.
+        const unlinkResult = await StudentModel.updateOne(
+          {
+            _id: studentDoc._id,
+            parent_user_id: { $in: [canonicalUserId, userDoc._id.toString()] },
+          },
+          { $set: { parent_user_id: '' } },
+          { session }
+        );
+        if (unlinkResult.matchedCount !== 1) return;
 
-    await recordMongoAudit(
-      req.user!,
-      'Unlinked Student from Guardian Account',
-      'Student',
-      canonicalStudentId,
-      `Student: ${studentDoc.full_name}`
-    );
+        ownershipConfirmed = true;
+        await UserModel.updateOne(
+          { _id: userDoc._id },
+          {
+            $pull: { linked_student_ids: { $in: Array.from(idsToPull) } },
+            $set: { linked_id: nextActiveChildId },
+          },
+          { session }
+        );
+
+        await ParentModel.updateMany(
+          { $or: [{ user_id: canonicalUserId }, { email: userDoc.email.toLowerCase() }] },
+          { $pull: { linked_students: { $in: Array.from(idsToPull) } } },
+          { session }
+        );
+
+        await recordMongoAudit(
+          req.user!,
+          'Unlinked Student from Guardian Account',
+          'Student',
+          canonicalStudentId,
+          `Student: ${studentDoc.full_name}`,
+          session
+        );
+      });
+    } finally {
+      await session.endSession();
+    }
+
+    if (!ownershipConfirmed) {
+      return res.status(409).json({
+        error: 'This child is no longer linked to your account. Refresh your parent portal and try again.',
+      });
+    }
 
     const remainingLinked = await fetchLinkedStudentsForParentUser(canonicalUserId, userDoc.email);
     return res.json({
