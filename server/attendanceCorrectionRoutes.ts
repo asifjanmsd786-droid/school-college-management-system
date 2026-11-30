@@ -41,6 +41,30 @@ const ready = (res: Response) => {
   return false;
 };
 
+let transactionSupportCache: boolean | null = null;
+
+async function ensureTransactionSupport(res: Response): Promise<boolean> {
+  if (mongoose.connection.readyState !== 1 || !mongoose.connection.db) {
+    res.status(503).json({ error: 'Attendance correction service is temporarily unavailable.' });
+    return false;
+  }
+  if (transactionSupportCache === null) {
+    try {
+      const hello = await mongoose.connection.db.admin().command({ hello: 1 });
+      transactionSupportCache = Boolean(hello?.setName || hello?.msg === 'isdbgrid');
+    } catch {
+      transactionSupportCache = false;
+    }
+  }
+  if (!transactionSupportCache) {
+    res.status(503).json({
+      error: 'Attendance correction requires MongoDB replica-set or sharded-cluster transaction support.',
+    });
+    return false;
+  }
+  return true;
+}
+
 let transactionCollectionsReady: Promise<void> | null = null;
 
 async function prepareTransactionCollections() {
@@ -274,6 +298,7 @@ attendanceCorrectionRouter.post(
       return res.status(400).json({ error: 'Attendance corrections can only be requested within 14 days of the attendance date.' });
     }
 
+    if (!(await ensureTransactionSupport(res))) return;
     const session = await mongoose.startSession();
     try {
       await prepareTransactionCollections();
@@ -347,6 +372,7 @@ attendanceCorrectionRouter.patch(
   requireExactRole(['student', 'parent']),
   async (req: AuthenticatedRequest, res: Response) => {
     if (!ready(res)) return;
+    if (!(await ensureTransactionSupport(res))) return;
     const session = await mongoose.startSession();
     try {
       await prepareTransactionCollections();
@@ -475,6 +501,7 @@ attendanceCorrectionRouter.patch(
     if (!id || !['Approved', 'Rejected'].includes(status)) return res.status(400).json({ error: 'Choose Approve or Reject.' });
     if (status === 'Rejected' && note.length < 3) return res.status(400).json({ error: 'A reason is required when rejecting a correction request.' });
 
+    if (!(await ensureTransactionSupport(res))) return;
     const session = await mongoose.startSession();
     try {
       await prepareTransactionCollections();
