@@ -2381,3 +2381,4 @@ test('real MongoDB: authorized pickup contacts require parent link and admin app
   assert.equal(pickupSubmitAfterUnlink.status, 403);
   const pickupRevokeAfterUnlink = await request('/parent/pickup-contacts/' + encodeURIComponent(secondContact.body.contact.contact_id) + '/revoke', parentToken, { method: 'PATCH' });
   assert.equal(pickupRevokeAfterUnlink.status, 403);
+});
