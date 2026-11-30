@@ -2063,7 +2063,6 @@ router.post('/auth/register-teacher', authRateLimiter, async (req: Request, res:
       title: 'New Teacher Signup Application',
       message: `${cleanName} (${cleanEmail}) applied for teacher position (${chosenSubject}). Please review in Admin Console.`,
       read: false,
-      link: '/admin?section=teacher-approvals',
     }).catch(() => {});
 
     return res.status(201).json({
