@@ -36,3 +36,15 @@ test('student signup retries admission and roll-number unique-index races withou
   assert.match(route, /duplicateNumberRetries < 3/);
   assert.match(route, /continue;/);
 });
+
+
+test('student signup requires a valid non-future date of birth instead of storing a placeholder', () => {
+  const start = routes.indexOf("router.post('/auth/register-student'");
+  const end = routes.indexOf('// Parent self-signup', start);
+  const route = routes.slice(start, end);
+  assert.match(route, /!dob/);
+  assert.match(route, /const cleanDob = sanitizePlainText\(dob, 20\)/);
+  assert.match(route, /\^\\d\{4\}-\\d\{2\}-\\d\{2\}\$/);
+  assert.match(route, /parsedDob\.getTime\(\) > Date\.now\(\)/);
+  assert.doesNotMatch(route, /'2010-01-01'/);
+});
