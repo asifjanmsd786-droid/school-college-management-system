@@ -64,8 +64,16 @@ const StudentExitRequestSchema = new Schema<IStudentExitRequest>({
   decided_by_user_id: { type: String, default: '' },
   decided_by_name: { type: String, default: '' },
   decided_at: { type: Date },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
+}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }, autoIndex: false });
 
 StudentExitRequestSchema.index({ student_id: 1, status: 1, created_at: -1 });
+StudentExitRequestSchema.index(
+  { student_id: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { status: { $in: ['PendingClearance', 'ReadyForApproval'] } },
+    name: 'student_id_active_exit_unique',
+  },
+);
 StudentExitRequestSchema.index({ requested_by_user_id: 1, created_at: -1 });
 export const StudentExitRequestModel = mongoose.models.StudentExitRequest || mongoose.model<IStudentExitRequest>('StudentExitRequest', StudentExitRequestSchema);

@@ -8,6 +8,7 @@ export interface ITeacherSubstitution extends Document {
   date: string;
   start_time: string;
   end_time: string;
+  minute_slots: string[];
   period_label: string;
   class_name: string;
   section: string;
@@ -33,6 +34,7 @@ const TeacherSubstitutionSchema = new Schema<ITeacherSubstitution>({
   date: { type: String, required: true, index: true },
   start_time: { type: String, required: true },
   end_time: { type: String, required: true },
+  minute_slots: { type: [String], required: true, validate: (values: string[]) => values.length > 0 && values.length <= 1440 },
   period_label: { type: String, required: true, maxlength: 80 },
   class_name: { type: String, required: true },
   section: { type: String, required: true },
@@ -48,8 +50,14 @@ const TeacherSubstitutionSchema = new Schema<ITeacherSubstitution>({
   created_by_name: { type: String, required: true },
   acknowledged_at: { type: Date },
   completed_at: { type: Date },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
+}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }, autoIndex: false });
 
-TeacherSubstitutionSchema.index({ substitute_teacher_id: 1, date: 1, start_time: 1, end_time: 1, status: 1 });
-TeacherSubstitutionSchema.index({ date: 1, class_name: 1, section: 1, status: 1 });
+TeacherSubstitutionSchema.index(
+  { substitute_teacher_id: 1, date: 1, minute_slots: 1 },
+  { unique: true, partialFilterExpression: { status: { $in: ['Assigned', 'Acknowledged'] } }, name: 'uniq_active_substitute_teacher_minute' },
+);
+TeacherSubstitutionSchema.index(
+  { date: 1, class_name: 1, section: 1, minute_slots: 1 },
+  { unique: true, partialFilterExpression: { status: { $in: ['Assigned', 'Acknowledged'] } }, name: 'uniq_active_class_section_minute' },
+);
 export const TeacherSubstitutionModel = mongoose.models.TeacherSubstitution || mongoose.model<ITeacherSubstitution>('TeacherSubstitution', TeacherSubstitutionSchema);

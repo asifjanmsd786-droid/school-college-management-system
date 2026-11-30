@@ -42,8 +42,16 @@ const StudentPickupContactSchema = new Schema<IStudentPickupContact>({
   review_note: { type: String, default: '', maxlength: 500 },
   reviewed_at: { type: Date },
   revoked_at: { type: Date },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
+}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }, autoIndex: false });
 
+StudentPickupContactSchema.index(
+  { student_id: 1, phone: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { status: { $in: ['Pending', 'Approved'] } },
+    name: 'uniq_active_student_pickup_phone',
+  },
+);
 StudentPickupContactSchema.index({ student_id: 1, phone: 1, status: 1 });
 StudentPickupContactSchema.index({ created_by_user_id: 1, created_at: -1 });
 export const StudentPickupContactModel = mongoose.models.StudentPickupContact || mongoose.model<IStudentPickupContact>('StudentPickupContact', StudentPickupContactSchema);

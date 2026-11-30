@@ -1,103 +1,288 @@
 import express, { type Response } from 'express';
-import mongoose from 'mongoose';
-import crypto from 'crypto';
+import mongoose, { type ClientSession } from 'mongoose';
+import crypto from 'node:crypto';
 import { authenticateToken, requireExactRole, type AuthenticatedRequest } from './auth.ts';
-import { StudentModel, StudentPickupContactModel, AuditLogModel } from './models/index.ts';
+import { UserModel, StudentModel, StudentPickupContactModel, AuditLogModel } from './models/index.ts';
 
-export const studentPickupRouter=express.Router();
-const clean=(v:unknown,n:number)=>String(v??'').trim().slice(0,n);
-const ready=(res:Response)=>{if(mongoose.connection.readyState===1)return true;res.status(503).json({error:'Authorized pickup contact service is temporarily unavailable.'});return false;};
-async function audit(req:AuthenticatedRequest,action:string,id:string,details:string){
-  await AuditLogModel.create({user_id:req.user?.id||'unknown',user_name:req.user?.name||'User',user_role:req.user?.role||'unknown',action,target_type:'StudentPickupContact',target_id:id,details,timestamp:new Date().toISOString()});
+export const studentPickupRouter = express.Router();
+studentPickupRouter.use((_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); });
+
+const clean = (value: unknown, max: number) =>
+  typeof value === 'string' ? value.replace(/\0/g, '').trim().slice(0, max) : '';
+
+class PickupRouteError extends Error {
+  constructor(public status: number, message: string) { super(message); }
 }
-async function findOwnedStudent(req:AuthenticatedRequest,studentId:string){
-  const access:Record<string,unknown>[]=[];
-  if(req.user!.role==='parent'){
-    access.push({parent_user_id:req.user!.id});
-    const ids=Array.isArray(req.user!.linked_student_ids)?req.user!.linked_student_ids!.map(String).slice(0,30):[];
-    for(const id of ids)access.push({record_id:id},...(mongoose.Types.ObjectId.isValid(id)?[{_id:id}]:[]));
-  }else{
-    const ids=[req.user!.id,req.user!.linked_id].filter((v):v is string=>Boolean(v));
-    for(const id of ids)access.push({user_id:id},{record_id:id},...(mongoose.Types.ObjectId.isValid(id)?[{_id:id}]:[]));
+
+const ready = (res: Response) => {
+  if (mongoose.connection.readyState === 1) return true;
+  res.status(503).json({ error: 'Authorized pickup contact service is temporarily unavailable.' });
+  return false;
+};
+
+async function audit(session: ClientSession, req: AuthenticatedRequest, action: string, id: string, details: string) {
+  await AuditLogModel.create([{
+    user_id: req.user!.id,
+    user_name: req.user!.name || 'User',
+    user_role: req.user!.role,
+    action,
+    target_type: 'StudentPickupContact',
+    target_id: id,
+    details,
+    timestamp: new Date().toISOString(),
+  }], { session });
+}
+
+async function getLiveParentStudentFilters(userId: string, session?: ClientSession) {
+  const parentIdentity: Record<string, unknown>[] = [{ record_id: userId }];
+  if (mongoose.Types.ObjectId.isValid(userId) && /^[a-fA-F0-9]{24}$/.test(userId)) {
+    parentIdentity.push({ _id: new mongoose.Types.ObjectId(userId) });
   }
-  const identity:Record<string,unknown>[]=[{record_id:studentId},{admission_no:studentId}];
-  if(mongoose.Types.ObjectId.isValid(studentId))identity.push({_id:studentId});
-  if(!access.length)return null;
-  return StudentModel.findOne({$and:[{$or:access},{$or:identity}]}).select('record_id full_name class_name section').lean();
+  let parentQuery = UserModel.findOne({
+    $and: [{ $or: parentIdentity }, { role: 'parent' }, { status: 'active' }],
+  }).select('record_id linked_id linked_student_ids');
+  if (session) parentQuery = parentQuery.session(session);
+  const parent = await parentQuery.lean();
+  if (!parent) return null;
+
+  const parentIds = Array.from(new Set([userId, String(parent.record_id || ''), String((parent as any)._id || '')].filter(Boolean)));
+  const linkedIds = Array.from(new Set([
+    ...(Array.isArray(parent.linked_student_ids) ? parent.linked_student_ids.map(String) : []),
+    String(parent.linked_id || ''),
+  ].map(value => value.trim()).filter(Boolean)));
+  if (!linkedIds.length) return [];
+
+  const studentIdentity: Record<string, unknown>[] = [{ record_id: { $in: linkedIds } }];
+  const objectIds = linkedIds.filter(id => mongoose.Types.ObjectId.isValid(id) && /^[a-fA-F0-9]{24}$/.test(id))
+    .map(id => new mongoose.Types.ObjectId(id));
+  if (objectIds.length) studentIdentity.push({ _id: { $in: objectIds } });
+  return [{ $and: [{ parent_user_id: { $in: parentIds } }, { $or: studentIdentity }] }];
 }
 
-studentPickupRouter.get('/student/pickup-contacts',authenticateToken,requireExactRole(['student','parent']),async(req:AuthenticatedRequest,res:Response)=>{
-  if(!ready(res))return;
-  try{
-    let ids:string[]=[];
-    if(req.user!.role==='parent'){
-      ids=Array.isArray(req.user!.linked_student_ids)?req.user!.linked_student_ids!.map(String).slice(0,30):[];
-      const children=await StudentModel.find({parent_user_id:req.user!.id}).select('record_id').lean();
-      ids=Array.from(new Set([...ids,...children.map(s=>String(s.record_id||(s as any)._id))]));
-      const rows=await StudentPickupContactModel.find({student_id:{$in:ids},created_by_user_id:req.user!.id}).sort({created_at:-1}).limit(100).lean();
-      return res.json({contacts:rows});
+async function findOwnedStudent(req: AuthenticatedRequest, studentId?: string, session?: ClientSession) {
+  const identity: Record<string, unknown>[] = [];
+  if (studentId) {
+    identity.push({ record_id: studentId }, { admission_no: studentId });
+    if (mongoose.Types.ObjectId.isValid(studentId) && /^[a-fA-F0-9]{24}$/.test(studentId)) {
+      identity.push({ _id: new mongoose.Types.ObjectId(studentId) });
     }
-    const own=await findOwnedStudent(req,String(req.user!.linked_id||req.user!.id));
-    if(!own)return res.status(403).json({error:'An active linked student profile is required.'});
-    const studentId=String(own.record_id||(own as any)._id);
-    const rows=await StudentPickupContactModel.find({student_id:studentId,status:'Approved'}).sort({created_at:-1}).limit(100).lean();
-    return res.json({contacts:rows});
-  }catch{return res.status(500).json({error:'Unable to load pickup contacts.'});}
+  }
+
+  if (req.user!.role === 'parent') {
+    const filters = await getLiveParentStudentFilters(req.user!.id, session);
+    if (!filters || !filters.length || !studentId) return null;
+    let query = StudentModel.findOne({ $and: [{ $or: filters }, { $or: identity }] })
+      .select('record_id admission_no full_name class_name section academic_status');
+    if (session) query = query.session(session);
+    return query.lean();
+  }
+
+  const userIdentity: Record<string, unknown>[] = [{ record_id: req.user!.id }];
+  if (mongoose.Types.ObjectId.isValid(req.user!.id) && /^[a-fA-F0-9]{24}$/.test(req.user!.id)) {
+    userIdentity.push({ _id: new mongoose.Types.ObjectId(req.user!.id) });
+  }
+  let userQuery = UserModel.findOne({
+    $and: [{ $or: userIdentity }, { role: 'student' }, { status: 'active' }],
+  }).select('record_id linked_id');
+  if (session) userQuery = userQuery.session(session);
+  const liveUser = await userQuery.lean();
+  if (!liveUser) return null;
+
+  const userIds = Array.from(new Set([
+    req.user!.id, String(liveUser.record_id || ''), String((liveUser as any)._id || ''),
+  ].filter(Boolean)));
+  let ownQuery = StudentModel.findOne({ user_id: { $in: userIds } })
+    .select('record_id admission_no full_name class_name section academic_status user_id');
+  if (session) ownQuery = ownQuery.session(session);
+  let student = await ownQuery.lean();
+
+  if (!student) {
+    const liveLinkedId = String(liveUser.linked_id || '').trim();
+    if (!liveLinkedId) return null;
+    const linkedIdentity: Record<string, unknown>[] = [{ record_id: liveLinkedId }, { admission_no: liveLinkedId }];
+    if (mongoose.Types.ObjectId.isValid(liveLinkedId) && /^[a-fA-F0-9]{24}$/.test(liveLinkedId)) {
+      linkedIdentity.push({ _id: new mongoose.Types.ObjectId(liveLinkedId) });
+    }
+    let linkedQuery = StudentModel.findOne({
+      $and: [
+        { $or: linkedIdentity },
+        { $or: [{ user_id: { $exists: false } }, { user_id: null }, { user_id: { $in: userIds } }] },
+      ],
+    }).select('record_id admission_no full_name class_name section academic_status user_id');
+    if (session) linkedQuery = linkedQuery.session(session);
+    student = await linkedQuery.lean();
+  }
+
+  if (!student) return null;
+  if (studentId) {
+    const ownedIds = [student.record_id, (student as any)._id, student.admission_no].filter(Boolean).map(String);
+    if (!ownedIds.includes(studentId)) return null;
+  }
+  return student;
+}
+
+studentPickupRouter.get('/student/pickup-contacts', authenticateToken, requireExactRole(['student', 'parent']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!ready(res)) return;
+  try {
+    if (req.user!.role === 'parent') {
+      const filters = await getLiveParentStudentFilters(req.user!.id);
+      if (filters === null) return res.status(403).json({ error: 'An active parent account is required.' });
+      const children = filters.length
+        ? await StudentModel.find({ $and: [{ $or: filters }, { academic_status: 'Active' }] }).select('record_id').lean()
+        : [];
+      const ids = children.map(student => String(student.record_id || (student as any)._id));
+      const rows = await StudentPickupContactModel.find({
+        student_id: { $in: ids }, created_by_user_id: req.user!.id,
+      }).select('contact_id student_id student_name class_name section contact_name relationship phone note status review_note created_at')
+        .sort({ created_at: -1 }).limit(100).lean();
+      return res.json({ contacts: rows });
+    }
+
+    const own = await findOwnedStudent(req);
+    if (!own || own.academic_status !== 'Active') return res.status(403).json({ error: 'An active linked student profile is required.' });
+    const studentId = String(own.record_id || (own as any)._id);
+    const rows = await StudentPickupContactModel.find({ student_id: studentId, status: 'Approved' })
+      .select('contact_id student_id student_name class_name section contact_name relationship phone status created_at')
+      .sort({ created_at: -1 }).limit(100).lean();
+    return res.json({ contacts: rows });
+  } catch {
+    return res.status(500).json({ error: 'Unable to load pickup contacts.' });
+  }
 });
 
-studentPickupRouter.post('/parent/pickup-contacts',authenticateToken,requireExactRole(['parent']),async(req:AuthenticatedRequest,res:Response)=>{
-  if(!ready(res))return;
-  const studentId=clean(req.body?.student_id,100),name=clean(req.body?.contact_name,120),relationship=clean(req.body?.relationship,60);
-  const phone=clean(req.body?.phone,32).replace(/[\s()-]/g,'');
-  const note=clean(req.body?.note,300);
-  if(!studentId||name.length<2||relationship.length<2||!(/^(?:03\d{9}|\+923\d{9})$/.test(phone)))return res.status(400).json({error:'Choose a linked child and provide a contact name, relationship and valid Pakistani mobile number.'});
-  try{
-    const student=await findOwnedStudent(req,studentId);
-    if(!student)return res.status(403).json({error:'You may only add pickup contacts for a verified linked child.'});
-    const canonicalId=String(student.record_id||(student as any)._id);
-    const duplicate=await StudentPickupContactModel.findOne({student_id:canonicalId,phone,status:{$in:['Pending','Approved']}}).lean();
-    if(duplicate)return res.status(409).json({error:'This mobile number already has an active pickup contact record for this student.'});
-    const row=await StudentPickupContactModel.create({
-      contact_id:'pickup_'+crypto.randomUUID(),student_id:canonicalId,student_name:String(student.full_name||''),
-      class_name:String(student.class_name||''),section:String(student.section||''),contact_name:name,relationship,phone,note,
-      status:'Pending',created_by_user_id:req.user!.id,created_by_name:req.user!.name||'Verified Parent',
+studentPickupRouter.post('/parent/pickup-contacts', authenticateToken, requireExactRole(['parent']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!ready(res)) return;
+  const studentId = clean(req.body?.student_id, 100);
+  const name = clean(req.body?.contact_name, 120);
+  const relationship = clean(req.body?.relationship, 60);
+  const phone = clean(req.body?.phone, 32).replace(/[\s()-]/g, '');
+  const note = clean(req.body?.note, 300);
+  if (!studentId || name.length < 2 || relationship.length < 2 || !/^(?:03\d{9}|\+923\d{9})$/.test(phone)) {
+    return res.status(400).json({ error: 'Choose a linked child and provide a contact name, relationship and valid Pakistani mobile number.' });
+  }
+
+  const session = await mongoose.startSession();
+  try {
+    let createdRow: any = null;
+    await session.withTransaction(async () => {
+      const student = await findOwnedStudent(req, studentId, session);
+      if (!student || student.academic_status !== 'Active') {
+        throw new PickupRouteError(403, 'You may only add pickup contacts for a verified active linked child.');
+      }
+      const canonicalId = String(student.record_id || (student as any)._id);
+      const duplicate = await StudentPickupContactModel.findOne({
+        student_id: canonicalId, phone, status: { $in: ['Pending', 'Approved'] },
+      }).session(session).lean();
+      if (duplicate) throw new PickupRouteError(409, 'This mobile number already has an active pickup contact record for this student.');
+
+      const rows = await StudentPickupContactModel.create([{
+        contact_id: 'pickup_' + crypto.randomUUID(),
+        student_id: canonicalId,
+        student_name: String(student.full_name || ''),
+        class_name: String(student.class_name || ''),
+        section: String(student.section || ''),
+        contact_name: name,
+        relationship,
+        phone,
+        note,
+        status: 'Pending',
+        created_by_user_id: req.user!.id,
+        created_by_name: req.user!.name || 'Verified Parent',
+      }], { session });
+      createdRow = rows[0];
+      await audit(session, req, 'Submitted authorized pickup contact', createdRow.contact_id, createdRow.contact_name + ' · ' + createdRow.student_name);
     });
-    await audit(req,'Submitted authorized pickup contact',row.contact_id,row.contact_name+' · '+row.student_name);
-    return res.status(201).json({success:true,contact:row});
-  }catch{return res.status(500).json({error:'Unable to add pickup contact.'});}
+    return res.status(201).json({ success: true, contact: createdRow });
+  } catch (error: any) {
+    if (error instanceof PickupRouteError) return res.status(error.status).json({ error: error.message });
+    if (error?.code === 11000) return res.status(409).json({ error: 'This mobile number already has an active pickup contact record for this student.' });
+    return res.status(500).json({ error: 'Unable to add pickup contact. No changes were committed.' });
+  } finally {
+    await session.endSession();
+  }
 });
 
-studentPickupRouter.patch('/parent/pickup-contacts/:id/revoke',authenticateToken,requireExactRole(['parent']),async(req:AuthenticatedRequest,res:Response)=>{
-  if(!ready(res))return;
-  try{
-    const row=await StudentPickupContactModel.findOne({contact_id:clean(req.params.id,120),created_by_user_id:req.user!.id,status:{$in:['Pending','Approved']}});
-    if(!row)return res.status(404).json({error:'Active pickup contact not found.'});
-    const student=await findOwnedStudent(req,row.student_id);
-    if(!student)return res.status(403).json({error:'You no longer have access to this student record.'});
-    row.status='Revoked';row.revoked_at=new Date();await row.save();
-    await audit(req,'Revoked authorized pickup contact',row.contact_id,row.contact_name);
-    return res.json({success:true,contact:row});
-  }catch{return res.status(500).json({error:'Unable to revoke pickup contact.'});}
+studentPickupRouter.patch('/parent/pickup-contacts/:id/revoke', authenticateToken, requireExactRole(['parent']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!ready(res)) return;
+  const session = await mongoose.startSession();
+  try {
+    let revoked: any = null;
+    await session.withTransaction(async () => {
+      const row = await StudentPickupContactModel.findOne({
+        contact_id: clean(req.params.id, 120),
+        created_by_user_id: req.user!.id,
+        status: { $in: ['Pending', 'Approved'] },
+      }).session(session);
+      if (!row) throw new PickupRouteError(404, 'Active pickup contact not found.');
+      const student = await findOwnedStudent(req, row.student_id, session);
+      if (!student || student.academic_status !== 'Active') throw new PickupRouteError(403, 'You no longer have access to this active student record.');
+      revoked = await StudentPickupContactModel.findOneAndUpdate(
+        { _id: row._id, created_by_user_id: req.user!.id, status: { $in: ['Pending', 'Approved'] } },
+        { $set: { status: 'Revoked', revoked_at: new Date() } },
+        { new: true, runValidators: true, session },
+      );
+      if (!revoked) throw new PickupRouteError(409, 'This pickup contact has already changed.');
+      await audit(session, req, 'Revoked authorized pickup contact', revoked.contact_id, revoked.contact_name);
+    });
+    return res.json({ success: true, contact: revoked });
+  } catch (error: any) {
+    if (error instanceof PickupRouteError) return res.status(error.status).json({ error: error.message });
+    return res.status(500).json({ error: 'Unable to revoke pickup contact. No changes were committed.' });
+  } finally {
+    await session.endSession();
+  }
 });
 
-studentPickupRouter.get('/admin/pickup-contacts',authenticateToken,requireExactRole(['admin','super_admin']),async(_req:AuthenticatedRequest,res:Response)=>{
-  if(!ready(res))return;
-  try{const rows=await StudentPickupContactModel.find({}).sort({created_at:-1}).limit(1000).lean();return res.json({contacts:rows});}
-  catch{return res.status(500).json({error:'Unable to load pickup contact queue.'});}
+studentPickupRouter.get('/admin/pickup-contacts', authenticateToken, requireExactRole(['admin', 'super_admin']), async (_req: AuthenticatedRequest, res: Response) => {
+  if (!ready(res)) return;
+  try {
+    const rows = await StudentPickupContactModel.find({}).sort({ created_at: -1 }).limit(1000).lean();
+    return res.json({ contacts: rows });
+  } catch {
+    return res.status(500).json({ error: 'Unable to load pickup contact queue.' });
+  }
 });
 
-studentPickupRouter.patch('/admin/pickup-contacts/:id/review',authenticateToken,requireExactRole(['admin','super_admin']),async(req:AuthenticatedRequest,res:Response)=>{
-  if(!ready(res))return;
-  const id=clean(req.params.id,120),status=clean(req.body?.status,20),note=clean(req.body?.review_note,500);
-  if(!id||!['Approved','Rejected'].includes(status))return res.status(400).json({error:'Choose Approve or Reject.'});
-  if(status==='Rejected'&&note.length<3)return res.status(400).json({error:'A reason is required when rejecting a pickup contact.'});
-  try{
-    const row=await StudentPickupContactModel.findOne({contact_id:id});
-    if(!row)return res.status(404).json({error:'Pickup contact not found.'});
-    if(row.status!=='Pending')return res.status(409).json({error:'Only pending pickup contacts can be reviewed.'});
-    row.status=status as 'Approved'|'Rejected';row.review_note=note;
-    row.reviewed_by_user_id=req.user!.id;row.reviewed_by_name=req.user!.name||'School Admin';row.reviewed_at=new Date();
-    await row.save();await audit(req,'Reviewed authorized pickup contact',id,status+' · '+row.student_name);
-    return res.json({success:true,contact:row});
-  }catch{return res.status(500).json({error:'Unable to review pickup contact.'});}
+studentPickupRouter.patch('/admin/pickup-contacts/:id/review', authenticateToken, requireExactRole(['admin', 'super_admin']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!ready(res)) return;
+  const id = clean(req.params.id, 120);
+  const status = clean(req.body?.status, 20);
+  const note = clean(req.body?.review_note, 500);
+  if (!id || !['Approved', 'Rejected'].includes(status)) return res.status(400).json({ error: 'Choose Approve or Reject.' });
+  if (status === 'Rejected' && note.length < 3) return res.status(400).json({ error: 'A reason is required when rejecting a pickup contact.' });
+
+  const session = await mongoose.startSession();
+  try {
+    let reviewed: any = null;
+    await session.withTransaction(async () => {
+      const row = await StudentPickupContactModel.findOne({ contact_id: id, status: 'Pending' }).session(session);
+      if (!row) throw new PickupRouteError(404, 'Pending pickup contact not found.');
+      if (status === 'Approved') {
+        const studentIdentity: Record<string, unknown>[] = [{ record_id: row.student_id }];
+        if (mongoose.Types.ObjectId.isValid(row.student_id) && /^[a-fA-F0-9]{24}$/.test(row.student_id)) studentIdentity.push({ _id: new mongoose.Types.ObjectId(row.student_id) });
+        const student = await StudentModel.findOne({ $and: [{ $or: studentIdentity }, { academic_status: 'Active' }] }).session(session).select('record_id').lean();
+        if (!student) throw new PickupRouteError(409, 'Student record is no longer active; this pickup contact cannot be approved.');
+      }
+      reviewed = await StudentPickupContactModel.findOneAndUpdate(
+        { _id: row._id, status: 'Pending' },
+        { $set: {
+          status,
+          review_note: note,
+          reviewed_by_user_id: req.user!.id,
+          reviewed_by_name: req.user!.name || 'School Admin',
+          reviewed_at: new Date(),
+        } },
+        { new: true, runValidators: true, session },
+      );
+      if (!reviewed) throw new PickupRouteError(409, 'This pickup contact has already been reviewed.');
+      await audit(session, req, 'Reviewed authorized pickup contact', id, status + ' · ' + reviewed.student_name);
+    });
+    return res.json({ success: true, contact: reviewed });
+  } catch (error: any) {
+    if (error instanceof PickupRouteError) return res.status(error.status).json({ error: error.message });
+    if (error?.code === 11000) return res.status(409).json({ error: 'This mobile number already has an active pickup contact record for this student.' });
+    return res.status(500).json({ error: 'Unable to review pickup contact. No changes were committed.' });
+  } finally {
+    await session.endSession();
+  }
 });
