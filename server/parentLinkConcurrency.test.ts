@@ -547,3 +547,23 @@ test('parent registration revalidates child admission identity inside its transa
   assert.match(route, /StudentModel\.findOne\([\s\S]*_id: pendingStudentDoc\._id[\s\S]*admission_no:[\s\S]*dob: signupChildDob[\s\S]*\)\.session\(session\)/);
   assert.match(route, /PARENT_STUDENT_IDENTITY_CHANGED/);
 });
+
+
+test('admin parent linking updates the student claim, parent records, and audit in one transaction', () => {
+  const start = routes.indexOf("router.post('/admin/parent-links/link'");
+  const end = routes.indexOf("// 6. Admin Unlink Student from Parent", start);
+  assert.ok(start >= 0 && end > start);
+  const route = routes.slice(start, end);
+  assert.match(route, /doesMongoSupportTransactions\(\)/);
+  assert.match(route, /mongoose\.startSession\(\)/);
+  assert.match(route, /session\.withTransaction\(async \(\) =>/);
+  assert.match(route, /claimStudentForParent\([\s\S]*session\)/);
+  assert.match(route, /UserModel\.findOneAndUpdate\([\s\S]*role: 'parent'[\s\S]*session/);
+  assert.match(route, /ParentModel\.findOneAndUpdate\([\s\S]*upsert: true, session/);
+  assert.match(route, /recordMongoAudit\([\s\S]*session\s*\)/);
+  assert.match(route, /PARENT_STUDENT_ALREADY_LINKED/);
+  assert.match(route, /status\(409\)/);
+  assert.match(route, /finally \{[\s\S]*await session\.endSession\(\)/);
+  assert.match(route, /status\(503\)[\s\S]*transaction support/);
+  assert.doesNotMatch(route, /StudentModel\.updateOne\([\s\S]*parent_user_id: canonicalParentId/);
+});
