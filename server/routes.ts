@@ -1552,8 +1552,8 @@ router.post('/auth/register-student', authRateLimiter, async (req: Request, res:
     });
   }
 
-  if (!full_name || !email || !password || !father_name || !class_name) {
-    return res.status(400).json({ error: 'Full name, email, password, father name, and class are required' });
+  if (!full_name || !email || !password || !father_name || !class_name || !dob) {
+    return res.status(400).json({ error: 'Full name, email, password, date of birth, father name, and class are required' });
   }
 
   if (password !== confirm_password) {
@@ -1568,6 +1568,18 @@ router.post('/auth/register-student', authRateLimiter, async (req: Request, res:
   const cleanEmail = String(email).trim().toLowerCase();
   if (!validateEmail(cleanEmail)) {
     return res.status(400).json({ error: 'Please provide a valid email address' });
+  }
+
+  const cleanDob = sanitizePlainText(dob, 20);
+  const parsedDob = /^\\d{4}-\\d{2}-\\d{2}$/.test(cleanDob)
+    ? new Date(`${cleanDob}T00:00:00.000Z`)
+    : new Date(Number.NaN);
+  if (
+    Number.isNaN(parsedDob.getTime()) ||
+    parsedDob.toISOString().slice(0, 10) !== cleanDob ||
+    parsedDob.getTime() > Date.now()
+  ) {
+    return res.status(400).json({ error: 'Please provide a valid date of birth that is not in the future.' });
   }
 
   if (!ensureMongoReady(res)) return;
@@ -1596,7 +1608,6 @@ router.post('/auth/register-student', authRateLimiter, async (req: Request, res:
     const cleanAddress = address ? sanitizePlainText(address, 300) : 'Paharpur, Dera Ismail Khan';
     const normalizedGender: 'Male' | 'Female' | 'Other' =
       gender === 'Female' ? 'Female' : gender === 'Other' ? 'Other' : 'Male';
-    const cleanDob = dob ? sanitizePlainText(dob, 20) : '2010-01-01';
     const academicYear = '2026-2027';
 
     if (!(await doesMongoSupportTransactions())) {
