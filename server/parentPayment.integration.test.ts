@@ -17,11 +17,14 @@ import { ExamModel } from './models/Exam.ts';
 import { ResultModel } from './models/Result.ts';
 import { ExpenseModel } from './models/Expense.ts';
 import { PayrollModel } from './models/Payroll.ts';
+import { TeacherLeaveRequestModel } from './models/TeacherLeaveRequest.ts';
+import { TeacherSubstitutionModel } from './models/TeacherSubstitution.ts';
+import { StudentExitRequestModel } from './models/StudentExitRequest.ts';
 import { StudentPickupContactModel } from './models/StudentPickupContact.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
 
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
-const TEST_DATABASE_NAME = `school_mgmt_it_parent_payment_${process.pid}`;
+const TEST_DATABASE_NAME = `school_mgmt_it_student_exit_${process.pid}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
@@ -61,6 +64,9 @@ before(async () => {
   await mongoose.connection.db!.dropDatabase();
   // Build the sparse unique transaction_id index before concurrent duplicate-slip tests start.
   await FeePaymentModel.createIndexes();
+  await TeacherLeaveRequestModel.createIndexes();
+  await TeacherSubstitutionModel.createIndexes();
+  await StudentExitRequestModel.createIndexes();
 
   const app = express();
   app.use(express.json());
@@ -80,8 +86,8 @@ after(async () => {
   }
   if (mongoose.connection.readyState === 1) {
     await mongoose.connection.db!.dropDatabase();
+    await mongoose.disconnect();
   }
-  await mongoose.disconnect();
 });
 
 test('real MongoDB: stale parent session loses unlinked-child access and payment workflows remain isolated', async () => {
@@ -1918,10 +1924,13 @@ test('real MongoDB: class cover requires approved leave and assigned replacement
   });
   await TeacherModel.create([
     { record_id: 'COVER-ABSENT', user_id: absentUser.record_id, name: 'Absent Teacher', subject: 'English', classes: ['Class 9'], status: 'Active' },
-    { record_id: 'COVER-SUB', user_id: substituteUser.record_id, name: 'Substitute Teacher', subject: 'English', classes: ['Class 9'], status: 'Active' },
+    // Legacy substitute profile intentionally has no user_id; the live user's linked_id is authoritative.
+    { record_id: 'COVER-SUB', name: 'Substitute Teacher', subject: 'English', classes: ['Class 9'], status: 'Active' },
+    { record_id: 'COVER-SUB-OTHER', name: 'Other Substitute', subject: 'English', classes: ['Class 9'], status: 'Active' },
   ]);
   const absentToken = authToken({ id: absentUser.record_id!, email: absentUser.email, role: 'teacher', name: absentUser.name, linked_id: 'COVER-ABSENT' });
   const substituteToken = authToken({ id: substituteUser.record_id!, email: substituteUser.email, role: 'teacher', name: substituteUser.name, linked_id: 'COVER-SUB' });
+  const staleSubstituteToken = authToken({ id: substituteUser.record_id!, email: substituteUser.email, role: 'teacher', name: substituteUser.name, linked_id: 'COVER-SUB-OTHER' });
   const adminToken = authToken({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
   const plusDays = (days: number) => {
     const date = new Date();
@@ -1944,6 +1953,9 @@ test('real MongoDB: class cover requires approved leave and assigned replacement
     date: fromDate, start_time: '08:30', end_time: '09:15', period_label: 'Period 1',
     class_name: 'Class 9', section: 'A', subject: 'English', reason: 'Continue Unit 4 reading lesson.',
   };
+  const pastToday = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const pastPeriod = await request('/admin/substitutions',adminToken,{method:'POST',body:{...payload,date:pastToday,start_time:'00:00',end_time:'00:15'}});
+  assert.equal(pastPeriod.status,400,'Same-day cover periods that have already started must be rejected.');
   const created = await request('/admin/substitutions', adminToken, { method: 'POST', body: payload });
   assert.equal(created.status, 201, JSON.stringify(created.body));
   const substitutionId = created.body.substitution.substitution_id as string;
@@ -1953,6 +1965,7 @@ test('real MongoDB: class cover requires approved leave and assigned replacement
   assert.equal(conflict.status, 409);
 
   const substituteList = await request('/teacher/substitutions', substituteToken);
+  assert.match(substituteList.cacheControl, /no-store/i);
   assert.ok(substituteList.body.substitutions.some((row: any) => row.substitution_id === substitutionId));
   const absentList = await request('/teacher/substitutions', absentToken);
   assert.equal(absentList.body.substitutions.some((row: any) => row.substitution_id === substitutionId), false);
@@ -1968,7 +1981,107 @@ test('real MongoDB: class cover requires approved leave and assigned replacement
   assert.equal(completed.body.substitution.status, 'Completed');
 
   const adminList = await request('/admin/substitutions', adminToken);
+  assert.match(adminList.cacheControl, /no-store/i);
   assert.ok(adminList.body.substitutions.some((row: any) => row.substitution_id === substitutionId && row.status === 'Completed'));
+});
+
+
+
+test('real MongoDB: class cover minute-slot conflicts, status races and audit rollback are atomic', async () => {
+  const absentUser = await UserModel.findOne({ record_id: 'COVER-ABSENT-USER' });
+  const substituteUser = await UserModel.findOne({ record_id: 'COVER-SUB-USER' });
+  const admin = await UserModel.findOne({ record_id: 'COVER-ADMIN' });
+  assert.ok(absentUser && substituteUser && admin, 'The base substitution integration test must seed the teacher profiles.');
+  const absentToken = authToken({ id: absentUser.record_id!, email: absentUser.email, role: 'teacher', name: absentUser.name, linked_id: 'COVER-ABSENT' });
+  const substituteToken = authToken({ id: substituteUser.record_id!, email: substituteUser.email, role: 'teacher', name: substituteUser.name, linked_id: 'COVER-SUB' });
+  const staleSubstituteToken = authToken({ id: substituteUser.record_id!, email: substituteUser.email, role: 'teacher', name: substituteUser.name, linked_id: 'COVER-SUB-OTHER' });
+  const adminToken = authToken({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
+  const plusDays = (days: number) => {
+    const date = new Date();
+    date.setUTCDate(date.getUTCDate() + days);
+    return date.toISOString().slice(0, 10);
+  };
+  const fromDate = plusDays(6), toDate = plusDays(7);
+  const leave = await request('/teacher/leave-requests', absentToken, {
+    method: 'POST', body: { leave_type: 'Sick', from_date: fromDate, to_date: toDate, reason: 'Medical leave for follow-up and recovery.' },
+  });
+  assert.equal(leave.status, 201, JSON.stringify(leave.body));
+  const leaveId = leave.body.request.request_id;
+  const approved = await request('/admin/teacher-leave-requests/' + leaveId + '/review', adminToken, { method: 'PATCH', body: { status: 'Approved', review_note: 'Approved.' } });
+  assert.equal(approved.status, 200);
+
+  const payload = (start: string, end: string, date = fromDate) => ({
+    leave_request_id: leaveId, absent_teacher_id: 'COVER-ABSENT', substitute_teacher_id: 'COVER-SUB',
+    date, start_time: start, end_time: end, period_label: 'Coverage period',
+    class_name: 'Class 9', section: 'A', subject: 'English', reason: 'Cover scheduled lesson.',
+  });
+  const originalAuditCreate = (AuditLogModel as any).create;
+  (AuditLogModel as any).create = async () => { throw new Error('simulated substitution creation audit failure'); };
+  try {
+    const failedCreate = await request('/admin/substitutions', adminToken, { method: 'POST', body: payload('08:30', '09:15') });
+    assert.equal(failedCreate.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+  assert.equal(await TeacherSubstitutionModel.countDocuments({ date: fromDate }), 0, 'Failed audit must roll back cover assignment creation.');
+
+  const overlapRace = await Promise.all([
+    request('/admin/substitutions', adminToken, { method: 'POST', body: payload('09:30', '10:15') }),
+    request('/admin/substitutions', adminToken, { method: 'POST', body: payload('10:00', '10:45') }),
+  ]);
+  assert.deepEqual(overlapRace.map(result => result.status).sort(), [201, 409], JSON.stringify(overlapRace));
+  const winner = overlapRace.find(result => result.status === 201)!;
+  const winnerId = winner.body.substitution.substitution_id;
+
+  // A different substitute must still be blocked from the same class/section minute.
+  const classConflict = await request('/admin/substitutions', adminToken, { method: 'POST', body: { ...payload('09:45', '10:00'), substitute_teacher_id: 'COVER-SUB-OTHER' } });
+  assert.equal(classConflict.status, 409, 'Class/section overlap must be rejected even for a different substitute.');
+  // The same substitute must not be booked for a different class during an overlapping minute.
+  const teacherConflict = await request('/admin/substitutions', adminToken, { method: 'POST', body: { ...payload('09:45', '10:00'), class_name: 'Class 10' } });
+  assert.equal(teacherConflict.status, 409, 'Substitute-teacher overlap must be rejected even for a different class.');
+
+  (AuditLogModel as any).create = async () => { throw new Error('simulated substitution acknowledgement audit failure'); };
+  try {
+    const failedAck = await request('/teacher/substitutions/' + winnerId, substituteToken, { method: 'PATCH', body: { status: 'Acknowledged', teacher_note: 'Will cover.' } });
+    assert.equal(failedAck.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+  let winnerRow = await TeacherSubstitutionModel.findOne({ substitution_id: winnerId }).lean();
+  assert.equal(winnerRow?.status, 'Assigned', 'Failed acknowledgement audit must roll back status.');
+
+  const ackRace = await Promise.all([
+    request('/teacher/substitutions/' + winnerId, substituteToken, { method: 'PATCH', body: { status: 'Acknowledged', teacher_note: 'Ready.' } }),
+    request('/teacher/substitutions/' + winnerId, substituteToken, { method: 'PATCH', body: { status: 'Acknowledged', teacher_note: 'Second acknowledgement.' } }),
+  ]);
+  assert.deepEqual(ackRace.map(result => result.status).sort(), [200, 409], JSON.stringify(ackRace));
+  const completed = await request('/teacher/substitutions/' + winnerId, substituteToken, { method: 'PATCH', body: { status: 'Completed', teacher_note: 'Period completed.' } });
+  assert.equal(completed.status, 200);
+
+  const otherTeacherAssignment = await request('/admin/substitutions',adminToken,{method:'POST',body:{...payload,substitute_teacher_id:'COVER-SUB-OTHER',start_time:'12:00',end_time:'12:45'}});
+  assert.equal(otherTeacherAssignment.status,201,JSON.stringify(otherTeacherAssignment.body));
+  const staleTeacherAttempt=await request('/teacher/substitutions/'+encodeURIComponent(otherTeacherAssignment.body.substitution.substitution_id),staleSubstituteToken,{method:'PATCH',body:{status:'Acknowledged',teacher_note:'Stale token must not act as another teacher.'}});
+  assert.equal(staleTeacherAttempt.status,404,JSON.stringify(staleTeacherAttempt.body));
+
+  const cancelRaceCreate = await request('/admin/substitutions', adminToken, { method: 'POST', body: payload('11:00', '11:45', toDate) });
+  assert.equal(cancelRaceCreate.status, 201);
+  const cancelRaceId = cancelRaceCreate.body.substitution.substitution_id;
+  const cancelAckRace = await Promise.all([
+    request('/admin/substitutions/' + cancelRaceId + '/cancel', adminToken, { method: 'PATCH' }),
+    request('/teacher/substitutions/' + cancelRaceId, substituteToken, { method: 'PATCH', body: { status: 'Acknowledged', teacher_note: 'Ready.' } }),
+  ]);
+  assert.equal(cancelAckRace.filter(result => result.status === 200).length, 1, JSON.stringify(cancelAckRace));
+  assert.ok(cancelAckRace.every(result => [200, 409].includes(result.status)));
+  const finalRow = await TeacherSubstitutionModel.findOne({ substitution_id: cancelRaceId }).lean();
+  assert.ok(['Cancelled', 'Acknowledged'].includes(finalRow?.status || ''));
+
+  const teacherUnique = TeacherSubstitutionModel.schema.indexes().some(([keys, options]: any) =>
+    keys.substitute_teacher_id === 1 && keys.date === 1 && keys.minute_slots === 1 && options.unique === true
+  );
+  const classUnique = TeacherSubstitutionModel.schema.indexes().some(([keys, options]: any) =>
+    keys.date === 1 && keys.class_name === 1 && keys.section === 1 && keys.minute_slots === 1 && options.unique === true
+  );
+  assert.ok(teacherUnique && classUnique, 'Unique minute-slot indexes must protect substitute and class availability.');
 });
 
 
@@ -1997,8 +2110,14 @@ test('real MongoDB: student exit requests require all clearances before approval
     gender: 'Female', class_name: 'Class 10', section: 'A', user_id: studentUser.record_id,
     parent_user_id: parent.record_id, academic_status: 'Active',
   });
+  await StudentModel.create({
+    record_id: 'EXIT-STUDENT-2', admission_no: 'EXIT-ADM-2', roll_no: '52',
+    full_name: 'Unlinked Exit Student', father_name: 'Other Parent', gender: 'Male',
+    class_name: 'Class 9', section: 'B', academic_status: 'Active',
+  });
   const parentToken = authToken({ id: parent.record_id!, email: parent.email, role: 'parent', name: parent.name, linked_id: 'EXIT-STUDENT-1', linked_student_ids: ['EXIT-STUDENT-1'] });
   const studentToken = authToken({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'EXIT-STUDENT-1' });
+  const staleStudentToken = authToken({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'EXIT-STUDENT-2' });
   const adminToken = authToken({ id: admin.record_id!, email: admin.email, role: 'super_admin', name: admin.name });
   const otherToken = authToken({ id: otherParent.record_id!, email: otherParent.email, role: 'parent', name: otherParent.name });
   const effectiveDate = (() => { const d = new Date(); d.setUTCDate(d.getUTCDate()+7); return d.toISOString().slice(0,10); })();
@@ -2006,10 +2125,23 @@ test('real MongoDB: student exit requests require all clearances before approval
     student_id: 'EXIT-STUDENT-1', exit_type: 'Transfer', effective_date: effectiveDate,
     destination_school: 'New Test School', reason: 'Family is relocating to another city next month.',
   };
-  const created = await request('/student/exit-requests', parentToken, { method: 'POST', body: payload });
-  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const originalAuditCreate=(AuditLogModel as any).create;
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated exit submission audit failure');};
+  try{
+    const failedSubmit=await request('/student/exit-requests',parentToken,{method:'POST',body:{...payload,effective_date:plusDays(8)}});
+    assert.equal(failedSubmit.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal(await StudentExitRequestModel.countDocuments({student_id:'EXIT-STUDENT-1'}),0,'Failed audit must roll back exit submission.');
+  const staleLinkDenied = await request('/student/exit-requests', staleStudentToken, { method: 'POST', body: { ...payload, student_id: 'EXIT-STUDENT-2' } });
+  assert.equal(staleLinkDenied.status, 403, JSON.stringify(staleLinkDenied.body));
+  const concurrentSubmissions = await Promise.all([
+    request('/student/exit-requests', parentToken, { method: 'POST', body: payload }),
+    request('/student/exit-requests', parentToken, { method: 'POST', body: payload }),
+  ]);
+  assert.deepEqual(concurrentSubmissions.map(result => result.status).sort((a,b)=>a-b), [201,409], JSON.stringify(concurrentSubmissions));
+  const created = concurrentSubmissions.find(result => result.status === 201)!;
+  const duplicate = concurrentSubmissions.find(result => result.status === 409)!;
   const requestId = created.body.request.request_id as string;
-  const duplicate = await request('/student/exit-requests', parentToken, { method: 'POST', body: payload });
   assert.equal(duplicate.status, 409);
   const unrelated = await request('/student/exit-requests', otherToken, { method: 'POST', body: payload });
   assert.equal(unrelated.status, 403);
@@ -2019,6 +2151,12 @@ test('real MongoDB: student exit requests require all clearances before approval
   });
   assert.equal(earlyApproval.status, 409);
 
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated exit clearance audit failure');};
+  try{
+    const failedFinance=await request('/admin/student-exit-requests/'+encodeURIComponent(requestId)+'/clearance',adminToken,{method:'PATCH',body:{department:'finance',status:'Cleared',note:'Must roll back.'}});
+    assert.equal(failedFinance.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal((await StudentExitRequestModel.findOne({request_id:requestId}).lean())?.clearances.finance.status,'Pending','Failed audit must roll back clearance.');
   const finance = await request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/clearance', adminToken, {
     method: 'PATCH', body: { department: 'finance', status: 'Cleared', note: 'No outstanding balance.' },
   });
@@ -2031,30 +2169,75 @@ test('real MongoDB: student exit requests require all clearances before approval
     method: 'PATCH', body: { department: 'transport', status: 'Waived' },
   });
   assert.equal(waiveWithoutReason.status, 400);
-  const transport = await request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/clearance', adminToken, {
-    method: 'PATCH', body: { department: 'transport', status: 'Waived', note: 'No transport assignment on record.' },
-  });
-  assert.equal(transport.status, 200);
-  assert.equal(transport.body.request.status, 'PendingClearance');
-  const academic = await request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/clearance', adminToken, {
-    method: 'PATCH', body: { department: 'academic', status: 'Cleared', note: 'Academic file checked.' },
-  });
-  assert.equal(academic.status, 200);
-  assert.equal(academic.body.request.status, 'ReadyForApproval');
+  const [transport, academic] = await Promise.all([
+    request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/clearance', adminToken, {
+      method: 'PATCH', body: { department: 'transport', status: 'Waived', note: 'No transport assignment on record.' },
+    }),
+    request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/clearance', adminToken, {
+      method: 'PATCH', body: { department: 'academic', status: 'Cleared', note: 'Academic file checked.' },
+    }),
+  ]);
+  assert.equal(transport.status, 200, JSON.stringify(transport.body));
+  assert.equal(academic.status, 200, JSON.stringify(academic.body));
+  const fullyCleared = await StudentExitRequestModel.findOne({ request_id: requestId }).lean();
+  assert.equal(fullyCleared?.status, 'ReadyForApproval');
+  assert.equal(fullyCleared?.clearances.transport.status, 'Waived');
+  assert.equal(fullyCleared?.clearances.academic.status, 'Cleared');
 
-  const finalApproval = await request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/decision', adminToken, {
-    method: 'PATCH', body: { status: 'Approved', decision_note: 'All departments have completed clearance.' },
-  });
-  assert.equal(finalApproval.status, 200, JSON.stringify(finalApproval.body));
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated exit decision audit failure');};
+  try{
+    const failedDecision=await request('/admin/student-exit-requests/'+encodeURIComponent(requestId)+'/decision',adminToken,{method:'PATCH',body:{status:'Approved',decision_note:'Must roll back.'}});
+    assert.equal(failedDecision.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal((await StudentExitRequestModel.findOne({request_id:requestId}).lean())?.status,'ReadyForApproval','Failed audit must roll back final decision.');
+
+  const finalDecisions = await Promise.all([
+    request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/decision', adminToken, {
+      method: 'PATCH', body: { status: 'Approved', decision_note: 'All departments have completed clearance.' },
+    }),
+    request('/admin/student-exit-requests/' + encodeURIComponent(requestId) + '/decision', adminToken, {
+      method: 'PATCH', body: { status: 'Approved', decision_note: 'Concurrent approval must not be duplicated.' },
+    }),
+  ]);
+  assert.deepEqual(finalDecisions.map(result => result.status).sort((a,b)=>a-b), [200,409], JSON.stringify(finalDecisions));
+  const finalApproval = finalDecisions.find(result => result.status === 200)!;
   assert.equal(finalApproval.body.request.status, 'Approved');
 
   const parentHistory = await request('/student/exit-requests', parentToken);
+  assert.match(parentHistory.cacheControl, /no-store/i);
   assert.ok(parentHistory.body.requests.some((row: any) => row.request_id === requestId));
   const studentHistory = await request('/student/exit-requests', studentToken);
+  assert.match(studentHistory.cacheControl, /no-store/i);
   assert.ok(studentHistory.body.requests.some((row: any) => row.request_id === requestId));
   const adminHistory = await request('/admin/student-exit-requests', adminToken);
+  assert.match(adminHistory.cacheControl, /no-store/i);
   assert.ok(adminHistory.body.requests.some((row: any) => row.request_id === requestId));
   assert.equal((await StudentModel.findOne({ record_id: 'EXIT-STUDENT-1' }).lean())?.academic_status, 'Active');
+
+  const secondRequest = await request('/student/exit-requests', parentToken, {
+    method: 'POST',
+    body: { ...payload, exit_type: 'Withdrawal', effective_date: (() => { const d = new Date(); d.setUTCDate(d.getUTCDate()+10); return d.toISOString().slice(0,10); })() },
+  });
+  assert.equal(secondRequest.status, 201, JSON.stringify(secondRequest.body));
+  const secondRequestId=secondRequest.body.request.request_id as string;
+  (AuditLogModel as any).create=async()=>{throw new Error('simulated exit cancellation audit failure');};
+  try{
+    const failedCancel=await request('/student/exit-requests/'+encodeURIComponent(secondRequestId)+'/cancel',parentToken,{method:'PATCH'});
+    assert.equal(failedCancel.status,500);
+  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  assert.equal((await StudentExitRequestModel.findOne({request_id:secondRequestId}).lean())?.status,'PendingClearance','Failed audit must roll back cancellation.');
+  await UserModel.updateOne({ _id: parent._id }, { $set: { linked_student_ids: [], linked_id: '' } });
+  await StudentModel.updateOne({ record_id: 'EXIT-STUDENT-1' }, { $set: { parent_user_id: '' } });
+  const historyAfterUnlink = await request('/student/exit-requests', parentToken);
+  assert.equal(historyAfterUnlink.status, 200);
+  assert.equal(historyAfterUnlink.body.requests.length, 0);
+  const submitAfterUnlink = await request('/student/exit-requests', parentToken, {
+    method: 'POST',
+    body: { ...payload, effective_date: (() => { const d = new Date(); d.setUTCDate(d.getUTCDate()+12); return d.toISOString().slice(0,10); })() },
+  });
+  assert.equal(submitAfterUnlink.status, 403);
+  const cancelAfterUnlink = await request('/student/exit-requests/' + encodeURIComponent(secondRequest.body.request.request_id) + '/cancel', parentToken, { method: 'PATCH' });
+  assert.equal(cancelAfterUnlink.status, 403);
 });
 
 
@@ -2198,4 +2381,3 @@ test('real MongoDB: authorized pickup contacts require parent link and admin app
   assert.equal(pickupSubmitAfterUnlink.status, 403);
   const pickupRevokeAfterUnlink = await request('/parent/pickup-contacts/' + encodeURIComponent(secondContact.body.contact.contact_id) + '/revoke', parentToken, { method: 'PATCH' });
   assert.equal(pickupRevokeAfterUnlink.status, 403);
-});
