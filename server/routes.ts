@@ -2205,7 +2205,7 @@ router.post('/parents/link-student', sensitiveActionRateLimiter, authenticateTok
         claimedStudent = null;
         const currentStudentDoc = await StudentModel.findOne({
           _id: studentDoc._id,
-          admission_no: { $regex: new RegExp('^' + escapeRegexLiteral(cleanAdm) + String.fromCharCode(36), 'i') },
+          admission_no: { $regex: new RegExp('^' + escapeRegexLiteral(cleanAdm) + '$', 'i') },
           dob: cleanDob,
         }).session(session);
         if (!currentStudentDoc) {
