@@ -256,3 +256,94 @@ test('real MongoDB: concurrent admin claims for one student produce exactly one 
   assert.equal(owners.length, 1);
   assert.equal(await AuditLogModel.countDocuments({ action: 'Admin Linked Student to Parent', target_id: 'PARENT-LINK-RACE-STUDENT' }), 1);
 });
+
+
+test('real MongoDB: parent self-service linking writes the child claim, account aliases, legacy profile, and audit atomically', async () => {
+  const parent = await UserModel.create({
+    record_id: 'PARENT-SELF-LINK-PARENT',
+    email: 'parent-self-link@example.test',
+    password_hash: 'integration-only',
+    name: 'Self Link Guardian',
+    role: 'parent',
+    status: 'active',
+    linked_id: '',
+    linked_student_ids: [],
+  });
+  await StudentModel.create({
+    record_id: 'PARENT-SELF-LINK-STUDENT',
+    admission_no: 'PL-SELF-01',
+    roll_no: 'PL-SELF-01',
+    full_name: 'Self Link Student',
+    father_name: 'Self Link Guardian',
+    dob: '2014-04-12',
+    gender: 'Male',
+    class_name: 'Class 5',
+    section: 'A',
+    academic_status: 'Active',
+    parent_user_id: '',
+  });
+
+  const result = await request(
+    '/parents/link-student',
+    token(parent.record_id!, parent.email, 'parent', parent.name),
+    { admission_no: 'PL-SELF-01', dob: '2014-04-12' }
+  );
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+
+  const persistedParent = await UserModel.findById(parent._id).lean();
+  const persistedStudent = await StudentModel.findOne({ record_id: 'PARENT-SELF-LINK-STUDENT' }).lean();
+  const legacyParent = await ParentModel.findOne({ user_id: parent.record_id }).lean();
+  assert.deepEqual(persistedParent?.linked_student_ids, ['PARENT-SELF-LINK-STUDENT']);
+  assert.equal(persistedParent?.linked_id, 'PARENT-SELF-LINK-STUDENT');
+  assert.equal(persistedStudent?.parent_user_id, parent.record_id);
+  assert.deepEqual(legacyParent?.linked_students, ['PARENT-SELF-LINK-STUDENT']);
+  assert.equal(await AuditLogModel.countDocuments({ action: 'Linked Student to Parent', target_id: 'PARENT-SELF-LINK-STUDENT' }), 1);
+});
+
+test('real MongoDB: audit failure rolls back parent self-service linking across student and parent records', async () => {
+  const parent = await UserModel.create({
+    record_id: 'PARENT-SELF-ROLLBACK-PARENT',
+    email: 'parent-self-rollback@example.test',
+    password_hash: 'integration-only',
+    name: 'Self Rollback Guardian',
+    role: 'parent',
+    status: 'active',
+    linked_id: '',
+    linked_student_ids: [],
+  });
+  await StudentModel.create({
+    record_id: 'PARENT-SELF-ROLLBACK-STUDENT',
+    admission_no: 'PL-SELF-ROLLBACK',
+    roll_no: 'PL-SELF-ROLLBACK',
+    full_name: 'Self Rollback Student',
+    father_name: 'Self Rollback Guardian',
+    dob: '2015-05-13',
+    gender: 'Female',
+    class_name: 'Class 4',
+    section: 'B',
+    academic_status: 'Active',
+    parent_user_id: '',
+  });
+
+  const originalCreate = (AuditLogModel as any).create;
+  (AuditLogModel as any).create = async () => { throw new Error('simulated self-link audit failure'); };
+  let result: { status: number; body: any };
+  try {
+    result = await request(
+      '/parents/link-student',
+      token(parent.record_id!, parent.email, 'parent', parent.name),
+      { admission_no: 'PL-SELF-ROLLBACK', dob: '2015-05-13' }
+    );
+  } finally {
+    (AuditLogModel as any).create = originalCreate;
+  }
+
+  assert.equal(result!.status, 500);
+  const persistedParent = await UserModel.findById(parent._id).lean();
+  const persistedStudent = await StudentModel.findOne({ record_id: 'PARENT-SELF-ROLLBACK-STUDENT' }).lean();
+  const legacyParent = await ParentModel.findOne({ user_id: parent.record_id }).lean();
+  assert.deepEqual(persistedParent?.linked_student_ids, []);
+  assert.equal(persistedParent?.linked_id || '', '');
+  assert.equal(persistedStudent?.parent_user_id || '', '');
+  assert.equal(legacyParent, null);
+});
