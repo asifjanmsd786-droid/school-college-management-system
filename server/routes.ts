@@ -1587,37 +1587,8 @@ router.post('/auth/register-student', authRateLimiter, async (req: Request, res:
     const newUserId = `usr_${ts}_${randSuffix}`;
     const year = new Date().getFullYear();
 
-    let admission_no = '';
-    for (let attempt = 0; attempt < 10; attempt++) {
-      const candidate = `SSC-${year}-${Math.floor(1000 + Math.random() * 9000)}`;
-      const exists = await StudentModel.exists({ admission_no: candidate });
-      if (!exists) {
-        admission_no = candidate;
-        break;
-      }
-    }
-    if (!admission_no) {
-      admission_no = `SSC-${year}-${String(ts).slice(-5)}`;
-    }
-
     const cleanClassName = sanitizePlainText(class_name, 120);
     const cleanSection = sanitizePlainText(section, 60) || 'A';
-
-    // Allocate unique roll_no within (class_name, section)
-    const totalStudentsCount = await StudentModel.countDocuments();
-    let rollNum = totalStudentsCount + 101;
-    let roll_no = String(rollNum);
-    while (
-      await StudentModel.exists({
-        class_name: { $regex: new RegExp(`^${escapeRegexLiteral(cleanClassName)}$`, 'i') },
-        section: { $regex: new RegExp(`^${escapeRegexLiteral(cleanSection)}$`, 'i') },
-        roll_no,
-      })
-    ) {
-      rollNum++;
-      roll_no = String(rollNum);
-    }
-
     const admissionDate = new Date().toISOString().split('T')[0];
     const cleanFullName = sanitizePlainText(full_name, 150);
     const cleanFatherName = sanitizePlainText(father_name, 150);
@@ -1626,56 +1597,115 @@ router.post('/auth/register-student', authRateLimiter, async (req: Request, res:
     const normalizedGender: 'Male' | 'Female' | 'Other' =
       gender === 'Female' ? 'Female' : gender === 'Other' ? 'Other' : 'Male';
     const cleanDob = dob ? sanitizePlainText(dob, 20) : '2010-01-01';
+    const academicYear = '2026-2027';
 
-    const createdUser = await UserModel.create({
-      record_id: newUserId,
-      email: cleanEmail,
-      password_hash,
-      name: cleanFullName,
-      role: 'student',
-      phone: cleanPhone,
-      linked_id: newStudentId,
-      linked_student_ids: [],
-      status: 'active',
-    });
-
-    let createdStudent: any;
-    try {
-      createdStudent = await StudentModel.create({
-        record_id: newStudentId,
-        user_id: newUserId,
-        admission_no,
-        roll_no,
-        full_name: cleanFullName,
-        father_name: cleanFatherName,
-        dob: cleanDob,
-        gender: normalizedGender,
-        class_name: cleanClassName,
-        section: cleanSection,
-        contact_no: cleanPhone,
-        address: cleanAddress,
-        emergency_contact: cleanPhone,
-        admission_date: admissionDate,
-        academic_status: 'Active',
+    if (!(await doesMongoSupportTransactions())) {
+      return res.status(503).json({
+        error: 'Atomic student registration requires MongoDB replica-set or sharded-cluster transaction support.',
       });
-    } catch (studentErr) {
-      await UserModel.deleteOne({ _id: createdUser._id }).catch(() => {});
-      throw studentErr;
     }
 
-    const academicYear = '2026-2027';
-    await EnrollmentModel.create({
-      record_id: `enr_${ts}_${randSuffix}`,
-      student_id: newStudentId,
-      student_name: cleanFullName,
-      class_name: cleanClassName,
-      section: cleanSection,
-      academic_year: academicYear,
-      roll_no,
-      enrolled_date: admissionDate,
-      status: 'Active',
-      active_enrollment_key: computeActiveEnrollmentKey(newStudentId, academicYear, 'Active'),
-    }).catch(() => {});
+    let admission_no = '';
+    let roll_no = '';
+    let createdUser: any = null;
+    let createdStudent: any = null;
+    const session = await mongoose.startSession();
+    try {
+      await session.withTransaction(async () => {
+        // Allocate admission and class roll numbers against the same transaction snapshot.
+        admission_no = '';
+        for (let attempt = 0; attempt < 10; attempt++) {
+          const candidate = `SSC-${year}-${Math.floor(1000 + Math.random() * 9000)}`;
+          const exists = await StudentModel.exists({ admission_no: candidate }).session(session);
+          if (!exists) {
+            admission_no = candidate;
+            break;
+          }
+        }
+        if (!admission_no) {
+          admission_no = `SSC-${year}-${String(ts).slice(-5)}-${randSuffix.toUpperCase()}`;
+          const fallbackExists = await StudentModel.exists({ admission_no }).session(session);
+          if (fallbackExists) {
+            const collision: any = new Error('Unable to allocate a unique admission number. Please retry registration.');
+            collision.code = 'STUDENT_ADMISSION_NUMBER_COLLISION';
+            throw collision;
+          }
+        }
+
+        const totalStudentsCount = await StudentModel.countDocuments({}).session(session);
+        let rollNum = totalStudentsCount + 101;
+        roll_no = String(rollNum);
+        while (await StudentModel.exists({
+          class_name: { $regex: new RegExp(`^${escapeRegexLiteral(cleanClassName)}$`, 'i') },
+          section: { $regex: new RegExp(`^${escapeRegexLiteral(cleanSection)}$`, 'i') },
+          roll_no,
+        }).session(session)) {
+          rollNum++;
+          roll_no = String(rollNum);
+        }
+
+        const createdUsers = await UserModel.create([{
+          record_id: newUserId,
+          email: cleanEmail,
+          password_hash,
+          name: cleanFullName,
+          role: 'student',
+          phone: cleanPhone,
+          linked_id: newStudentId,
+          linked_student_ids: [],
+          status: 'active',
+        }], { session });
+        createdUser = createdUsers[0];
+
+        const createdStudents = await StudentModel.create([{
+          record_id: newStudentId,
+          user_id: newUserId,
+          admission_no,
+          roll_no,
+          full_name: cleanFullName,
+          father_name: cleanFatherName,
+          dob: cleanDob,
+          gender: normalizedGender,
+          class_name: cleanClassName,
+          section: cleanSection,
+          contact_no: cleanPhone,
+          address: cleanAddress,
+          emergency_contact: cleanPhone,
+          admission_date: admissionDate,
+          academic_status: 'Active',
+        }], { session });
+        createdStudent = createdStudents[0];
+
+        await EnrollmentModel.create([{
+          record_id: `enr_${ts}_${randSuffix}`,
+          student_id: newStudentId,
+          student_name: cleanFullName,
+          class_name: cleanClassName,
+          section: cleanSection,
+          academic_year: academicYear,
+          roll_no,
+          enrollment_date: admissionDate,
+          status: 'Active',
+          active_enrollment_key: computeActiveEnrollmentKey(newStudentId, academicYear, 'Active'),
+        }], { session });
+
+        await recordMongoAudit(
+          { id: newUserId, name: cleanFullName, role: 'student' },
+          'Student Account Registered',
+          'Student',
+          newStudentId,
+          `Class: ${cleanClassName}`,
+          session
+        );
+      });
+    } catch (err: any) {
+      if (err?.code === 'STUDENT_ADMISSION_NUMBER_COLLISION') {
+        return res.status(409).json({ error: err.message });
+      }
+      throw err;
+    } finally {
+      await session.endSession();
+    }
 
     const userDto = toUserDto(createdUser);
     const studentDto = toStudentDto(createdStudent);
