@@ -567,3 +567,25 @@ test('admin parent linking updates the student claim, parent records, and audit 
   assert.match(route, /status\(503\)[\s\S]*transaction support/);
   assert.doesNotMatch(route, /StudentModel\.updateOne\([\s\S]*parent_user_id: canonicalParentId/);
 });
+
+
+test('parent self-service linking revalidates student identity inside each transaction attempt', () => {
+  const admissionStart = routes.indexOf("router.post('/parents/link-student'");
+  const admissionEnd = routes.indexOf('\n});', admissionStart) + 4;
+  const admissionRoute = routes.slice(admissionStart, admissionEnd);
+  assert.match(admissionRoute, /claimedStudent = null/);
+  assert.match(admissionRoute, /StudentModel\.findOne\([\s\S]*_id: studentDoc\._id[\s\S]*admission_no:[\s\S]*dob: cleanDob[\s\S]*\)\.session\(session\)/);
+  assert.match(admissionRoute, /claimStudentForParent\(currentStudentDoc[\s\S]*session\)/);
+  assert.match(admissionRoute, /PARENT_STUDENT_IDENTITY_CHANGED/);
+  assert.match(admissionRoute, /status\(409\)/);
+
+  const confirmStart = routes.indexOf("router.post('/parents/confirm-link-child'");
+  const confirmEnd = routes.indexOf('\n});', confirmStart) + 4;
+  const confirmRoute = routes.slice(confirmStart, confirmEnd);
+  assert.match(confirmRoute, /claimedStudent = null/);
+  assert.match(confirmRoute, /StudentModel\.findOne\(\{ _id: studentDoc\._id \}\)\.session\(session\)/);
+  assert.match(confirmRoute, /currentStudentDoc\.father_name/);
+  assert.match(confirmRoute, /claimStudentForParent\(currentStudentDoc[\s\S]*session\)/);
+  assert.match(confirmRoute, /PARENT_STUDENT_IDENTITY_CHANGED/);
+  assert.match(confirmRoute, /status\(409\)/);
+});
