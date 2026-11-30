@@ -26,3 +26,12 @@ test('teacher class attendance writes records and audit within the same transact
   assert.match(route, /recordMongoAudit\([\s\S]*'Marked Class Attendance'[\s\S]*session\s*\)/);
   assert.match(route, /finally \{[\s\S]*await session\.endSession\(\)/);
 });
+
+test('teacher class attendance rejects duplicate student aliases before opening a transaction', () => {
+  const start = routes.indexOf("router.post('/teacher/attendance'");
+  const end = routes.indexOf('// 20.6 Exam Results', start);
+  const route = routes.slice(start, end);
+  assert.match(route, /const seenStudentIds = new Set<string>\(\)/);
+  assert.match(route, /seenStudentIds\.has\(canonicalStudentId\)/);
+  assert.ok(route.indexOf('seenStudentIds.has(canonicalStudentId)') < route.indexOf('mongoose.startSession()'));
+});
