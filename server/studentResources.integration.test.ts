@@ -349,6 +349,11 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
     1,
     'Two simultaneous scans of one live QR must create exactly one attendance record.',
   );
+  assert.equal(
+    await AuditLogModel.countDocuments({ action: 'Live QR Attendance Check-in', target_id: 'RESOURCE-STUDENT-A' }),
+    1,
+    'Only the winning concurrent QR scan may write an attendance audit event.',
+  );
   assert.ok(await QrAttendanceTokenModel.findOne({ token_hash: qrHash, used_at: { $exists: true } }), 'A successful check-in must consume its live QR token.');
 
   const duplicateQr = await request('/teacher/attendance/qr-checkin', teacherToken, {
