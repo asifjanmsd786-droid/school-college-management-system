@@ -2202,7 +2202,19 @@ router.post('/parents/link-student', sensitiveActionRateLimiter, authenticateTok
     let claimedStudent: any | null = null;
     try {
       await session.withTransaction(async () => {
-        claimedStudent = await claimStudentForParent(studentDoc, canonicalUserId, userDoc._id.toString(), session);
+        claimedStudent = null;
+        const currentStudentDoc = await StudentModel.findOne({
+          _id: studentDoc._id,
+          admission_no: { $regex: new RegExp('^' + escapeRegexLiteral(cleanAdm) + '$', 'i') },
+          dob: cleanDob,
+        }).session(session);
+        if (!currentStudentDoc) {
+          const changedIdentity: any = new Error('Student admission details changed during linking. Please verify the admission number and date of birth again.');
+          changedIdentity.code = 'PARENT_STUDENT_IDENTITY_CHANGED';
+          throw changedIdentity;
+        }
+
+        claimedStudent = await claimStudentForParent(currentStudentDoc, canonicalUserId, userDoc._id.toString(), session);
         if (!claimedStudent) return;
 
         const updatedUser = await UserModel.findOneAndUpdate(
@@ -2236,10 +2248,15 @@ router.post('/parents/link-student', sensitiveActionRateLimiter, authenticateTok
           'Linked Student to Parent',
           'Student',
           canonicalStudentId,
-          `Admission No: ${studentDoc.admission_no}`,
+          'Admission No: ' + currentStudentDoc.admission_no,
           session
         );
       });
+    } catch (err: any) {
+      if (err?.code === 'PARENT_STUDENT_IDENTITY_CHANGED') {
+        return res.status(409).json({ error: err.message });
+      }
+      throw err;
     } finally {
       await session.endSession();
     }
@@ -2379,7 +2396,24 @@ router.post('/parents/confirm-link-child', sensitiveActionRateLimiter, authentic
     let claimedStudent: any | null = null;
     try {
       await session.withTransaction(async () => {
-        claimedStudent = await claimStudentForParent(studentDoc, canonicalUserId, userDoc._id.toString(), session);
+        claimedStudent = null;
+        const currentStudentDoc = await StudentModel.findOne({ _id: studentDoc._id }).session(session);
+        if (!currentStudentDoc) {
+          const changedIdentity: any = new Error('Student record changed during linking. Please verify the student details again.');
+          changedIdentity.code = 'PARENT_STUDENT_IDENTITY_CHANGED';
+          throw changedIdentity;
+        }
+        const currentFatherMatches = father_name
+          ? isFatherNameMatch(currentStudentDoc.father_name, String(father_name)) ||
+            (userDoc.name && isFatherNameMatch(currentStudentDoc.father_name, userDoc.name))
+          : userDoc.name && isFatherNameMatch(currentStudentDoc.father_name, userDoc.name);
+        if (!currentFatherMatches) {
+          const changedIdentity: any = new Error('Student guardian details changed during linking. Please contact school administration to verify the relationship.');
+          changedIdentity.code = 'PARENT_STUDENT_IDENTITY_CHANGED';
+          throw changedIdentity;
+        }
+
+        claimedStudent = await claimStudentForParent(currentStudentDoc, canonicalUserId, userDoc._id.toString(), session);
         if (!claimedStudent) return;
 
         const updatedUser = await UserModel.findOneAndUpdate(
@@ -2413,10 +2447,15 @@ router.post('/parents/confirm-link-child', sensitiveActionRateLimiter, authentic
           'Linked Student to Guardian Account',
           'Student',
           canonicalStudentId,
-          `Name: ${studentDoc.full_name}, Class: ${studentDoc.class_name}, Roll: ${studentDoc.roll_no}`,
+          'Name: ' + currentStudentDoc.full_name + ', Class: ' + currentStudentDoc.class_name + ', Roll: ' + currentStudentDoc.roll_no,
           session
         );
       });
+    } catch (err: any) {
+      if (err?.code === 'PARENT_STUDENT_IDENTITY_CHANGED') {
+        return res.status(409).json({ error: err.message });
+      }
+      throw err;
     } finally {
       await session.endSession();
     }
