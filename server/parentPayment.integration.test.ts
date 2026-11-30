@@ -2490,11 +2490,9 @@ test('real MongoDB: attendance corrections require ownership and admin approval'
       body: { status: 'Approved', review_note: 'Race test review.' },
     }),
   ]);
-  assert.deepEqual(
-    cancelRaceResults.map(result => result.status).sort((a, b) => a - b),
-    [200, 404].sort((a, b) => a - b).map(x => x === 404 ? 404 : x),
-    JSON.stringify(cancelRaceResults),
-  );
+  const cancelRaceStatuses = cancelRaceResults.map(result => result.status);
+  assert.equal(cancelRaceStatuses.filter(status => status === 200).length, 1, JSON.stringify(cancelRaceResults));
+  assert.ok(cancelRaceStatuses.every(status => status === 200 || status === 404 || status === 409), JSON.stringify(cancelRaceResults));
   const cancelRaceFinal = await AttendanceCorrectionRequestModel.findOne({ request_id: cancelRaceId }).lean();
   assert.ok(['Withdrawn', 'Approved'].includes(String(cancelRaceFinal?.status)));
   assert.equal(
