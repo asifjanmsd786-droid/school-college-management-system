@@ -1742,7 +1742,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {activeSection === 'staff-workload' && <AdminStaffWorkloadAnalytics />}
         {activeSection === 'teacher-daily-attendance' && <AdminTeacherDailyAttendance />}
         {activeSection === 'teacher-substitutions' && <AdminTeacherSubstitutions />}
-        {activeSection === 'teacher-leave' && <TeacherLeaveManagement />
+        {activeSection === 'teacher-leave' && <TeacherLeaveManagement />}
 
         {activeSection === 'ai-assistant' && (
           <div className="space-y-4">
