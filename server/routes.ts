@@ -2517,11 +2517,7 @@ router.post('/parents/unlink-child', authenticateToken, requireRole(['parent']),
       String(student_id),
     ]);
 
-    const filteredIds = (userDoc.linked_student_ids || []).filter((id: string) => !idsToPull.has(id));
-    const nextActiveChildId =
-      !userDoc.linked_id || idsToPull.has(userDoc.linked_id)
-        ? filteredIds[0] || ''
-        : userDoc.linked_id;
+    let nextActiveChildId = '';
 
     if (!(await doesMongoSupportTransactions())) {
       return res.status(503).json({
@@ -2535,6 +2531,27 @@ router.post('/parents/unlink-child', authenticateToken, requireRole(['parent']),
       await session.withTransaction(async () => {
         ownershipConfirmed = false;
 
+        // Re-read the live parent account in the transaction. The request's earlier
+        // snapshot may be stale when two child unlink operations run concurrently.
+        const currentParentUser = await UserModel.findOne({
+          _id: userDoc._id,
+          role: 'parent',
+        }).session(session);
+        if (!currentParentUser) {
+          const parentError: any = new Error('Parent account is no longer active. Please sign in again.');
+          parentError.code = 'PARENT_ACCOUNT_NO_LONGER_ACTIVE';
+          throw parentError;
+        }
+
+        const currentLinkedIds = Array.isArray(currentParentUser.linked_student_ids)
+          ? currentParentUser.linked_student_ids
+          : [];
+        const filteredIds = currentLinkedIds.filter((id: string) => !idsToPull.has(id));
+        nextActiveChildId =
+          !currentParentUser.linked_id || idsToPull.has(currentParentUser.linked_id)
+            ? filteredIds[0] || ''
+            : currentParentUser.linked_id;
+
         // Confirm the current child claim first. If ownership changed, do not mutate
         // the former parent's account or relationship records.
         const unlinkResult = await StudentModel.updateOne(
@@ -2547,15 +2564,21 @@ router.post('/parents/unlink-child', authenticateToken, requireRole(['parent']),
         );
         if (unlinkResult.matchedCount !== 1) return;
 
-        ownershipConfirmed = true;
-        await UserModel.updateOne(
-          { _id: userDoc._id },
+        const userUpdate = await UserModel.updateOne(
+          { _id: userDoc._id, role: 'parent' },
           {
             $pull: { linked_student_ids: { $in: Array.from(idsToPull) } },
             $set: { linked_id: nextActiveChildId },
           },
           { session }
         );
+        if (userUpdate.matchedCount !== 1) {
+          const parentError: any = new Error('Parent account changed while unlinking. Please retry.');
+          parentError.code = 'PARENT_ACCOUNT_NO_LONGER_ACTIVE';
+          throw parentError;
+        }
+
+        ownershipConfirmed = true;
 
         await ParentModel.updateMany(
           { $or: [{ user_id: canonicalUserId }, { email: userDoc.email.toLowerCase() }] },
@@ -2590,6 +2613,9 @@ router.post('/parents/unlink-child', authenticateToken, requireRole(['parent']),
       active_child_id: nextActiveChildId || undefined,
     });
   } catch (err: any) {
+    if (err?.code === 'PARENT_ACCOUNT_NO_LONGER_ACTIVE') {
+      return res.status(403).json({ error: err.message });
+    }
     return res.status(500).json({ error: sanitizeErrorMessage(err?.message || 'Failed to unlink child') });
   }
 });
