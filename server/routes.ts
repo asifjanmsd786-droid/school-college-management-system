@@ -1993,58 +1993,77 @@ router.post('/auth/register-teacher', authRateLimiter, async (req: Request, res:
     const chosenSubject = String(subject || specialization || 'General').trim();
     const chosenSpec = String(specialization || subject || '').trim();
 
-    // 1. Create Teacher profile in 'Pending' state
-    const teacherDoc = await TeacherModel.create({
-      record_id: newTeacherId,
-      user_id: newUserId,
-      name: String(full_name).trim(),
-      father_name: father_name ? String(father_name).trim() : '',
-      cnic: cnic ? String(cnic).trim() : '',
-      profile_photo: profile_photo ? String(profile_photo).trim() : '',
-      qualification: String(qualification).trim(),
-      subject: chosenSubject,
-      specialization: chosenSpec,
-      classes: [],
-      contact_no: cleanPhone,
-      email: cleanEmail,
-      joining_date: new Date().toISOString().split('T')[0],
-      experience: experience ? String(experience).trim() : '',
-      status: 'Pending',
-      bio: bio ? String(bio).trim() : '',
-    });
+    const cleanName = sanitizePlainText(full_name, 150);
+    const cleanFatherName = father_name ? sanitizePlainText(father_name, 150) : '';
+    const cleanCnic = cnic ? sanitizePlainText(cnic, 40) : '';
+    const cleanProfilePhoto = profile_photo ? String(profile_photo).trim() : '';
+    const cleanQualification = sanitizePlainText(qualification, 150);
+    const cleanBio = bio ? sanitizePlainText(bio, 2000) : '';
+    const cleanExperience = experience ? sanitizePlainText(experience, 100) : '';
+    const joiningDate = new Date().toISOString().split('T')[0];
 
-    // 2. Create User account strictly with role: 'teacher' and status: 'pending'
-    await UserModel.create({
-      record_id: newUserId,
-      email: cleanEmail,
-      name: String(full_name).trim(),
-      password_hash,
-      role: 'teacher',
-      status: 'pending',
-      linked_id: newTeacherId,
-      phone: cleanPhone,
-    });
+    if (!(await doesMongoSupportTransactions())) {
+      return res.status(503).json({
+        error: 'Atomic teacher registration requires MongoDB replica-set or sharded-cluster transaction support.',
+      });
+    }
 
-    // 3. Log to AuditLog
-    await AuditLogModel.create({
-      log_id: `aud_${ts}_${randSuffix}`,
-      user_id: newUserId,
-      user_name: String(full_name).trim(),
-      role: 'teacher',
-      action: 'TEACHER_SIGNUP_REQUEST',
-      details: `Teacher self-registration submitted: ${full_name} (${cleanEmail}), subject: ${chosenSubject}. Pending admin approval.`,
-      ip_address: req.ip || '',
-    }).catch(() => {});
+    let teacherDoc: any = null;
+    const session = await mongoose.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const createdTeachers = await TeacherModel.create([{
+          record_id: newTeacherId,
+          user_id: newUserId,
+          name: cleanName,
+          father_name: cleanFatherName,
+          cnic: cleanCnic,
+          profile_photo: cleanProfilePhoto,
+          qualification: cleanQualification,
+          subject: chosenSubject,
+          specialization: chosenSpec,
+          classes: [],
+          contact_no: cleanPhone,
+          email: cleanEmail,
+          joining_date: joiningDate,
+          experience: cleanExperience,
+          status: 'Pending',
+          bio: cleanBio,
+        }], { session });
+        teacherDoc = createdTeachers[0];
 
-    // 4. Create Notification for School Admin
+        await UserModel.create([{
+          record_id: newUserId,
+          email: cleanEmail,
+          name: cleanName,
+          password_hash,
+          role: 'teacher',
+          status: 'pending',
+          linked_id: newTeacherId,
+          phone: cleanPhone,
+        }], { session });
+
+        await recordMongoAudit(
+          { id: newUserId, name: cleanName, role: 'teacher' },
+          'Teacher Signup Requested',
+          'Teacher',
+          newTeacherId,
+          `Teacher self-registration submitted: ${cleanName} (${cleanEmail}), subject: ${chosenSubject}. Pending admin approval.`,
+          session
+        );
+      });
+    } finally {
+      await session.endSession();
+    }
+
+    // Notification is intentionally best-effort and runs only after the account transaction commits.
     await NotificationModel.create({
-      notification_id: `notif_${ts}_${randSuffix}`,
       user_id: 'admin',
       role: 'admin',
       title: 'New Teacher Signup Application',
-      message: `${full_name} (${cleanEmail}) applied for teacher position (${chosenSubject}). Please review in Admin Console.`,
-      type: 'info',
+      message: `${cleanName} (${cleanEmail}) applied for teacher position (${chosenSubject}). Please review in Admin Console.`,
       read: false,
+      link: '/admin?section=teacher-approvals',
     }).catch(() => {});
 
     return res.status(201).json({
