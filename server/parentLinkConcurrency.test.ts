@@ -461,3 +461,21 @@ test('teacher dashboard timetable uses exact teacher-name matching', () => {
   assert.match(route, /=== String\(teacher\.name/);
   assert.doesNotMatch(route, /teacher_name\.toLowerCase\(\)\.includes/);
 });
+
+
+test('batch attendance corrections keep every write and audit inside one transaction', () => {
+  const start = routes.indexOf("router.post('/attendance/batch'");
+  const end = routes.indexOf("router.get('/attendance/student/:studentId'", start);
+  assert.ok(start >= 0 && end > start);
+  const route = routes.slice(start, end);
+  assert.match(route, /doesMongoSupportTransactions\(\)/);
+  assert.match(route, /mongoose\.startSession\(\)/);
+  assert.match(route, /session\.withTransaction\(async \(\) =>/);
+  assert.match(route, /AttendanceModel\.findOne\([\s\S]*?\.session\(session\)/);
+  assert.match(route, /findByIdAndUpdate\([\s\S]*?\{ returnDocument: 'after', session \}/);
+  assert.match(route, /findOneAndUpdate\([\s\S]*?\{ upsert: true, returnDocument: 'after', session \}/);
+  assert.match(route, /recordMongoAudit\([\s\S]*?session\s*\)/);
+  assert.ok(route.indexOf('session.withTransaction') < route.indexOf('recordMongoAudit'));
+  assert.match(route, /finally \{[\s\S]*await session\.endSession\(\)/);
+  assert.match(route, /status\(503\)[\s\S]*transaction support/);
+});
