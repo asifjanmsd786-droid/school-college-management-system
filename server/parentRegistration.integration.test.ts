@@ -8,6 +8,8 @@ import { StudentModel } from './models/Student.ts';
 import { ParentModel } from './models/Parent.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
 import { RateLimitBucketModel } from './models/RateLimitBucket.ts';
+import { TeacherModel } from './models/Teacher.ts';
+import { NotificationModel } from './models/Notification.ts';
 
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
 const TEST_DATABASE_NAME = `school_mgmt_it_parent_registration_${process.pid}`;
@@ -61,6 +63,8 @@ before(async () => {
     ParentModel.init(),
     AuditLogModel.init(),
     RateLimitBucketModel.init(),
+    TeacherModel.init(),
+    NotificationModel.init(),
   ]);
 
   const app = express();
@@ -141,4 +145,67 @@ test('real MongoDB: parent signup atomically commits child claim, legacy profile
   assert.equal(await ParentModel.countDocuments({ email: 'parent-conflict@example.test' }), 0);
   const stillOwnedStudent = await StudentModel.findOne({ admission_no: 'REG-CHILD-001' }).lean();
   assert.equal(stillOwnedStudent?.parent_user_id, successfulUser.record_id);
+});
+
+
+test('real MongoDB: teacher signup commits teacher, pending user, and audit together; audit failure rolls everything back', async () => {
+  const successfulResponse = await fetch(`${baseUrl}/auth/register-teacher`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      full_name: 'Integration Teacher',
+      email: 'teacher-success@example.test',
+      password: 'teacher-test-password',
+      confirm_password: 'teacher-test-password',
+      qualification: 'BS Education',
+      subject: 'Mathematics',
+    }),
+  });
+  assert.equal(successfulResponse.status, 201, await successfulResponse.text().then(value => value.slice(0, 300)));
+
+  const successfulTeacher = await TeacherModel.findOne({ email: 'teacher-success@example.test' }).lean();
+  const successfulUser = await UserModel.findOne({ email: 'teacher-success@example.test' }).lean();
+  assert.ok(successfulTeacher);
+  assert.ok(successfulUser);
+  assert.equal(successfulTeacher.status, 'Pending');
+  assert.equal(successfulUser.role, 'teacher');
+  assert.equal(successfulUser.status, 'pending');
+  assert.equal(successfulUser.linked_id, successfulTeacher.record_id);
+  assert.equal(await AuditLogModel.countDocuments({
+    action: 'Teacher Signup Requested',
+    target_id: successfulTeacher.record_id,
+  }), 1);
+  assert.equal(await NotificationModel.countDocuments({
+    role: 'admin',
+    title: 'New Teacher Signup Application',
+    message: { $regex: 'teacher-success@example.test' },
+  }), 1);
+
+  const originalAuditCreate = AuditLogModel.create.bind(AuditLogModel);
+  try {
+    (AuditLogModel as any).create = async () => { throw new Error('simulated teacher audit persistence failure'); };
+    const failedResponse = await fetch(`${baseUrl}/auth/register-teacher`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        full_name: 'Rollback Teacher',
+        email: 'teacher-rollback@example.test',
+        password: 'teacher-test-password',
+        confirm_password: 'teacher-test-password',
+        qualification: 'BS Education',
+        subject: 'Physics',
+      }),
+    });
+    assert.equal(failedResponse.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+
+  assert.equal(await TeacherModel.countDocuments({ email: 'teacher-rollback@example.test' }), 0);
+  assert.equal(await UserModel.countDocuments({ email: 'teacher-rollback@example.test' }), 0);
+  assert.equal(await NotificationModel.countDocuments({
+    role: 'admin',
+    title: 'New Teacher Signup Application',
+    message: { $regex: 'teacher-rollback@example.test' },
+  }), 0);
 });
