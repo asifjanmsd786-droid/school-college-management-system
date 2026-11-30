@@ -11917,55 +11917,63 @@ router.post('/teacher/attendance', authenticateToken, requireExactRole(['teacher
       });
     }
 
-    for (const { studentDoc, canonicalStudentId, rec } of resolvedEntries) {
-      const idAliases = Array.from(
-        new Set([canonicalStudentId, studentDoc._id.toString(), String(rec.student_id || '').trim()].filter(Boolean))
-      );
-      const existingAtt = await AttendanceModel.findOne({
-        student_id: { $in: idAliases },
-        date: cleanDate,
-      });
+    const session = await mongoose.startSession();
+    try {
+      await session.withTransaction(async () => {
+        for (const { studentDoc, canonicalStudentId, rec } of resolvedEntries) {
+          const idAliases = Array.from(
+            new Set([canonicalStudentId, studentDoc._id.toString(), String(rec.student_id || '').trim()].filter(Boolean))
+          );
+          const existingAtt = await AttendanceModel.findOne({
+            student_id: { $in: idAliases },
+            date: cleanDate,
+          }).session(session);
 
-      const resolvedSection = sanitizePlainText(section || rec.section || studentDoc.section || 'A', 60) || 'A';
-      const resolvedRemarks =
-        rec.remarks !== undefined
-          ? sanitizePlainText(rec.remarks, 500)
-          : existingAtt?.remarks || '';
+          const resolvedSection = sanitizePlainText(section || rec.section || studentDoc.section || 'A', 60) || 'A';
+          const resolvedRemarks =
+            rec.remarks !== undefined
+              ? sanitizePlainText(rec.remarks, 500)
+              : existingAtt?.remarks || '';
 
-      if (existingAtt) {
-        if (!existingAtt.record_id) {
-          existingAtt.record_id = `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+          if (existingAtt) {
+            if (!existingAtt.record_id) {
+              existingAtt.record_id = `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+            }
+            existingAtt.student_id = canonicalStudentId;
+            existingAtt.student_name = studentDoc.full_name;
+            existingAtt.class_name = studentDoc.class_name;
+            existingAtt.section = resolvedSection;
+            existingAtt.status = rec.status;
+            existingAtt.remarks = resolvedRemarks;
+            existingAtt.marked_by = teacher.name;
+            await existingAtt.save({ session });
+          } else {
+            await AttendanceModel.create([{
+              record_id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+              student_id: canonicalStudentId,
+              student_name: studentDoc.full_name,
+              class_name: studentDoc.class_name,
+              section: resolvedSection,
+              date: cleanDate,
+              status: rec.status,
+              remarks: resolvedRemarks,
+              marked_by: teacher.name,
+            }], { session });
+          }
         }
-        existingAtt.student_id = canonicalStudentId;
-        existingAtt.student_name = studentDoc.full_name;
-        existingAtt.class_name = studentDoc.class_name;
-        existingAtt.section = resolvedSection;
-        existingAtt.status = rec.status;
-        existingAtt.remarks = resolvedRemarks;
-        existingAtt.marked_by = teacher.name;
-        await existingAtt.save();
-      } else {
-        await AttendanceModel.create({
-          record_id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-          student_id: canonicalStudentId,
-          student_name: studentDoc.full_name,
-          class_name: studentDoc.class_name,
-          section: resolvedSection,
-          date: cleanDate,
-          status: rec.status,
-          remarks: resolvedRemarks,
-          marked_by: teacher.name,
-        });
-      }
-    }
 
-    await recordMongoAudit(
-      req.user!,
-      'Marked Class Attendance',
-      'Attendance',
-      String(class_name),
-      `Class: ${class_name}, Date: ${cleanDate}, Records: ${records.length}`
-    );
+        await recordMongoAudit(
+          req.user!,
+          'Marked Class Attendance',
+          'Attendance',
+          String(class_name),
+          `Class: ${class_name}, Date: ${cleanDate}, Records: ${records.length}`,
+          session
+        );
+      });
+    } finally {
+      await session.endSession();
+    }
 
     return res.json({
       success: true,
