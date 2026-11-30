@@ -345,3 +345,40 @@ test('real MongoDB: student signup commits account, student, enrollment, and aud
   assert.equal(await StudentModel.countDocuments({ full_name: 'Integration Student Success' }), 1);
   assert.equal(await EnrollmentModel.countDocuments({ student_name: 'Integration Student Success' }), 1);
 });
+
+
+test('real MongoDB: concurrent student registrations in one class allocate distinct admission and roll numbers', async () => {
+  const register = (email: string, fullName: string) => fetch(`${baseUrl}/auth/register-student`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      full_name: fullName,
+      email,
+      password: 'student-test-password',
+      confirm_password: 'student-test-password',
+      father_name: 'Concurrent Registration Father',
+      class_name: 'Class 9',
+      section: 'A',
+      dob: '2010-08-08',
+      gender: 'Female',
+    }),
+  });
+
+  const [responseA, responseB] = await Promise.all([
+    register('student-concurrent-a@example.test', 'Concurrent Student A'),
+    register('student-concurrent-b@example.test', 'Concurrent Student B'),
+  ]);
+  assert.deepEqual([responseA.status, responseB.status].sort(), [201, 201], 'both concurrent registrations should succeed');
+
+  const users = await UserModel.find({
+    email: { $in: ['student-concurrent-a@example.test', 'student-concurrent-b@example.test'] },
+  }).lean();
+  assert.equal(users.length, 2);
+  const studentIds = users.map(user => user.linked_id).filter(Boolean);
+  const students = await StudentModel.find({ record_id: { $in: studentIds } }).lean();
+  assert.equal(students.length, 2);
+  assert.equal(new Set(students.map(student => student.admission_no)).size, 2);
+  assert.equal(new Set(students.map(student => student.roll_no)).size, 2);
+  assert.ok(students.every(student => student.class_name === 'Class 9' && student.section === 'A'));
+  assert.equal(await EnrollmentModel.countDocuments({ student_id: { $in: studentIds }, status: 'Active' }), 2);
+});
