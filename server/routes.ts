@@ -2918,30 +2918,57 @@ router.post('/admin/parent-links/unlink', authenticateToken, requireRole(['super
       String(student_id),
     ]);
 
-    const filteredIds = (parentUser.linked_student_ids || []).filter((id: string) => !idsToPull.has(id));
-    parentUser.linked_student_ids = filteredIds;
-    if (!parentUser.linked_id || idsToPull.has(parentUser.linked_id)) {
-      parentUser.linked_id = filteredIds.length > 0 ? filteredIds[0] : '';
-    }
-    await parentUser.save();
-
-    if (studentDoc.parent_user_id === canonicalParentId || studentDoc.parent_user_id === String(parent_id)) {
-      studentDoc.parent_user_id = '';
-      await studentDoc.save();
+    if (!(await doesMongoSupportTransactions())) {
+      return res.status(503).json({
+        error: 'Atomic admin parent unlink requires MongoDB replica-set or sharded-cluster transaction support.',
+      });
     }
 
-    await ParentModel.updateMany(
-      { $or: [{ user_id: canonicalParentId }, { email: parentUser.email.toLowerCase() }] },
-      { $pull: { linked_students: { $in: Array.from(idsToPull) } } }
-    );
+    const session = await mongoose.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const currentParent = await UserModel.findOne({ _id: parentUser._id, role: 'parent' }).session(session);
+        if (!currentParent) {
+          throw new Error('Parent account no longer exists.');
+        }
 
-    await recordMongoAudit(
-      req.user!,
-      'Admin Unlinked Student from Parent',
-      'ParentLink',
-      canonicalStudentId,
-      `Parent: ${parentUser.name}`
-    );
+        const filteredIds = (currentParent.linked_student_ids || []).filter((id: string) => !idsToPull.has(id));
+        currentParent.linked_student_ids = filteredIds;
+        if (!currentParent.linked_id || idsToPull.has(currentParent.linked_id)) {
+          currentParent.linked_id = filteredIds.length > 0 ? filteredIds[0] : '';
+        }
+        await currentParent.save({ session });
+
+        // Never clear a child claim that has since moved to a different parent.
+        await StudentModel.updateOne(
+          {
+            _id: studentDoc._id,
+            parent_user_id: {
+              $in: [canonicalParentId, parentUser._id.toString(), String(parent_id), null, ''],
+            },
+          },
+          { $set: { parent_user_id: '' } },
+          { session }
+        );
+
+        await ParentModel.updateMany(
+          { $or: [{ user_id: canonicalParentId }, { email: parentUser.email.toLowerCase() }] },
+          { $pull: { linked_students: { $in: Array.from(idsToPull) } } },
+          { session }
+        );
+
+        await recordMongoAudit(
+          req.user!,
+          'Admin Unlinked Student from Parent',
+          'ParentLink',
+          canonicalStudentId,
+          `Parent: ${parentUser.name}`,
+          session
+        );
+      });
+    } finally {
+      await session.endSession();
+    }
 
     return res.json({
       success: true,
