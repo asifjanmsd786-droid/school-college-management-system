@@ -908,3 +908,78 @@ test('real MongoDB: duplicate legacy-profile key rolls back the earlier admin st
   assert.equal(persistedStudent?.parent_user_id || '', '');
   assert.equal(auditCount, 0);
 });
+
+
+test('real MongoDB: concurrent parent child unlinks recompute the active child from the transaction snapshot', async () => {
+  const parentUser = await UserModel.create({
+    record_id: 'PARENT-UNLINK-CONCURRENCY',
+    email: 'parent-unlink-concurrency@example.test',
+    password_hash: 'integration-only',
+    name: 'Concurrent Unlink Parent',
+    role: 'parent',
+    status: 'active',
+    linked_id: 'UNLINK-STUDENT-A',
+    linked_student_ids: ['UNLINK-STUDENT-A', 'UNLINK-STUDENT-B'],
+  });
+  await StudentModel.create([
+    {
+      record_id: 'UNLINK-STUDENT-A',
+      admission_no: 'UNLINK-A',
+      roll_no: 'UNLINK-101',
+      full_name: 'Unlink Student A',
+      father_name: 'Concurrent Unlink Parent',
+      dob: '2011-01-01',
+      gender: 'Male',
+      class_name: '6',
+      section: 'A',
+      parent_user_id: parentUser.record_id,
+    },
+    {
+      record_id: 'UNLINK-STUDENT-B',
+      admission_no: 'UNLINK-B',
+      roll_no: 'UNLINK-102',
+      full_name: 'Unlink Student B',
+      father_name: 'Concurrent Unlink Parent',
+      dob: '2011-02-02',
+      gender: 'Female',
+      class_name: '6',
+      section: 'B',
+      parent_user_id: parentUser.record_id,
+    },
+  ]);
+  await ParentModel.create({
+    record_id: 'prt_PARENT-UNLINK-CONCURRENCY',
+    user_id: parentUser.record_id,
+    name: parentUser.name,
+    father_name: parentUser.name,
+    email: parentUser.email,
+    linked_students: ['UNLINK-STUDENT-A', 'UNLINK-STUDENT-B'],
+  });
+
+  const auth = token(parentUser.record_id!, parentUser.email, 'parent', parentUser.name);
+  const unlink = (student_id: string) => fetch(`${baseUrl}/parents/unlink-child`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${auth}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ student_id }),
+  });
+
+  const [responseA, responseB] = await Promise.all([
+    unlink('UNLINK-STUDENT-A'),
+    unlink('UNLINK-STUDENT-B'),
+  ]);
+  assert.equal(responseA.status, 200, await responseA.text());
+  assert.equal(responseB.status, 200, await responseB.text());
+
+  const refreshedParent = await UserModel.findById(parentUser._id).lean();
+  assert.deepEqual(refreshedParent?.linked_student_ids, []);
+  assert.equal(refreshedParent?.linked_id, '');
+
+  const [studentA, studentB] = await Promise.all([
+    StudentModel.findOne({ record_id: 'UNLINK-STUDENT-A' }).lean(),
+    StudentModel.findOne({ record_id: 'UNLINK-STUDENT-B' }).lean(),
+  ]);
+  assert.ok(!studentA?.parent_user_id);
+  assert.ok(!studentB?.parent_user_id);
+  const legacyParent = await ParentModel.findOne({ user_id: parentUser.record_id }).lean();
+  assert.deepEqual(legacyParent?.linked_students, []);
+});
