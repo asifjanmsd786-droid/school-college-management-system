@@ -411,3 +411,48 @@ test('real MongoDB: student signup rejects missing or impossible date of birth w
   assert.equal(await StudentModel.countDocuments({ full_name: 'Invalid DOB Student' }), 0);
   assert.equal(await EnrollmentModel.countDocuments({ student_name: 'Invalid DOB Student' }), 0);
 });
+
+
+test('real MongoDB: parent signup rejects missing or mismatched child DOB without creating or claiming records', async () => {
+  await StudentModel.create({
+    record_id: 'PARENT-DOB-VALIDATION-STUDENT',
+    admission_no: 'PARENT-DOB-VALIDATION-001',
+    roll_no: 'PARENT-DOB-VALIDATION-001',
+    full_name: 'Parent DOB Validation Student',
+    father_name: 'Parent DOB Validation Guardian',
+    dob: '2012-05-12',
+    gender: 'Female',
+    class_name: 'Class 6',
+    section: 'A',
+    academic_status: 'Active',
+    parent_user_id: '',
+  });
+
+  const missingDob = await registerParent({
+    full_name: 'Missing DOB Guardian',
+    email: 'parent-missing-child-dob@example.test',
+    password: 'parent-test-password',
+    confirm_password: 'parent-test-password',
+    child_admission_no: 'PARENT-DOB-VALIDATION-001',
+  });
+  assert.equal(missingDob.status, 400, JSON.stringify(missingDob.body));
+
+  const mismatchedDob = await registerParent({
+    full_name: 'Mismatched DOB Guardian',
+    email: 'parent-mismatched-child-dob@example.test',
+    password: 'parent-test-password',
+    confirm_password: 'parent-test-password',
+    child_admission_no: 'PARENT-DOB-VALIDATION-001',
+    child_dob: '2012-05-13',
+  });
+  assert.equal(mismatchedDob.status, 404, JSON.stringify(mismatchedDob.body));
+
+  assert.equal(await UserModel.countDocuments({
+    email: { $in: ['parent-missing-child-dob@example.test', 'parent-mismatched-child-dob@example.test'] },
+  }), 0);
+  assert.equal(await ParentModel.countDocuments({
+    email: { $in: ['parent-missing-child-dob@example.test', 'parent-mismatched-child-dob@example.test'] },
+  }), 0);
+  const student = await StudentModel.findOne({ record_id: 'PARENT-DOB-VALIDATION-STUDENT' }).lean();
+  assert.equal(student?.parent_user_id || '', '');
+});
