@@ -725,3 +725,128 @@ test('real MongoDB: audit failure rolls back admin parent unlink across all rela
   assert.equal(persistedStudent?.parent_user_id, parent.record_id);
   assert.deepEqual(legacyParent?.linked_students, ['PARENT-ADMIN-UNLINK-ROLLBACK-STUDENT']);
 });
+
+
+test('real MongoDB: parent self-service unlink refuses to clear a child transferred to another guardian', async () => {
+  const [formerParent, currentParent] = await UserModel.create([
+    {
+      record_id: 'PARENT-TRANSFER-FORMER',
+      email: 'parent-transfer-former@example.test',
+      password_hash: 'integration-only',
+      name: 'Former Guardian',
+      role: 'parent',
+      status: 'active',
+      linked_id: 'PARENT-TRANSFER-STUDENT',
+      linked_student_ids: ['PARENT-TRANSFER-STUDENT'],
+    },
+    {
+      record_id: 'PARENT-TRANSFER-CURRENT',
+      email: 'parent-transfer-current@example.test',
+      password_hash: 'integration-only',
+      name: 'Current Guardian',
+      role: 'parent',
+      status: 'active',
+      linked_id: 'PARENT-TRANSFER-STUDENT',
+      linked_student_ids: ['PARENT-TRANSFER-STUDENT'],
+    },
+  ]);
+  await StudentModel.create({
+    record_id: 'PARENT-TRANSFER-STUDENT',
+    admission_no: 'PL-TRANSFER-01',
+    roll_no: 'PL-TRANSFER-01',
+    full_name: 'Transferred Student',
+    father_name: 'Current Guardian',
+    dob: '2016-10-20',
+    gender: 'Male',
+    class_name: 'Class 3',
+    section: 'A',
+    academic_status: 'Active',
+    parent_user_id: currentParent.record_id,
+  });
+  await ParentModel.create({
+    record_id: 'prt_PARENT-TRANSFER-FORMER',
+    user_id: formerParent.record_id!,
+    name: formerParent.name,
+    father_name: formerParent.name,
+    phone: '',
+    email: formerParent.email,
+    linked_students: ['PARENT-TRANSFER-STUDENT'],
+  });
+
+  const result = await request(
+    '/parents/unlink-child',
+    token(formerParent.record_id!, formerParent.email, 'parent', formerParent.name),
+    { student_id: 'PARENT-TRANSFER-STUDENT' }
+  );
+  assert.equal(result.status, 409, JSON.stringify(result.body));
+
+  const student = await StudentModel.findOne({ record_id: 'PARENT-TRANSFER-STUDENT' }).lean();
+  const former = await UserModel.findById(formerParent._id).lean();
+  const current = await UserModel.findById(currentParent._id).lean();
+  assert.equal(student?.parent_user_id, currentParent.record_id);
+  assert.deepEqual(former?.linked_student_ids, ['PARENT-TRANSFER-STUDENT']);
+  assert.deepEqual(current?.linked_student_ids, ['PARENT-TRANSFER-STUDENT']);
+});
+
+test('real MongoDB: admin unlink cleans stale former-parent aliases without clearing the new guardian claim', async () => {
+  const admin = await UserModel.findOne({ record_id: 'PARENT-LINK-ADMIN' });
+  const [formerParent, currentParent] = await UserModel.create([
+    {
+      record_id: 'PARENT-ADMIN-TRANSFER-FORMER',
+      email: 'parent-admin-transfer-former@example.test',
+      password_hash: 'integration-only',
+      name: 'Former Admin Guardian',
+      role: 'parent',
+      status: 'active',
+      linked_id: 'PARENT-ADMIN-TRANSFER-STUDENT',
+      linked_student_ids: ['PARENT-ADMIN-TRANSFER-STUDENT'],
+    },
+    {
+      record_id: 'PARENT-ADMIN-TRANSFER-CURRENT',
+      email: 'parent-admin-transfer-current@example.test',
+      password_hash: 'integration-only',
+      name: 'Current Admin Guardian',
+      role: 'parent',
+      status: 'active',
+      linked_id: 'PARENT-ADMIN-TRANSFER-STUDENT',
+      linked_student_ids: ['PARENT-ADMIN-TRANSFER-STUDENT'],
+    },
+  ]);
+  await StudentModel.create({
+    record_id: 'PARENT-ADMIN-TRANSFER-STUDENT',
+    admission_no: 'PL-ADMIN-TRANSFER-01',
+    roll_no: 'PL-ADMIN-TRANSFER-01',
+    full_name: 'Admin Transferred Student',
+    father_name: 'Current Admin Guardian',
+    gender: 'Female',
+    class_name: 'Class 2',
+    section: 'B',
+    academic_status: 'Active',
+    parent_user_id: currentParent.record_id,
+  });
+  await ParentModel.create({
+    record_id: 'prt_PARENT-ADMIN-TRANSFER-FORMER',
+    user_id: formerParent.record_id!,
+    name: formerParent.name,
+    father_name: formerParent.name,
+    phone: '',
+    email: formerParent.email,
+    linked_students: ['PARENT-ADMIN-TRANSFER-STUDENT'],
+  });
+
+  const result = await request(
+    '/admin/parent-links/unlink',
+    token(admin!.record_id!, admin!.email, 'super_admin', admin!.name),
+    { parent_id: formerParent.record_id, student_id: 'PARENT-ADMIN-TRANSFER-STUDENT' }
+  );
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+
+  const student = await StudentModel.findOne({ record_id: 'PARENT-ADMIN-TRANSFER-STUDENT' }).lean();
+  const former = await UserModel.findById(formerParent._id).lean();
+  const current = await UserModel.findById(currentParent._id).lean();
+  const formerLegacy = await ParentModel.findOne({ user_id: formerParent.record_id }).lean();
+  assert.equal(student?.parent_user_id, currentParent.record_id);
+  assert.deepEqual(former?.linked_student_ids, []);
+  assert.deepEqual(current?.linked_student_ids, ['PARENT-ADMIN-TRANSFER-STUDENT']);
+  assert.deepEqual(formerLegacy?.linked_students, []);
+});
