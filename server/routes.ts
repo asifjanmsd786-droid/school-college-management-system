@@ -11885,6 +11885,7 @@ router.post('/teacher/attendance', authenticateToken, requireExactRole(['teacher
     }
 
     const resolvedEntries: Array<{ studentDoc: any; canonicalStudentId: string; rec: any }> = [];
+    const seenStudentIds = new Set<string>();
     for (const rec of records) {
       if (!['Present', 'Absent', 'Late', 'Leave'].includes(rec.status)) {
         return res.status(400).json({ error: `Invalid attendance status "${rec.status}".` });
@@ -11893,6 +11894,11 @@ router.post('/teacher/attendance', authenticateToken, requireExactRole(['teacher
       if (!studentDoc) {
         return res.status(403).json({ error: 'Access denied: Student is not in your assigned class.' });
       }
+      const canonicalStudentId = String(studentDoc.record_id || studentDoc._id);
+      if (seenStudentIds.has(canonicalStudentId)) {
+        return res.status(400).json({ error: 'Duplicate student entries are not allowed in one attendance submission.' });
+      }
+      seenStudentIds.add(canonicalStudentId);
       const studentSection = String(studentDoc.section || 'A');
       const requestedSection = sanitizePlainText(section || rec.section || studentSection, 60) || 'A';
       const studentClassMatches = isClassAssignedToTeacher([studentDoc.class_name], String(class_name));
@@ -11912,7 +11918,7 @@ router.post('/teacher/attendance', authenticateToken, requireExactRole(['teacher
       }
       resolvedEntries.push({
         studentDoc,
-        canonicalStudentId: studentDoc.record_id || studentDoc._id.toString(),
+        canonicalStudentId,
         rec,
       });
     }
