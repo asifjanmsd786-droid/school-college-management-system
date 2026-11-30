@@ -8,6 +8,7 @@ import { UserModel } from './models/User.ts';
 import { StudentModel } from './models/Student.ts';
 import { ParentModel } from './models/Parent.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
+import { RateLimitBucketModel } from './models/RateLimitBucket.ts';
 
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
 const TEST_DATABASE_NAME = `school_mgmt_it_parent_link_${process.pid}`;
@@ -44,7 +45,7 @@ before(async () => {
   parsed.pathname = '/' + TEST_DATABASE_NAME;
   await mongoose.connect(parsed.toString());
   await mongoose.connection.db!.dropDatabase();
-  await Promise.all([UserModel.init(), StudentModel.init(), ParentModel.init(), AuditLogModel.init()]);
+  await Promise.all([UserModel.init(), StudentModel.init(), ParentModel.init(), AuditLogModel.init(), RateLimitBucketModel.init()]);
 
   const app = express();
   app.use(express.json());
