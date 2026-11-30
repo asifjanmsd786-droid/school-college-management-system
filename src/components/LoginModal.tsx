@@ -62,7 +62,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   const [stdEmail, setStdEmail] = useState('');
   const [stdPassword, setStdPassword] = useState('');
   const [stdConfirmPassword, setStdConfirmPassword] = useState('');
-  const [stdDob, setStdDob] = useState('2010-05-15');
+  const [stdDob, setStdDob] = useState('');
   const [stdGender, setStdGender] = useState<'Male' | 'Female'>('Male');
   const [stdFatherName, setStdFatherName] = useState('');
   const [stdPhone, setStdPhone] = useState('');
@@ -242,6 +242,13 @@ export const LoginModal: React.FC<LoginModalProps> = ({
       return;
     }
 
+    const cleanChildAdmissionNo = childAdmNo.trim();
+    const cleanChildDob = childDob.trim();
+    if (cleanChildAdmissionNo && !cleanChildDob) {
+      setError('Child date of birth is required when linking by admission number.');
+      return;
+    }
+
     if (parPassword !== parConfirmPassword) {
       setError('Passwords do not match.');
       return;
@@ -262,8 +269,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         confirm_password: parConfirmPassword,
         phone: parPhone.trim(),
         address: parAddress.trim(),
-        child_admission_no: childAdmNo.trim() || undefined,
-        child_dob: childDob.trim() || undefined,
+        child_admission_no: cleanChildAdmissionNo || undefined,
+        child_dob: cleanChildDob || undefined,
       });
 
       await establishAuthenticatedSession(res.token);
@@ -1208,13 +1215,14 @@ export const LoginModal: React.FC<LoginModalProps> = ({
 
                 <div>
                   <label htmlFor="par-childdob" className="block text-xs font-semibold text-neutral-700 mb-1">
-                    Child Date of Birth
+                    Child Date of Birth (required with admission number)
                   </label>
                   <input
                     id="par-childdob"
                     type="date"
                     value={childDob}
                     onChange={e => setChildDob(e.target.value)}
+                    required={Boolean(childAdmNo.trim())}
                     className="w-full text-xs py-2 px-3 bg-neutral-50 border border-neutral-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-700"
                   />
                 </div>
