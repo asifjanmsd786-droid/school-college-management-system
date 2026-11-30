@@ -1,0 +1,144 @@
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import mongoose from 'mongoose';
+import { router } from './routes.ts';
+import { UserModel } from './models/User.ts';
+import { StudentModel } from './models/Student.ts';
+import { ParentModel } from './models/Parent.ts';
+import { AuditLogModel } from './models/AuditLog.ts';
+import { RateLimitBucketModel } from './models/RateLimitBucket.ts';
+
+const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
+const TEST_DATABASE_NAME = `school_mgmt_it_parent_registration_${process.pid}`;
+const mongoUri = process.env.MONGODB_TEST_URI || '';
+let server: any;
+let baseUrl = '';
+
+async function registerParent(body: Record<string, unknown>) {
+  const response = await fetch(`${baseUrl}/auth/register-parent`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const raw = await response.text();
+  let result: any = null;
+  try { result = raw ? JSON.parse(raw) : null; } catch { result = raw; }
+  return { status: response.status, body: result };
+}
+
+function registration(email: string, admissionNo?: string) {
+  return {
+    full_name: 'Integration Parent',
+    email,
+    password: 'parent-test-password',
+    confirm_password: 'parent-test-password',
+    ...(admissionNo ? { child_admission_no: admissionNo, child_dob: '2012-05-12' } : {}),
+  };
+}
+
+before(async () => {
+  if (!mongoUri) throw new Error('MONGODB_TEST_URI is required for the parent registration integration suite.');
+  const parsed = new URL(mongoUri);
+  const databaseName = parsed.pathname.replace(/^\//, '');
+  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || databaseName !== BASE_TEST_DATABASE_NAME) {
+    throw new Error(`Parent registration integration tests may only use localhost database "${BASE_TEST_DATABASE_NAME}". Refusing any other database.`);
+  }
+  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+    throw new Error('A dedicated 32+ character test JWT_SECRET is required.');
+  }
+
+  parsed.pathname = '/' + TEST_DATABASE_NAME;
+  await mongoose.connect(parsed.toString());
+  const hello = await mongoose.connection.db!.admin().command({ hello: 1 });
+  if (!hello?.setName && hello?.msg !== 'isdbgrid') {
+    throw new Error('Parent registration integration tests require a transaction-capable MongoDB replica set or sharded cluster.');
+  }
+  await mongoose.connection.db!.dropDatabase();
+  await Promise.all([
+    UserModel.init(),
+    StudentModel.init(),
+    ParentModel.init(),
+    AuditLogModel.init(),
+    RateLimitBucketModel.init(),
+  ]);
+
+  const app = express();
+  app.use(express.json());
+  app.use(router);
+  server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve, reject) => {
+    server.once('listening', resolve);
+    server.once('error', reject);
+  });
+  baseUrl = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(async () => {
+  if (server) {
+    await new Promise<void>((resolve, reject) => server.close((error: Error | undefined) => error ? reject(error) : resolve()));
+  }
+  if (mongoose.connection.readyState === 1) {
+    await mongoose.connection.db!.dropDatabase();
+    await mongoose.disconnect();
+  }
+});
+
+test('real MongoDB: parent signup atomically commits child claim, legacy profile, and audit; rolls back on audit failure and ownership conflict', async () => {
+  await StudentModel.create({
+    record_id: 'PARENT-REG-STUDENT-1',
+    admission_no: 'REG-CHILD-001',
+    roll_no: 'REG-001',
+    full_name: 'Registration Child One',
+    father_name: 'Student Father',
+    dob: '2012-05-12',
+    gender: 'Male',
+    class_name: '5',
+    section: 'A',
+  });
+
+  const success = await registerParent(registration('parent-success@example.test', 'REG-CHILD-001'));
+  assert.equal(success.status, 201, JSON.stringify(success.body));
+  const successfulUser = await UserModel.findOne({ email: 'parent-success@example.test' }).lean();
+  assert.ok(successfulUser);
+  assert.equal(successfulUser.role, 'parent');
+  assert.deepEqual(successfulUser.linked_student_ids, ['PARENT-REG-STUDENT-1']);
+  const claimedStudent = await StudentModel.findOne({ admission_no: 'REG-CHILD-001' }).lean();
+  assert.equal(claimedStudent?.parent_user_id, successfulUser.record_id);
+  const legacyParent = await ParentModel.findOne({ email: 'parent-success@example.test' }).lean();
+  assert.ok(legacyParent);
+  assert.deepEqual(legacyParent.linked_students, ['PARENT-REG-STUDENT-1']);
+  assert.equal(await AuditLogModel.countDocuments({ action: 'Parent Account Registered', target_id: successfulUser.record_id }), 1);
+
+  await StudentModel.create({
+    record_id: 'PARENT-REG-STUDENT-2',
+    admission_no: 'REG-CHILD-002',
+    roll_no: 'REG-002',
+    full_name: 'Registration Child Two',
+    father_name: 'Student Father',
+    dob: '2012-05-12',
+    gender: 'Female',
+    class_name: '5',
+    section: 'B',
+  });
+
+  const originalAuditCreate = AuditLogModel.create.bind(AuditLogModel);
+  try {
+    (AuditLogModel as any).create = async () => { throw new Error('simulated audit persistence failure'); };
+    const failed = await registerParent(registration('parent-rollback@example.test', 'REG-CHILD-002'));
+    assert.equal(failed.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+  assert.equal(await UserModel.countDocuments({ email: 'parent-rollback@example.test' }), 0);
+  assert.equal(await ParentModel.countDocuments({ email: 'parent-rollback@example.test' }), 0);
+  const rolledBackStudent = await StudentModel.findOne({ admission_no: 'REG-CHILD-002' }).lean();
+  assert.ok(!rolledBackStudent?.parent_user_id);
+
+  const conflict = await registerParent(registration('parent-conflict@example.test', 'REG-CHILD-001'));
+  assert.equal(conflict.status, 409);
+  assert.equal(await UserModel.countDocuments({ email: 'parent-conflict@example.test' }), 0);
+  assert.equal(await ParentModel.countDocuments({ email: 'parent-conflict@example.test' }), 0);
+  const stillOwnedStudent = await StudentModel.findOne({ admission_no: 'REG-CHILD-001' }).lean();
+  assert.equal(stillOwnedStudent?.parent_user_id, successfulUser.record_id);
+});
