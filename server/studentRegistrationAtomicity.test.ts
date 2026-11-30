@@ -22,3 +22,17 @@ test('public student signup atomically creates user, student, enrollment, and au
   assert.doesNotMatch(route, /UserModel\.deleteOne\(/);
   assert.doesNotMatch(route, /EnrollmentModel\.create\([\s\S]*\.catch\(\(\) => \{\}\)/);
 });
+
+
+test('student signup retries admission and roll-number unique-index races without partial records', () => {
+  const start = routes.indexOf("router.post('/auth/register-student'");
+  const end = routes.indexOf('// Parent self-signup', start);
+  const route = routes.slice(start, end);
+  assert.match(route, /let duplicateNumberRetries = 0/);
+  assert.match(route, /while \(true\) \{[\s\S]*session\.withTransaction/);
+  assert.match(route, /createdUser = null;[\s\S]*createdStudent = null;/);
+  assert.match(route, /err\?\.keyPattern\?\.admission_no/);
+  assert.match(route, /err\?\.keyPattern\?\.roll_no/);
+  assert.match(route, /duplicateNumberRetries < 3/);
+  assert.match(route, /continue;/);
+});
