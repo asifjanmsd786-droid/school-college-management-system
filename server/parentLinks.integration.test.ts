@@ -182,3 +182,56 @@ test('real MongoDB: admin parent linking is atomic, rejects a competing parent, 
   assert.deepEqual(afterUnlinkLegacy?.linked_students, []);
   assert.equal(unlinkAudit.length, 1);
 });
+
+
+test('real MongoDB: both parent self-service linking endpoints atomically claim students and update parent records', async () => {
+  const suffix = String(process.pid);
+  const parentAId = 'SELF-LINK-PARENT-A-' + suffix;
+  const parentBId = 'SELF-LINK-PARENT-B-' + suffix;
+  const studentAId = 'SELF-LINK-STUDENT-A-' + suffix;
+  const studentBId = 'SELF-LINK-STUDENT-B-' + suffix;
+
+  const [parentA, parentB] = await UserModel.create([
+    { record_id: parentAId, email: 'self-link-a-' + suffix + '@example.test', password_hash: 'integration-only', name: 'Guardian Alpha', role: 'parent', status: 'active', linked_student_ids: [], linked_id: '' },
+    { record_id: parentBId, email: 'self-link-b-' + suffix + '@example.test', password_hash: 'integration-only', name: 'Guardian Beta', role: 'parent', status: 'active', linked_student_ids: [], linked_id: '' },
+  ]);
+  await StudentModel.create([
+    { record_id: studentAId, admission_no: 'SELF-ADM-A-' + suffix, roll_no: '11-' + suffix, full_name: 'Self Service Child A', father_name: 'Guardian Alpha', dob: '2014-01-02', gender: 'Female', class_name: 'Class 4', section: 'A', academic_status: 'Active' },
+    { record_id: studentBId, admission_no: 'SELF-ADM-B-' + suffix, roll_no: '12-' + suffix, full_name: 'Self Service Child B', father_name: 'Guardian Beta', dob: '2015-03-04', gender: 'Male', class_name: 'Class 3', section: 'B', academic_status: 'Active' },
+  ]);
+
+  const tokenA = generateToken({ id: parentAId, email: parentA.email, role: 'parent', name: parentA.name, linked_student_ids: [] });
+  const tokenB = generateToken({ id: parentBId, email: parentB.email, role: 'parent', name: parentB.name, linked_student_ids: [] });
+
+  const byAdmission = await request('/parents/link-student', tokenA, {
+    admission_no: 'SELF-ADM-A-' + suffix,
+    dob: '2014-01-02',
+  });
+  assert.equal(byAdmission.status, 200, JSON.stringify(byAdmission.body));
+
+  const byConfirmation = await request('/parents/confirm-link-child', tokenB, {
+    student_id: studentBId,
+    father_name: 'Guardian Beta',
+  });
+  assert.equal(byConfirmation.status, 200, JSON.stringify(byConfirmation.body));
+
+  const [studentA, studentB, accountA, accountB, legacyA, legacyB, auditA, auditB] = await Promise.all([
+    StudentModel.findOne({ record_id: studentAId }).lean(),
+    StudentModel.findOne({ record_id: studentBId }).lean(),
+    UserModel.findOne({ record_id: parentAId }).lean(),
+    UserModel.findOne({ record_id: parentBId }).lean(),
+    ParentModel.findOne({ user_id: parentAId }).lean(),
+    ParentModel.findOne({ user_id: parentBId }).lean(),
+    AuditLogModel.find({ action: 'Linked Student to Parent', target_id: studentAId }).lean(),
+    AuditLogModel.find({ action: 'Linked Student to Guardian Account', target_id: studentBId }).lean(),
+  ]);
+
+  assert.equal(studentA?.parent_user_id, parentAId);
+  assert.equal(studentB?.parent_user_id, parentBId);
+  assert.deepEqual(accountA?.linked_student_ids, [studentAId]);
+  assert.deepEqual(accountB?.linked_student_ids, [studentBId]);
+  assert.deepEqual(legacyA?.linked_students, [studentAId]);
+  assert.deepEqual(legacyB?.linked_students, [studentBId]);
+  assert.equal(auditA.length, 1);
+  assert.equal(auditB.length, 1);
+});
