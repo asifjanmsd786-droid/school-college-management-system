@@ -168,7 +168,14 @@ test('real MongoDB: student ownership, overlapping request races, teacher scope,
   assert.ok(staleTeacherHistory.body.requests.every((row: any) => row.class_name === 'Class 5' && row.section === 'A'));
   const otherTeacherHistory = await request('/teacher/leave-requests', otherTeacherToken);
   assert.equal(otherTeacherHistory.status, 200);
-  assert.equal(otherTeacherHistory.body.requests.length, 1);
+  const otherTeacherProfile = await TeacherModel.findOne({ record_id: 'LEAVE-OTHER-TEACHER' }).lean();
+  const otherTeacherAssignments = await TeacherAssignmentModel.find({ teacher_id: 'LEAVE-OTHER-TEACHER' }).lean();
+  const otherStudentLeaveRequests = await LeaveRequestModel.find({ student_id: 'LEAVE-OTHER-STUDENT' }).lean();
+  assert.equal(
+    otherTeacherHistory.body.requests.length,
+    1,
+    JSON.stringify({ otherTeacherProfile, otherTeacherAssignments, otherStudentLeaveRequests, response: otherTeacherHistory.body })
+  );
 
   await TeacherModel.updateOne({ record_id: 'LEAVE-TEACHER' }, { $set: { status: 'Suspended' } });
   const suspendedTeacherHistory = await request('/teacher/leave-requests', teacherToken);
