@@ -65,7 +65,6 @@ async function ensureTransactionSupport(res: Response): Promise<boolean> {
   return true;
 }
 
-let transactionCollectionsReady: Promise<void> | null = null;
 
 async function prepareTransactionCollections() {
   // This helper is restricted to the isolated localhost integration-test database.
