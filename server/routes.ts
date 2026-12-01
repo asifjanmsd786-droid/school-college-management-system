@@ -29,6 +29,7 @@ import {
   clearSessionCookie,
 } from './auth.ts';
 import { buildStudentParentClaimFilter } from './parentAccess.ts';
+import { isValidAcademicYear, normalizeAcademicYear } from './academicYear.ts';
 import { isClassAssignedToTeacher, normalizeClassAccessLabel } from './classAccess.ts';
 import { canAssignTeacherHomework, getTeacherAssignmentScopes, isTeacherAssignedToClassSection, isTeacherSubjectAssigned } from './teacherHomeworkAccess.ts';
 import {
@@ -154,6 +155,13 @@ function ensureMongoReady(res: Response): boolean {
     return false;
   }
   return true;
+}
+
+async function getCurrentAcademicYear(): Promise<string> {
+  const settings =
+    (await SchoolSettingsModel.findOne({ singleton_key: 'default' }).select('current_academic_year').lean()) ||
+    (await SchoolSettingsModel.findOne({}).select('current_academic_year').lean());
+  return normalizeAcademicYear(settings?.current_academic_year);
 }
 
 function isMongoUnavailableError(err: any): boolean {
@@ -1568,6 +1576,7 @@ router.post('/auth/register-student', authRateLimiter, async (req: Request, res:
       return res.status(409).json({ error: 'An account with this email address already exists' });
     }
 
+    const academicYear = await getCurrentAcademicYear();
     const salt = await bcrypt.genSalt(10);
     const password_hash = await bcrypt.hash(String(password), salt);
 
@@ -1653,7 +1662,6 @@ router.post('/auth/register-student', authRateLimiter, async (req: Request, res:
       throw studentErr;
     }
 
-    const academicYear = '2026-2027';
     await EnrollmentModel.create({
       record_id: `enr_${ts}_${randSuffix}`,
       student_id: newStudentId,
@@ -3091,6 +3099,7 @@ router.get('/dashboard/stats', authenticateToken, requireRole(['super_admin', 'a
 
 const SETTINGS_STRING_KEYS = new Set([
   'school_name',
+  'current_academic_year',
   'short_name',
   'slogan',
   'location',
@@ -3164,6 +3173,9 @@ router.put('/settings', authenticateToken, requireRole(['super_admin', 'admin'])
         return res.status(400).json({ error: `Field "${key}" must be a string` });
       }
       const cleaned = sanitizePlainText(rawVal, 6000);
+      if (key === 'current_academic_year' && !isValidAcademicYear(cleaned)) {
+        return res.status(400).json({ error: 'current_academic_year must use a valid consecutive YYYY-YYYY range, for example 2026-2027' });
+      }
       if (key === 'school_name' && !cleaned) {
         return res.status(400).json({ error: 'school_name cannot be empty' });
       }
@@ -3592,6 +3604,7 @@ router.post('/students', authenticateToken, requireRole(['super_admin', 'admin']
       return res.status(400).json({ error: 'Full name, Father name and Class are required' });
     }
 
+    const academicYear = await getCurrentAcademicYear();
     const ts = Date.now();
     const randSuffix = Math.random().toString(36).slice(2, 6);
     const nextId = `std_${ts}_${randSuffix}`;
@@ -3704,7 +3717,6 @@ router.post('/students', authenticateToken, requireRole(['super_admin', 'admin']
       throw studentCreateErr;
     }
 
-    const academicYear = '2026-2027';
     if (resolvedAcademicStatus === 'Active') {
       await EnrollmentModel.create({
         record_id: `enr_${ts}_${randSuffix}`,
@@ -4368,6 +4380,7 @@ router.post('/admin/teacher-requests/:id/approve', authenticateToken, requireRol
       return res.status(404).json({ error: 'Associated teacher profile not found' });
     }
 
+    const currentAcademicYear = await getCurrentAcademicYear();
     const {
       classes,
       subject,
@@ -4416,7 +4429,7 @@ router.post('/admin/teacher-requests/:id/approve', authenticateToken, requireRol
             class_name: asg.class_name,
             section: asg.section,
             subject: asg.subject,
-            academic_session: '2026-2027',
+            academic_session: currentAcademicYear,
             assigned_date: new Date().toISOString().split('T')[0],
             is_class_teacher: Boolean(asg.is_class_teacher),
           });
@@ -5317,7 +5330,7 @@ router.post('/admin/teacher-assignments', authenticateToken, requireRole(['super
     }
     const canonicalSubject = subjectCheck.subjectName;
 
-    const session = academic_session ? sanitizePlainText(academic_session, 30) : '2026-2027';
+    const session = academic_session ? sanitizePlainText(academic_session, 30) : await getCurrentAcademicYear();
 
     const duplicate = await TeacherAssignmentModel.findOne({
       teacher_id: canonicalTeacherId,
@@ -5582,7 +5595,7 @@ router.post('/admin/enrollments', authenticateToken, requireRole(['super_admin',
       return res.status(400).json({ error: classSecCheck.error });
     }
 
-    const year = academic_year ? sanitizePlainText(academic_year, 30) : '2026-2027';
+    const year = academic_year ? sanitizePlainText(academic_year, 30) : await getCurrentAcademicYear();
     const activeKey = computeActiveEnrollmentKey(canonicalStudentId, year, 'Active');
 
     const existingActive = await EnrollmentModel.findOne({
@@ -6053,6 +6066,7 @@ router.put('/admissions/:id/status', authenticateToken, requireRole(['super_admi
       return res.status(404).json({ error: 'Application not found' });
     }
 
+    const currentAcademicYear = await getCurrentAcademicYear();
     const nextDedupeKey = computeAdmissionDedupeKey(
       existingDoc.student_name,
       existingDoc.father_name,
@@ -6154,11 +6168,11 @@ router.put('/admissions/:id/status', authenticateToken, requireRole(['super_admi
           student_name: appDto.student_name,
           class_name: appDto.class_applying,
           section: 'A',
-          academic_year: '2026-2027',
+          academic_year: currentAcademicYear,
           roll_no: rollNo,
           enrolled_date: admissionDate,
           status: 'Active',
-          active_enrollment_key: computeActiveEnrollmentKey(newStudentId, '2026-2027', 'Active'),
+          active_enrollment_key: computeActiveEnrollmentKey(newStudentId, currentAcademicYear, 'Active'),
         }).catch(() => {});
       }
     }
@@ -8187,7 +8201,7 @@ router.post('/exams', authenticateToken, requireRole(['super_admin', 'admin']), 
       return res.status(400).json({ error: 'Title and term are required' });
     }
 
-    const cleanYear = sanitizePlainText(academic_year, 30) || '2026-2027';
+    const cleanYear = sanitizePlainText(academic_year, 30) || (await getCurrentAcademicYear());
 
     const cleanStart =
       start_date !== undefined && start_date !== ''
