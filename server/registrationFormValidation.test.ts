@@ -8,7 +8,7 @@ test('student signup collects a real date of birth and does not ship a sample DO
   assert.match(loginModal, /const \[stdDob, setStdDob\] = useState\(''\)/);
   assert.match(loginModal, /id="std-dob"[\s\S]*type="date"[\s\S]*value=\{stdDob\}[\s\S]*required/);
   assert.doesNotMatch(loginModal, /2010-05-15|2010-01-01/);
-  assert.match(loginModal, /dob: stdDob/);
+  assert.match(loginModal, /dob: cleanDob/);
 });
 
 test('student signup validates DOB before sending the registration request', () => {
@@ -21,7 +21,7 @@ test('student signup validates DOB before sending the registration request', () 
   assert.match(handler, /parsedDob\.toISOString\(\)\.slice\(0, 10\) === cleanDob/);
   assert.match(handler, /parsedDob\.getTime\(\) <= Date\.now\(\)/);
   assert.match(handler, /dob: cleanDob/);
-  assert.doesNotMatch(handler, /dob: stdDob/);
+  assert.doesNotMatch(handler, /dob: cleanDob/);
 });
 
 test('parent signup requires child DOB when admission number is supplied and sends normalized values', () => {
