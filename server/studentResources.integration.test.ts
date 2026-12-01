@@ -380,5 +380,5 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   assert.equal(inactiveParentResources.status,403,'Inactive parent accounts must not access student resources.');
   await UserModel.updateOne({record_id:'RESOURCE-TEACHER-USER'},{$set:{status:'inactive'}});
   const inactiveTeacherCheckin=await request('/teacher/attendance/qr-checkin',teacherToken,{method:'POST',body:{qr_value:wrongClassQr.body.qr_value,date:today,class_name:'Class 5',section:'A'}});
-  assert.equal(inactiveTeacherCheckin.status,404,'Disabled teacher accounts must not mark QR attendance.');
+  assert.equal(inactiveTeacherCheckin.status,403,'Disabled teacher accounts must not mark QR attendance.');
 });
