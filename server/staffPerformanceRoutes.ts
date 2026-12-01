@@ -27,7 +27,7 @@ async function audit(session:mongoose.ClientSession,req:AuthenticatedRequest,act
 
 
 // Revalidate the live administrator account on every request; JWT role alone is insufficient.
-staffPerformanceRouter.use(authenticateToken, requireExactRole(['admin', 'super_admin']), async (req: AuthenticatedRequest, res: Response, next) => {
+staffPerformanceRouter.use('/admin/staff-performance-reviews', authenticateToken, requireExactRole(['admin', 'super_admin']), async (req: AuthenticatedRequest, res: Response, next) => {
   try {
     const rawId = req.user?.id || '';
     const clauses: any[] = [{ record_id: rawId }];

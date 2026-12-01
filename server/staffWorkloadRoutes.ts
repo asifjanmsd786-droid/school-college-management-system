@@ -18,7 +18,7 @@ const minutesOf = (value: unknown) => {
   return hours*60+minutes;
 };
 const ready = (res:Response) => {if(mongoose.connection.readyState===1)return true;res.status(503).json({error:'Staff analytics service is temporarily unavailable.'});return false;};
-staffWorkloadRouter.use(authenticateToken,requireExactRole(['admin','super_admin']),async(req:AuthenticatedRequest,res:Response,next)=>{
+staffWorkloadRouter.use('/admin/staff-workload-analytics',authenticateToken,requireExactRole(['admin','super_admin']),async(req:AuthenticatedRequest,res:Response,next)=>{
   res.set('Cache-Control','private, no-store');
   if(!ready(res))return;
   try{

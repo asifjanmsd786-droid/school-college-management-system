@@ -10,7 +10,7 @@ const clean=(value:unknown,max:number)=>String(value??'').trim().slice(0,max);
 const validDate=(value:unknown)=>{if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;const date=new Date(value+'T00:00:00Z');return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===value;};
 const ready=(res:Response)=>{if(mongoose.connection.readyState===1)return true;res.status(503).json({error:'Staff training service is temporarily unavailable.'});return false;};
 
-staffTrainingRouter.use(authenticateToken,requireExactRole(['admin','super_admin']),async(req:AuthenticatedRequest,res:Response,next)=>{
+staffTrainingRouter.use('/admin/staff-training',authenticateToken,requireExactRole(['admin','super_admin']),async(req:AuthenticatedRequest,res:Response,next)=>{
  res.set('Cache-Control','private, no-store');
  if(!ready(res))return;
  try{
