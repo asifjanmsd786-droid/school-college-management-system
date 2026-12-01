@@ -14,6 +14,20 @@ const ready = (res: Response) => {
   res.status(503).json({ error: 'Student feedback service is temporarily unavailable.' });
   return false;
 };
+let cachedTransactionsSupported:boolean|null=null;
+async function transactionsAvailable():Promise<boolean>{
+  if(mongoose.connection.readyState!==1||!mongoose.connection.db)return false;
+  if(cachedTransactionsSupported!==null)return cachedTransactionsSupported;
+  try{
+    const hello=await mongoose.connection.db.admin().command({hello:1});
+    cachedTransactionsSupported=Boolean(hello?.setName||hello?.msg==='isdbgrid');
+    return cachedTransactionsSupported;
+  }catch{
+    cachedTransactionsSupported=false;
+    return false;
+  }
+}
+const requireTransactions=async(res:Response)=>{if(await transactionsAvailable())return true;res.status(503).json({error:'This operation requires MongoDB replica-set or sharded-cluster transaction support.'});return false;};
 async function audit(session:mongoose.ClientSession,req:AuthenticatedRequest,action:string,id:string,details:string){
   await AuditLogModel.create([{user_id:req.user?.id||'unknown',user_name:req.user?.name||'User',user_role:req.user?.role||'unknown',action,target_type:'StudentFeedback',target_id:id,details,timestamp:new Date().toISOString()}],{session});
 }
@@ -107,6 +121,7 @@ studentFeedbackRouter.post('/student/feedback', authenticateToken, requireExactR
   if (!studentId || !categories.includes(category as typeof categories[number]) || subject.length < 4 || message.length < 10) {
     return res.status(400).json({ error: 'Select a linked student and category, provide a subject of at least 4 characters and message of at least 10 characters.' });
   }
+  if(!await requireTransactions(res))return;
   const session=await mongoose.startSession();
   try{
     let row:any=null;
@@ -144,6 +159,7 @@ studentFeedbackRouter.patch('/admin/feedback/:id/review', authenticateToken, req
   const response = clean(req.body?.admin_response, 1500);
   if (!id || !statuses.includes(status as typeof statuses[number])) return res.status(400).json({ error: 'Choose Under Review, Resolved or Dismissed.' });
   if (status === 'Resolved' && response.length < 3) return res.status(400).json({ error: 'A response is required when resolving feedback.' });
+  if(!await requireTransactions(res))return;
   const session=await mongoose.startSession();
   try{
     let updated:any=null;
