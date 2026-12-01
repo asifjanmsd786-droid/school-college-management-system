@@ -6737,6 +6737,7 @@ router.post('/attendance/batch', authenticateToken, requireRole(['super_admin', 
       canonicalStudentId: string;
       candidateIds: string[];
     }> = [];
+    const seenStudentIds = new Set<string>();
 
     for (const rec of records) {
       if (!rec || !validStatuses.includes(rec.status)) {
@@ -6750,7 +6751,11 @@ router.post('/attendance/batch', authenticateToken, requireRole(['super_admin', 
           error: `Referenced student ID "${rec.student_id}" does not exist in the school database.`,
         });
       }
-      const canonicalStudentId = studentDoc.record_id || studentDoc._id.toString();
+      const canonicalStudentId = String(studentDoc.record_id || studentDoc._id);
+      if (seenStudentIds.has(canonicalStudentId)) {
+        return res.status(400).json({ error: 'Duplicate student entries are not allowed in one attendance submission.' });
+      }
+      seenStudentIds.add(canonicalStudentId);
       const candidateIds = Array.from(
         new Set([canonicalStudentId, studentDoc._id.toString(), String(rec.student_id)].filter(Boolean))
       );
@@ -6782,67 +6787,81 @@ router.post('/attendance/batch', authenticateToken, requireRole(['super_admin', 
       }
     }
 
-    for (const { rec, studentDoc, canonicalStudentId, candidateIds } of resolvedEntries) {
-      const existing = await AttendanceModel.findOne({
-        student_id: { $in: candidateIds },
-        date: cleanDate,
-      }).lean();
-
-      const nextRemarks =
-        rec.remarks !== undefined && rec.remarks !== ''
-          ? String(rec.remarks)
-          : existing?.remarks || '';
-
-      if (existing) {
-        await AttendanceModel.findByIdAndUpdate(
-          existing._id,
-          {
-            $set: {
-              record_id:
-                existing.record_id ||
-                `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-              student_id: canonicalStudentId,
-              student_name: rec.student_name || studentDoc.full_name,
-              class_name: rec.class_name || studentDoc.class_name,
-              section: rec.section || studentDoc.section || 'A',
-              date: cleanDate,
-              status: rec.status,
-              remarks: nextRemarks,
-              marked_by: user?.name || 'Staff',
-            },
-          },
-          { returnDocument: 'after' }
-        );
-      } else {
-        await AttendanceModel.findOneAndUpdate(
-          { student_id: canonicalStudentId, date: cleanDate },
-          {
-            $set: {
-              student_id: canonicalStudentId,
-              student_name: rec.student_name || studentDoc.full_name,
-              class_name: rec.class_name || studentDoc.class_name,
-              section: rec.section || studentDoc.section || 'A',
-              date: cleanDate,
-              status: rec.status,
-              remarks: rec.remarks ? String(rec.remarks) : '',
-              marked_by: user?.name || 'Staff',
-            },
-            $setOnInsert: {
-              record_id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-            },
-          },
-          { upsert: true, returnDocument: 'after' }
-        );
-      }
+    if (!(await doesMongoSupportTransactions())) {
+      return res.status(503).json({
+        error: 'Atomic attendance updates require MongoDB replica-set or sharded-cluster transaction support.',
+      });
     }
 
-    await recordMongoAudit(
-      user!,
-      'Marked Class Attendance',
-      'Attendance',
-      undefined,
-      `Date: ${cleanDate}, Records: ${records.length}`
-    );
+    const session = await mongoose.startSession();
+    try {
+      await session.withTransaction(async () => {
+        for (const { rec, studentDoc, canonicalStudentId, candidateIds } of resolvedEntries) {
+          const existing = await AttendanceModel.findOne({
+            student_id: { $in: candidateIds },
+            date: cleanDate,
+          }).session(session).lean();
+
+          const nextRemarks =
+            rec.remarks !== undefined && rec.remarks !== ''
+              ? String(rec.remarks)
+              : existing?.remarks || '';
+
+          if (existing) {
+            await AttendanceModel.findByIdAndUpdate(
+              existing._id,
+              {
+                $set: {
+                  record_id:
+                    existing.record_id ||
+                    `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                  student_id: canonicalStudentId,
+                  student_name: rec.student_name || studentDoc.full_name,
+                  class_name: rec.class_name || studentDoc.class_name,
+                  section: rec.section || studentDoc.section || 'A',
+                  date: cleanDate,
+                  status: rec.status,
+                  remarks: nextRemarks,
+                  marked_by: user?.name || 'Staff',
+                },
+              },
+              { returnDocument: 'after', session }
+            );
+          } else {
+            await AttendanceModel.findOneAndUpdate(
+              { student_id: canonicalStudentId, date: cleanDate },
+              {
+                $set: {
+                  student_id: canonicalStudentId,
+                  student_name: rec.student_name || studentDoc.full_name,
+                  class_name: rec.class_name || studentDoc.class_name,
+                  section: rec.section || studentDoc.section || 'A',
+                  date: cleanDate,
+                  status: rec.status,
+                  remarks: rec.remarks ? String(rec.remarks) : '',
+                  marked_by: user?.name || 'Staff',
+                },
+                $setOnInsert: {
+                  record_id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                },
+              },
+              { upsert: true, returnDocument: 'after', session }
+            );
+          }
+        }
+
+        await recordMongoAudit(
+          user!,
+          'Marked Class Attendance',
+          'Attendance',
+          undefined,
+          `Date: ${cleanDate}, Records: ${records.length}`,
+          session
+        );
+      });
+    } finally {
+      await session.endSession();
+    }
 
     return res.json({ message: `Saved attendance for ${records.length} students on ${cleanDate}` });
   } catch (err: any) {
