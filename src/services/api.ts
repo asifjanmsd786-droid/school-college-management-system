@@ -1163,10 +1163,10 @@ export const api = {
   deleteStaffTraining: (id:string) => request<{success:boolean}>('/admin/staff-training/'+encodeURIComponent(id),{method:'DELETE'}),
 
                 // Teacher leave management
-  getMyTeacherLeaveRequests: () => request<{ requests: TeacherLeaveRequest[] }>('/teacher/leave-requests'),
+  getMyTeacherLeaveRequests: () => request<{ requests: TeacherLeaveRequest[] }>('/teacher/my-leave-requests'),
   createTeacherLeaveRequest: (data: { leave_type: TeacherLeaveRequest['leave_type']; from_date: string; to_date: string; reason: string }) =>
-    request<{ success: boolean; request: TeacherLeaveRequest }>('/teacher/leave-requests', { method: 'POST', body: JSON.stringify(data) }),
-  cancelTeacherLeaveRequest: (id: string) => request<{ success: boolean; request: TeacherLeaveRequest }>('/teacher/leave-requests/' + encodeURIComponent(id) + '/cancel', { method: 'PATCH' }),
+    request<{ success: boolean; request: TeacherLeaveRequest }>('/teacher/my-leave-requests', { method: 'POST', body: JSON.stringify(data) }),
+  cancelTeacherLeaveRequest: (id: string) => request<{ success: boolean; request: TeacherLeaveRequest }>('/teacher/my-leave-requests/' + encodeURIComponent(id) + '/cancel', { method: 'PATCH' }),
   getAdminTeacherLeaveRequests: () => request<{ requests: TeacherLeaveRequest[] }>('/admin/teacher-leave-requests'),
   reviewTeacherLeaveRequest: (id: string, status: 'Approved' | 'Rejected', review_note?: string) =>
     request<{ success: boolean; request: TeacherLeaveRequest }>('/admin/teacher-leave-requests/' + encodeURIComponent(id) + '/review', { method: 'PATCH', body: JSON.stringify({ status, review_note }) }),
@@ -1273,9 +1273,9 @@ export const api = {
     getMyLeaveRequests: () => request<{ requests: LeaveRequest[] }>('/student/leave-requests/mine'),
   createLeaveRequest: (data: { from_date: string; to_date: string; reason: string }) =>
     request<{ success: boolean; request: LeaveRequest }>('/student/leave-requests', { method: 'POST', body: JSON.stringify(data) }),
-  getTeacherLeaveRequests: () => request<{ requests: LeaveRequest[] }>('/teacher/leave-requests'),
+  getTeacherLeaveRequests: () => request<{ requests: LeaveRequest[] }>('/teacher/my-leave-requests'),
   reviewLeaveRequest: (id: string, data: { status: 'Approved' | 'Rejected'; review_note: string }) =>
-    request<{ success: boolean; request: LeaveRequest }>('/teacher/leave-requests/' + encodeURIComponent(id) + '/review', { method: 'PATCH', body: JSON.stringify(data) }),
+    request<{ success: boolean; request: LeaveRequest }>('/teacher/my-leave-requests/' + encodeURIComponent(id) + '/review', { method: 'PATCH', body: JSON.stringify(data) }),
 
 // Library management (administrator-only API)
   getLibraryBooks: () => request<LibraryBook[]>('/library/books'),
