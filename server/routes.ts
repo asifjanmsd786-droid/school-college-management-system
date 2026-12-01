@@ -12143,7 +12143,7 @@ router.post('/teacher/attendance/qr-checkin', authenticateToken, requireExactRol
       }], { session });
       createdRecord = record;
       await recordMongoAudit(req.user!, isLiveQr ? 'Live QR Attendance Check-in' : 'Manual Attendance Check-in', 'Attendance', canonicalStudentId,
-        `Student: ${student.full_name}, Class: ${studentClass}, Section: ${studentSection}, Date: ${cleanDate}`, session);
+        `Student: ${student.full_name}, Class: ${studentClass}, Section: ${studentSection}, Date: ${cleanDate}`, session ?? undefined);
     });
 
     return res.status(201).json({ success: true, message: 'Attendance marked present.', record: toAttendanceDto(createdRecord) });

@@ -65,7 +65,7 @@ staffWorkloadRouter.get('/admin/staff-workload-analytics',async(req:Authenticate
       let weeklyMinutes=0,validSlots=0;
       for(const slot of slots){const from=minutesOf(slot.start_time),to=minutesOf(slot.end_time);if(from!==null&&to!==null&&to>from){weeklyMinutes+=to-from;validSlots++;}}
       const teacherLeaves=leaves.filter(row=>String(row.teacher_id)===id);
-      const approvedLeaveDays=teacherLeaves.filter(row=>row.status==='Approved').reduce((sum,row)=>sum+(Array.isArray(row.day_keys)?row.day_keys.filter(day=>day>=start&&day<=end).length:0),0);
+      const approvedLeaveDays=teacherLeaves.filter(row=>row.status==='Approved').reduce((sum,row)=>sum+(Array.isArray(row.day_keys)?row.day_keys.filter((day: string)=>day>=start&&day<=end).length:0),0);
       const pendingLeaveRequests=teacherLeaves.filter(row=>row.status==='Pending').length;
       const completedTrainingHours=training.filter(row=>String(row.teacher_id)===id).reduce((sum,row)=>sum+Number(row.hours||0),0);
       const teacherReviews=reviews.filter(row=>String(row.teacher_id)===id);
