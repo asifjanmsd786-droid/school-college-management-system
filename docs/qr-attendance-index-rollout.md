@@ -6,7 +6,7 @@ The QR attendance issuer now depends on a partial unique index that allows at mo
 { student_id: 1 }
 ```
 
-with `unique: true` and `partialFilterExpression: { used_at: { $exists: false } }`.
+with `unique: true` and `partialFilterExpression: { is_used: false }`. The token schema stores `is_used: false` at issuance and changes it to `true` in the same transaction that consumes the QR token and records attendance.
 
 This database constraint closes the race where two simultaneous QR-generation requests could both delete the previous token and then each insert a different valid token. The API returns HTTP 409 for the losing concurrent request; the client can refresh and request a new QR.
 
@@ -28,7 +28,7 @@ db.qrattendancetokens.aggregate([
 ]);
 ```
 
-If duplicates are returned, do not automatically delete tokens or build the index. Have an authorized operator review the affected student IDs and allow the outstanding tokens to expire or revoke them through an approved process, then repeat the read-only preflight.
+If duplicates are returned, do not automatically delete tokens or build the index. Have an authorized operator review the affected student IDs and allow the outstanding tokens to expire or revoke them through an approved process, then repeat the read-only preflight. After that, backfill the new boolean field for legacy records: set `is_used: true` where `used_at` exists, and `is_used: false` where `used_at` does not exist. Verify the backfill counts before creating the index.
 
 ## Explicit index creation
 
@@ -39,7 +39,7 @@ db.qrattendancetokens.createIndex(
   { student_id: 1 },
   {
     unique: true,
-    partialFilterExpression: { used_at: { $exists: false } },
+    partialFilterExpression: { is_used: false },
     name: "student_id_1_unused_qr_unique"
   }
 );
