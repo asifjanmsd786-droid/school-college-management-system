@@ -57,10 +57,9 @@ before(async () => {
 
   parsed.pathname = '/' + TEST_DATABASE_NAME;
   await mongoose.connect(parsed.toString());
-  // Reset only this process-scoped disposable database before rebuilding test indexes.
-  await mongoose.connection.db!.dropDatabase();
-  // The isolated test database was dropped above; rebuild the ledger's unique indexes before concurrency tests.
-  await FeePaymentModel.syncIndexes();
+  // This process-scoped database is unique to this test process; create only the indexes required by this suite.
+  await FeePaymentModel.createIndexes();
+  await QrAttendanceTokenModel.createIndexes();
 
   const app = express();
   app.use(express.json());
