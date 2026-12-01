@@ -2045,8 +2045,8 @@ router.post('/auth/register-teacher', authRateLimiter, async (req: Request, res:
     const newTeacherId = `tch_${ts}_${randSuffix}`;
     const newUserId = `usr_${ts}_${randSuffix}`;
 
-    const chosenSubject = String(subject || specialization || 'General').trim();
-    const chosenSpec = String(specialization || subject || '').trim();
+    const chosenSubject = sanitizePlainText(subject || specialization || 'General', 120) || 'General';
+    const chosenSpec = sanitizePlainText(specialization || subject || '', 120);
 
     const cleanName = sanitizePlainText(full_name, 150);
     const cleanFatherName = father_name ? sanitizePlainText(father_name, 150) : '';
