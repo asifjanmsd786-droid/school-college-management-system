@@ -430,7 +430,7 @@ test('public parent signup atomically creates account and child claim with its a
   assert.match(route, /doesMongoSupportTransactions\(\)/);
   assert.match(route, /session\.withTransaction\(async \(\) =>/);
   assert.match(route, /UserModel\.create\(\[[\s\S]*role: 'parent'[\s\S]*\]\s*,\s*\{ session \}\)/);
-  assert.match(route, /claimStudentForParent\([\s\S]*session\)/);
+  assert.match(route, /claimStudentForParent\\([\\s\\S]*session\\s*\\)/);
   assert.match(route, /ParentModel\.create\([\s\S]*\{ session \}\)/);
   assert.match(route, /recordMongoAudit\([\s\S]*session\s*\)/);
   assert.match(route, /PARENT_STUDENT_ALREADY_LINKED/);
@@ -485,7 +485,7 @@ test('admin parent unlink is atomic and cannot clear a child claimed by another 
   assert.match(route, /UserModel\.findOne\([\s\S]*role: 'parent'[\s\S]*\.session\(session\)/);
   assert.match(route, /currentParent\.save\(\{ session \}\)/);
   assert.match(route, /StudentModel\.updateOne\([\s\S]*parent_user_id:[\s\S]*canonicalParentId[\s\S]*\{ session \}/);
-  assert.match(route, /ParentModel\.updateMany\([\s\S]*\{ session \}\)/);
+  assert.match(route, /ParentModel\\.updateMany\\([\\s\\S]*\\{ session \\}\\s*\\)/);
   assert.match(route, /recordMongoAudit\([\s\S]*session\s*\)/);
   assert.match(route, /finally \{[\s\S]*await session\.endSession\(\)/);
   assert.match(route, /status\(503\)[\s\S]*transaction support/);
@@ -512,7 +512,7 @@ test('parent self-service linking commits child claim, account aliases, legacy l
     assert.match(route, /doesMongoSupportTransactions\(\)/);
     assert.match(route, /mongoose\.startSession\(\)/);
     assert.match(route, /session\.withTransaction\(async \(\) =>/);
-    assert.match(route, /claimStudentForParent\([\s\S]*session\)/);
+    assert.match(route, /claimStudentForParent\\([\\s\\S]*session\\s*\\)/);
     assert.match(route, /UserModel\.findOneAndUpdate\([\s\S]*role: 'parent'[\s\S]*session/);
     assert.match(route, /ParentModel\.findOneAndUpdate\([\s\S]*upsert: true, session/);
     assert.match(route, /recordMongoAudit\([\s\S]*session\s*\)/);
@@ -531,7 +531,7 @@ test('public parent registration creates account, optional child claim, legacy p
   assert.match(route, /mongoose\.startSession\(\)/);
   assert.match(route, /session\.withTransaction\(async \(\) =>/);
   assert.match(route, /UserModel\.create\(\[[\s\S]*role: 'parent'[\s\S]*\]\s*,\s*\{ session \}\)/);
-  assert.match(route, /claimStudentForParent\([\s\S]*session\)/);
+  assert.match(route, /claimStudentForParent\\([\\s\\S]*session\\s*\\)/);
   assert.match(route, /ParentModel\.create\(\[[\s\S]*linked_students: linkedStudentIds[\s\S]*\]\s*,\s*\{ session \}\)/);
   assert.match(route, /recordMongoAudit\([\s\S]*session\s*\)/);
   assert.match(route, /PARENT_STUDENT_ALREADY_LINKED/);
@@ -561,7 +561,7 @@ test('admin parent linking updates the student claim, parent records, and audit 
   assert.match(route, /doesMongoSupportTransactions\(\)/);
   assert.match(route, /mongoose\.startSession\(\)/);
   assert.match(route, /session\.withTransaction\(async \(\) =>/);
-  assert.match(route, /claimStudentForParent\([\s\S]*session\)/);
+  assert.match(route, /claimStudentForParent\\([\\s\\S]*session\\s*\\)/);
   assert.match(route, /UserModel\.findOneAndUpdate\([\s\S]*role: 'parent'[\s\S]*session/);
   assert.match(route, /ParentModel\.findOneAndUpdate\([\s\S]*upsert: true, session/);
   assert.match(route, /recordMongoAudit\([\s\S]*session\s*\)/);
@@ -583,8 +583,8 @@ test('parent self-service unlink verifies current ownership and commits all rela
   assert.match(route, /session\.withTransaction\(async \(\) =>/);
   assert.match(route, /parent_user_id: \{ \$in: \[canonicalUserId, userDoc\._id\.toString\(\), null, ''\] \}/);
   assert.match(route, /matchedCount !== 1/);
-  assert.match(route, /UserModel\.updateOne\([\s\S]*\{ session \}\)/);
-  assert.match(route, /ParentModel\.updateMany\([\s\S]*\{ session \}\)/);
+  assert.match(route, /UserModel\\.updateOne\\([\\s\\S]*\\{ session \\}\\s*\\)/);
+  assert.match(route, /ParentModel\\.updateMany\\([\\s\\S]*\\{ session \\}\\s*\\)/);
   assert.match(route, /recordMongoAudit\([\s\S]*session\s*\)/);
   assert.match(route, /status\(409\)/);
   assert.match(route, /finally \{[\s\S]*await session\.endSession\(\)/);
