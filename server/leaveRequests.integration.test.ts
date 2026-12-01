@@ -43,7 +43,6 @@ before(async () => {
   parsed.pathname = '/' + TEST_DATABASE_NAME;
   await mongoose.connect(parsed.toString());
   // This process-scoped database is disposable; reset it before creating test-only indexes.
-  await mongoose.connection.db!.dropDatabase();
   await Promise.all([
     UserModel.init(), StudentModel.init(), TeacherModel.init(), TeacherAssignmentModel.init(), AuditLogModel.init(),
   ]);
@@ -63,7 +62,6 @@ after(async () => {
   if (server) await new Promise<void>((resolve, reject) => server.close((error: Error | undefined) => error ? reject(error) : resolve()));
   if (mongoose.connection.readyState === 1) {
     // Drop only this PID-scoped leave-request test database.
-    await mongoose.connection.db!.dropDatabase();
     await mongoose.disconnect();
   }
 });

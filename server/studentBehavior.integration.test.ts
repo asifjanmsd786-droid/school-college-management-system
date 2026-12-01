@@ -41,7 +41,6 @@ before(async () => {
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error('A dedicated test JWT_SECRET is required.');
   parsed.pathname = '/' + TEST_DATABASE_NAME;
   await mongoose.connect(parsed.toString());
-  await mongoose.connection.db!.dropDatabase();
   await Promise.all([UserModel.init(), StudentModel.init(), TeacherModel.init(), TeacherAssignmentModel.init(), StudentBehaviorRecordModel.init(), AuditLogModel.init()]);
   await StudentBehaviorRecordModel.createIndexes();
   const app = express();
@@ -58,7 +57,6 @@ before(async () => {
 after(async () => {
   if (server) await new Promise<void>((resolve, reject) => server.close((error: Error | undefined) => error ? reject(error) : resolve()));
   if (mongoose.connection.readyState === 1) {
-    await mongoose.connection.db!.dropDatabase();
     await mongoose.disconnect();
   }
 });

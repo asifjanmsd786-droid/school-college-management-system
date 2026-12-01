@@ -40,7 +40,6 @@ before(async () => {
   parsed.pathname = '/' + TEST_DATABASE_NAME;
   await mongoose.connect(parsed.toString());
   // PID-scoped disposable DB: clear any leftovers in case the OS reuses a process ID.
-  await mongoose.connection.db!.dropDatabase();
   await Promise.all([UserModel.init(), StudentModel.init(), PermissionConsentModel.init(), AuditLogModel.init()]);
   await PermissionConsentModel.createIndexes();
   const app = express();
@@ -57,7 +56,6 @@ before(async () => {
 after(async () => {
   if (server) await new Promise<void>((resolve, reject) => server.close((error: Error | undefined) => error ? reject(error) : resolve()));
   if (mongoose.connection.readyState === 1) {
-    await mongoose.connection.db!.dropDatabase();
     await mongoose.disconnect();
   }
 });

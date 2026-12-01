@@ -42,7 +42,6 @@ before(async () => {
   parsed.pathname = '/' + TEST_DATABASE_NAME;
   await mongoose.connect(parsed.toString());
   // Reset only this process-scoped disposable database before creating test indexes.
-  await mongoose.connection.db!.dropDatabase();
   await Promise.all([UserModel.init(), TeacherModel.init(), TeacherAssignmentModel.init(), LessonPlanModel.init(), AuditLogModel.init()]);
   await LessonPlanModel.createIndexes();
   const app = express();
@@ -60,7 +59,6 @@ after(async () => {
   if (server) await new Promise<void>((resolve, reject) => server.close((error: Error | undefined) => error ? reject(error) : resolve()));
   if (mongoose.connection.readyState === 1) {
     // Drop only this process-scoped lesson-planner test database.
-    await mongoose.connection.db!.dropDatabase();
     await mongoose.disconnect();
   }
 });
