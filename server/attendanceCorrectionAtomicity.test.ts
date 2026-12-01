@@ -18,14 +18,14 @@ const transactionHandlers = [
   {
     name: 'review attendance correction',
     start: "attendanceCorrectionRouter.patch(\n  '/admin/attendance-corrections/:id/review',",
-    end: "attendanceCorrectionRouter.get(\n  '/admin/attendance-corrections/:id/audit',",
+    end: null,
   },
 ];
 
 for (const handler of transactionHandlers) {
   test(`${handler.name} checks MongoDB transaction support before opening a session`, () => {
     const start = routes.indexOf(handler.start);
-    const end = routes.indexOf(handler.end, start);
+    const end = handler.end ? routes.indexOf(handler.end, start) : routes.length;
     assert.ok(start >= 0 && end > start, `${handler.name} route must exist`);
     const route = routes.slice(start, end);
     const capabilityCheck = route.indexOf('ensureTransactionSupport(res)');
