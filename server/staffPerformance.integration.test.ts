@@ -2,6 +2,7 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import mongoose from 'mongoose';
+import { randomUUID } from 'node:crypto';
 import { staffPerformanceRouter } from './staffPerformanceRoutes.ts';
 import { generateToken } from './auth.ts';
 import { UserModel } from './models/User.ts';
@@ -10,7 +11,7 @@ import { StaffPerformanceReviewModel } from './models/StaffPerformanceReview.ts'
 import { AuditLogModel } from './models/AuditLog.ts';
 
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
-const TEST_DATABASE_NAME = `school_mgmt_it_staff_performance_${process.pid}`;
+const TEST_DATABASE_NAME = `school_mgmt_it_staff_performance_${randomUUID()}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
@@ -23,7 +24,7 @@ before(async()=>{
  if(!mongoUri)throw new Error('MONGODB_TEST_URI is required for the real MongoDB integration suite.');
  const parsed=new URL(mongoUri); if(!['127.0.0.1','localhost'].includes(parsed.hostname)||parsed.pathname.substring(1)!==BASE_TEST_DATABASE_NAME)throw new Error('Refusing to run staff performance tests outside the isolated local integration database.');
  if(!process.env.JWT_SECRET||process.env.JWT_SECRET.length<32)throw new Error('A dedicated test JWT_SECRET is required.');
- parsed.pathname='/'+TEST_DATABASE_NAME;await mongoose.connect(parsed.toString());await mongoose.connection.db!.dropDatabase();await StaffPerformanceReviewModel.createCollection();await StaffPerformanceReviewModel.createIndexes();await StaffPerformanceReviewModel.init();await AuditLogModel.createCollection();
+ parsed.pathname='/'+TEST_DATABASE_NAME;await mongoose.connect(parsed.toString());await StaffPerformanceReviewModel.createCollection();await StaffPerformanceReviewModel.createIndexes();await StaffPerformanceReviewModel.init();await AuditLogModel.createCollection();
  const app=express();app.use(express.json());app.use(staffPerformanceRouter);server=app.listen(0,'127.0.0.1');
  await new Promise<void>((resolve,reject)=>{server.once('listening',resolve);server.once('error',reject);});baseUrl='http://127.0.0.1:'+server.address().port;
 });
