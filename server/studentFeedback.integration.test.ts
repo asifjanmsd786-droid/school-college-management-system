@@ -7,6 +7,7 @@ import { generateToken } from './auth.ts';
 import { UserModel } from './models/User.ts';
 import { StudentModel } from './models/Student.ts';
 import { StudentFeedbackModel } from './models/StudentFeedback.ts';
+import { StudentPickupContactModel } from './models/StudentPickupContact.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
 
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
@@ -139,6 +140,29 @@ test('real MongoDB: feedback submission enforces linked-student ownership and ad
   assert.equal(stored?.reviewed_by_user_id, admin.record_id);
   const auditRows = await AuditLogModel.find({ target_type: 'StudentFeedback', target_id: feedbackId }).lean();
   assert.equal(auditRows.length, 3, 'submission, under-review and resolution must be audited');
+
+  // Preserve pickup-contact audit atomicity coverage in a correctly-created pickup fixture.
+  const pickupCreated = await request('/parent/pickup-contacts', parentToken, { method: 'POST', body: {
+    student_id: 'FEEDBACK-STUDENT-A', contact_name: 'Trusted Pickup Person',
+    relationship: 'Uncle', phone: '03012345678', note: 'Integration test contact',
+  } });
+  assert.equal(pickupCreated.status, 201, JSON.stringify(pickupCreated.body));
+  const pickupId = pickupCreated.body.contact.contact_id as string;
+  const originalPickupAuditCreate = (AuditLogModel as any).create;
+  (AuditLogModel as any).create = async () => { throw new Error('simulated pickup review audit failure'); };
+  try {
+    const failedPickupReview = await request('/admin/pickup-contacts/' + encodeURIComponent(pickupId) + '/review', adminToken, {
+      method: 'PATCH', body: { status: 'Approved', review_note: 'Must roll back.' },
+    });
+    assert.equal(failedPickupReview.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalPickupAuditCreate;
+  }
+  assert.equal(
+    (await StudentPickupContactModel.findOne({ contact_id: pickupId }).lean())?.status,
+    'Pending',
+    'Failed pickup review audit must roll back approval.',
+  );
   const adminQueue = await request('/admin/feedback', adminToken);
   assert.equal(adminQueue.status, 200);
   assert.equal(adminQueue.body.feedback.length, 1);
