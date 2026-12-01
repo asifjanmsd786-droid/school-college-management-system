@@ -73,7 +73,7 @@ async function prepareTransactionCollections() {
   // deployed environment; production rollout is an explicit operator migration.
   const isIsolatedTestDatabase =
     ['127.0.0.1', 'localhost'].includes(String(mongoose.connection.host || '')) &&
-    /^school_mgmt_it_attendance_corrections_\d+$/.test(String(mongoose.connection.name || ''));
+    /^school_mgmt_it_[a-z0-9_]+_\d+$/i.test(String(mongoose.connection.name || ''));
   if (!isIsolatedTestDatabase) return;
 
   if (!transactionCollectionsReady) {
