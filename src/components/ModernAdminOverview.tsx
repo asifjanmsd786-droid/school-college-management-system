@@ -39,7 +39,9 @@ export const ModernAdminOverview: React.FC<OverviewProps> = ({
   const outstanding = Number(stats?.totalPendingFee) || 0;
   const totalFee = collected + outstanding;
   const collectionRate = totalFee ? Math.min(100, Math.round(collected / totalFee * 100)) : 0;
-  const attendanceRate = Number(stats?.attendanceRate) || 0;
+  const attendanceRate = typeof stats?.attendanceRate === 'number' && Number.isFinite(stats.attendanceRate)
+    ? stats.attendanceRate
+    : null;
   const classCounts = students.reduce((acc: Record<string, number>, student: any) => {
     const key = student.class_name || 'Unassigned';
     acc[key] = (acc[key] || 0) + 1;
@@ -55,7 +57,7 @@ export const ModernAdminOverview: React.FC<OverviewProps> = ({
   const metrics = [
     { label: 'Total students', value: totalStudents.toLocaleString(), note: `${classes.length} academic classes`, icon: Users, tone: 'blue' },
     { label: 'Faculty members', value: totalTeachers.toLocaleString(), note: 'Teachers & academic staff', icon: GraduationCap, tone: 'mint' },
-    { label: 'Today attendance', value: `${attendanceRate}%`, note: `${Number(stats?.presentToday)||0} present · ${Number(stats?.todayMarked)||0} marked`, icon: ClipboardCheck, tone: 'violet' },
+    { label: 'Today attendance', value: attendanceRate === null ? '—' : `${attendanceRate}%`, note: attendanceRate === null ? 'No attendance recorded yet' : `${Number(stats?.presentToday)||0} present · ${Number(stats?.todayMarked)||0} marked`, icon: ClipboardCheck, tone: 'violet' },
     { label: 'Pending admissions', value: (Number(stats?.pendingAdmissions) || 0).toLocaleString(), note: `${Number(stats?.approvedAdmissions)||0} approved applications`, icon: UserPlus, tone: 'amber' },
   ];
   const modules = [
