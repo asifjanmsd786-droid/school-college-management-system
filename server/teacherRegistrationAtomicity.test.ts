@@ -12,6 +12,8 @@ test('public teacher signup creates teacher profile, pending user, and audit ato
   assert.match(route, /doesMongoSupportTransactions\(\)/);
   assert.match(route, /mongoose\.startSession\(\)/);
   assert.match(route, /session\.withTransaction\(async \(\) =>/);
+  assert.match(route, /const chosenSubject = sanitizePlainText\(subject \|\| specialization \|\| 'General', 120\)/);
+  assert.match(route, /const chosenSpec = sanitizePlainText\(specialization \|\| subject \|\| '', 120\)/);
   assert.match(route, /TeacherModel\.create\(\[[\s\S]*status: 'Pending'[\s\S]*\]\s*,\s*\{ session \}\)/);
   assert.match(route, /UserModel\.create\(\[[\s\S]*role: 'teacher'[\s\S]*status: 'pending'[\s\S]*\]\s*,\s*\{ session \}\)/);
   assert.match(route, /recordMongoAudit\([\s\S]*'Teacher Signup Requested'[\s\S]*session\s*\)/);
