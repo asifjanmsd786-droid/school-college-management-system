@@ -12101,6 +12101,12 @@ router.post('/teacher/attendance/qr-checkin', authenticateToken, requireExactRol
 
     const canonicalStudentId = String(student.record_id || student._id);
     const idAliases = Array.from(new Set([canonicalStudentId, String(student._id), String(student.admission_no || '')].filter(Boolean)));
+    if (!(await doesMongoSupportTransactions())) {
+      return res.status(503).json({
+        error: 'Atomic QR attendance requires MongoDB replica-set or sharded-cluster transaction support.',
+      });
+    }
+
     session = await mongoose.startSession();
     let createdRecord: any = null;
 
