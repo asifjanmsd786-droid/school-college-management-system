@@ -43,7 +43,7 @@ test('real MongoDB: admin sees aggregated teacher workload while teacher role is
  const denied=await request('/admin/staff-workload-analytics',teacherToken);assert.equal(denied.status,403);
  const result=await request('/admin/staff-workload-analytics?start_date=2026-11-01&end_date=2026-11-30',adminToken);
  assert.equal(result.status,200,JSON.stringify(result.body));assert.match(result.cacheControl,/no-store/i);
- assert.equal(result.body.summary.active_staff,1);assert.equal(result.body.summary.total_weekly_timetable_hours,1.75);
+ assert.equal(result.body.summary.active_staff,3,'All three active teacher profiles, including duplicate-name profiles, must be counted in the active staff total.');assert.equal(result.body.summary.total_weekly_timetable_hours,1.75);
  assert.equal(result.body.summary.approved_leave_days,2);assert.equal(result.body.summary.pending_leave_requests,1);
  assert.equal(result.body.summary.completed_training_hours,6);assert.equal(result.body.summary.average_latest_performance_score,4);
  const primary=result.body.rows.find((row:any)=>row.teacher_id===profile.record_id);assert.equal(primary.latest_performance_score,4);
