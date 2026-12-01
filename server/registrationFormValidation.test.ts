@@ -21,7 +21,7 @@ test('student signup validates DOB before sending the registration request', () 
   assert.match(handler, /parsedDob\.toISOString\(\)\.slice\(0, 10\) === cleanDob/);
   assert.match(handler, /parsedDob\.getTime\(\) <= Date\.now\(\)/);
   assert.match(handler, /dob: cleanDob/);
-  assert.doesNotMatch(handler, /dob: cleanDob/);
+  assert.doesNotMatch(handler, /dob: stdDob/);
 });
 
 test('parent signup requires child DOB when admission number is supplied and sends normalized values', () => {
