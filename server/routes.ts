@@ -4454,7 +4454,7 @@ router.post('/admin/teacher-requests/:id/approve', authenticateToken, requireRol
           class_name: class_teacher_for.class_name,
           section: class_teacher_for.section,
           subject: teacherDto.subject || 'All',
-          academic_session: '2026-2027',
+          academic_session: currentAcademicYear,
           assigned_date: new Date().toISOString().split('T')[0],
           is_class_teacher: true,
         });
@@ -5686,7 +5686,7 @@ router.post('/admin/enrollments/transfer', authenticateToken, requireRole(['supe
       return res.status(400).json({ error: classSecCheck.error });
     }
 
-    const year = academic_year ? sanitizePlainText(academic_year, 30) : '2026-2027';
+    const year = academic_year ? sanitizePlainText(academic_year, 30) : await getCurrentAcademicYear();
     const cleanReason = reason ? sanitizePlainText(reason, 300) : 'Administrative re-allocation';
 
     // Mark any previous Active enrollment(s) for this student as Transferred and unset active_enrollment_key
