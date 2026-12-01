@@ -43,8 +43,7 @@ before(async () => {
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error('A dedicated test JWT_SECRET is required.');
   parsed.pathname = '/' + TEST_DATABASE_NAME;
   await mongoose.connect(parsed.toString());
-  // This process-scoped database is disposable; reset it before creating test-only indexes.
-  await mongoose.connection.db!.dropDatabase();
+  // This process-scoped database is unique to this test process; initialize indexes without a startup drop race.
   await StudentDocumentRequestModel.createIndexes();
 
   const app = express();
@@ -208,7 +207,7 @@ test('real MongoDB: document requests enforce ownership, role access, concurrenc
   const parentCanSeeChildRequest = await request('/student/document-requests', parentToken);
   assert.ok(parentCanSeeChildRequest.body.requests.some((r: any) => r.request_id === studentId));
   assert.equal(parentCanSeeChildRequest.body.requests.some((r: any) => r.student_id === 'DOC-STUDENT-B'), false);
-  const parentCreatedAnother=await request('/student/document-requests',parentToken,{method:'POST',body:{...payload,document_type:'Other'}});
+  const parentCreatedAnother=await request('/student/document-requests',parentToken,{method:'POST',body:{...payload,document_type:'Character Certificate'}});
   assert.equal(parentCreatedAnother.status,201);
   await UserModel.updateOne({record_id:'DOC-PARENT-USER'},{$set:{linked_student_ids:[],linked_id:''}});
   await StudentModel.updateOne({record_id:'DOC-STUDENT-A'},{$set:{parent_user_id:''}});
