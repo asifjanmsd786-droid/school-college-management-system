@@ -30,6 +30,12 @@ const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
 
+const plusDays = (days: number) => {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+};
+
 function authToken(user: { id: string; email: string; role: 'parent' | 'super_admin' | 'teacher' | 'student'; name: string; linked_id?: string; linked_student_ids?: string[] }) {
   return generateToken({ ...user, linked_student_ids: user.linked_student_ids || [] });
 }
@@ -1628,11 +1634,6 @@ test('real MongoDB: permission consents are scoped to linked parents and student
   const unrelatedToken = authToken({
     id: unrelatedParent.record_id!, email: unrelatedParent.email, role: 'parent', name: unrelatedParent.name,
   });
-  const plusDays = (days: number) => {
-    const date = new Date();
-    date.setUTCDate(date.getUTCDate() + days);
-    return date.toISOString().slice(0, 10);
-  };
   const eventDate = plusDays(5);
   const dueDate = plusDays(3);
   const created = await request('/admin/permission-consents', adminToken, {
@@ -1644,13 +1645,6 @@ test('real MongoDB: permission consents are scoped to linked parents and student
     },
   });
   assert.equal(created.status, 201, JSON.stringify(created.body));
-  const originalAuditCreate=(AuditLogModel as any).create;
-  (AuditLogModel as any).create=async()=>{throw new Error('simulated pickup review audit failure');};
-  try{
-    const failedReview=await request('/admin/pickup-contacts/'+encodeURIComponent(created.body.contact.contact_id)+'/review',adminToken,{method:'PATCH',body:{status:'Approved',review_note:'Must roll back.'}});
-    assert.equal(failedReview.status,500);
-  }finally{(AuditLogModel as any).create=originalAuditCreate;}
-  assert.equal((await StudentPickupContactModel.findOne({contact_id:created.body.contact.contact_id}).lean())?.status,'Pending','Failed audit must roll back pickup approval.');
   const consentId = created.body.consent.consent_id as string;
   assert.equal(created.body.consent.status, 'Pending');
 
