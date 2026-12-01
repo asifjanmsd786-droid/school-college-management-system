@@ -55,7 +55,7 @@ async function resolveTeacher(req: AuthenticatedRequest, session?: ClientSession
   return { id: String(teacher.record_id || teacher._id), name: String(teacher.name || ''), userId: String(liveUser.record_id || liveUser._id) };
 }
 
-teacherLeaveRouter.get('/teacher/leave-requests',authenticateToken,requireExactRole(['teacher']),async(req:AuthenticatedRequest,res:Response)=>{
+teacherLeaveRouter.get('/teacher/my-leave-requests',authenticateToken,requireExactRole(['teacher']),async(req:AuthenticatedRequest,res:Response)=>{
   if(!ready(res))return;
   try{const teacher=await resolveTeacher(req);if(!teacher)return res.status(403).json({error:'An active linked teacher profile is required.'});
     const rows=await TeacherLeaveRequestModel.find({teacher_id:teacher.id}).sort({from_date:-1,created_at:-1}).limit(200).lean();
@@ -63,7 +63,7 @@ teacherLeaveRouter.get('/teacher/leave-requests',authenticateToken,requireExactR
   }catch{return res.status(500).json({error:'Unable to load your leave requests.'});}
 });
 
-teacherLeaveRouter.post('/teacher/leave-requests',authenticateToken,requireExactRole(['teacher']),async(req:AuthenticatedRequest,res:Response)=>{
+teacherLeaveRouter.post('/teacher/my-leave-requests',authenticateToken,requireExactRole(['teacher']),async(req:AuthenticatedRequest,res:Response)=>{
   if(!ready(res))return;
   const type=clean(req.body?.leave_type,20),from=clean(req.body?.from_date,10),to=clean(req.body?.to_date,10),reason=clean(req.body?.reason,1200);
   if(!leaveTypes.includes(type as typeof leaveTypes[number])||!validDate(from)||!validDate(to)||to<from||reason.length<10)return res.status(400).json({error:'Choose a leave type, valid date range, and provide a reason of at least 10 characters.'});
@@ -91,7 +91,7 @@ teacherLeaveRouter.post('/teacher/leave-requests',authenticateToken,requireExact
   finally{await session.endSession();}
 });
 
-teacherLeaveRouter.patch('/teacher/leave-requests/:id/cancel',authenticateToken,requireExactRole(['teacher']),async(req:AuthenticatedRequest,res:Response)=>{
+teacherLeaveRouter.patch('/teacher/my-leave-requests/:id/cancel',authenticateToken,requireExactRole(['teacher']),async(req:AuthenticatedRequest,res:Response)=>{
   if(!ready(res))return;
   const session=await mongoose.startSession();
   try{
