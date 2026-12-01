@@ -8,6 +8,20 @@ export const examResultRecheckRouter=express.Router();
 examResultRecheckRouter.use((_req,res,next)=>{res.set('Cache-Control','private, no-store');next();});
 const clean=(v:unknown,n:number)=>String(v??'').trim().slice(0,n);
 const ready=(res:Response)=>{if(mongoose.connection.readyState===1)return true;res.status(503).json({error:'Exam result recheck service is temporarily unavailable.'});return false;};
+let cachedTransactionsSupported:boolean|null=null;
+async function transactionsAvailable():Promise<boolean>{
+  if(mongoose.connection.readyState!==1||!mongoose.connection.db)return false;
+  if(cachedTransactionsSupported!==null)return cachedTransactionsSupported;
+  try{
+    const hello=await mongoose.connection.db.admin().command({hello:1});
+    cachedTransactionsSupported=Boolean(hello?.setName||hello?.msg==='isdbgrid');
+    return cachedTransactionsSupported;
+  }catch{
+    cachedTransactionsSupported=false;
+    return false;
+  }
+}
+const requireTransactions=async(res:Response)=>{if(await transactionsAvailable())return true;res.status(503).json({error:'This operation requires MongoDB replica-set or sharded-cluster transaction support.'});return false;};
 async function audit(session:mongoose.ClientSession,req:AuthenticatedRequest,action:string,id:string,details:string){
   await AuditLogModel.create([{user_id:req.user?.id||'unknown',user_name:req.user?.name||'User',user_role:req.user?.role||'unknown',action,target_type:'ExamResultRecheckRequest',target_id:id,details,timestamp:new Date().toISOString()}],{session});
 }
@@ -110,6 +124,7 @@ examResultRecheckRouter.post('/student/result-rechecks',authenticateToken,requir
   if(!ready(res))return;
   const studentId=clean(req.body?.student_id,100),resultId=clean(req.body?.result_id,100),subjectName=clean(req.body?.subject_name,120),reason=clean(req.body?.reason,1200);
   if(!studentId||!resultId||!subjectName||reason.length<10)return res.status(400).json({error:'Choose a linked student and result subject, and provide a reason of at least 10 characters.'});
+  if(!await requireTransactions(res))return;
   const session=await mongoose.startSession();
   try{
     let row:any=null;
@@ -144,6 +159,7 @@ examResultRecheckRouter.post('/student/result-rechecks',authenticateToken,requir
 
 examResultRecheckRouter.patch('/student/result-rechecks/:id/cancel',authenticateToken,requireExactRole(['student','parent']),async(req:AuthenticatedRequest,res:Response)=>{
   if(!ready(res))return;
+  if(!await requireTransactions(res))return;
   const session=await mongoose.startSession();
   try{
     let updated:any=null;
@@ -175,6 +191,7 @@ examResultRecheckRouter.patch('/admin/result-rechecks/:id/review',authenticateTo
   if(status==='Rejected'&&note.length<3)return res.status(400).json({error:'A reason is required when rejecting a recheck request.'});
   if(status==='Corrected'&&note.length<3)return res.status(400).json({error:'A review note is required when changing marks.'});
   if(status==='Corrected'&&(correctedRaw===undefined||!Number.isFinite(Number(correctedRaw))))return res.status(400).json({error:'Enter a valid corrected mark value.'});
+  if(!await requireTransactions(res))return;
   const session=await mongoose.startSession();
   try{
     let updated:any=null;
