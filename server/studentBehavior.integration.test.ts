@@ -196,6 +196,7 @@ test('real MongoDB: teacher scope, pending privacy, admin review races and audit
   const revokedParentRecords = await request('/student/behavior-records', parent);
   assert.equal(revokedParentRecords.status, 403);
   await UserModel.updateOne({ record_id: 'BEHAV-STUDENT-USER' }, { $set: { role: 'parent' } });
-  const revokedStudentRecords = await request('/student/behavior-records', student);
-  assert.equal(revokedStudentRecords.status, 403);
+  const changedRoleRecords = await request('/student/behavior-records', student);
+  assert.equal(changedRoleRecords.status, 200);
+  assert.deepEqual(changedRoleRecords.body.records, [], 'A live role change to an unlinked parent may only return an empty parent-visible record list.');
 });
