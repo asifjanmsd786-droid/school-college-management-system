@@ -2053,7 +2053,7 @@ test('real MongoDB: class cover minute-slot conflicts, status races and audit ro
   const completed = await request('/teacher/substitutions/' + winnerId, substituteToken, { method: 'PATCH', body: { status: 'Completed', teacher_note: 'Period completed.' } });
   assert.equal(completed.status, 200);
 
-  const otherTeacherAssignment = await request('/admin/substitutions',adminToken,{method:'POST',body:{...payload,substitute_teacher_id:'COVER-SUB-OTHER',start_time:'12:00',end_time:'12:45'}});
+  const otherTeacherAssignment = await request('/admin/substitutions', adminToken, { method: 'POST', body: { ...payload('12:00', '12:45'), substitute_teacher_id: 'COVER-SUB-OTHER' } });
   assert.equal(otherTeacherAssignment.status,201,JSON.stringify(otherTeacherAssignment.body));
   const staleTeacherAttempt=await request('/teacher/substitutions/'+encodeURIComponent(otherTeacherAssignment.body.substitution.substitution_id),staleSubstituteToken,{method:'PATCH',body:{status:'Acknowledged',teacher_note:'Stale token must not act as another teacher.'}});
   assert.equal(staleTeacherAttempt.status,404,JSON.stringify(staleTeacherAttempt.body));
