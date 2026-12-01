@@ -3913,7 +3913,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     onChange={e => setSettings({ ...settings, current_academic_year: e.target.value })}
                     className="w-full text-xs py-2 px-3 border border-neutral-300 rounded-lg font-mono"
                     placeholder="2026-2027"
-                    pattern="\\d{4}-\\d{4}"
+                    pattern="\d{4}-\d{4}"
                     title="Use consecutive years, for example 2026-2027"
                     required
                   />
