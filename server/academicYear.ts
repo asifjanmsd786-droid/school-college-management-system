@@ -1,6 +1,6 @@
 export const DEFAULT_ACADEMIC_YEAR = '2026-2027';
 
-const ACADEMIC_YEAR_PATTERN = /^(\\d{4})-(\\d{4})$/;
+const ACADEMIC_YEAR_PATTERN = /^(\d{4})-(\d{4})$/;
 
 export function isValidAcademicYear(value: unknown): value is string {
   if (typeof value !== 'string') return false;
