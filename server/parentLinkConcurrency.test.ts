@@ -430,7 +430,7 @@ test('public parent signup atomically creates account and child claim with its a
   assert.match(route, /doesMongoSupportTransactions\(\)/);
   assert.match(route, /session\.withTransaction\(async \(\) =>/);
   assert.match(route, /UserModel\.create\(\[[\s\S]*role: 'parent'[\s\S]*\]\s*,\s*\{ session \}\)/);
-  assert.match(route, /claimStudentForParent\\([\\s\\S]*session\\s*\\)/);
+  assert.match(route, /claimStudentForParent\([\s\S]*session\s*\)/);
   assert.match(route, /ParentModel\.create\([\s\S]*\{ session \}\)/);
   assert.match(route, /recordMongoAudit\([\s\S]*session\s*\)/);
   assert.match(route, /PARENT_STUDENT_ALREADY_LINKED/);
@@ -512,7 +512,7 @@ test('parent self-service linking commits child claim, account aliases, legacy l
     assert.match(route, /doesMongoSupportTransactions\(\)/);
     assert.match(route, /mongoose\.startSession\(\)/);
     assert.match(route, /session\.withTransaction\(async \(\) =>/);
-    assert.match(route, /claimStudentForParent\\([\\s\\S]*session\\s*\\)/);
+  assert.match(route, /claimStudentForParent\([\s\S]*session\s*\)/);
     assert.match(route, /UserModel\.findOneAndUpdate\([\s\S]*role: 'parent'[\s\S]*session/);
     assert.match(route, /ParentModel\.findOneAndUpdate\([\s\S]*upsert: true, session/);
     assert.match(route, /recordMongoAudit\([\s\S]*session\s*\)/);
@@ -531,7 +531,7 @@ test('public parent registration creates account, optional child claim, legacy p
   assert.match(route, /mongoose\.startSession\(\)/);
   assert.match(route, /session\.withTransaction\(async \(\) =>/);
   assert.match(route, /UserModel\.create\(\[[\s\S]*role: 'parent'[\s\S]*\]\s*,\s*\{ session \}\)/);
-  assert.match(route, /claimStudentForParent\\([\\s\\S]*session\\s*\\)/);
+  assert.match(route, /claimStudentForParent\([\s\S]*session\s*\)/);
   assert.match(route, /ParentModel\.create\(\[[\s\S]*linked_students: linkedStudentIds[\s\S]*\]\s*,\s*\{ session \}\)/);
   assert.match(route, /recordMongoAudit\([\s\S]*session\s*\)/);
   assert.match(route, /PARENT_STUDENT_ALREADY_LINKED/);
@@ -561,7 +561,7 @@ test('admin parent linking updates the student claim, parent records, and audit 
   assert.match(route, /doesMongoSupportTransactions\(\)/);
   assert.match(route, /mongoose\.startSession\(\)/);
   assert.match(route, /session\.withTransaction\(async \(\) =>/);
-  assert.match(route, /claimStudentForParent\\([\\s\\S]*session\\s*\\)/);
+  assert.match(route, /claimStudentForParent\([\s\S]*session\s*\)/);
   assert.match(route, /UserModel\.findOneAndUpdate\([\s\S]*role: 'parent'[\s\S]*session/);
   assert.match(route, /ParentModel\.findOneAndUpdate\([\s\S]*upsert: true, session/);
   assert.match(route, /recordMongoAudit\([\s\S]*session\s*\)/);
