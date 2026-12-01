@@ -14,11 +14,19 @@ async function transactionsAvailable():Promise<boolean>{
   if(cachedTransactionsSupported!==null)return cachedTransactionsSupported;
   try{
     const hello=await mongoose.connection.db.admin().command({hello:1});
-    cachedTransactionsSupported=Boolean(hello?.setName||hello?.msg==='isdbgrid');
+    const topologyType=(mongoose.connection.getClient() as any).topology?.description?.type;
+    cachedTransactionsSupported=Boolean(
+      hello?.setName ||
+      hello?.msg==='isdbgrid' ||
+      topologyType==='ReplicaSetWithPrimary' ||
+      topologyType==='ReplicaSetNoPrimary' ||
+      topologyType==='Sharded'
+    );
     return cachedTransactionsSupported;
   }catch{
-    cachedTransactionsSupported=false;
-    return false;
+    const topologyType=(mongoose.connection.getClient() as any).topology?.description?.type;
+    cachedTransactionsSupported=topologyType==='ReplicaSetWithPrimary'||topologyType==='Sharded';
+    return cachedTransactionsSupported;
   }
 }
 const requireTransactions=async(res:Response)=>{if(await transactionsAvailable())return true;res.status(503).json({error:'This operation requires MongoDB replica-set or sharded-cluster transaction support.'});return false;};
