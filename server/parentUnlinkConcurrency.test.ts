@@ -14,7 +14,7 @@ test('parent child unlink recomputes the primary child from the live transaction
   assert.match(route, /const currentLinkedIds = Array\.isArray\(currentParentUser\.linked_student_ids\)/);
   assert.match(route, /const filteredIds = currentLinkedIds\.filter/);
   assert.match(route, /nextActiveChildId =[\s\S]*currentParentUser\.linked_id/);
-  assert.match(route, /UserModel\.updateOne\(\{ _id: userDoc\._id, role: 'parent' \}/);
+  assert.match(route, /UserModel\.updateOne\([\s\S]*_id: userDoc\._id,[\s\S]*role: 'parent'/);
   assert.match(route, /userUpdate\.matchedCount !== 1/);
   assert.match(route, /ownershipConfirmed = true/);
   assert.doesNotMatch(route, /const filteredIds = \(userDoc\.linked_student_ids/);
