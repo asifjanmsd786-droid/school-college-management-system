@@ -12,6 +12,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       NODE_ENV: test
       JWT_SECRET: integration-test-only-secret-with-at-least-32-characters
