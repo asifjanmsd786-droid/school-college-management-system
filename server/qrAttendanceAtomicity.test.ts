@@ -13,15 +13,15 @@ test('live QR attendance requires MongoDB transaction support before starting a 
   const sessionStart = route.indexOf('mongoose.startSession()');
   assert.ok(capabilityCheck >= 0, 'route must check transaction support');
   assert.ok(sessionStart > capabilityCheck, 'transaction support must be checked before session creation');
-  assert.match(route, /status\\(503\\)[\\s\\S]*replica-set or sharded-cluster transaction support/);
+  assert.match(route, /status\(503\)[\s\S]*replica-set or sharded-cluster transaction support/);
 });
 
 test('live QR token consumption, attendance creation, and audit share one transaction', () => {
   const start = routes.indexOf("router.post('/teacher/attendance/qr-checkin'");
   const end = routes.indexOf("router.post('/teacher/attendance'", start);
   const route = routes.slice(start, end);
-  assert.match(route, /session\\.withTransaction\\(async \\(\\) =>/);
-  assert.match(route, /QrAttendanceTokenModel\\.findOneAndUpdate\\([\\s\\S]*session/);
-  assert.match(route, /AttendanceModel\\.create\\(\\[[\\s\\S]*\\]\\s*,\\s*\\{ session \\}\\)/);
-  assert.match(route, /recordMongoAudit\\([\\s\\S]*session\\s*\\)/);
+  assert.match(route, /session\.withTransaction\(async \(\) =>/);
+  assert.match(route, /QrAttendanceTokenModel\.findOneAndUpdate\([\s\S]*session/);
+  assert.match(route, /AttendanceModel\.create\(\[[\s\S]*\]\s*,\s*\{ session \}\)/);
+  assert.match(route, /recordMongoAudit\([\s\S]*session\s*\)/);
 });
