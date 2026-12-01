@@ -124,6 +124,11 @@ examResultRecheckRouter.post('/student/result-rechecks',authenticateToken,requir
   if(!ready(res))return;
   const studentId=clean(req.body?.student_id,100),resultId=clean(req.body?.result_id,100),subjectName=clean(req.body?.subject_name,120),reason=clean(req.body?.reason,1200);
   if(!studentId||!resultId||!subjectName||reason.length<10)return res.status(400).json({error:'Choose a linked student and result subject, and provide a reason of at least 10 characters.'});
+  // Enforce live ownership before returning infrastructure capability details; repeat it inside the transaction to prevent TOCTOU.
+  try{
+    const preflightStudent=await findOwnedStudent(req,studentId);
+    if(!preflightStudent||preflightStudent.academic_status!=='Active')return res.status(403).json({error:'You may only request a recheck for your own active profile or a verified linked child.'});
+  }catch{return res.status(500).json({error:'Unable to verify the active student profile.'});}
   if(!await requireTransactions(res))return;
   const session=await mongoose.startSession();
   try{
