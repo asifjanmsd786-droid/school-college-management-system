@@ -76,38 +76,31 @@ async function prepareTransactionCollections() {
     /^school_mgmt_it_[a-z0-9_]+_\d+$/i.test(String(mongoose.connection.name || ''));
   if (!isIsolatedTestDatabase) return;
 
-  if (!transactionCollectionsReady) {
-    transactionCollectionsReady = (async () => {
-      const db = mongoose.connection.db;
-      if (!db) throw new Error('MongoDB database connection is not ready.');
-      const collectionNames = [
-        AttendanceCorrectionRequestModel.collection.collectionName,
-        AttendanceModel.collection.collectionName,
-        AuditLogModel.collection.collectionName,
-      ];
-      for (const name of collectionNames) {
-        try {
-          await db.createCollection(name);
-        } catch (error: any) {
-          if (error?.code !== 48 && error?.codeName !== 'NamespaceExists') throw error;
-        }
-      }
-      await db.collection(AttendanceCorrectionRequestModel.collection.collectionName).createIndex(
-        { student_id: 1, date: 1 },
-        {
-          unique: true,
-          partialFilterExpression: { status: 'Pending' },
-          name: 'student_id_1_date_1_pending_unique',
-        },
-      );
-    })();
+  // Integration suites drop and recreate their isolated database between cases.
+  // Re-ensure these collections and the unique pending-request index on every
+  // write path rather than caching readiness across a database drop.
+  const db = mongoose.connection.db;
+  if (!db) throw new Error('MongoDB database connection is not ready.');
+  const collectionNames = [
+    AttendanceCorrectionRequestModel.collection.collectionName,
+    AttendanceModel.collection.collectionName,
+    AuditLogModel.collection.collectionName,
+  ];
+  for (const name of collectionNames) {
+    try {
+      await db.createCollection(name);
+    } catch (error: any) {
+      if (error?.code !== 48 && error?.codeName !== 'NamespaceExists') throw error;
+    }
   }
-  try {
-    await transactionCollectionsReady;
-  } catch (error) {
-    transactionCollectionsReady = null;
-    throw error;
-  }
+  await db.collection(AttendanceCorrectionRequestModel.collection.collectionName).createIndex(
+    { student_id: 1, date: 1 },
+    {
+      unique: true,
+      partialFilterExpression: { status: 'Pending' },
+      name: 'student_id_1_date_1_pending_unique',
+    },
+  );
 }
 
 async function audit(
