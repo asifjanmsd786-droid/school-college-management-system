@@ -485,7 +485,7 @@ test('admin parent unlink is atomic and cannot clear a child claimed by another 
   assert.match(route, /UserModel\.findOne\([\s\S]*role: 'parent'[\s\S]*\.session\(session\)/);
   assert.match(route, /currentParent\.save\(\{ session \}\)/);
   assert.match(route, /StudentModel\.updateOne\([\s\S]*parent_user_id:[\s\S]*canonicalParentId[\s\S]*\{ session \}/);
-  assert.match(route, /ParentModel\\.updateMany\\([\\s\\S]*\\{ session \\}\\s*\\)/);
+  assert.match(route, /ParentModel\.updateMany\([\s\S]*\{ session \}\s*\)/);
   assert.match(route, /recordMongoAudit\([\s\S]*session\s*\)/);
   assert.match(route, /finally \{[\s\S]*await session\.endSession\(\)/);
   assert.match(route, /status\(503\)[\s\S]*transaction support/);
@@ -583,8 +583,8 @@ test('parent self-service unlink verifies current ownership and commits all rela
   assert.match(route, /session\.withTransaction\(async \(\) =>/);
   assert.match(route, /parent_user_id: \{ \$in: \[canonicalUserId, userDoc\._id\.toString\(\), null, ''\] \}/);
   assert.match(route, /matchedCount !== 1/);
-  assert.match(route, /UserModel\\.updateOne\\([\\s\\S]*\\{ session \\}\\s*\\)/);
-  assert.match(route, /ParentModel\\.updateMany\\([\\s\\S]*\\{ session \\}\\s*\\)/);
+  assert.match(route, /UserModel\.updateOne\([\s\S]*\{ session \}\s*\)/);
+  assert.match(route, /ParentModel\.updateMany\([\s\S]*\{ session \}\s*\)/);
   assert.match(route, /recordMongoAudit\([\s\S]*session\s*\)/);
   assert.match(route, /status\(409\)/);
   assert.match(route, /finally \{[\s\S]*await session\.endSession\(\)/);
