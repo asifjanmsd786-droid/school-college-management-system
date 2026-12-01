@@ -127,16 +127,17 @@ teacherSubstitutionRouter.post('/admin/substitutions',authenticateToken,requireE
       const substituteIds=Array.from(new Set([String(substitute.record_id||''),String(substitute._id||''),String(substitute.user_id||'')].filter(Boolean)));
       const absentAllowed=await canAssignTeacherHomework({id:String(absent.record_id||absent._id),classes:Array.isArray(absent.classes)?absent.classes.map(String):[],subject:String(absent.subject||'')},absentIds,className,section,subject,session);
       if(!absentAllowed)throw new SubstitutionOperationError(403,'The absent teacher is not assigned to this class, section and subject.');
-      const substituteAllowed=await canAssignTeacherHomework({id:String(substitute.record_id||substitute._id),classes:Array.isArray(substitute.classes)?substitute.classes.map(String):[],subject:String(substitute.subject||'')},substituteIds,className,section,subject,session);
-      if(!substituteAllowed)throw new SubstitutionOperationError(403,'The substitute teacher is not qualified or assigned to this class, section and subject.');
       const onLeave=await TeacherLeaveRequestModel.findOne({teacher_id:String(substitute.record_id||substitute._id),status:'Approved',from_date:{$lte:date},to_date:{$gte:date}}).session(session).select('_id').lean();
       if(onLeave)throw new SubstitutionOperationError(409,'The selected substitute teacher is also on approved leave on this date.');
+      // Report schedule conflicts before assignment-eligibility errors so an already-booked teacher is consistently rejected as a conflict.
       const [teacherConflict,classConflict]=await Promise.all([
         TeacherSubstitutionModel.findOne({substitute_teacher_id:String(substitute.record_id||substitute._id),date,minute_slots:{$in:slots},status:{$in:['Assigned','Acknowledged']}}).session(session).select('_id').lean(),
         TeacherSubstitutionModel.findOne({date,class_name:className,section,minute_slots:{$in:slots},status:{$in:['Assigned','Acknowledged']}}).session(session).select('_id').lean(),
       ]);
       if(teacherConflict)throw new SubstitutionOperationError(409,'The substitute teacher already has a cover assignment during this time.');
       if(classConflict)throw new SubstitutionOperationError(409,'This class and section already have a cover assignment during this time.');
+      const substituteAllowed=await canAssignTeacherHomework({id:String(substitute.record_id||substitute._id),classes:Array.isArray(substitute.classes)?substitute.classes.map(String):[],subject:String(substitute.subject||'')},substituteIds,className,section,subject,session);
+      if(!substituteAllowed)throw new SubstitutionOperationError(403,'The substitute teacher is not qualified or assigned to this class, section and subject.');
       const created=await TeacherSubstitutionModel.create([{
         substitution_id:id,leave_request_id:leaveId,date,start_time:start,end_time:end,minute_slots:slots,period_label:period,
         class_name:className,section,subject,absent_teacher_id:String(absent.record_id||absent._id),absent_teacher_name:String(absent.name||''),
