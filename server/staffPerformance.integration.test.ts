@@ -11,7 +11,8 @@ import { StaffPerformanceReviewModel } from './models/StaffPerformanceReview.ts'
 import { AuditLogModel } from './models/AuditLog.ts';
 
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
-const TEST_DATABASE_NAME = `school_mgmt_it_staff_performance_${randomUUID()}`;
+// MongoDB database names are limited to 63 characters. Keep this isolated name short.
+const TEST_DATABASE_NAME = `staff_perf_${randomUUID().replaceAll('-', '')}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
@@ -40,8 +41,8 @@ test('real MongoDB: admin can create and list teacher reviews; teacher role is d
  const originalAuditCreate=(AuditLogModel as any).create;(AuditLogModel as any).create=async()=>{throw new Error('simulated staff review audit failure');};
  try{const failed=await request('/admin/staff-performance-reviews',adminToken,{method:'POST',body:{teacher_id:profile.record_id,review_period:'Audit Failure Period',ratings:{teaching_quality:5,punctuality:4,classroom_management:3,student_engagement:4,professional_development:5}}});assert.equal(failed.status,500);}finally{(AuditLogModel as any).create=originalAuditCreate;}
  assert.equal(await StaffPerformanceReviewModel.countDocuments({review_period:'Audit Failure Period'}),0,'Failed audit must roll back review creation.');
- const created=await request('/admin/staff-performance-reviews',adminToken,{method:'POST',body:{teacher_id:profile.record_id,review_period:'Term 1 2026',ratings:{teaching_quality:5,punctuality:4,classroom_management:3,student_engagement:4,professional_development:5},strengths:'Strong classroom practice.',confidential_note:'Private management note.'}});
- assert.equal(created.status,201,JSON.stringify(created.body));assert.match(created.cacheControl,/no-store/i);assert.equal(created.body.review.overall_score,4.2);
+ const created=await request('/admin/staff-performance-reviews',adminToken,{method:'POST',body:{teacher_id:profile.record_id,review_period:'Term 1 2026',ratings:{teaching_quality:5,punctuality:4,classroom_management:3,student_engagement:3,professional_development:5},strengths:'Strong classroom practice.',confidential_note:'Private management note.'}});
+ assert.equal(created.status,201,JSON.stringify(created.body));assert.match(created.cacheControl,/no-store/i);assert.equal(created.body.review.overall_score,4);
  const duplicate=await request('/admin/staff-performance-reviews',adminToken,{method:'POST',body:{teacher_id:profile.record_id,review_period:'Term 1 2026',ratings:{teaching_quality:4,punctuality:4,classroom_management:4,student_engagement:4,professional_development:4}}});assert.equal(duplicate.status,409,'A teacher must not receive duplicate appraisals for the same review period.');
  const listed=await request('/admin/staff-performance-reviews',adminToken);assert.equal(listed.status,200);assert.match(listed.cacheControl,/no-store/i);assert.equal(listed.body.reviews.length,1);assert.equal(listed.body.reviews[0].confidential_note,'Private management note.');
  (AuditLogModel as any).create=async()=>{throw new Error('simulated staff review delete audit failure');};
