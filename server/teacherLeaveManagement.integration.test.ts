@@ -86,23 +86,23 @@ test('real MongoDB: live teacher ownership, overlapping dates, cancellation, act
   const to = date.toISOString().slice(0, 10);
   const payload = { leave_type: 'Casual', from_date: from, to_date: to, reason: 'Family commitment requiring time away.' };
 
-  const wrongTeacher = await request('/teacher/leave-requests', otherTeacherToken);
+  const wrongTeacher = await request('/teacher/my-leave-requests', otherTeacherToken);
   assert.equal(wrongTeacher.status, 200);
   assert.equal(wrongTeacher.body.requests.length, 0);
-  const invalidRole = await request('/teacher/leave-requests', adminToken);
+  const invalidRole = await request('/teacher/my-leave-requests', adminToken);
   assert.equal(invalidRole.status, 403);
   const inactiveAdminDenied = await request('/admin/teacher-leave-requests', inactiveAdminToken);
   assert.equal(inactiveAdminDenied.status, 403);
 
   // JWT says teacher B, while the live account links to legacy profile A without user_id.
-  const created = await request('/teacher/leave-requests', teacherToken, { method: 'POST', body: payload });
+  const created = await request('/teacher/my-leave-requests', teacherToken, { method: 'POST', body: payload });
   assert.equal(created.status, 201, JSON.stringify(created.body));
   assert.equal(created.body.request.teacher_id, 'TLEAVE-TEACHER-A');
   assert.equal(created.body.request.teacher_user_id, teacherUser.record_id);
-  const otherTeacherAfterCreate = await request('/teacher/leave-requests', otherTeacherToken);
+  const otherTeacherAfterCreate = await request('/teacher/my-leave-requests', otherTeacherToken);
   assert.equal(otherTeacherAfterCreate.status, 200);
   assert.equal(otherTeacherAfterCreate.body.requests.length, 0, 'A teacher must not see another teacher\'s leave requests.');
-  const duplicateOverlap = await request('/teacher/leave-requests', teacherToken, { method: 'POST', body: { ...payload, from_date: from, to_date: from } });
+  const duplicateOverlap = await request('/teacher/my-leave-requests', teacherToken, { method: 'POST', body: { ...payload, from_date: from, to_date: from } });
   assert.equal(duplicateOverlap.status, 409);
 
   // Two simultaneous submissions for the same dates must not both reserve the leave days.
@@ -111,8 +111,8 @@ test('real MongoDB: live teacher ownership, overlapping dates, cancellation, act
   const concurrentDay = concurrentDate.toISOString().slice(0, 10);
   const concurrentPayload = { ...payload, from_date: concurrentDay, to_date: concurrentDay };
   const concurrentResults = await Promise.all([
-    request('/teacher/leave-requests', teacherToken, { method: 'POST', body: concurrentPayload }),
-    request('/teacher/leave-requests', teacherToken, { method: 'POST', body: concurrentPayload }),
+    request('/teacher/my-leave-requests', teacherToken, { method: 'POST', body: concurrentPayload }),
+    request('/teacher/my-leave-requests', teacherToken, { method: 'POST', body: concurrentPayload }),
   ]);
   assert.deepEqual(concurrentResults.map(result => result.status).sort(), [201, 409],
     'Exactly one concurrent request may reserve the same teacher/day.');
@@ -120,16 +120,16 @@ test('real MongoDB: live teacher ownership, overlapping dates, cancellation, act
   const originalAuditCreate = (AuditLogModel as any).create;
   (AuditLogModel as any).create = async () => { throw new Error('simulated leave audit failure'); };
   try {
-    const failedCancel = await request('/teacher/leave-requests/' + created.body.request.request_id + '/cancel', teacherToken, { method: 'PATCH' });
+    const failedCancel = await request('/teacher/my-leave-requests/' + created.body.request.request_id + '/cancel', teacherToken, { method: 'PATCH' });
     assert.equal(failedCancel.status, 500);
   } finally { (AuditLogModel as any).create = originalAuditCreate; }
   const pendingAfterAuditFailure = await TeacherLeaveRequestModel.findOne({ request_id: created.body.request.request_id }).lean();
   assert.equal(pendingAfterAuditFailure?.status, 'Pending');
 
-  const cancelled = await request('/teacher/leave-requests/' + created.body.request.request_id + '/cancel', teacherToken, { method: 'PATCH' });
+  const cancelled = await request('/teacher/my-leave-requests/' + created.body.request.request_id + '/cancel', teacherToken, { method: 'PATCH' });
   assert.equal(cancelled.status, 200);
   assert.equal(cancelled.body.request.status, 'Cancelled');
-  const reapply = await request('/teacher/leave-requests', teacherToken, { method: 'POST', body: payload });
+  const reapply = await request('/teacher/my-leave-requests', teacherToken, { method: 'POST', body: payload });
   assert.equal(reapply.status, 201, 'Cancellation must release the requested days.');
 
   const adminQueue = await request('/admin/teacher-leave-requests', adminToken);
