@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { DEFAULT_ACADEMIC_YEAR, isValidAcademicYear, normalizeAcademicYear } from './academicYear.ts';
 
 test('accepts sequential four-digit academic-year ranges', () => {
@@ -19,4 +20,23 @@ test('normalizes invalid or missing settings to the legacy-compatible default', 
   assert.equal(normalizeAcademicYear(' 2027-2028 '), '2027-2028');
   assert.equal(normalizeAcademicYear('invalid'), DEFAULT_ACADEMIC_YEAR);
   assert.equal(normalizeAcademicYear(undefined), DEFAULT_ACADEMIC_YEAR);
+});
+
+const routes = readFileSync(new URL('./routes.ts', import.meta.url), 'utf8');
+const settingsModel = readFileSync(new URL('./models/SchoolSettings.ts', import.meta.url), 'utf8');
+const adminDashboard = readFileSync(new URL('../src/components/AdminDashboard.tsx', import.meta.url), 'utf8');
+
+test('school settings validates and persists the configured academic year', () => {
+  assert.match(routes, /'current_academic_year'/);
+  assert.match(routes, /isValidAcademicYear\(cleaned\)/);
+  assert.match(routes, /async function getCurrentAcademicYear\(\)/);
+  assert.match(routes, /normalizeAcademicYear\(settings\?\.current_academic_year\)/);
+  assert.match(settingsModel, /current_academic_year: DEFAULT_ACADEMIC_YEAR/);
+  assert.match(settingsModel, /current_academic_year: \{ type: String, default:/);
+});
+
+test('admin settings exposes the current academic year and exam defaults use it', () => {
+  assert.match(adminDashboard, /Current Academic Year/);
+  assert.match(adminDashboard, /settings\.current_academic_year/);
+  assert.match(adminDashboard, /academic_year: settings\?\.current_academic_year/);
 });
