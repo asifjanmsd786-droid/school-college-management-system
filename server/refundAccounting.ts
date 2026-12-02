@@ -163,6 +163,23 @@ export async function approveRefundInTransaction(
   );
   if (!updatedVoucher) throw new Error('Fee voucher changed during refund approval; retry the transaction');
 
+  const fullyRefunded = Number(reservedPayment.refunded_amount || 0) >= Number(reservedPayment.amount) - 0.01;
+  if (fullyRefunded) {
+    const finalizedPayment = await FeePaymentModel.updateOne(
+      {
+        _id: reservedPayment._id,
+        status: 'Paid',
+        verification_status: 'Verified',
+        refunded_amount: reservedPayment.refunded_amount,
+      },
+      { $set: { status: 'Refunded' } },
+      { session, runValidators: true }
+    );
+    if (finalizedPayment.modifiedCount !== 1) {
+      throw new Error('Original payment changed during final refund approval; retry the transaction');
+    }
+  }
+
   const approvedRefund = await FeeRefundModel.findOneAndUpdate(
     { _id: pendingRefund._id, approval_status: 'Pending' },
     {
