@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { lazy, Suspense, useState, useEffect } from 'react';
 import { RefreshCw, AlertCircle } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { api, buildApiUrl } from './services/api';
@@ -24,10 +24,29 @@ import { NewsEventsSection } from './components/NewsEventsSection';
 import { GallerySection } from './components/GallerySection';
 import { ContactLocationSection } from './components/ContactLocationSection';
 import { Footer } from './components/Footer';
-import { LoginModal } from './components/LoginModal';
-import { StudentPortal } from './components/StudentPortal';
-import { TeacherPortal } from './components/TeacherPortal';
-import { AdminDashboard } from './components/AdminDashboard';
+const LoginModal = lazy(async () => ({
+  default: (await import('./components/LoginModal')).LoginModal,
+}));
+const StudentPortal = lazy(async () => ({
+  default: (await import('./components/StudentPortal')).StudentPortal,
+}));
+const TeacherPortal = lazy(async () => ({
+  default: (await import('./components/TeacherPortal')).TeacherPortal,
+}));
+const AdminDashboard = lazy(async () => ({
+  default: (await import('./components/AdminDashboard')).AdminDashboard,
+}));
+
+function PortalLoadingState() {
+  return (
+    <div role="status" aria-live="polite" className="min-h-screen bg-neutral-950 flex items-center justify-center p-4">
+      <div className="text-center space-y-3">
+        <div className="w-9 h-9 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin mx-auto" />
+        <p className="text-sm text-neutral-300">Loading your secure portal...</p>
+      </div>
+    </div>
+  );
+}
 
 function getScrollBehavior(): ScrollBehavior {
   if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
@@ -267,22 +286,32 @@ function SchoolApp() {
 
   // Render Student / Parent Portal View
   if (currentView === 'portal') {
-    return <StudentPortal onBackToWebsite={() => setCurrentView('public')} />;
+    return (
+      <Suspense fallback={<PortalLoadingState />}>
+        <StudentPortal onBackToWebsite={() => setCurrentView('public')} />
+      </Suspense>
+    );
   }
 
   // Render Admin Console View
   if (currentView === 'admin') {
     return (
-      <AdminDashboard
-        onBackToWebsite={() => setCurrentView('public')}
-        onRefreshSiteSettings={fetchPublicData}
-      />
+      <Suspense fallback={<PortalLoadingState />}>
+        <AdminDashboard
+          onBackToWebsite={() => setCurrentView('public')}
+          onRefreshSiteSettings={fetchPublicData}
+        />
+      </Suspense>
     );
   }
 
   // Render Teacher Portal View
   if (currentView === 'teacher') {
-    return <TeacherPortal onBackToWebsite={() => setCurrentView('public')} />;
+    return (
+      <Suspense fallback={<PortalLoadingState />}>
+        <TeacherPortal onBackToWebsite={() => setCurrentView('public')} />
+      </Suspense>
+    );
   }
 
   // Render Public Website
@@ -380,28 +409,32 @@ function SchoolApp() {
         }}
       />
 
-      {/* Authentication Modal */}
-      <LoginModal
-        isOpen={loginModalOpen}
-        initialResetToken={pendingResetToken}
-        onClearResetToken={() => setPendingResetToken(null)}
-        onClose={() => {
-          setLoginModalOpen(false);
-          setPendingResetToken(null);
-          if (typeof window !== 'undefined' && window.location.pathname.startsWith('/reset-password')) {
-            window.history.replaceState({}, document.title, '/');
-          }
-        }}
-        onSuccess={role => {
-          if (['super_admin', 'admin'].includes(role)) {
-            setCurrentView('admin');
-          } else if (role === 'teacher') {
-            setCurrentView('teacher');
-          } else {
-            setCurrentView('portal');
-          }
-        }}
-      />
+      {/* Authentication Modal — loaded only when requested */}
+      {loginModalOpen && (
+        <Suspense fallback={null}>
+          <LoginModal
+            isOpen={loginModalOpen}
+            initialResetToken={pendingResetToken}
+            onClearResetToken={() => setPendingResetToken(null)}
+            onClose={() => {
+              setLoginModalOpen(false);
+              setPendingResetToken(null);
+              if (typeof window !== 'undefined' && window.location.pathname.startsWith('/reset-password')) {
+                window.history.replaceState({}, document.title, '/');
+              }
+            }}
+            onSuccess={role => {
+              if (['super_admin', 'admin'].includes(role)) {
+                setCurrentView('admin');
+              } else if (role === 'teacher') {
+                setCurrentView('teacher');
+              } else {
+                setCurrentView('portal');
+              }
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }
