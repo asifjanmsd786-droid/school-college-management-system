@@ -114,3 +114,12 @@ The payment approval route and current models were reviewed before refund-route 
 - Added isolated real-MongoDB coverage proving a pending refund cannot be moved directly to Completed and remains unchanged, and that an approval update without reviewer evidence is rejected.
 - This validation hook is a defense-in-depth guard, not a substitute for compare-and-set state predicates in future API handlers. It does not implement payment/voucher accounting or refund approval endpoints.
 - No production database/index operation, migration, deployment, secret/environment access, or paid-plan change was performed.
+
+
+## Refund concurrency and transaction rollback regression coverage — 2026-12-02
+
+- Added a real-MongoDB compare-and-set race test: two reviewers concurrently attempt the same Pending → Approved transition using `{ _id, approval_status: 'Pending' }`; exactly one update must win and the persisted reviewer evidence must belong to that winner.
+- Added a transaction rollback test using PID-scoped integration database fixtures for a verified Paid payment and a fully paid voucher. It stages a refund ledger insert, a payment status update, and a voucher balance update in one MongoDB transaction, verifies both accounting writes matched, aborts, then asserts all three records remain unchanged and the original positive receipt history remains intact.
+- These are transaction/concurrency contract tests, not a production refund implementation. They do not yet prove partial-refund aggregation, concurrent different-key over-refund prevention, or API-level authorization.
+- Future approval endpoint must perform all balance calculations and writes inside one transaction, lock/serialize on the payment or voucher using a conditional write, derive prior approved refund totals, and use compare-and-set predicates. A unique idempotency index alone is not sufficient.
+- No production DB, deployment, secrets, or environment values were accessed or changed.
