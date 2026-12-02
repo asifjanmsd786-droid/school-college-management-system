@@ -4,6 +4,7 @@ import mongoose from 'mongoose';
 import { FeeRefundModel } from './models/FeeRefund.ts';
 import { FeePaymentModel } from './models/FeePayment.ts';
 import { FeeModel } from './models/Fee.ts';
+import { reserveRefundCapacity } from './refundAccounting.ts';
 
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
 const TEST_DATABASE_NAME = `school_mgmt_it_fee_refund_${process.pid}`;
@@ -257,4 +258,50 @@ test('MongoDB transaction rollback leaves refund, payment and voucher unchanged'
   assert.equal(storedVoucher?.pending_amount, 0);
   assert.equal(storedVoucher?.status, 'Paid');
   assert.equal(storedVoucher?.payment_history.length, 1);
+});
+
+
+test('different idempotency keys cannot concurrently reserve more than the verified payment amount', async () => {
+  const payment = await FeePaymentModel.create({
+    fee_id: 'VCH-INTEGRATION-CAPACITY-0001',
+    student_id: 'STU-INTEGRATION-CAPACITY-0001',
+    payment_reference: 'PAY-INTEGRATION-CAPACITY-0001',
+    receipt_no: 'REC-INTEGRATION-CAPACITY-0001',
+    date: '2026-12-02',
+    amount: 1000,
+    method: 'Cash',
+    status: 'Paid',
+    verification_status: 'Verified',
+  });
+
+  const reserveInTransaction = async (amount: number) => {
+    const session = await mongoose.startSession();
+    let reserved = false;
+    try {
+      await session.withTransaction(async () => {
+        const result = await reserveRefundCapacity(String(payment._id), amount, session);
+        reserved = Boolean(result);
+      });
+      return reserved;
+    } finally {
+      await session.endSession();
+    }
+  };
+
+  const competingRequests = await Promise.all([
+    reserveInTransaction(700), // distinct request/idempotency key A
+    reserveInTransaction(700), // distinct request/idempotency key B
+  ]);
+  assert.equal(competingRequests.filter(Boolean).length, 1, 'only one 700 PKR reservation may fit into a 1000 PKR payment');
+
+  let stored = await FeePaymentModel.findById(payment._id).lean();
+  assert.equal(stored?.refunded_amount, 700);
+  assert.ok((stored?.refunded_amount || 0) <= (stored?.amount || 0));
+
+  assert.equal(await reserveInTransaction(300), true, 'the exact remaining balance may be reserved');
+  assert.equal(await reserveInTransaction(0.01), false, 'any amount above the original payment must be rejected');
+
+  stored = await FeePaymentModel.findById(payment._id).lean();
+  assert.equal(stored?.refunded_amount, 1000);
+  assert.equal(stored?.status, 'Paid', 'capacity reservation alone must not mutate the payment lifecycle status');
 });
