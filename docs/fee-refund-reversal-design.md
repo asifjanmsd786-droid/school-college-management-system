@@ -58,3 +58,40 @@ Before creating the collection/indexes, provide a read-only preflight for any le
 ## Implementation gate
 
 The schema foundation does not settle the accounting behavior or expose an endpoint. Before route implementation, choose and test the partial-refund lifecycle representation, transactionally derive the cumulative refunded amount from the refund ledger, and define how the voucher/payment summaries are updated without changing the original receipt. Add real-MongoDB concurrency, idempotency, rollback, and voucher-invariant integration tests before exposing the route. Keep the PR Draft until exact-head CI passes all stages and portal/admin acceptance is performed.
+
+
+## Detailed transaction and reporting audit — 2026-12-02
+
+The payment approval route and current models were reviewed before refund-route work. The following constraints are confirmed in the current branch:
+
+- Admin approval first claims a payment with a compare-and-set transition from `Pending Verification` to `Processing`. It then opens a MongoDB transaction that updates the fee voucher and finalizes the payment together. The transaction checks finite/non-negative voucher balances, the `paid_amount + pending_amount = total_amount` invariant, and the current pending amount before applying the payment.
+- Approval appends a positive receipt entry to `Fee.payment_history`; that history must remain untouched by a refund. The standalone `FeePayment` record is the source for payment status and original payment amount.
+- `FeePayment.status` currently includes `Refunded`, but not `Partially Refunded`. `Fee.status` supports `Paid`, `Unpaid`, `Partial`, and `Overdue`. A refund must not introduce an invalid voucher status.
+- The admin payment analytics currently sums the full `amount` for records whose status is `Paid`. Simply adding a partial-refund status would cause that payment to disappear from gross collection totals; keeping it as `Paid` would overstate net collections. Analytics must be changed to calculate net collected amounts from confirmed/approved refunds, and the API should expose gross, refunded, and net totals distinctly.
+- Parent payment history currently returns payment DTOs from `FeePayment` only. Refund history and the remaining refundable balance need an explicit, access-controlled representation; never expose another student's refund records.
+- The current refund model has a disbursement state but no separate refund approval/request state. A record in `Pending` disbursement must not be mistaken for an approved refund or for money already returned.
+
+### Proposed lifecycle and accounting contract (must be implemented and tested together)
+
+1. Separate refund authorization from cash/bank disbursement:
+   - `approval_status`: `Pending`, `Approved`, or `Rejected`.
+   - `disbursement_status`: `Not Ready`, `Pending`, `Completed`, or `Failed` (exact enum can be finalized with the UI).
+   - A rejected or pending request does not change payment or voucher balances.
+   - Only an approved refund is included in the approved-refund total and accounting reversal. Disbursement completion is a separate evidence-backed event.
+2. Calculate `approved_refund_total` from the append-only refund ledger inside the transaction. Calculate `remaining_refundable = original_payment_amount - approved_refund_total`. Reject an amount above the remaining refundable balance. Never trust a client-supplied balance.
+3. On approval, in one transaction: append/finalize the refund ledger entry; update the payment's refund summary/status using a guarded compare-and-set; and decrement voucher `paid_amount` while incrementing `pending_amount` by the same amount. Require all values to be finite, non-negative, within currency precision, and preserve `paid + pending = total` within 0.01. Recompute voucher status as `Paid` when pending is zero, `Partial` when paid is positive but pending remains, otherwise `Unpaid` (preserve `Overdue` only when its due-date policy says it remains overdue).
+4. Persist or derive a partial-refund state explicitly. If persisted, add `Partially Refunded` to the payment lifecycle and ensure all payment filters, status counters, DTOs, admin screens, and parent history handle it. A fully refunded payment is `Refunded` only when approved refunds equal the original amount; a pending disbursement does not change this accounting definition.
+5. Make refund idempotency scoped to the payment and requester, and serialize concurrent approval attempts. Unique indexes alone prevent duplicate keys but do not prevent two different keys from concurrently exceeding the remaining refundable amount.
+6. On disbursement completion, require method, external reference, and timestamp. A failed disbursement must remain visible as a liability requiring retry or explicit cancellation/reversal; do not silently restore voucher balances or erase the approved refund. Any cancellation must be a separate audited, transactionally guarded event.
+7. Update admin collection analytics to expose gross receipts, approved refunds, and net collections separately. Parent/student history must show original receipt and separate refund entries, scoped to currently linked student IDs. Audit and notification side effects occur after commit in independent guarded blocks.
+
+### Additional implementation blockers / tests
+
+- Decide whether refund approval is a direct admin action or a two-step request-then-approval flow; the current model's requester fields alone do not enforce separation of duties.
+- Verify the refunding administrator is authorized for the exact payment/voucher and that payment belongs to the same student and fee voucher.
+- Test two distinct idempotency keys racing to refund the same remaining balance, not only duplicate-key insertion.
+- Test a partial refund followed by a second partial refund and an exact final refund; verify payment status, voucher status, analytics net totals, and preserved original receipt history after every step.
+- Test that Pending/Rejected refund requests do not change balances; Approved refunds do; failed disbursement remains an outstanding obligation; and any approved-refund cancellation has its own compensating ledger event.
+- Test rollback after each write in the transaction and confirm no partial refund, payment summary, or voucher balance survives.
+- Test parent/student refund-history authorization after unlinking a child, including stale JWTs.
+- No refund API or payment/voucher mutation should be added until these rules and regression tests are implemented together.
