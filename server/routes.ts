@@ -8393,7 +8393,7 @@ router.post('/admin/refunds/:id/approve', authenticateToken, requireRole(['super
     });
   } catch (err: any) {
     const message = sanitizeErrorMessage(err?.message || 'Refund approval failed');
-    return res.status(/not found|already reviewed|own refund|exceeds|inconsistent|changed during|paid and verified|does not match|voucher/i.test(message) ? 409 : 500).json({ error: message });
+    return res.status(message.includes('Requester cannot approve their own refund request') ? 403 : /not found|already reviewed|exceeds|inconsistent|changed during|paid and verified|does not match|voucher/i.test(message) ? 409 : 500).json({ error: message });
   } finally { await session.endSession(); }
 });
 
