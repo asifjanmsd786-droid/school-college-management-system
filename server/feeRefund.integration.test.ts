@@ -78,6 +78,11 @@ test('refund ledger retains original request details after disbursement status u
     refund._id,
     {
       $set: {
+        approval_status: 'Approved',
+        reviewed_by_id: 'ADMIN-REVIEWER-0001',
+        reviewed_by_name: 'Review Admin',
+        reviewed_by_role: 'admin',
+        reviewed_at: new Date('2026-12-02T09:00:00.000Z'),
         disbursement_status: 'Completed',
         disbursement_method: 'Bank Transfer',
         disbursement_reference: 'BANK-RETURN-0001',
@@ -87,8 +92,24 @@ test('refund ledger retains original request details after disbursement status u
     { new: true, runValidators: true }
   );
 
+  assert.equal(updated?.approval_status, 'Approved');
+  assert.equal(updated?.reviewed_by_id, 'ADMIN-REVIEWER-0001');
   assert.equal(updated?.disbursement_status, 'Completed');
   assert.equal(updated?.refund_amount, 250.5);
   assert.equal(updated?.payment_id, 'PAYMENT-INTEGRATION-0001');
   assert.equal(updated?.reason, 'Duplicate fee collection');
+});
+
+
+test('real MongoDB stores a new refund request as pending approval and pending disbursement', async () => {
+  const refund = await FeeRefundModel.create(validRefund({
+    refund_reference: 'REF-INTEGRATION-PENDING-0001',
+    idempotency_key: 'admin-request-pending-0001',
+    payment_id: 'PAYMENT-INTEGRATION-PENDING-0001',
+  }));
+
+  assert.equal(refund.approval_status, 'Pending');
+  assert.equal(refund.disbursement_status, 'Pending');
+  assert.equal(refund.reviewed_by_id, undefined);
+  assert.equal(refund.disbursement_reference, undefined);
 });
