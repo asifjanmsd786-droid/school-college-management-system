@@ -45,6 +45,16 @@ Before creating the collection/indexes, provide a read-only preflight for any le
 - Verify authorization is restricted to `super_admin` and `admin`, and every refund is scoped to the payment's exact voucher/student.
 - Verify disbursement status/reference is explicit and cannot be inferred merely from the refund record's creation.
 
+## Initial model foundation — 2026-12-02
+
+- Added `server/models/FeeRefund.ts` as a separate refund ledger model and exported it from `server/models/index.ts`.
+- Refund request identity, original payment/receipt references, amount, reason, and requester metadata are immutable at the Mongoose schema level. Disbursement status and its external evidence remain separately updateable.
+- Added unique refund-reference and per-payment idempotency indexes, plus payment/voucher history indexes. Index creation is not run against production; the indexes are declared for controlled rollout and isolated test use.
+- Amount validation requires a finite positive PKR amount with at most two decimal places. A completed disbursement requires method, external reference, and timestamp.
+- Added `server/feeRefundModel.test.ts` and included it in the unit test command. Tests cover validation, immutability declarations, index declarations, and the distinction between a pending refund record and completed disbursement.
+- Commit: `562ca7e340d8af0ff4dff42c595c2325cec0a445` (model, export, tests, test script).
+- No refund route, payment/voucher mutation, or production index operation has been introduced.
+
 ## Implementation gate
 
-Implement only after the model/DTO semantics, partial-refund status decision, and accounting treatment are reviewed. Add real-MongoDB integration coverage and unit/source-contract checks before exposing the route. Keep the PR Draft until exact-head CI passes all stages and portal/admin acceptance is performed.
+The schema foundation does not settle the accounting behavior or expose an endpoint. Before route implementation, choose and test the partial-refund lifecycle representation, transactionally derive the cumulative refunded amount from the refund ledger, and define how the voucher/payment summaries are updated without changing the original receipt. Add real-MongoDB concurrency, idempotency, rollback, and voucher-invariant integration tests before exposing the route. Keep the PR Draft until exact-head CI passes all stages and portal/admin acceptance is performed.
