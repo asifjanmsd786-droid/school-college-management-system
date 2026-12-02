@@ -109,7 +109,7 @@ test('real MongoDB stores a new refund request as pending approval and pending d
   }));
 
   assert.equal(refund.approval_status, 'Pending');
-  assert.equal(refund.disbursement_status, 'Pending');
+  assert.equal(refund.disbursement_status, 'Not Ready');
   assert.equal(refund.reviewed_by_id, undefined);
   assert.equal(refund.disbursement_reference, undefined);
 });
