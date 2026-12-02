@@ -209,6 +209,27 @@ export async function establishAuthenticatedSession(fallbackToken?: string): Pro
   }
 }
 
+export interface AdminRefundRequest {
+  id: string;
+  refund_reference: string;
+  payment_reference: string;
+  original_receipt_no: string;
+  fee_id: string;
+  student_id: string;
+  refund_amount: number;
+  currency: string;
+  reason: string;
+  requested_by_name: string;
+  requested_by_role: string;
+  approval_status: 'Pending' | 'Approved' | 'Rejected';
+  reviewed_by_name?: string;
+  reviewed_by_role?: string;
+  reviewed_at?: string;
+  rejection_reason?: string;
+  disbursement_status: string;
+  created_at?: string;
+}
+
 export const api = {
   // Auth
   login: (email: string, password: string) =>
@@ -1180,6 +1201,13 @@ export const api = {
     request<{ success: boolean; request: StudentSupportRequest }>('/student/support-requests', { method: 'POST', body: JSON.stringify(data) }),
   withdrawSupportRequest: (id: string) => request<{ success: boolean; request: StudentSupportRequest }>('/student/support-requests/' + encodeURIComponent(id) + '/withdraw', { method: 'PATCH' }),
   getAdminSupportRequests: () => request<{ requests: StudentSupportRequest[] }>('/admin/support-requests'),
+  getAdminRefundRequests: (status: 'all' | 'Pending' | 'Approved' | 'Rejected' = 'all') =>
+    request<AdminRefundRequest[]>('/admin/refunds?status=' + encodeURIComponent(status)),
+  approveAdminRefund: (id: string) =>
+    request<{ message: string; refund: { id: string; refund_reference: string; approval_status: string; disbursement_status: string } }>('/admin/refunds/' + encodeURIComponent(id) + '/approve', { method: 'POST' }),
+  rejectAdminRefund: (id: string, rejection_reason: string) =>
+    request<{ message: string; refund: { id: string; refund_reference: string; approval_status: string; rejection_reason: string } }>('/admin/refunds/' + encodeURIComponent(id) + '/reject', { method: 'POST', body: JSON.stringify({ rejection_reason }) }),
+
   reviewSupportRequest: (id: string, status: 'Approved' | 'Rejected', review_note?: string) =>
     request<{ success: boolean; request: StudentSupportRequest }>('/admin/support-requests/' + encodeURIComponent(id) + '/review', { method: 'PATCH', body: JSON.stringify({ status, review_note }) }),
 
