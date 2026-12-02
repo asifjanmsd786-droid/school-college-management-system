@@ -9,6 +9,7 @@ import { ParentModel } from './models/Parent.ts';
 import { StudentModel } from './models/Student.ts';
 import { FeeModel } from './models/Fee.ts';
 import { FeePaymentModel } from './models/FeePayment.ts';
+import { FeeRefundModel } from './models/FeeRefund.ts';
 import { NotificationModel } from './models/Notification.ts';
 import { TeacherModel } from './models/Teacher.ts';
 import { TeacherAssignmentModel } from './models/TeacherAssignment.ts';
@@ -200,6 +201,50 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
     },
   ]);
 
+  await FeeRefundModel.create([
+    {
+      refund_reference: 'REF-INTEGRATION-PARENT-A',
+      idempotency_key: 'parent-history-a',
+      payment_id: 'PAYMENT-DOC-INTEGRATION-A',
+      payment_reference: 'PAY-INTEGRATION-OLD-A',
+      original_receipt_no: 'REC-INTEGRATION-OLD-A',
+      fee_id: 'VCH-INTEGRATION-A',
+      student_id: 'STU-INTEGRATION-A',
+      refund_amount: 50,
+      currency: 'PKR',
+      reason: 'Duplicate fee receipt',
+      requested_by_id: parent.record_id,
+      requested_by_name: parent.name,
+      requested_by_role: 'admin',
+      approval_status: 'Approved',
+      reviewed_by_id: 'ADMIN-INTEGRATION-1',
+      reviewed_by_name: 'Integration Admin',
+      reviewed_by_role: 'super_admin',
+      reviewed_at: new Date('2026-11-10T10:00:00.000Z'),
+      disbursement_status: 'Completed',
+      disbursement_method: 'Bank Transfer',
+      disbursement_reference: 'BANK-REF-INTEGRATION-A',
+      disbursed_at: new Date('2026-11-11T10:00:00.000Z'),
+    },
+    {
+      refund_reference: 'REF-INTEGRATION-PARENT-B',
+      idempotency_key: 'parent-history-b',
+      payment_id: 'PAYMENT-DOC-INTEGRATION-B',
+      payment_reference: 'PAY-INTEGRATION-OLD-B',
+      original_receipt_no: 'REC-INTEGRATION-OLD-B',
+      fee_id: 'VCH-INTEGRATION-B',
+      student_id: 'STU-INTEGRATION-B',
+      refund_amount: 75,
+      currency: 'PKR',
+      reason: 'Overpayment',
+      requested_by_id: parent.record_id,
+      requested_by_name: parent.name,
+      requested_by_role: 'admin',
+      approval_status: 'Pending',
+      disbursement_status: 'Not Ready',
+    },
+  ]);
+
   // This token deliberately carries both child IDs. Authentication must reload the live user from MongoDB.
   const parentToken = authToken({
     id: parent.record_id!,
@@ -277,6 +322,22 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
   assert.match(portalBeforeUnlink.body.text, /Integration Student B/);
   assert.doesNotMatch(portalBeforeUnlink.body.text, /Unlinked Student/);
 
+  const initialRefundHistory = await request('/parent/refunds/history', parentToken);
+  assert.equal(initialRefundHistory.status, 200);
+  assert.match(initialRefundHistory.cacheControl, /no-store/i);
+  assert.deepEqual(
+    new Set(initialRefundHistory.body.map((refund: any) => refund.student_id)),
+    new Set(['STU-INTEGRATION-A', 'STU-INTEGRATION-B'])
+  );
+  assert.equal(initialRefundHistory.body.find((refund: any) => refund.student_id === 'STU-INTEGRATION-A')?.disbursement_reference, 'BANK-REF-INTEGRATION-A');
+
+  const intruderRefundHistory = await request('/parent/refunds/history', intruderToken);
+  assert.equal(intruderRefundHistory.status, 200);
+  assert.deepEqual(intruderRefundHistory.body, []);
+
+  const adminRefundHistory = await request('/parent/refunds/history', adminToken);
+  assert.equal(adminRefundHistory.status, 403);
+
   const initialHistory = await request('/parent/payments/history', parentToken);
   assert.equal(initialHistory.status, 200);
   assert.match(initialHistory.cacheControl, /no-store/i);
@@ -305,6 +366,11 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
   assert.equal(portalAfterUnlink.status, 200, JSON.stringify(portalAfterUnlink.body));
   assert.doesNotMatch(portalAfterUnlink.body.text, /Integration Student A/);
   assert.match(portalAfterUnlink.body.text, /Integration Student B/);
+
+  const refundsAfterUnlink = await request('/parent/refunds/history', parentToken);
+  assert.equal(refundsAfterUnlink.status, 200);
+  assert.deepEqual(new Set(refundsAfterUnlink.body.map((refund: any) => refund.student_id)), new Set(['STU-INTEGRATION-B']));
+  assert.equal(refundsAfterUnlink.body.some((refund: any) => refund.student_id === 'STU-INTEGRATION-A'), false);
 
   const historyAfterUnlink = await request('/parent/payments/history', parentToken);
   assert.equal(historyAfterUnlink.status, 200);
