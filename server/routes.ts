@@ -8014,10 +8014,11 @@ router.post('/admin/payments/:id/approve', authenticateToken, requireRole(['supe
         }
       });
     } catch (settlementError) {
-      if (settlementFailure) {
+      const failure = settlementFailure as { status: number; message: string } | null;
+      if (failure) {
         await releasePaymentLock(paymentDoc._id);
         paymentLocked = false;
-        return res.status(settlementFailure.status).json({ error: settlementFailure.message });
+        return res.status(failure.status).json({ error: failure.message });
       }
       throw settlementError;
     } finally {
