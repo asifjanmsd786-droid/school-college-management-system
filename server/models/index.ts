@@ -11,6 +11,7 @@ export * from './Exam.ts';
 export * from './Result.ts';
 export * from './Fee.ts';
 export * from './FeePayment.ts';
+export * from './FeeRefund.ts';
 export * from './Admission.ts';
 export * from './Timetable.ts';
 export * from './Announcement.ts';
