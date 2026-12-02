@@ -248,6 +248,13 @@ const guardCompletedRefundBulkDeletion = async function (this: any) {
 FeeRefundSchema.pre('deleteOne', guardCompletedRefundDeletion);
 FeeRefundSchema.pre('deleteMany', guardCompletedRefundBulkDeletion);
 FeeRefundSchema.pre('findOneAndDelete', guardCompletedRefundDeletion);
+FeeRefundSchema.pre('findOneAndRemove', guardCompletedRefundDeletion);
+
+// bulkWrite bypasses the per-operation query/document middleware above.
+// Refund lifecycle writes must use the validated single-record endpoints.
+FeeRefundSchema.pre('bulkWrite', function () {
+  throw new Error('Bulk refund writes are not supported; use validated refund lifecycle operations');
+});
 
 FeeRefundSchema.index({ refund_reference: 1 }, { unique: true, name: 'fee_refund_reference_unique' });
 FeeRefundSchema.index(
