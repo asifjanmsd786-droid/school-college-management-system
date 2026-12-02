@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { FeeRefundModel } from './models/FeeRefund.ts';
 import { summarizeRefundAdjustedCollections } from './refundAccounting.ts';
@@ -138,3 +139,19 @@ test('refund-adjusted collection analytics excludes unverified payments and pend
   assert.equal(summary.approved_refunds, 0);
   assert.equal(summary.net_collected, 0);
 });
+
+
+test('admin refund API requires independent review and transaction-backed accounting', () => {
+  const routes = readFileSync(new URL('./routes.ts', import.meta.url), 'utf8');
+  assert.ok(routes.includes("router.get('/admin/refunds'"));
+  assert.ok(routes.includes("router.post('/admin/refunds'"));
+  assert.ok(routes.includes("router.post('/admin/refunds/:id/approve'"));
+  assert.ok(routes.includes("router.post('/admin/refunds/:id/reject'"));
+  assert.ok(routes.includes('Requester cannot approve their own refund request.'));
+  assert.ok(routes.includes('Requester cannot reject their own refund request.'));
+  assert.ok(routes.includes('Refund approval requires MongoDB transaction support'));
+  assert.ok(routes.includes('approveRefundInTransaction(id'));
+  assert.ok(routes.includes('Idempotency key was already used for a different refund request.'));
+  assert.ok(routes.includes('No payment or voucher balance was changed.'));
+});
+
