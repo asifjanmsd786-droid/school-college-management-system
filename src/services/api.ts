@@ -35,6 +35,7 @@ import {
   StaffWorkloadAnalytics,
   TeacherSignupRequest,
   PaymentTransaction,
+  RefundHistoryItem,
   PaymentSettings,
   OutstandingFeeSummary,
   ExpenseRecord,
@@ -582,6 +583,8 @@ export const api = {
     }),
   getParentPaymentHistory: () =>
     request<PaymentTransaction[]>('/parent/payments/history'),
+  getParentRefundHistory: () =>
+    request<RefundHistoryItem[]>('/parent/refunds/history'),
   getAdminPayments: (params?: {
     status?: string;
     verification_status?: string;
