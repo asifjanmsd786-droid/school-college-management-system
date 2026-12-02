@@ -40,6 +40,10 @@ test('a student can have at most one active transport assignment', () => {
   assert.match(models, /AssignmentSchema\.index\(\{student_id:1,status:1\},\{unique:true,partialFilterExpression:\{status:'Active'\}\}\)/);
 });
 
+test('one active route per vehicle keeps route capacity equal to vehicle occupancy', () => {
+  assert.match(models, /RouteSchema\.index\(\{vehicle_id:1\},\{unique:true,partialFilterExpression:\{active:true\},name:'uniq_active_vehicle_route'\}\)/);
+});
+
 test('transport cancellation and route capacity decrement are atomic', () => {
   const start = routes.indexOf("transportRouter.post('/assignments/:id/cancel'");
   assert.ok(start >= 0, 'transport cancellation route must exist');
