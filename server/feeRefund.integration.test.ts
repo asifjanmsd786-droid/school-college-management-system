@@ -659,3 +659,36 @@ test('transactional refund approval rolls back all three records when a later wr
   assert.equal(storedRefund?.approval_status, 'Pending');
   assert.equal(storedRefund?.reviewed_by_id, undefined);
 });
+
+
+test('real MongoDB bulk deletion cannot remove a completed refund when pending rows also match', async () => {
+  const paymentId = 'PAYMENT-INTEGRATION-BULK-DELETE-GUARD-0001';
+  await FeeRefundModel.create(validRefund({
+    refund_reference: 'REF-INTEGRATION-BULK-DELETE-PENDING-0001',
+    idempotency_key: 'bulk-delete-pending-0001',
+    payment_id: paymentId,
+  }));
+  await FeeRefundModel.create(validRefund({
+    refund_reference: 'REF-INTEGRATION-BULK-DELETE-COMPLETED-0001',
+    idempotency_key: 'bulk-delete-completed-0001',
+    payment_id: paymentId,
+    approval_status: 'Approved',
+    reviewed_by_id: 'ADMIN-REVIEWER-BULK-DELETE-0001',
+    reviewed_by_name: 'Bulk Delete Reviewer',
+    reviewed_by_role: 'admin',
+    reviewed_at: new Date('2026-12-02T09:00:00.000Z'),
+    disbursement_status: 'Completed',
+    disbursement_method: 'Bank Transfer',
+    disbursement_reference: 'BANK-RETURN-BULK-DELETE-0001',
+    disbursed_at: new Date('2026-12-02T10:00:00.000Z'),
+    disbursed_by_id: 'ADMIN-DISBURSE-BULK-DELETE-0001',
+    disbursed_by_name: 'Bulk Delete Disbursement Admin',
+    disbursed_by_role: 'admin',
+  }));
+
+  await assert.rejects(
+    FeeRefundModel.deleteMany({ payment_id: paymentId }),
+    /completed refund record is immutable and cannot be deleted/i
+  );
+  assert.equal(await FeeRefundModel.countDocuments({ payment_id: paymentId }), 2);
+});
