@@ -750,6 +750,29 @@ test('real MongoDB refund query updates cannot rewrite immutable request identit
   assert.equal(unchanged?.payment_reference, 'PAYMENT-INTEGRATION-IMMUTABLE-QUERY-0001');
 });
 
+test('real MongoDB approval helper independently blocks requester self-approval', async () => {
+  const requesterId = 'ADMIN-SELF-APPROVAL-0001';
+  const refund = await FeeRefundModel.create(validRefund({
+    refund_reference: 'REF-INTEGRATION-SELF-APPROVAL-0001',
+    idempotency_key: 'self-approval-guard-0001',
+    payment_id: 'PAYMENT-INTEGRATION-SELF-APPROVAL-0001',
+    requested_by_id: requesterId,
+  }));
+  const session = await mongoose.startSession();
+  try {
+    await assert.rejects(session.withTransaction(async () => {
+      await approveRefundInTransaction(String(refund._id), {
+        id: requesterId, name: 'Requesting Admin', role: 'admin',
+      }, session);
+    }), /Requester cannot approve their own refund request/i);
+  } finally {
+    await session.endSession();
+  }
+  const unchanged = await FeeRefundModel.findById(refund._id).lean();
+  assert.equal(unchanged?.approval_status, 'Pending');
+  assert.equal(unchanged?.reviewed_by_id, undefined);
+});
+
 test('real MongoDB refund query upserts are rejected instead of bypassing document validation', async () => {
   const updateOneReference = 'REF-INTEGRATION-UPSERT-UPDATE-0001';
   const findOneReference = 'REF-INTEGRATION-UPSERT-FIND-0001';
