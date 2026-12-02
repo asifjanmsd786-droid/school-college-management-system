@@ -151,6 +151,11 @@ test('admin refund API requires independent review and transaction-backed accoun
   assert.ok(routes.includes("router.post('/admin/refunds/:id/disburse'"));
   assert.ok(model.includes("existing.disbursement_status === 'Completed'"));
   assert.ok(model.includes('A completed refund record is immutable and cannot be updated'));
+  assert.ok(model.includes("FeeRefundSchema.pre('updateOne', guardRefundQueryUpdate)"));
+  assert.ok(model.includes("FeeRefundSchema.pre('deleteOne', guardCompletedRefundDeletion)"));
+  assert.ok(model.includes("FeeRefundSchema.pre('findOneAndDelete', guardCompletedRefundDeletion)"));
+  assert.ok(model.includes("FeeRefundSchema.pre('updateMany', rejectUnsafeBulkRefundWrite)"));
+  assert.ok(model.includes("FeeRefundSchema.pre('replaceOne', rejectUnsafeBulkRefundWrite)"));
   assert.ok(routes.includes('The requester and approving reviewer cannot record the disbursement.'));
   assert.ok(routes.includes('This records an administrator-confirmed external return; it does not initiate a transfer.'));
   assert.ok(routes.includes('Requester cannot approve their own refund request.'));
