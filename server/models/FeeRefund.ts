@@ -163,14 +163,34 @@ FeeRefundSchema.pre('validate', function () {
  * operators so query-based writes cannot bypass lifecycle invariants.
  * State transitions in API handlers must still use compare-and-set filters.
  */
-FeeRefundSchema.pre('findOneAndUpdate', async function () {
+/**
+ * Validate supported single-document query updates against the resulting
+ * refund state. Bulk/replacement writes are deliberately rejected: lifecycle
+ * changes must be explicit compare-and-set operations on one refund.
+ */
+const guardRefundQueryUpdate = async function (this: any) {
   const update = this.getUpdate() as Record<string, any> | null;
   if (!update || Array.isArray(update)) {
     throw new Error('Fee refund updates must use a supported update document');
   }
 
   const unsupportedOperators = Object.keys(update).filter(
-    (key) => key.startsWith('$') && !['$set', '$unset'].includes(key)
+    (key) => key.startsWith('
+
+FeeRefundSchema.index({ refund_reference: 1 }, { unique: true, name: 'fee_refund_reference_unique' });
+FeeRefundSchema.index(
+  { payment_id: 1, idempotency_key: 1 },
+  { unique: true, name: 'fee_refund_payment_idempotency_unique' }
+);
+FeeRefundSchema.index({ payment_id: 1, created_at: -1 }, { name: 'fee_refund_payment_history' });
+FeeRefundSchema.index(
+  { fee_id: 1, student_id: 1, created_at: -1 },
+  { name: 'fee_refund_voucher_history' }
+);
+
+export const FeeRefundModel =
+  mongoose.models.FeeRefund || mongoose.model<IFeeRefund>('FeeRefund', FeeRefundSchema);
+) && !['$set', '$unset'].includes(key)
   );
   if (unsupportedOperators.length) {
     throw new Error('Fee refund updates may only use $set and $unset operators');
@@ -191,13 +211,51 @@ FeeRefundSchema.pre('findOneAndUpdate', async function () {
       Object.assign(candidate, value);
     } else if (key === '$unset' && value && typeof value === 'object') {
       for (const field of Object.keys(value)) delete candidate[field];
-    } else if (!key.startsWith('$')) {
+    } else if (!key.startsWith('
+
+FeeRefundSchema.index({ refund_reference: 1 }, { unique: true, name: 'fee_refund_reference_unique' });
+FeeRefundSchema.index(
+  { payment_id: 1, idempotency_key: 1 },
+  { unique: true, name: 'fee_refund_payment_idempotency_unique' }
+);
+FeeRefundSchema.index({ payment_id: 1, created_at: -1 }, { name: 'fee_refund_payment_history' });
+FeeRefundSchema.index(
+  { fee_id: 1, student_id: 1, created_at: -1 },
+  { name: 'fee_refund_voucher_history' }
+);
+
+export const FeeRefundModel =
+  mongoose.models.FeeRefund || mongoose.model<IFeeRefund>('FeeRefund', FeeRefundSchema);
+)) {
       candidate[key] = value;
     }
   }
 
   await new this.model(candidate).validate();
-});
+};
+
+FeeRefundSchema.pre('findOneAndUpdate', guardRefundQueryUpdate);
+FeeRefundSchema.pre('updateOne', guardRefundQueryUpdate);
+
+const rejectUnsafeBulkRefundWrite = function () {
+  throw new Error('Bulk and replacement refund writes are not supported; update one refund through its lifecycle endpoint');
+};
+FeeRefundSchema.pre('updateMany', rejectUnsafeBulkRefundWrite);
+FeeRefundSchema.pre('replaceOne', rejectUnsafeBulkRefundWrite);
+FeeRefundSchema.pre('findOneAndReplace', rejectUnsafeBulkRefundWrite);
+
+const guardCompletedRefundDeletion = async function (this: any) {
+  const session = this.getOptions().session;
+  let existingQuery = this.model.findOne(this.getQuery());
+  if (session) existingQuery = existingQuery.session(session);
+  const existing = await existingQuery.select({ disbursement_status: 1 }).lean();
+  if (existing?.disbursement_status === 'Completed') {
+    throw new Error('A completed refund record is immutable and cannot be deleted');
+  }
+};
+FeeRefundSchema.pre('deleteOne', guardCompletedRefundDeletion);
+FeeRefundSchema.pre('deleteMany', guardCompletedRefundDeletion);
+FeeRefundSchema.pre('findOneAndDelete', guardCompletedRefundDeletion);
 
 FeeRefundSchema.index({ refund_reference: 1 }, { unique: true, name: 'fee_refund_reference_unique' });
 FeeRefundSchema.index(
