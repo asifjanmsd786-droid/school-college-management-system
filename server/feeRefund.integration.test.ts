@@ -169,6 +169,37 @@ test('real MongoDB allows only one concurrent refund disbursement completion', a
   assert.ok(['ADMIN-DISBURSE-RACE-A', 'ADMIN-DISBURSE-RACE-B'].includes(stored?.disbursed_by_id || ''));
 });
 
+test('real MongoDB prevents edits to a completed refund disbursement ledger', async () => {
+  const refund = await FeeRefundModel.create(validRefund({
+    refund_reference: 'REF-INTEGRATION-DISBURSE-IMMUTABLE-0001',
+    idempotency_key: 'admin-request-disburse-immutable-0001',
+    payment_id: 'PAYMENT-INTEGRATION-DISBURSE-IMMUTABLE-0001',
+    approval_status: 'Approved',
+    reviewed_by_id: 'ADMIN-REVIEWER-IMMUTABLE-0001',
+    reviewed_by_name: 'Approving Admin',
+    reviewed_by_role: 'admin',
+    reviewed_at: new Date('2026-12-02T09:00:00.000Z'),
+    disbursement_status: 'Completed',
+    disbursement_method: 'Bank Transfer',
+    disbursement_reference: 'BANK-RETURN-IMMUTABLE-0001',
+    disbursed_at: new Date('2026-12-02T10:00:00.000Z'),
+    disbursed_by_id: 'ADMIN-DISBURSE-IMMUTABLE-0001',
+    disbursed_by_name: 'Disbursement Admin',
+    disbursed_by_role: 'admin',
+  }));
+  await assert.rejects(
+    FeeRefundModel.findByIdAndUpdate(refund._id, { $set: {
+      disbursement_status: 'Failed',
+      disbursement_reference: 'REPLACED-REFERENCE-0001',
+    } }, { new: true, runValidators: true }),
+    /completed refund record is immutable/
+  );
+  const unchanged = await FeeRefundModel.findById(refund._id).lean();
+  assert.equal(unchanged?.disbursement_status, 'Completed');
+  assert.equal(unchanged?.disbursement_reference, 'BANK-RETURN-IMMUTABLE-0001');
+  assert.equal(unchanged?.disbursed_by_id, 'ADMIN-DISBURSE-IMMUTABLE-0001');
+});
+
 test('real MongoDB stores a new refund request as pending approval and pending disbursement', async () => {
   const refund = await FeeRefundModel.create(validRefund({
     refund_reference: 'REF-INTEGRATION-PENDING-0001',
