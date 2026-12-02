@@ -1,5 +1,6 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
+export type FeeRefundApprovalStatus = 'Pending' | 'Approved' | 'Rejected';
 export type FeeRefundDisbursementStatus = 'Pending' | 'Completed' | 'Failed';
 export type FeeRefundDisbursementMethod = 'Cash' | 'Bank Transfer' | 'Bank Deposit' | 'Easypaisa / JazzCash';
 
@@ -17,6 +18,12 @@ export interface IFeeRefund extends Document {
   requested_by_id: string;
   requested_by_name: string;
   requested_by_role: string;
+  approval_status: FeeRefundApprovalStatus;
+  reviewed_by_id?: string;
+  reviewed_by_name?: string;
+  reviewed_by_role?: string;
+  reviewed_at?: Date;
+  rejection_reason?: string;
   disbursement_status: FeeRefundDisbursementStatus;
   disbursement_method?: FeeRefundDisbursementMethod;
   disbursement_reference?: string;
@@ -63,6 +70,21 @@ const FeeRefundSchema = new Schema<IFeeRefund>(
       enum: ['super_admin', 'admin'],
       immutable: true,
     },
+    approval_status: {
+      type: String,
+      required: true,
+      enum: ['Pending', 'Approved', 'Rejected'],
+      default: 'Pending',
+    },
+    reviewed_by_id: { type: String, trim: true },
+    reviewed_by_name: { type: String, trim: true },
+    reviewed_by_role: { type: String, enum: ['super_admin', 'admin'] },
+    reviewed_at: { type: Date },
+    rejection_reason: {
+      type: String,
+      trim: true,
+      maxlength: [1000, 'Rejection reason must be 1000 characters or fewer'],
+    },
     disbursement_status: {
       type: String,
       required: true,
@@ -89,6 +111,24 @@ const FeeRefundSchema = new Schema<IFeeRefund>(
 );
 
 FeeRefundSchema.pre('validate', function () {
+  if (this.approval_status === 'Pending' && (this.reviewed_by_id || this.reviewed_by_name || this.reviewed_by_role || this.reviewed_at || this.rejection_reason)) {
+    this.invalidate('approval_status', 'A pending refund must not contain reviewer decision metadata');
+  }
+  if (this.approval_status === 'Approved' || this.approval_status === 'Rejected') {
+    if (!this.reviewed_by_id?.trim()) this.invalidate('reviewed_by_id', 'A refund decision requires the reviewer ID');
+    if (!this.reviewed_by_name?.trim()) this.invalidate('reviewed_by_name', 'A refund decision requires the reviewer name');
+    if (!this.reviewed_by_role) this.invalidate('reviewed_by_role', 'A refund decision requires an authorized reviewer role');
+    if (!this.reviewed_at) this.invalidate('reviewed_at', 'A refund decision requires a timestamp');
+  }
+  if (this.approval_status === 'Rejected' && !this.rejection_reason?.trim()) {
+    this.invalidate('rejection_reason', 'A rejected refund requires a reason');
+  }
+  if (this.approval_status !== 'Rejected' && this.rejection_reason?.trim()) {
+    this.invalidate('rejection_reason', 'A rejection reason is only valid for a rejected refund');
+  }
+  if (this.disbursement_status === 'Completed' && this.approval_status !== 'Approved') {
+    this.invalidate('disbursement_status', 'A refund must be approved before disbursement can be completed');
+  }
   if (this.disbursement_status === 'Completed') {
     if (!this.disbursement_method) {
       this.invalidate('disbursement_method', 'A completed disbursement requires a method');
