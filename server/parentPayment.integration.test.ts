@@ -246,6 +246,19 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
   ]);
 
   // This token deliberately carries both child IDs. Authentication must reload the live user from MongoDB.
+  const studentUser = await UserModel.create({
+    record_id: 'STUDENT-INTEGRATION-USER',
+    email: 'student.integration@example.test',
+    password_hash: 'integration-only-hash',
+    name: 'Integration Student A',
+    role: 'student',
+    status: 'active',
+  });
+  await StudentModel.updateOne(
+    { record_id: 'STU-INTEGRATION-A' },
+    { $set: { user_id: studentUser.record_id } }
+  );
+
   const parentToken = authToken({
     id: parent.record_id!,
     email: parent.email,
@@ -321,6 +334,21 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
   assert.match(portalBeforeUnlink.body.text, /Integration Student A/);
   assert.match(portalBeforeUnlink.body.text, /Integration Student B/);
   assert.doesNotMatch(portalBeforeUnlink.body.text, /Unlinked Student/);
+
+  const studentToken = authToken({
+    id: studentUser.record_id,
+    email: studentUser.email,
+    role: 'student',
+    name: studentUser.name,
+  });
+  const studentRefundHistory = await request('/parent/refunds/history', studentToken);
+  assert.equal(studentRefundHistory.status, 200);
+  assert.deepEqual(new Set(studentRefundHistory.body.map((refund: any) => refund.student_id)), new Set(['STU-INTEGRATION-A']));
+  assert.equal(studentRefundHistory.body[0]?.refund_reference, 'REF-INTEGRATION-PARENT-A');
+  assert.equal(studentRefundHistory.body[0]?.original_receipt_no, 'REC-INTEGRATION-OLD-A');
+  assert.equal(studentRefundHistory.body[0]?.approval_status, 'Approved');
+  assert.equal(studentRefundHistory.body[0]?.disbursement_status, 'Completed');
+  assert.equal(studentRefundHistory.body[0]?.disbursement_reference, 'BANK-REF-INTEGRATION-A');
 
   const initialRefundHistory = await request('/parent/refunds/history', parentToken);
   assert.equal(initialRefundHistory.status, 200);
