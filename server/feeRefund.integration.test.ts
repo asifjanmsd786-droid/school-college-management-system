@@ -90,6 +90,9 @@ test('refund ledger retains original request details after disbursement status u
         disbursement_method: 'Bank Transfer',
         disbursement_reference: 'BANK-RETURN-0001',
         disbursed_at: new Date('2026-12-02T10:00:00.000Z'),
+        disbursed_by_id: 'ADMIN-DISBURSE-0001',
+        disbursed_by_name: 'Disbursement Admin',
+        disbursed_by_role: 'admin',
       },
     },
     { new: true, runValidators: true }
@@ -103,6 +106,26 @@ test('refund ledger retains original request details after disbursement status u
   assert.equal(updated?.reason, 'Duplicate fee collection');
 });
 
+
+test('completed refund disbursement requires an independent actor and external evidence', async () => {
+  const refund = await FeeRefundModel.create(validRefund({
+    refund_reference: 'REF-INTEGRATION-DISBURSE-GUARD-0001',
+    idempotency_key: 'admin-request-disburse-guard-0001',
+    payment_id: 'PAYMENT-INTEGRATION-DISBURSE-GUARD-0001',
+    approval_status: 'Approved',
+    reviewed_by_id: 'ADMIN-REVIEWER-DISBURSE-0001',
+    reviewed_by_name: 'Approving Admin',
+    reviewed_by_role: 'admin',
+    reviewed_at: new Date('2026-12-02T09:00:00.000Z'),
+  }));
+  await assert.rejects(FeeRefundModel.findByIdAndUpdate(refund._id, { $set: {
+    disbursement_status: 'Completed', disbursement_method: 'Bank Transfer',
+    disbursement_reference: 'BANK-RETURN-GUARD-0001', disbursed_at: new Date(),
+  } }, { new: true, runValidators: true }), /authorized disbursement actor/);
+  const unchanged = await FeeRefundModel.findById(refund._id).lean();
+  assert.equal(unchanged?.disbursement_status, 'Not Ready');
+  assert.equal(unchanged?.disbursement_reference, undefined);
+});
 
 test('real MongoDB stores a new refund request as pending approval and pending disbursement', async () => {
   const refund = await FeeRefundModel.create(validRefund({
