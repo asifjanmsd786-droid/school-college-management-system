@@ -450,6 +450,28 @@ export interface MobileWalletSetting {
   active: boolean;
 }
 
+export interface RefundHistoryItem {
+  refund_reference: string;
+  payment_reference: string;
+  original_receipt_no: string;
+  student_id: string;
+  refund_amount: number;
+  currency: 'PKR' | string;
+  reason: string;
+  approval_status: 'Pending' | 'Approved' | 'Rejected';
+  reviewed_by_name?: string;
+  reviewed_by_role?: string;
+  reviewed_at?: string;
+  rejection_reason?: string;
+  disbursement_status: 'Not Ready' | 'Pending' | 'Completed' | 'Failed';
+  disbursement_method?: string;
+  disbursement_reference?: string;
+  disbursed_at?: string;
+  disbursement_note?: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
 export interface PaymentSettings {
   gateways: {
     jazzcash_enabled: boolean;
