@@ -57,6 +57,7 @@ import {
   ResultRecord,
   Announcement,
   PaymentTransaction,
+  RefundHistoryItem,
   PaymentSettings,
   OutstandingFeeSummary,
   Exam,
@@ -238,6 +239,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const [feeSummary, setFeeSummary] = useState<OutstandingFeeSummary | null>(null);
   const [paymentSettings, setPaymentSettings] = useState<PaymentSettings | null>(null);
   const [paymentHistory, setPaymentHistory] = useState<PaymentTransaction[]>([]);
+  const [refundHistory, setRefundHistory] = useState<RefundHistoryItem[]>([]);
+  const [refundHistoryLoading, setRefundHistoryLoading] = useState(false);
   const [viewingReceiptPayment, setViewingReceiptPayment] = useState<PaymentTransaction | null>(null);
   const [showPayModal, setShowPayModal] = useState<boolean>(false);
   const [payingFee, setPayingFee] = useState<FeeRecord | null>(null);
@@ -256,17 +259,22 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
 
   const loadPaymentData = async (targetStudentId?: string, requestVersion?: number) => {
     try {
-      const [summary, settings, history] = await Promise.all([
+      setRefundHistoryLoading(true);
+      const [summary, settings, history, refunds] = await Promise.all([
         api.getFeeSummary(targetStudentId).catch(() => null),
         api.getPublicPaymentSettings().catch(() => null),
         api.getParentPaymentHistory().catch(() => []),
+        api.getParentRefundHistory().catch(() => []),
       ]);
       if (requestVersion !== undefined && requestVersion !== portalLoadVersionRef.current) return;
       if (summary) setFeeSummary(summary);
       if (settings) setPaymentSettings(settings);
       setPaymentHistory(Array.isArray(history) ? history : []);
+      setRefundHistory(Array.isArray(refunds) ? refunds : []);
+      setRefundHistoryLoading(false);
     } catch (err) {
       console.warn('Payment data load notice:', err);
+      setRefundHistoryLoading(false);
     }
   };
 
@@ -379,6 +387,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     setUnreadCount(0);
     setFeeSummary(null);
     setPaymentHistory([]);
+    setRefundHistory([]);
+    setRefundHistoryLoading(false);
     setMyResources(null);
     setResourcesError(null);
     setResourcesLoading(false);
@@ -3029,6 +3039,64 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
                 </table>
               </div>
             </div>
+
+            {/* Refund History — approval and actual disbursement are deliberately separate statuses. */}
+            <section className="bg-white rounded-2xl border border-neutral-200 p-6 sm:p-8 shadow-xs space-y-5" aria-labelledby="refund-history-title">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-neutral-200">
+                <div>
+                  <h3 id="refund-history-title" className="text-base font-bold text-neutral-900 font-display">Refund History</h3>
+                  <p className="text-xs text-neutral-500 mt-1">Track refund decisions and whether money has actually been returned.</p>
+                </div>
+                <span className="text-[11px] text-neutral-500 bg-neutral-50 border border-neutral-200 rounded-full px-3 py-1.5">{refundHistory.length} record{refundHistory.length === 1 ? '' : 's'}</span>
+              </div>
+              {refundHistoryLoading ? (
+                <div className="py-8 text-center text-xs text-neutral-500">Loading refund history…</div>
+              ) : refundHistory.length === 0 ? (
+                <div className="py-8 text-center rounded-xl border border-dashed border-neutral-200 bg-neutral-50">
+                  <Receipt className="w-6 h-6 text-neutral-400 mx-auto mb-2" />
+                  <p className="text-sm font-semibold text-neutral-700">No refund records found</p>
+                  <p className="text-xs text-neutral-500 mt-1">Any refund requests recorded by the school will appear here.</p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {refundHistory.map(refund => (
+                    <article key={refund.refund_reference} className="rounded-xl border border-neutral-200 p-4 sm:p-5 space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-xs font-mono font-bold text-neutral-900 break-all">{refund.refund_reference}</p>
+                          <p className="text-[11px] text-neutral-500 mt-1">Original payment: <span className="font-mono">{refund.payment_reference}</span></p>
+                          {refund.original_receipt_no && <p className="text-[11px] text-neutral-500">Receipt: <span className="font-mono">{refund.original_receipt_no}</span></p>}
+                        </div>
+                        <p className="text-lg font-bold text-neutral-900 whitespace-nowrap">{refund.currency || 'PKR'} {Number(refund.refund_amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                      </div>
+                      <p className="text-xs text-neutral-600">{refund.reason}</p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="rounded-lg bg-neutral-50 p-3">
+                          <p className="text-[10px] uppercase tracking-wide text-neutral-500 font-semibold mb-1">Approval decision</p>
+                          <span className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${refund.approval_status === 'Approved' ? 'bg-emerald-100 text-emerald-800' : refund.approval_status === 'Rejected' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'}`}>{refund.approval_status}</span>
+                          {refund.reviewed_at && <p className="text-[11px] text-neutral-500 mt-2">Reviewed {new Date(refund.reviewed_at).toLocaleDateString()}</p>}
+                          {refund.reviewed_by_name && <p className="text-[11px] text-neutral-500">By {refund.reviewed_by_name}</p>}
+                          {refund.rejection_reason && <p className="text-[11px] text-rose-700 mt-1">{refund.rejection_reason}</p>}
+                        </div>
+                        <div className="rounded-lg bg-neutral-50 p-3">
+                          <p className="text-[10px] uppercase tracking-wide text-neutral-500 font-semibold mb-1">Money returned</p>
+                          <span className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${refund.disbursement_status === 'Completed' ? 'bg-emerald-100 text-emerald-800' : refund.disbursement_status === 'Failed' ? 'bg-rose-100 text-rose-800' : 'bg-neutral-200 text-neutral-700'}`}>{refund.disbursement_status}</span>
+                          {refund.disbursement_status === 'Completed' ? (
+                            <div className="text-[11px] text-neutral-500 mt-2 space-y-1">
+                              {refund.disbursement_method && <p>Method: {refund.disbursement_method}</p>}
+                              {refund.disbursement_reference && <p className="break-all">Reference: {refund.disbursement_reference}</p>}
+                              {refund.disbursed_at && <p>Returned on {new Date(refund.disbursed_at).toLocaleDateString()}</p>}
+                            </div>
+                          ) : (
+                            <p className="text-[11px] text-neutral-500 mt-2">Approval does not mean the refund has been paid back.</p>
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>
 
             {/* Payment History & Verified Receipts */}
             <div className="bg-white rounded-2xl border border-neutral-200 p-6 sm:p-8 shadow-xs space-y-6">
