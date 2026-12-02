@@ -95,3 +95,13 @@ The payment approval route and current models were reviewed before refund-route 
 - Test rollback after each write in the transaction and confirm no partial refund, payment summary, or voucher balance survives.
 - Test parent/student refund-history authorization after unlinking a child, including stale JWTs.
 - No refund API or payment/voucher mutation should be added until these rules and regression tests are implemented together.
+
+
+## Refund approval-state model foundation — 2026-12-02
+
+- Added an explicit `approval_status` lifecycle: `Pending`, `Approved`, or `Rejected`. A refund request is created as `Pending`; a decision records reviewer ID, name, authorized role, and timestamp. Rejection requires a bounded reason.
+- Disbursement now has a distinct initial `Not Ready` state. Moving to `Pending`, `Completed`, or `Failed` requires an approved refund at document-validation time. A completed disbursement still requires method, external reference, and timestamp.
+- Added model unit tests for pending decision metadata, missing approval evidence, rejected requests without reasons, premature disbursement, and approved evidence-backed completion.
+- Extended the isolated real-MongoDB integration test to verify newly created refund requests remain Pending approval / Not Ready for disbursement and that reviewer metadata is persisted separately from disbursement evidence.
+- These are schema and test foundations only. No endpoint, payment/voucher mutation, migration, production index creation, or deployment was added.
+- Important implementation constraint: Mongoose document validation hooks do not automatically protect every query update path. Any future approval/disbursement API must use guarded atomic updates and explicit state predicates inside the transaction, rather than relying only on schema validation.
