@@ -694,6 +694,36 @@ test('real MongoDB bulk deletion cannot remove a completed refund when pending r
 });
 
 
+test('real MongoDB refund query updates cannot rewrite immutable request identity or amount', async () => {
+  const refund = await FeeRefundModel.create(validRefund({
+    refund_reference: 'REF-INTEGRATION-IMMUTABLE-QUERY-0001',
+    idempotency_key: 'immutable-query-0001',
+    payment_id: 'PAYMENT-INTEGRATION-IMMUTABLE-QUERY-0001',
+    refund_amount: 125,
+  }));
+
+  await assert.rejects(
+    FeeRefundModel.updateOne(
+      { _id: refund._id },
+      { $set: { refund_amount: 999 } },
+      { runValidators: true, overwriteImmutable: true }
+    ),
+    /Refund request field "refund_amount" is immutable/i
+  );
+  await assert.rejects(
+    FeeRefundModel.findOneAndUpdate(
+      { _id: refund._id },
+      { $set: { 'payment_reference': 'PAYMENT-REWRITTEN' } },
+      { new: true, runValidators: true, overwriteImmutable: true }
+    ),
+    /Refund request field "payment_reference" is immutable/i
+  );
+
+  const unchanged = await FeeRefundModel.findById(refund._id).lean();
+  assert.equal(unchanged?.refund_amount, 125);
+  assert.equal(unchanged?.payment_reference, 'PAYMENT-INTEGRATION-IMMUTABLE-QUERY-0001');
+});
+
 test('real MongoDB refund query upserts are rejected instead of bypassing document validation', async () => {
   const updateOneReference = 'REF-INTEGRATION-UPSERT-UPDATE-0001';
   const findOneReference = 'REF-INTEGRATION-UPSERT-FIND-0001';
