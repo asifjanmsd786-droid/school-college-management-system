@@ -105,3 +105,12 @@ The payment approval route and current models were reviewed before refund-route 
 - Extended the isolated real-MongoDB integration test to verify newly created refund requests remain Pending approval / Not Ready for disbursement and that reviewer metadata is persisted separately from disbursement evidence.
 - These are schema and test foundations only. No endpoint, payment/voucher mutation, migration, production index creation, or deployment was added.
 - Important implementation constraint: Mongoose document validation hooks do not automatically protect every query update path. Any future approval/disbursement API must use guarded atomic updates and explicit state predicates inside the transaction, rather than relying only on schema validation.
+
+
+## Query-update lifecycle validation hardening — 2026-12-02
+
+- Identified a schema-level gap: Mongoose document `pre('validate')` hooks do not run for `findByIdAndUpdate` / `findOneAndUpdate` query writes. A caller could otherwise try to mark a still-pending refund as disbursed while bypassing the document lifecycle hook.
+- Added `findOneAndUpdate` query middleware that loads the current record (using the query session when supplied), applies supported `$set` / `$unset` changes to a candidate, and validates the resulting document before the write. Unsupported update operators and update pipelines are rejected.
+- Added isolated real-MongoDB coverage proving a pending refund cannot be moved directly to Completed and remains unchanged, and that an approval update without reviewer evidence is rejected.
+- This validation hook is a defense-in-depth guard, not a substitute for compare-and-set state predicates in future API handlers. It does not implement payment/voucher accounting or refund approval endpoints.
+- No production database/index operation, migration, deployment, secret/environment access, or paid-plan change was performed.
