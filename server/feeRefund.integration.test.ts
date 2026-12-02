@@ -2,6 +2,8 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import { FeeRefundModel } from './models/FeeRefund.ts';
+import { FeePaymentModel } from './models/FeePayment.ts';
+import { FeeModel } from './models/Fee.ts';
 
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
 const TEST_DATABASE_NAME = `school_mgmt_it_fee_refund_${process.pid}`;
@@ -33,7 +35,7 @@ before(async () => {
   }
   parsed.pathname = '/' + TEST_DATABASE_NAME;
   await mongoose.connect(parsed.toString());
-  await FeeRefundModel.createIndexes();
+  await Promise.all([FeeRefundModel.createIndexes(), FeePaymentModel.createIndexes(), FeeModel.createIndexes()]);
 });
 
 after(async () => {
@@ -151,4 +153,106 @@ test('query updates cannot bypass refund approval and disbursement validation', 
     ),
     /A refund decision requires the reviewer ID/
   );
+});
+
+
+test('concurrent refund approval compare-and-set allows exactly one reviewer decision', async () => {
+  const refund = await FeeRefundModel.create(validRefund({
+    refund_reference: 'REF-INTEGRATION-CAS-0001',
+    idempotency_key: 'admin-request-cas-0001',
+    payment_id: 'PAYMENT-INTEGRATION-CAS-0001',
+  }));
+
+  const decide = (reviewerId: string) => FeeRefundModel.findOneAndUpdate(
+    { _id: refund._id, approval_status: 'Pending' },
+    {
+      $set: {
+        approval_status: 'Approved',
+        reviewed_by_id: reviewerId,
+        reviewed_by_name: `Reviewer ${reviewerId}`,
+        reviewed_by_role: 'admin',
+        reviewed_at: new Date('2026-12-02T11:00:00.000Z'),
+      },
+    },
+    { new: true, runValidators: true }
+  );
+
+  const decisions = await Promise.all([decide('REVIEWER-CAS-A'), decide('REVIEWER-CAS-B')]);
+  assert.equal(decisions.filter(Boolean).length, 1, 'only one pending-to-approved compare-and-set may win');
+  const stored = await FeeRefundModel.findById(refund._id).lean();
+  assert.equal(stored?.approval_status, 'Approved');
+  assert.ok(['REVIEWER-CAS-A', 'REVIEWER-CAS-B'].includes(stored?.reviewed_by_id || ''));
+});
+
+test('MongoDB transaction rollback leaves refund, payment and voucher unchanged', async () => {
+  const paymentReference = 'PAY-INTEGRATION-ROLLBACK-0001';
+  const voucherId = 'VCH-INTEGRATION-ROLLBACK-0001';
+  const payment = await FeePaymentModel.create({
+    fee_id: voucherId,
+    student_id: 'STU-INTEGRATION-ROLLBACK-0001',
+    payment_reference: paymentReference,
+    receipt_no: 'REC-INTEGRATION-ROLLBACK-0001',
+    date: '2026-12-02',
+    amount: 1000,
+    method: 'Cash',
+    status: 'Paid',
+    verification_status: 'Verified',
+  });
+  const voucher = await FeeModel.create({
+    voucher_id: voucherId,
+    student_id: 'STU-INTEGRATION-ROLLBACK-0001',
+    student_name: 'Refund Rollback Student',
+    class_name: 'Class 5',
+    fee_month: 'December',
+    year: 2026,
+    total_amount: 1000,
+    paid_amount: 1000,
+    pending_amount: 0,
+    due_date: '2026-12-31',
+    status: 'Paid',
+    payment_history: [{
+      receipt_no: 'REC-INTEGRATION-ROLLBACK-0001',
+      date: '2026-12-02',
+      amount: 1000,
+      method: 'Cash',
+    }],
+  });
+
+  const session = await mongoose.startSession();
+  try {
+    await session.startTransaction();
+    await FeeRefundModel.create([validRefund({
+      refund_reference: 'REF-INTEGRATION-ROLLBACK-0001',
+      idempotency_key: 'admin-request-rollback-0001',
+      payment_id: String(payment._id),
+      payment_reference: payment.payment_reference,
+      original_receipt_no: payment.receipt_no,
+      fee_id: voucher.voucher_id,
+      student_id: payment.student_id,
+      refund_amount: 250,
+    })], { session });
+    await FeePaymentModel.updateOne(
+      { _id: payment._id, status: 'Paid', verification_status: 'Verified' },
+      { $set: { status: 'Refunded' } },
+      { session }
+    );
+    await FeeModel.updateOne(
+      { _id: voucher._id },
+      { $set: { paid_amount: 750, pending_amount: 250, status: 'Partial' } },
+      { session }
+    );
+
+    await session.abortTransaction();
+  } finally {
+    await session.endSession();
+  }
+
+  assert.equal(await FeeRefundModel.countDocuments({ refund_reference: 'REF-INTEGRATION-ROLLBACK-0001' }), 0);
+  const storedPayment = await FeePaymentModel.findById(payment._id).lean();
+  const storedVoucher = await FeeModel.findById(voucher._id).lean();
+  assert.equal(storedPayment?.status, 'Paid');
+  assert.equal(storedVoucher?.paid_amount, 1000);
+  assert.equal(storedVoucher?.pending_amount, 0);
+  assert.equal(storedVoucher?.status, 'Paid');
+  assert.equal(storedVoucher?.payment_history.length, 1);
 });
