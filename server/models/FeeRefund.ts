@@ -1,7 +1,7 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
 export type FeeRefundApprovalStatus = 'Pending' | 'Approved' | 'Rejected';
-export type FeeRefundDisbursementStatus = 'Pending' | 'Completed' | 'Failed';
+export type FeeRefundDisbursementStatus = 'Not Ready' | 'Pending' | 'Completed' | 'Failed';
 export type FeeRefundDisbursementMethod = 'Cash' | 'Bank Transfer' | 'Bank Deposit' | 'Easypaisa / JazzCash';
 
 export interface IFeeRefund extends Document {
@@ -88,8 +88,8 @@ const FeeRefundSchema = new Schema<IFeeRefund>(
     disbursement_status: {
       type: String,
       required: true,
-      enum: ['Pending', 'Completed', 'Failed'],
-      default: 'Pending',
+      enum: ['Not Ready', 'Pending', 'Completed', 'Failed'],
+      default: 'Not Ready',
     },
     disbursement_method: {
       type: String,
@@ -125,6 +125,9 @@ FeeRefundSchema.pre('validate', function () {
   }
   if (this.approval_status !== 'Rejected' && this.rejection_reason?.trim()) {
     this.invalidate('rejection_reason', 'A rejection reason is only valid for a rejected refund');
+  }
+  if (this.disbursement_status !== 'Not Ready' && this.approval_status !== 'Approved') {
+    this.invalidate('disbursement_status', 'Disbursement cannot begin until the refund is approved');
   }
   if (this.disbursement_status === 'Completed' && this.approval_status !== 'Approved') {
     this.invalidate('disbursement_status', 'A refund must be approved before disbursement can be completed');
