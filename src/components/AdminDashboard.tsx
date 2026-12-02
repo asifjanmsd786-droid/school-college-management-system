@@ -65,6 +65,7 @@ import { AdminDocumentRequests } from './AdminDocumentRequests';
 import { AdminPermissionConsents } from './AdminPermissionConsents';
 import { AdminBehaviorRecords } from './AdminBehaviorRecords';
 import { AdminSupportRequests } from './AdminSupportRequests';
+import { AdminRefundManagement } from './AdminRefundManagement';
 import { TeacherLeaveManagement } from './TeacherLeaveManagement';
 import { AdminStaffTraining } from './AdminStaffTraining';
 import { AdminStaffPerformanceReviews } from './AdminStaffPerformanceReviews';
@@ -1538,6 +1539,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'permission-consents', label: 'Parent Consent', icon: ShieldCheck, teacherAllowed: false },
     { id: 'behavior-records', label: 'Behavior & Merit', icon: Award, teacherAllowed: true },
     { id: 'support-requests', label: 'Scholarship & Fee Concessions', icon: Award, teacherAllowed: false },
+    { id: 'refund-management', label: 'Refund Management', icon: DollarSign, teacherAllowed: false },
     { id: 'staff-training', label: 'Staff Training & Development', icon: BookOpen, teacherAllowed: false },
     { id: 'staff-performance', label: 'Staff Performance Reviews', icon: Award, teacherAllowed: false },
     { id: 'staff-workload', label: 'Staff Attendance & Workload', icon: ChartNoAxesCombined, teacherAllowed: false },
@@ -1738,6 +1740,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {activeSection === 'permission-consents' && <AdminPermissionConsents students={students} />}
         {activeSection === 'behavior-records' && <AdminBehaviorRecords students={students} />}
         {activeSection === 'support-requests' && <AdminSupportRequests />}
+        {activeSection === 'refund-management' && <AdminRefundManagement />}
         {activeSection === 'staff-training' && <AdminStaffTraining teachers={teachers} />}
         {activeSection === 'staff-performance' && <AdminStaffPerformanceReviews teachers={teachers} />}
         {activeSection === 'staff-workload' && <AdminStaffWorkloadAnalytics />}
