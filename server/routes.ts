@@ -8095,6 +8095,9 @@ router.post('/admin/payments/:id/reject', authenticateToken, requireRole(['super
   if (!cleanReason) {
     return res.status(400).json({ error: 'Rejection reason is required' });
   }
+  if (cleanReason.length > 1000) {
+    return res.status(400).json({ error: 'Rejection reason must be 1000 characters or fewer' });
+  }
 
   try {
     // Compare-and-set transition prevents duplicate rejection SMS and notifications.
@@ -8120,52 +8123,70 @@ router.post('/admin/payments/:id/reject', authenticateToken, requireRole(['super
       return res.status(409).json({ error: 'This payment is already being processed or has already been reviewed.' });
     }
 
-    // Send Rejection SMS to Parent
-    const smsResult = await sendPaymentRejectionSms(
-      {
-        payment_reference: paymentDoc.payment_reference,
-        amount: paymentDoc.amount,
-        parent_name: paymentDoc.parent_name,
-        parent_phone: paymentDoc.parent_phone,
-        student_name: paymentDoc.student_name,
-        class_name: paymentDoc.class_name,
-      },
-      cleanReason
-    );
-
-    if (smsResult.sent) {
-      await FeePaymentModel.updateOne(
-        { _id: paymentDoc._id },
-        {
-          $set: {
-            sms_status: smsResult.status,
-            sms_message: smsResult.message,
-            sms_sent_at: smsResult.timestamp,
-          },
-        }
-      );
-    }
-
+    // A delivery provider failure must not prevent the remaining rejection side effects.
+    const sideEffectWarnings: string[] = [];
     if (paymentDoc.parent_user_id) {
-      await NotificationModel.create({
-        user_id: paymentDoc.parent_user_id,
-        role: 'parent',
-        title: 'Fee Payment Rejected',
-        message: `Your payment Ref: ${paymentDoc.payment_reference} for ${paymentDoc.student_name} was rejected. Reason: ${cleanReason}`,
-        link: '/student-portal',
-      });
+      try {
+        await NotificationModel.create({
+          user_id: paymentDoc.parent_user_id,
+          role: 'parent',
+          title: 'Fee Payment Rejected',
+          message: `Your payment Ref: ${paymentDoc.payment_reference} for ${paymentDoc.student_name} was rejected. Reason: ${cleanReason}`,
+          link: '/student-portal',
+        });
+      } catch (notificationError) {
+        sideEffectWarnings.push('Parent notification could not be created; administrator follow-up is required.');
+        console.error('[Fee Payment Rejection] Parent notification failed:', sanitizeErrorMessage((notificationError as any)?.message || 'Notification failed'));
+      }
     }
 
-    await recordMongoAudit(
-      req.user!,
-      'Rejected Fee Payment',
-      'FeePayment',
-      paymentDoc.payment_reference,
-      `Rejected deposit of PKR ${paymentDoc.amount} for ${paymentDoc.student_name}. Reason: ${cleanReason}`
-    );
+    try {
+      await recordMongoAudit(
+        req.user!,
+        'Rejected Fee Payment',
+        'FeePayment',
+        paymentDoc.payment_reference,
+        `Rejected deposit of PKR ${paymentDoc.amount} for ${paymentDoc.student_name}. Reason: ${cleanReason}`
+      );
+    } catch (auditError) {
+      sideEffectWarnings.push('Audit log could not be recorded; administrator follow-up is required.');
+      console.error('[Fee Payment Rejection] Audit write failed:', sanitizeErrorMessage((auditError as any)?.message || 'Audit write failed'));
+    }
+
+    try {
+      const smsResult = await sendPaymentRejectionSms(
+        {
+          payment_reference: paymentDoc.payment_reference,
+          amount: paymentDoc.amount,
+          parent_name: paymentDoc.parent_name,
+          parent_phone: paymentDoc.parent_phone,
+          student_name: paymentDoc.student_name,
+          class_name: paymentDoc.class_name,
+        },
+        cleanReason
+      );
+      if (smsResult.sent) {
+        await FeePaymentModel.updateOne(
+          { _id: paymentDoc._id, status: 'Rejected', verification_status: 'Rejected' },
+          {
+            $set: {
+              sms_status: smsResult.status,
+              sms_message: smsResult.message,
+              sms_sent_at: smsResult.timestamp,
+            },
+          }
+        );
+      } else if (smsResult.status !== 'Skipped') {
+        sideEffectWarnings.push('Rejection SMS was not delivered.');
+      }
+    } catch (smsError) {
+      sideEffectWarnings.push('Rejection SMS could not be sent; administrator follow-up is required.');
+      console.error('[Fee Payment Rejection] SMS dispatch failed:', sanitizeErrorMessage((smsError as any)?.message || 'SMS dispatch failed'));
+    }
 
     return res.json({
       message: 'Payment rejected',
+      ...(sideEffectWarnings.length ? { warnings: sideEffectWarnings } : {}),
       payment: toFeePaymentDto(paymentDoc),
     });
   } catch (err: any) {
