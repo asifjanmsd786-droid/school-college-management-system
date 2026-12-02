@@ -32,7 +32,7 @@ export const AdminRefundManagement: React.FC = () => {
     } finally {
       if (version === loadVersion.current) setLoading(false);
     }
-  }, [filter]);
+  }, []);
 
   useEffect(() => {
     void load();
