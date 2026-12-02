@@ -28,65 +28,25 @@ export interface IFeeRefund extends Document {
 
 const FeeRefundSchema = new Schema<IFeeRefund>(
   {
-    refund_reference: {
-      type: String,
-      required: true,
-      trim: true,
-      immutable: true,
-    },
-    idempotency_key: {
-      type: String,
-      required: true,
-      trim: true,
-      immutable: true,
-    },
-    payment_id: {
-      type: String,
-      required: true,
-      trim: true,
-      immutable: true,
-    },
-    payment_reference: {
-      type: String,
-      required: true,
-      trim: true,
-      immutable: true,
-    },
-    original_receipt_no: {
-      type: String,
-      default: '',
-      trim: true,
-      immutable: true,
-    },
-    fee_id: {
-      type: String,
-      required: true,
-      trim: true,
-      immutable: true,
-    },
-    student_id: {
-      type: String,
-      required: true,
-      trim: true,
-      immutable: true,
-    },
+    refund_reference: { type: String, required: true, trim: true, immutable: true },
+    idempotency_key: { type: String, required: true, trim: true, immutable: true },
+    payment_id: { type: String, required: true, trim: true, immutable: true },
+    payment_reference: { type: String, required: true, trim: true, immutable: true },
+    original_receipt_no: { type: String, default: '', trim: true, immutable: true },
+    fee_id: { type: String, required: true, trim: true, immutable: true },
+    student_id: { type: String, required: true, trim: true, immutable: true },
     refund_amount: {
       type: Number,
       required: true,
       min: [0.01, 'Refund amount must be greater than zero'],
       validate: {
-        validator: (value: number) => Number.isFinite(value) && Math.round(value * 100) === value * 100,
+        validator: (value: number) =>
+          Number.isFinite(value) && Math.abs(value * 100 - Math.round(value * 100)) < 1e-8,
         message: 'Refund amount must be a finite amount with at most two decimal places',
       },
       immutable: true,
     },
-    currency: {
-      type: String,
-      required: true,
-      default: 'PKR',
-      enum: ['PKR'],
-      immutable: true,
-    },
+    currency: { type: String, required: true, default: 'PKR', enum: ['PKR'], immutable: true },
     reason: {
       type: String,
       required: true,
@@ -95,18 +55,8 @@ const FeeRefundSchema = new Schema<IFeeRefund>(
       maxlength: [1000, 'Refund reason must be 1000 characters or fewer'],
       immutable: true,
     },
-    requested_by_id: {
-      type: String,
-      required: true,
-      trim: true,
-      immutable: true,
-    },
-    requested_by_name: {
-      type: String,
-      required: true,
-      trim: true,
-      immutable: true,
-    },
+    requested_by_id: { type: String, required: true, trim: true, immutable: true },
+    requested_by_name: { type: String, required: true, trim: true, immutable: true },
     requested_by_role: {
       type: String,
       required: true,
@@ -128,18 +78,14 @@ const FeeRefundSchema = new Schema<IFeeRefund>(
       trim: true,
       maxlength: [160, 'Disbursement reference must be 160 characters or fewer'],
     },
-    disbursed_at: {
-      type: Date,
-    },
+    disbursed_at: { type: Date },
     disbursement_note: {
       type: String,
       trim: true,
       maxlength: [1000, 'Disbursement note must be 1000 characters or fewer'],
     },
   },
-  {
-    timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
-  }
+  { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } }
 );
 
 FeeRefundSchema.pre('validate', function () {
@@ -156,18 +102,12 @@ FeeRefundSchema.pre('validate', function () {
   }
 });
 
-FeeRefundSchema.index(
-  { refund_reference: 1 },
-  { unique: true, name: 'fee_refund_reference_unique' }
-);
+FeeRefundSchema.index({ refund_reference: 1 }, { unique: true, name: 'fee_refund_reference_unique' });
 FeeRefundSchema.index(
   { payment_id: 1, idempotency_key: 1 },
   { unique: true, name: 'fee_refund_payment_idempotency_unique' }
 );
-FeeRefundSchema.index(
-  { payment_id: 1, created_at: -1 },
-  { name: 'fee_refund_payment_history' }
-);
+FeeRefundSchema.index({ payment_id: 1, created_at: -1 }, { name: 'fee_refund_payment_history' });
 FeeRefundSchema.index(
   { fee_id: 1, student_id: 1, created_at: -1 },
   { name: 'fee_refund_voucher_history' }
