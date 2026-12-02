@@ -86,6 +86,9 @@ export async function approveRefundInTransaction(
     approval_status: 'Pending',
   }).session(session);
   if (!pendingRefund) throw new Error('Pending refund request not found or already reviewed');
+  if (String(pendingRefund.requested_by_id) === reviewerId) {
+    throw new Error('Requester cannot approve their own refund request');
+  }
 
   const payment = await FeePaymentModel.findById(pendingRefund.payment_id).session(session);
   if (!payment) throw new Error('Original payment record not found');
