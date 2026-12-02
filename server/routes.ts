@@ -8026,51 +8026,71 @@ router.post('/admin/payments/:id/approve', authenticateToken, requireRole(['supe
     }
     feeBalanceApplied = true;
 
-    // Send SMS Confirmation to parent
-    const smsResult = await sendPaymentApprovalSms({
-      payment_reference: approvedPayment.payment_reference,
-      receipt_no: receiptNo,
-      amount: approvedPayment.amount,
-      parent_name: approvedPayment.parent_name,
-      parent_phone: approvedPayment.parent_phone,
-      student_name: approvedPayment.student_name || feeDoc.student_name,
-      class_name: approvedPayment.class_name || feeDoc.class_name,
-    });
+    // Settlement is already committed. Delivery/audit failures must not turn a successful
+    // payment approval into an HTTP error that encourages unsafe duplicate retries.
+    const sideEffectWarnings: string[] = [];
 
-    if (smsResult.sent) {
-      await FeePaymentModel.updateOne(
-        { _id: approvedPayment._id },
-        {
-          $set: {
-            sms_status: smsResult.status,
-            sms_message: smsResult.message,
-            sms_sent_at: smsResult.timestamp,
-          },
-        }
-      );
-    }
-
-    // Notify Parent in-app
-    if (approvedPayment.parent_user_id) {
-      await NotificationModel.create({
-        user_id: approvedPayment.parent_user_id,
-        role: 'parent',
-        title: 'Fee Payment Approved & Receipt Issued',
-        message: `Your deposit of PKR ${approvedPayment.amount.toLocaleString()} for ${approvedPayment.student_name || feeDoc.student_name} has been verified. Official Receipt: ${receiptNo}.`,
-        link: '/student-portal',
+    try {
+      const smsResult = await sendPaymentApprovalSms({
+        payment_reference: approvedPayment.payment_reference,
+        receipt_no: receiptNo,
+        amount: approvedPayment.amount,
+        parent_name: approvedPayment.parent_name,
+        parent_phone: approvedPayment.parent_phone,
+        student_name: approvedPayment.student_name || feeDoc.student_name,
+        class_name: approvedPayment.class_name || feeDoc.class_name,
       });
+
+      if (smsResult.sent) {
+        await FeePaymentModel.updateOne(
+          { _id: approvedPayment._id, status: 'Paid', verification_status: 'Verified' },
+          {
+            $set: {
+              sms_status: smsResult.status,
+              sms_message: smsResult.message,
+              sms_sent_at: smsResult.timestamp,
+            },
+          }
+        );
+      } else if (smsResult.status !== 'Skipped') {
+        sideEffectWarnings.push('Approval SMS was not delivered.');
+      }
+    } catch (smsError) {
+      sideEffectWarnings.push('Approval SMS could not be sent; administrator follow-up is required.');
+      console.error('[Fee Payment Approval] SMS dispatch failed:', sanitizeErrorMessage((smsError as any)?.message || 'SMS dispatch failed'));
     }
 
-    await recordMongoAudit(
-      req.user!,
-      'Approved Fee Payment',
-      'FeePayment',
-      approvedPayment.payment_reference,
-      `Verified deposit of PKR ${approvedPayment.amount} for ${approvedPayment.student_name}. Receipt: ${receiptNo}`
-    );
+    if (approvedPayment.parent_user_id) {
+      try {
+        await NotificationModel.create({
+          user_id: approvedPayment.parent_user_id,
+          role: 'parent',
+          title: 'Fee Payment Approved & Receipt Issued',
+          message: `Your deposit of PKR ${approvedPayment.amount.toLocaleString()} for ${approvedPayment.student_name || feeDoc.student_name} has been verified. Official Receipt: ${receiptNo}.`,
+          link: '/student-portal',
+        });
+      } catch (notificationError) {
+        sideEffectWarnings.push('Parent notification could not be created; administrator follow-up is required.');
+        console.error('[Fee Payment Approval] Parent notification failed:', sanitizeErrorMessage((notificationError as any)?.message || 'Notification failed'));
+      }
+    }
+
+    try {
+      await recordMongoAudit(
+        req.user!,
+        'Approved Fee Payment',
+        'FeePayment',
+        approvedPayment.payment_reference,
+        `Verified deposit of PKR ${approvedPayment.amount} for ${approvedPayment.student_name}. Receipt: ${receiptNo}`
+      );
+    } catch (auditError) {
+      sideEffectWarnings.push('Audit log could not be recorded; administrator follow-up is required.');
+      console.error('[Fee Payment Approval] Audit write failed:', sanitizeErrorMessage((auditError as any)?.message || 'Audit write failed'));
+    }
 
     return res.json({
       message: 'Payment verified and approved successfully',
+      ...(sideEffectWarnings.length ? { warnings: sideEffectWarnings } : {}),
       payment: toFeePaymentDto(approvedPayment),
       fee: toFeeDto(updatedFee),
       receipt_no: receiptNo,
