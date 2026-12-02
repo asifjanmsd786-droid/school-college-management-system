@@ -1836,3 +1836,70 @@ test('real MongoDB: live QR attendance tokens are ownership-scoped, short-lived,
   });
   assert.equal(expiredScan.status, 409);
 });
+
+
+test('real MongoDB: payment finalization failure rolls back the fee balance and releases the approval lock', async () => {
+  const admin = await UserModel.findOne({ email: 'admin.integration@example.test' }).lean();
+  assert.ok(admin);
+  await FeeModel.create({
+    voucher_id: 'ATOMIC-APPROVAL-VOUCHER',
+    student_id: 'ATOMIC-APPROVAL-STUDENT',
+    student_name: 'Atomic Approval Student',
+    class_name: 'Class 8',
+    fee_month: 'December',
+    year: 2026,
+    total_amount: 2000,
+    paid_amount: 0,
+    pending_amount: 2000,
+    due_date: '2026-12-31',
+    status: 'Unpaid',
+    payment_history: [],
+  });
+  const payment = await FeePaymentModel.create({
+    fee_id: 'ATOMIC-APPROVAL-VOUCHER',
+    student_id: 'ATOMIC-APPROVAL-STUDENT',
+    payment_reference: 'PAY-ATOMIC-APPROVAL-1',
+    receipt_no: '',
+    date: '2026-12-02',
+    amount: 750,
+    method: 'Bank Deposit',
+    status: 'Pending Verification',
+    verification_status: 'Pending',
+    parent_user_id: 'ATOMIC-APPROVAL-PARENT',
+    student_name: 'Atomic Approval Student',
+  });
+  const adminToken = authToken({
+    id: admin.record_id!,
+    email: admin.email,
+    role: 'super_admin',
+    name: admin.name,
+  });
+
+  const originalFindOneAndUpdate = FeePaymentModel.findOneAndUpdate;
+  let injectedFailure = false;
+  (FeePaymentModel as any).findOneAndUpdate = function(filter: any, update: any, options: any) {
+    if (!injectedFailure && update?.$set?.status === 'Paid') {
+      injectedFailure = true;
+      throw new Error('Injected payment-finalization failure');
+    }
+    return originalFindOneAndUpdate.call(this, filter, update, options);
+  };
+  try {
+    const response = await request(`/admin/payments/${payment._id}/approve`, adminToken, {
+      method: 'POST',
+      body: {},
+    });
+    assert.equal(response.status, 500);
+    assert.equal(injectedFailure, true);
+  } finally {
+    (FeePaymentModel as any).findOneAndUpdate = originalFindOneAndUpdate;
+  }
+
+  const storedFee = await FeeModel.findOne({ voucher_id: 'ATOMIC-APPROVAL-VOUCHER' }).lean();
+  const storedPayment = await FeePaymentModel.findById(payment._id).lean();
+  assert.equal(storedFee?.paid_amount, 0);
+  assert.equal(storedFee?.pending_amount, 2000);
+  assert.equal(storedFee?.payment_history.length, 0);
+  assert.equal(storedPayment?.status, 'Pending Verification');
+  assert.equal(storedPayment?.verification_status, 'Pending');
+});
