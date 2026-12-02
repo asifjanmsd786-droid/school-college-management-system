@@ -21,7 +21,9 @@ const validRefund = {
 test('fee refund model accepts a valid pending refund without claiming disbursement', async () => {
   const refund = new FeeRefundModel(validRefund);
   await assert.doesNotReject(refund.validate());
-  assert.equal(refund.disbursement_status, 'Pending');
+  assert.equal(refund.disbursement_status, 'Not Ready');
+  const prematureDisbursement = new FeeRefundModel({ ...validRefund, disbursement_status: 'Pending' });
+  await assert.rejects(prematureDisbursement.validate());
   assert.equal(refund.disbursement_reference, undefined);
 });
 
