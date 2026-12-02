@@ -694,6 +694,32 @@ test('real MongoDB bulk deletion cannot remove a completed refund when pending r
 });
 
 
+test('real MongoDB bulkWrite cannot bypass refund lifecycle guards', async () => {
+  const refund = await FeeRefundModel.create(validRefund({
+    refund_reference: 'REF-INTEGRATION-BULK-WRITE-0001',
+    idempotency_key: 'bulk-write-guard-0001',
+    payment_id: 'PAYMENT-INTEGRATION-BULK-WRITE-0001',
+    refund_amount: 175,
+  }));
+
+  await assert.rejects(
+    FeeRefundModel.bulkWrite([
+      { updateOne: { filter: { _id: refund._id }, update: { $set: { refund_amount: 1 } } } },
+    ]),
+    /Bulk refund writes are not supported/i
+  );
+  await assert.rejects(
+    FeeRefundModel.bulkWrite([
+      { deleteOne: { filter: { _id: refund._id } } },
+    ]),
+    /Bulk refund writes are not supported/i
+  );
+
+  const unchanged = await FeeRefundModel.findById(refund._id).lean();
+  assert.equal(unchanged?.refund_amount, 175);
+  assert.equal(await FeeRefundModel.countDocuments({ _id: refund._id }), 1);
+});
+
 test('real MongoDB refund query updates cannot rewrite immutable request identity or amount', async () => {
   const refund = await FeeRefundModel.create(validRefund({
     refund_reference: 'REF-INTEGRATION-IMMUTABLE-QUERY-0001',
