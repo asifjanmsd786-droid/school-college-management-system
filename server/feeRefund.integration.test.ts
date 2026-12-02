@@ -279,6 +279,8 @@ test('different idempotency keys cannot concurrently reserve more than the verif
     let reserved = false;
     try {
       await session.withTransaction(async () => {
+        // withTransaction may retry the callback after a transient write conflict.
+        reserved = false;
         const result = await reserveRefundCapacity(String(payment._id), amount, session);
         reserved = Boolean(result);
       });
