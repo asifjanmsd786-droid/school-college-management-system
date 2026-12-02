@@ -692,3 +692,30 @@ test('real MongoDB bulk deletion cannot remove a completed refund when pending r
   );
   assert.equal(await FeeRefundModel.countDocuments({ payment_id: paymentId }), 2);
 });
+
+
+test('real MongoDB refund query upserts are rejected instead of bypassing document validation', async () => {
+  const updateOneReference = 'REF-INTEGRATION-UPSERT-UPDATE-0001';
+  const findOneReference = 'REF-INTEGRATION-UPSERT-FIND-0001';
+
+  await assert.rejects(
+    FeeRefundModel.updateOne(
+      { refund_reference: updateOneReference },
+      { $set: { approval_status: 'Approved', disbursement_status: 'Completed' } },
+      { upsert: true, runValidators: true }
+    ),
+    /Fee refund upserts are not supported/i
+  );
+  await assert.rejects(
+    FeeRefundModel.findOneAndUpdate(
+      { refund_reference: findOneReference },
+      { $set: { approval_status: 'Approved', disbursement_status: 'Completed' } },
+      { upsert: true, new: true, runValidators: true }
+    ),
+    /Fee refund upserts are not supported/i
+  );
+
+  assert.equal(await FeeRefundModel.countDocuments({
+    refund_reference: { $in: [updateOneReference, findOneReference] },
+  }), 0);
+});
