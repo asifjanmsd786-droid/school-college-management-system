@@ -113,3 +113,42 @@ test('real MongoDB stores a new refund request as pending approval and pending d
   assert.equal(refund.reviewed_by_id, undefined);
   assert.equal(refund.disbursement_reference, undefined);
 });
+
+
+test('query updates cannot bypass refund approval and disbursement validation', async () => {
+  const refund = await FeeRefundModel.create(validRefund({
+    refund_reference: 'REF-INTEGRATION-GUARD-0001',
+    idempotency_key: 'admin-request-guard-0001',
+    payment_id: 'PAYMENT-INTEGRATION-GUARD-0001',
+  }));
+
+  await assert.rejects(
+    FeeRefundModel.findByIdAndUpdate(
+      refund._id,
+      {
+        $set: {
+          disbursement_status: 'Completed',
+          disbursement_method: 'Bank Transfer',
+          disbursement_reference: 'BANK-RETURN-BLOCKED-0001',
+          disbursed_at: new Date('2026-12-02T10:00:00.000Z'),
+        },
+      },
+      { new: true, runValidators: true }
+    ),
+    /Disbursement cannot begin until the refund is approved/
+  );
+
+  const unchanged = await FeeRefundModel.findById(refund._id).lean();
+  assert.equal(unchanged?.approval_status, 'Pending');
+  assert.equal(unchanged?.disbursement_status, 'Not Ready');
+  assert.equal(unchanged?.disbursement_reference, undefined);
+
+  await assert.rejects(
+    FeeRefundModel.findByIdAndUpdate(
+      refund._id,
+      { $set: { approval_status: 'Approved' } },
+      { new: true, runValidators: true }
+    ),
+    /A refund decision requires the reviewer ID/
+  );
+});
