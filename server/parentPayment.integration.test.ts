@@ -427,6 +427,14 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
   });
   assert.equal(rejectedSubmission.status, 201, JSON.stringify(rejectedSubmission.body));
 
+  const oversizedRejectionReason = await request(`/admin/payments/${rejectedSubmission.body.payment.id}/reject`, adminToken, {
+    method: 'POST',
+    body: { reason: 'x'.repeat(1001) },
+  });
+  assert.equal(oversizedRejectionReason.status, 400);
+  const stillPendingAfterInvalidReason = await FeePaymentModel.findById(rejectedSubmission.body.payment.id).lean();
+  assert.equal(stillPendingAfterInvalidReason?.status, 'Pending Verification');
+
   const rejected = await request(`/admin/payments/${rejectedSubmission.body.payment.id}/reject`, adminToken, {
     method: 'POST',
     body: { reason: 'Integration test rejection' },
