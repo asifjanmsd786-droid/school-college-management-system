@@ -123,3 +123,13 @@ The payment approval route and current models were reviewed before refund-route 
 - These are transaction/concurrency contract tests, not a production refund implementation. They do not yet prove partial-refund aggregation, concurrent different-key over-refund prevention, or API-level authorization.
 - Future approval endpoint must perform all balance calculations and writes inside one transaction, lock/serialize on the payment or voucher using a conditional write, derive prior approved refund totals, and use compare-and-set predicates. A unique idempotency index alone is not sufficient.
 - No production DB, deployment, secrets, or environment values were accessed or changed.
+
+
+## Atomic refund-capacity reservation — 2026-12-02
+
+- Added `refunded_amount` to FeePayment as a cumulative monetary counter (default 0; finite, non-negative, max two decimals). Existing documents without the field are treated as zero by the atomic reservation predicate.
+- Added `server/refundAccounting.ts` with `reserveRefundCapacity(paymentId, amount, session)`. It performs a single conditional `findOneAndUpdate` that increments `refunded_amount` only when the payment is Paid + Verified and `current refunded_amount + requested amount <= original payment amount`. It must be called inside the same transaction as the refund ledger insert and voucher balance update.
+- This single-document conditional write serializes competing refund reservations on the payment record; separate idempotency keys cannot both reserve the same remaining amount. The helper returns null when payment eligibility/capacity does not match and rejects invalid/non-cent amounts.
+- Added a real-MongoDB integration race test: two independent transactions each attempt 700 PKR against a 1000 PKR payment; exactly one should reserve, the remaining 300 PKR should then succeed, and an extra 0.01 PKR should fail. The test also verifies the reservation does not itself change payment lifecycle status.
+- This is an accounting primitive, not an endpoint. Future API must create the FeeRefund ledger row, reserve payment capacity, and update voucher balances in one transaction; on any failure the transaction must abort. Partial-refund status/analytics and existing-data reconciliation remain separate work. Do not expose the counter to parent DTOs until a reviewed refund-history representation is designed.
+- No production data or migration was run; no deployment or secrets were accessed.
