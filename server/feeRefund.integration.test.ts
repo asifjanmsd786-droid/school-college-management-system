@@ -4,7 +4,7 @@ import mongoose from 'mongoose';
 import { FeeRefundModel } from './models/FeeRefund.ts';
 import { FeePaymentModel } from './models/FeePayment.ts';
 import { FeeModel } from './models/Fee.ts';
-import { reserveRefundCapacity } from './refundAccounting.ts';
+import { reserveRefundCapacity, approveRefundInTransaction } from './refundAccounting.ts';
 
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
 const TEST_DATABASE_NAME = `school_mgmt_it_fee_refund_${process.pid}`;
@@ -351,4 +351,215 @@ test('different idempotency keys cannot concurrently reserve more than the verif
   stored = await FeePaymentModel.findById(payment._id).lean();
   assert.equal(stored?.refunded_amount, 1000);
   assert.equal(stored?.status, 'Paid', 'capacity reservation alone must not mutate the payment lifecycle status');
+});
+
+
+test('transactional refund approval reverses voucher balances and preserves the original receipt', async () => {
+  const payment = await FeePaymentModel.create({
+    fee_id: 'VCH-INTEGRATION-APPROVE-0001',
+    student_id: 'STU-INTEGRATION-APPROVE-0001',
+    payment_reference: 'PAY-INTEGRATION-APPROVE-0001',
+    receipt_no: 'REC-INTEGRATION-APPROVE-0001',
+    date: '2026-12-02',
+    amount: 1000,
+    method: 'Cash',
+    status: 'Paid',
+    verification_status: 'Verified',
+  });
+  const voucher = await FeeModel.create({
+    voucher_id: payment.fee_id,
+    student_id: payment.student_id,
+    student_name: 'Refund Approval Student',
+    class_name: 'Class 6',
+    fee_month: 'December',
+    year: 2026,
+    total_amount: 1000,
+    paid_amount: 1000,
+    pending_amount: 0,
+    due_date: '2026-12-31',
+    status: 'Paid',
+    payment_history: [{
+      receipt_no: payment.receipt_no,
+      date: payment.date,
+      amount: payment.amount,
+      method: payment.method,
+    }],
+  });
+  const [refund] = await FeeRefundModel.create([validRefund({
+    refund_reference: 'REF-INTEGRATION-APPROVE-0001',
+    idempotency_key: 'admin-request-approve-0001',
+    payment_id: String(payment._id),
+    payment_reference: payment.payment_reference,
+    original_receipt_no: payment.receipt_no,
+    fee_id: voucher.voucher_id,
+    student_id: payment.student_id,
+    refund_amount: 250,
+  })]);
+
+  const session = await mongoose.startSession();
+  let result: Awaited<ReturnType<typeof approveRefundInTransaction>> | null = null;
+  try {
+    await session.withTransaction(async () => {
+      result = await approveRefundInTransaction(String(refund._id), {
+        id: 'ADMIN-APPROVER-0001',
+        name: 'Refund Approver',
+        role: 'admin',
+      }, session, new Date('2026-12-02T13:00:00.000Z'));
+    });
+  } finally {
+    await session.endSession();
+  }
+
+  assert.equal(result?.refund.approval_status, 'Approved');
+  assert.equal(result?.refund.reviewed_by_id, 'ADMIN-APPROVER-0001');
+  assert.equal(result?.payment.refunded_amount, 250);
+  assert.equal(result?.remainingRefundable, 750);
+  assert.equal(result?.voucher.paid_amount, 750);
+  assert.equal(result?.voucher.pending_amount, 250);
+  assert.equal(result?.voucher.status, 'Partial');
+
+  const storedPayment = await FeePaymentModel.findById(payment._id).lean();
+  const storedVoucher = await FeeModel.findById(voucher._id).lean();
+  const storedRefund = await FeeRefundModel.findById(refund._id).lean();
+  assert.equal(storedPayment?.status, 'Paid', 'a partial refund must not be marked fully refunded');
+  assert.equal(storedPayment?.refunded_amount, 250);
+  assert.equal(storedVoucher?.payment_history.length, 1);
+  assert.equal(storedVoucher?.payment_history[0].receipt_no, 'REC-INTEGRATION-APPROVE-0001');
+  assert.equal(storedVoucher?.payment_history[0].amount, 1000);
+  assert.equal(storedRefund?.approval_status, 'Approved');
+  assert.equal(storedRefund?.disbursement_status, 'Not Ready', 'approval is not proof of external disbursement');
+});
+
+test('transactional refund approval marks payment Refunded only after the exact final balance', async () => {
+  const payment = await FeePaymentModel.create({
+    fee_id: 'VCH-INTEGRATION-FULL-0001',
+    student_id: 'STU-INTEGRATION-FULL-0001',
+    payment_reference: 'PAY-INTEGRATION-FULL-0001',
+    receipt_no: 'REC-INTEGRATION-FULL-0001',
+    date: '2026-12-02',
+    amount: 500,
+    method: 'Cash',
+    status: 'Paid',
+    verification_status: 'Verified',
+    refunded_amount: 200,
+  });
+  const voucher = await FeeModel.create({
+    voucher_id: payment.fee_id,
+    student_id: payment.student_id,
+    student_name: 'Full Refund Student',
+    class_name: 'Class 7',
+    fee_month: 'December',
+    year: 2026,
+    total_amount: 500,
+    paid_amount: 300,
+    pending_amount: 200,
+    due_date: '2026-12-31',
+    status: 'Partial',
+    payment_history: [{
+      receipt_no: payment.receipt_no,
+      date: payment.date,
+      amount: payment.amount,
+      method: payment.method,
+    }],
+  });
+  const [refund] = await FeeRefundModel.create([validRefund({
+    refund_reference: 'REF-INTEGRATION-FULL-0001',
+    idempotency_key: 'admin-request-full-0001',
+    payment_id: String(payment._id),
+    payment_reference: payment.payment_reference,
+    original_receipt_no: payment.receipt_no,
+    fee_id: voucher.voucher_id,
+    student_id: payment.student_id,
+    refund_amount: 300,
+  })]);
+
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      await approveRefundInTransaction(String(refund._id), {
+        id: 'ADMIN-APPROVER-FULL-0001',
+        name: 'Full Refund Approver',
+        role: 'super_admin',
+      }, session, new Date('2026-12-02T14:00:00.000Z'));
+    });
+  } finally {
+    await session.endSession();
+  }
+
+  const storedPayment = await FeePaymentModel.findById(payment._id).lean();
+  const storedVoucher = await FeeModel.findById(voucher._id).lean();
+  assert.equal(storedPayment?.refunded_amount, 500);
+  assert.equal(storedPayment?.status, 'Refunded');
+  assert.equal(storedVoucher?.paid_amount, 0);
+  assert.equal(storedVoucher?.pending_amount, 500);
+  assert.equal(storedVoucher?.status, 'Unpaid');
+  assert.equal(storedVoucher?.payment_history.length, 1);
+});
+
+test('transactional refund approval rolls back all three records when a later write fails', async () => {
+  const payment = await FeePaymentModel.create({
+    fee_id: 'VCH-INTEGRATION-APPROVE-ROLLBACK-0001',
+    student_id: 'STU-INTEGRATION-APPROVE-ROLLBACK-0001',
+    payment_reference: 'PAY-INTEGRATION-APPROVE-ROLLBACK-0001',
+    receipt_no: 'REC-INTEGRATION-APPROVE-ROLLBACK-0001',
+    date: '2026-12-02',
+    amount: 800,
+    method: 'Cash',
+    status: 'Paid',
+    verification_status: 'Verified',
+  });
+  const voucher = await FeeModel.create({
+    voucher_id: payment.fee_id,
+    student_id: payment.student_id,
+    student_name: 'Refund Rollback Student',
+    class_name: 'Class 8',
+    fee_month: 'December',
+    year: 2026,
+    total_amount: 800,
+    paid_amount: 800,
+    pending_amount: 0,
+    due_date: '2026-12-31',
+    status: 'Paid',
+    payment_history: [{
+      receipt_no: payment.receipt_no,
+      date: payment.date,
+      amount: payment.amount,
+      method: payment.method,
+    }],
+  });
+  const [refund] = await FeeRefundModel.create([validRefund({
+    refund_reference: 'REF-INTEGRATION-APPROVE-ROLLBACK-0001',
+    idempotency_key: 'admin-request-approve-rollback-0001',
+    payment_id: String(payment._id),
+    payment_reference: payment.payment_reference,
+    original_receipt_no: payment.receipt_no,
+    fee_id: voucher.voucher_id,
+    student_id: payment.student_id,
+    refund_amount: 300,
+  })]);
+
+  const session = await mongoose.startSession();
+  try {
+    await assert.rejects(session.withTransaction(async () => {
+      await approveRefundInTransaction(String(refund._id), {
+        id: 'ADMIN-APPROVER-ROLLBACK-0001',
+        name: 'Rollback Approver',
+        role: 'admin',
+      }, session);
+      throw new Error('injected failure after refund approval writes');
+    }), /injected failure/);
+  } finally {
+    await session.endSession();
+  }
+
+  const storedPayment = await FeePaymentModel.findById(payment._id).lean();
+  const storedVoucher = await FeeModel.findById(voucher._id).lean();
+  const storedRefund = await FeeRefundModel.findById(refund._id).lean();
+  assert.equal(storedPayment?.refunded_amount, 0);
+  assert.equal(storedPayment?.status, 'Paid');
+  assert.equal(storedVoucher?.paid_amount, 800);
+  assert.equal(storedVoucher?.pending_amount, 0);
+  assert.equal(storedVoucher?.payment_history.length, 1);
+  assert.equal(storedRefund?.approval_status, 'Pending');
+  assert.equal(storedRefund?.reviewed_by_id, undefined);
 });
