@@ -155,3 +155,20 @@ test('admin refund API requires independent review and transaction-backed accoun
   assert.ok(routes.includes('No payment or voucher balance was changed.'));
 });
 
+
+
+test('admin refund management UI is wired to the authenticated review API', () => {
+  const dashboard = readFileSync(new URL('../src/components/AdminDashboard.tsx', import.meta.url), 'utf8');
+  const panel = readFileSync(new URL('../src/components/AdminRefundManagement.tsx', import.meta.url), 'utf8');
+  const apiClient = readFileSync(new URL('../src/services/api.ts', import.meta.url), 'utf8');
+  assert.ok(dashboard.includes("id: 'refund-management', label: 'Refund Management'"));
+  assert.ok(dashboard.includes("activeSection === 'refund-management' && <AdminRefundManagement />"));
+  assert.ok(panel.includes("api.getAdminRefundRequests(filter)"));
+  assert.ok(panel.includes("api.approveAdminRefund(row.id)"));
+  assert.ok(panel.includes("api.rejectAdminRefund(row.id, reason)"));
+  assert.ok(panel.includes('Requester cannot review their own refund request.'));
+  assert.ok(panel.includes('Approval is not proof of disbursement.'));
+  assert.ok(apiClient.includes("'/admin/refunds?status='"));
+  assert.ok(apiClient.includes("'/admin/refunds/' + encodeURIComponent(id) + '/approve'"));
+  assert.ok(apiClient.includes("'/admin/refunds/' + encodeURIComponent(id) + '/reject'"));
+});
