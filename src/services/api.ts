@@ -227,6 +227,11 @@ export interface AdminRefundRequest {
   reviewed_at?: string;
   rejection_reason?: string;
   disbursement_status: string;
+  disbursement_method?: string;
+  disbursement_reference?: string;
+  disbursed_at?: string;
+  disbursement_note?: string;
+  disbursed_by_name?: string;
   created_at?: string;
 }
 
@@ -1207,6 +1212,8 @@ export const api = {
     request<{ message: string; refund: { id: string; refund_reference: string; approval_status: string; disbursement_status: string } }>('/admin/refunds/' + encodeURIComponent(id) + '/approve', { method: 'POST' }),
   rejectAdminRefund: (id: string, rejection_reason: string) =>
     request<{ message: string; refund: { id: string; refund_reference: string; approval_status: string; rejection_reason: string } }>('/admin/refunds/' + encodeURIComponent(id) + '/reject', { method: 'POST', body: JSON.stringify({ rejection_reason }) }),
+  completeAdminRefundDisbursement: (id: string, data: { disbursement_method: 'Cash' | 'Bank Transfer' | 'Bank Deposit' | 'Easypaisa / JazzCash'; disbursement_reference: string; disbursement_note?: string }) =>
+    request<{ message: string; refund: { id: string; refund_reference: string; disbursement_status: string; disbursement_method: string; disbursement_reference: string; disbursed_at: string; disbursed_by_name: string } }>('/admin/refunds/' + encodeURIComponent(id) + '/disburse', { method: 'POST', body: JSON.stringify(data) }),
 
   reviewSupportRequest: (id: string, status: 'Approved' | 'Rejected', review_note?: string) =>
     request<{ success: boolean; request: StudentSupportRequest }>('/admin/support-requests/' + encodeURIComponent(id) + '/review', { method: 'PATCH', body: JSON.stringify({ status, review_note }) }),
