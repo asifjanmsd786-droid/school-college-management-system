@@ -173,6 +173,7 @@ test('admin refund management UI is wired to the authenticated review API', () =
   assert.ok(panel.includes('Requester cannot review their own refund request.'));
   assert.ok(panel.includes('Approval is not proof of disbursement.'));
   assert.ok(panel.includes('api.completeAdminRefundDisbursement(row.id'));
+  assert.ok(panel.includes('}, []);'));
   assert.ok(panel.includes('Confirm funds returned'));
   assert.ok(panel.includes('Only after cash/bank/mobile-wallet funds have already been returned.') || panel.includes('already been returned.'));
   assert.ok(apiClient.includes("'/admin/refunds?status='"));
