@@ -8315,7 +8315,10 @@ router.get('/admin/refunds', authenticateToken, requireRole(['super_admin', 'adm
       requested_by_role: refund.requested_by_role, approval_status: refund.approval_status,
       reviewed_by_name: refund.reviewed_by_name, reviewed_by_role: refund.reviewed_by_role,
       reviewed_at: refund.reviewed_at, rejection_reason: refund.rejection_reason,
-      disbursement_status: refund.disbursement_status, created_at: refund.created_at,
+      disbursement_status: refund.disbursement_status, disbursement_method: refund.disbursement_method,
+      disbursement_reference: refund.disbursement_reference, disbursed_at: refund.disbursed_at,
+      disbursement_note: refund.disbursement_note, disbursed_by_name: refund.disbursed_by_name,
+      created_at: refund.created_at,
     })));
   } catch (err: any) { return sendRouteError(res, err, 'Failed to retrieve refund requests'); }
 });
@@ -8415,6 +8418,47 @@ router.post('/admin/refunds/:id/reject', authenticateToken, requireRole(['super_
     catch (auditError) { console.error('[Fee Refund] Rejection audit failed:', sanitizeErrorMessage((auditError as any)?.message || 'Audit failed')); }
     return res.json({ message: 'Refund request rejected. No payment or voucher balance was changed.', refund: { id: String(rejected._id), refund_reference: rejected.refund_reference, approval_status: rejected.approval_status, rejection_reason: rejected.rejection_reason } });
   } catch (err: any) { return sendRouteError(res, err, 'Failed to reject refund request'); }
+});
+
+
+// Record a confirmed return of funds. This endpoint never initiates a transfer.
+router.post('/admin/refunds/:id/disburse', authenticateToken, requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureMongoReady(res)) return;
+  const id = String(req.params.id || '').trim();
+  const method = typeof req.body?.disbursement_method === 'string' ? req.body.disbursement_method.trim() : '';
+  const reference = sanitizePlainText(req.body?.disbursement_reference, 160);
+  const note = sanitizePlainText(req.body?.disbursement_note, 1000);
+  const allowedMethods = ['Cash', 'Bank Transfer', 'Bank Deposit', 'Easypaisa / JazzCash'];
+  if (!mongoose.Types.ObjectId.isValid(id)) return res.status(400).json({ error: 'Invalid refund request ID.' });
+  if (!allowedMethods.includes(method) || !reference || reference.length < 3) {
+    return res.status(400).json({ error: 'A valid disbursement method and external payment reference (3–160 characters) are required.' });
+  }
+  try {
+    const current = await FeeRefundModel.findById(id).select('approval_status disbursement_status requested_by_id reviewed_by_id').lean();
+    if (!current) return res.status(404).json({ error: 'Refund request not found.' });
+    if (current.approval_status !== 'Approved') return res.status(409).json({ error: 'Only an approved refund can be marked as disbursed.' });
+    if (String(current.requested_by_id) === String(req.user!.id) || String(current.reviewed_by_id) === String(req.user!.id)) {
+      return res.status(403).json({ error: 'The requester and approving reviewer cannot record the disbursement.' });
+    }
+    const completed = await FeeRefundModel.findOneAndUpdate(
+      { _id: id, approval_status: 'Approved', disbursement_status: { $in: ['Not Ready', 'Pending', 'Failed'] },
+        requested_by_id: { $ne: req.user!.id }, reviewed_by_id: { $ne: req.user!.id } },
+      { $set: { disbursement_status: 'Completed', disbursement_method: method,
+        disbursement_reference: reference, disbursed_at: new Date(), disbursed_by_id: req.user!.id,
+        disbursed_by_name: req.user!.name, disbursed_by_role: req.user!.role,
+        ...(note ? { disbursement_note: note } : {}) } },
+      { new: true, runValidators: true }
+    );
+    if (!completed) return res.status(409).json({ error: 'Refund disbursement was already completed or changed concurrently. Refresh the list.' });
+    try { await recordMongoAudit(req.user!, 'Recorded Fee Refund Disbursement', 'FeeRefund', id, 'Recorded completed disbursement ' + completed.refund_reference); }
+    catch (auditError) { console.error('[Fee Refund] Disbursement audit failed:', sanitizeErrorMessage((auditError as any)?.message || 'Audit failed')); }
+    return res.json({ message: 'Disbursement recorded as completed. This records an administrator-confirmed external return; it does not initiate a transfer.', refund: {
+      id: String(completed._id), refund_reference: completed.refund_reference, approval_status: completed.approval_status,
+      disbursement_status: completed.disbursement_status, disbursement_method: completed.disbursement_method,
+      disbursement_reference: completed.disbursement_reference, disbursed_at: completed.disbursed_at,
+      disbursed_by_name: completed.disbursed_by_name,
+    } });
+  } catch (err: any) { return sendRouteError(res, err, 'Failed to record refund disbursement'); }
 });
 
 // 8. Admin Payment & SMS Configuration
