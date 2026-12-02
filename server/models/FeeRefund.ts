@@ -253,8 +253,20 @@ const guardCompletedRefundDeletion = async function (this: any) {
     throw new Error('A completed refund record is immutable and cannot be deleted');
   }
 };
+const guardCompletedRefundBulkDeletion = async function (this: any) {
+  const session = this.getOptions().session;
+  let existingQuery = this.model.findOne({
+    $and: [this.getQuery(), { disbursement_status: 'Completed' }],
+  });
+  if (session) existingQuery = existingQuery.session(session);
+  const existing = await existingQuery.select({ _id: 1 }).lean();
+  if (existing) {
+    throw new Error('A completed refund record is immutable and cannot be deleted');
+  }
+};
+
 FeeRefundSchema.pre('deleteOne', guardCompletedRefundDeletion);
-FeeRefundSchema.pre('deleteMany', guardCompletedRefundDeletion);
+FeeRefundSchema.pre('deleteMany', guardCompletedRefundBulkDeletion);
 FeeRefundSchema.pre('findOneAndDelete', guardCompletedRefundDeletion);
 
 FeeRefundSchema.index({ refund_reference: 1 }, { unique: true, name: 'fee_refund_reference_unique' });
