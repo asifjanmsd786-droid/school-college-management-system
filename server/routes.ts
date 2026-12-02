@@ -7832,6 +7832,61 @@ router.get('/parent/payments/history', authenticateToken, async (req: Authentica
   }
 });
 
+// 4a. Parent/Student Refund History — scoped to currently linked student records.
+router.get('/parent/refunds/history', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!ensureMongoReady(res)) return;
+  try {
+    const user = req.user!;
+    let studentIds: string[] = [];
+
+    if (user.role === 'parent') {
+      // Resolve live links from MongoDB; stale JWT claims and payment snapshots never grant access.
+      studentIds = Array.from(await getLinkedStudentIdsForParent(user));
+    } else if (user.role === 'student') {
+      const studentDoc = await StudentModel.findOne({
+        $or: [{ user_id: user.id }, { email: user.email.toLowerCase() }],
+      }).select('record_id _id').lean();
+      studentIds = studentDoc
+        ? [studentDoc.record_id, studentDoc._id?.toString()].filter((value): value is string => Boolean(value))
+        : [];
+    } else {
+      return res.status(403).json({ error: 'Access denied: Refund history is available only to parents and students.' });
+    }
+
+    if (!studentIds.length) return res.json([]);
+    const refunds = await FeeRefundModel.find({ student_id: { $in: studentIds } })
+      .select('refund_reference payment_reference original_receipt_no student_id refund_amount currency reason approval_status reviewed_by_name reviewed_by_role reviewed_at rejection_reason disbursement_status disbursement_method disbursement_reference disbursed_at disbursement_note created_at updated_at')
+      .sort({ created_at: -1 })
+      .limit(100)
+      .lean();
+
+    return res.json(refunds.map(refund => ({
+      refund_reference: refund.refund_reference,
+      payment_reference: refund.payment_reference,
+      original_receipt_no: refund.original_receipt_no,
+      student_id: refund.student_id,
+      refund_amount: refund.refund_amount,
+      currency: refund.currency,
+      reason: refund.reason,
+      approval_status: refund.approval_status,
+      reviewed_by_name: refund.reviewed_by_name,
+      reviewed_by_role: refund.reviewed_by_role,
+      reviewed_at: refund.reviewed_at,
+      rejection_reason: refund.rejection_reason,
+      disbursement_status: refund.disbursement_status,
+      disbursement_method: refund.disbursement_method,
+      disbursement_reference: refund.disbursement_reference,
+      disbursed_at: refund.disbursed_at,
+      disbursement_note: refund.disbursement_note,
+      created_at: refund.created_at,
+      updated_at: refund.updated_at,
+    })));
+  } catch (err: any) {
+    return sendRouteError(res, err, 'Failed to fetch refund history');
+  }
+});
+
 // 5. Admin Payments Management & Collection Analytics
 router.get('/admin/payments', authenticateToken, requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res: Response) => {
   if (!ensureMongoReady(res)) return;
