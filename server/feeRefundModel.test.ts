@@ -154,6 +154,9 @@ test('admin refund API requires independent review and transaction-backed accoun
   assert.ok(model.includes("FeeRefundSchema.pre('updateOne', guardRefundQueryUpdate)"));
   assert.ok(model.includes("if (this.getOptions().upsert)"));
   assert.ok(model.includes('Fee refund upserts are not supported; create a validated refund document'));
+  assert.ok(model.includes('immutableRefundFields'));
+  assert.ok(model.includes('Refund request field'));
+  assert.ok(model.includes("path.split('.')[0]"));
   assert.ok(model.includes("FeeRefundSchema.pre('deleteOne', guardCompletedRefundDeletion)"));
   assert.ok(model.includes("FeeRefundSchema.pre('deleteMany', guardCompletedRefundBulkDeletion)"));
   assert.ok(model.includes("FeeRefundSchema.pre('findOneAndDelete', guardCompletedRefundDeletion)"));
