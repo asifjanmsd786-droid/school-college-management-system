@@ -144,3 +144,10 @@ The payment approval route and current models were reviewed before refund-route 
 - Completed records require the disbursing administrator's ID, name, role, and server timestamp. The admin list and portal UI show the method, reference, timestamp, and disbursing administrator.
 - An administrator must verify the actual funds have already been returned before using the confirmation action. No gateway/bank API is connected by this workflow.
 - Exact-head CI and live preview/manual acceptance must pass before this work is considered ready. Do not merge or deploy solely because the implementation exists.
+
+
+## Concurrency verification coverage
+
+- Added a real MongoDB integration test that races two independent administrator disbursement confirmations against the same Approved refund. The compare-and-set filter must allow exactly one Completed transition and retain only the winning external reference and actor.
+- Refund panel data loading now remains stable while switching local approval-status filters; changing a filter no longer re-fetches the same all-status list.
+- These are code/test additions only. The integration test still needs to execute on GitHub Actions before the race behavior is considered verified.
