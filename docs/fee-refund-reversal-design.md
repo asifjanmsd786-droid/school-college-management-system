@@ -1,6 +1,6 @@
 # Fee refund and reversal workflow — design gate
 
-Status: design only. No refund endpoint, schema migration, production operation, or payment mutation is included in this change.
+Status: implemented on the Draft integration branch; exact-head CI and manual portal acceptance are still pending. No external transfer integration, production operation, or production payment mutation is included.
 
 ## Existing behavior verified at the current PR head
 
@@ -133,3 +133,14 @@ The payment approval route and current models were reviewed before refund-route 
 - Added a real-MongoDB integration race test: two independent transactions each attempt 700 PKR against a 1000 PKR payment; exactly one should reserve, the remaining 300 PKR should then succeed, and an extra 0.01 PKR should fail. The test also verifies the reservation does not itself change payment lifecycle status.
 - This is an accounting primitive, not an endpoint. Future API must create the FeeRefund ledger row, reserve payment capacity, and update voucher balances in one transaction; on any failure the transaction must abort. Partial-refund status/analytics and existing-data reconciliation remain separate work. Do not expose the counter to parent DTOs until a reviewed refund-history representation is designed.
 - No production data or migration was run; no deployment or secrets were accessed.
+
+
+## Admin disbursement confirmation (implemented on the Draft branch)
+
+- `POST /admin/refunds/:id/disburse` records an administrator-confirmed external return only; it does not initiate a cash, bank, or mobile-wallet transfer.
+- Only an Approved refund may be completed. A supported method and an external transaction/receipt reference are required.
+- The requester and the approving reviewer are both barred from recording the disbursement (separation of duties).
+- A compare-and-set allows only Not Ready/Pending/Failed to transition to Completed. A completed record cannot be completed again.
+- Completed records require the disbursing administrator's ID, name, role, and server timestamp. The admin list and portal UI show the method, reference, timestamp, and disbursing administrator.
+- An administrator must verify the actual funds have already been returned before using the confirmation action. No gateway/bank API is connected by this workflow.
+- Exact-head CI and live preview/manual acceptance must pass before this work is considered ready. Do not merge or deploy solely because the implementation exists.
