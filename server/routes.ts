@@ -7962,6 +7962,23 @@ router.post('/admin/payments/:id/approve', authenticateToken, requireRole(['supe
         const currentPending = Number(currentFee.pending_amount) || 0;
         const currentPaid = Number(currentFee.paid_amount) || 0;
         const currentTotal = Number(currentFee.total_amount) || 0;
+        // Do not settle against a corrupted/stale voucher balance: it can otherwise
+        // permit over-collection when pending_amount exceeds total_amount - paid_amount.
+        if (
+          !Number.isFinite(currentPending) ||
+          !Number.isFinite(currentPaid) ||
+          !Number.isFinite(currentTotal) ||
+          currentPending < 0 ||
+          currentPaid < 0 ||
+          currentTotal < 0 ||
+          Math.abs(currentPending + currentPaid - currentTotal) > 0.01
+        ) {
+          settlementFailure = {
+            status: 409,
+            message: 'Fee voucher balance is inconsistent. Reconcile the voucher before approving this payment.',
+          };
+          throw new Error(settlementFailure.message);
+        }
         if (paymentDoc.amount > currentPending) {
           settlementFailure = {
             status: 400,
