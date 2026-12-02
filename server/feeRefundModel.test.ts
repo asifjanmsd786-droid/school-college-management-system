@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FeeRefundModel } from './models/FeeRefund.ts';
+import { summarizeRefundAdjustedCollections } from './refundAccounting.ts';
 
 const validRefund = {
   refund_reference: 'REF-TEST-0001',
@@ -97,4 +98,43 @@ test('fee refund request identity and amount fields are immutable while disburse
   assert.ok(indexNames.includes('fee_refund_payment_history'));
   assert.ok(indexNames.includes('fee_refund_voucher_history'));
   assert.equal(refund.payment_id, validRefund.payment_id);
+});
+
+
+test('refund-adjusted collection analytics separates gross, approved refunds, and net', () => {
+  const summary = summarizeRefundAdjustedCollections([
+    { amount: 1000, refunded_amount: 250, status: 'Paid', date: '2026-12-02' },
+    { amount: 500, refunded_amount: 500, status: 'Refunded', date: '2026-12-01' },
+    { amount: 200, refunded_amount: 0, status: 'Pending Verification', date: '2026-12-02' },
+  ], [
+    { refund_amount: 250, approval_status: 'Approved', reviewed_at: new Date('2026-12-02T11:00:00.000Z') },
+    { refund_amount: 500, approval_status: 'Approved', reviewed_at: new Date('2026-11-30T11:00:00.000Z') },
+    { refund_amount: 75, approval_status: 'Pending', reviewed_at: new Date('2026-12-02T12:00:00.000Z') },
+  ], '2026-12-02');
+
+  assert.deepEqual(summary, {
+    gross_collected: 1500,
+    approved_refunds: 750,
+    net_collected: 750,
+    today_gross_collected: 1000,
+    today_refunds: 250,
+    today_net_collected: 750,
+    monthly_gross_collected: 1500,
+    monthly_refunds: 250,
+    monthly_net_collected: 1250,
+  });
+});
+
+test('refund-adjusted collection analytics excludes unverified payments and pending/rejected refunds', () => {
+  const summary = summarizeRefundAdjustedCollections([
+    { amount: 900, status: 'Paid', date: '2026-12-02' },
+    { amount: 300, status: 'Rejected', date: '2026-12-02' },
+  ], [
+    { refund_amount: 100, approval_status: 'Pending', reviewed_at: new Date('2026-12-02T11:00:00.000Z') },
+    { refund_amount: 50, approval_status: 'Rejected', reviewed_at: new Date('2026-12-02T11:00:00.000Z') },
+  ], '2026-12-02');
+
+  assert.equal(summary.gross_collected, 0);
+  assert.equal(summary.approved_refunds, 0);
+  assert.equal(summary.net_collected, 0);
 });
