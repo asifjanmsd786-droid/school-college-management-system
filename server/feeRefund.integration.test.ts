@@ -231,16 +231,18 @@ test('MongoDB transaction rollback leaves refund, payment and voucher unchanged'
       student_id: payment.student_id,
       refund_amount: 250,
     })], { session });
-    await FeePaymentModel.updateOne(
+    const paymentWrite = await FeePaymentModel.updateOne(
       { _id: payment._id, status: 'Paid', verification_status: 'Verified' },
       { $set: { status: 'Refunded' } },
       { session }
     );
-    await FeeModel.updateOne(
-      { _id: voucher._id },
+    assert.equal(paymentWrite.modifiedCount, 1);
+    const voucherWrite = await FeeModel.updateOne(
+      { _id: voucher._id, paid_amount: 1000, pending_amount: 0 },
       { $set: { paid_amount: 750, pending_amount: 250, status: 'Partial' } },
       { session }
     );
+    assert.equal(voucherWrite.modifiedCount, 1);
 
     await session.abortTransaction();
   } finally {
