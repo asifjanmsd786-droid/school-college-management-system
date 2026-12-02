@@ -7937,23 +7937,7 @@ router.post('/admin/payments/:id/approve', authenticateToken, requireRole(['supe
       return res.status(404).json({ error: 'Associated fee voucher not found in database' });
     }
 
-    const currentPending = Number(feeDoc.pending_amount) || 0;
-    const currentPaid = Number(feeDoc.paid_amount) || 0;
-    const currentTotal = Number(feeDoc.total_amount) || 0;
-
-    if (paymentDoc.amount > currentPending) {
-      await releasePaymentLock(paymentDoc._id);
-      paymentLocked = false;
-      return res.status(400).json({
-        error: `Approved payment amount (PKR ${paymentDoc.amount.toLocaleString()}) exceeds current remaining balance (PKR ${currentPending.toLocaleString()}).`,
-      });
-    }
-
     const receiptNo = `REC-${Date.now().toString().slice(-6)}${Math.floor(100 + Math.random() * 900)}`;
-    const nextPaid = currentPaid + paymentDoc.amount;
-    const nextPending = Math.max(0, currentTotal - nextPaid);
-    const nextStatus: FeeVoucherStatus = nextPending === 0 ? 'Paid' : 'Partial';
-
     const paymentRecord = {
       receipt_no: receiptNo,
       date: new Date().toISOString().split('T')[0],
@@ -7963,48 +7947,83 @@ router.post('/admin/payments/:id/approve', authenticateToken, requireRole(['supe
       notes: `Bank Deposit Approved by ${req.user!.name} (Ref: ${paymentDoc.payment_reference})`,
     };
 
-    // Optimistic balance check prevents stale concurrent approvals from overwriting totals.
-    const updatedFee = await FeeModel.findOneAndUpdate(
-      { _id: feeDoc._id, pending_amount: currentPending, paid_amount: currentPaid },
-      {
-        $set: {
-          paid_amount: nextPaid,
-          pending_amount: nextPending,
-          status: nextStatus,
-        },
-        $push: { payment_history: paymentRecord },
-      },
-      { returnDocument: 'after' }
-    ).lean();
+    // Voucher balance and payment finalization must commit or roll back together.
+    const session = await mongoose.startSession();
+    let updatedFee: any = null;
+    let approvedPayment: any = null;
+    let settlementFailure: { status: number; message: string } | null = null;
+    try {
+      await session.withTransaction(async () => {
+        const currentFee = await FeeModel.findById(feeDoc._id).session(session).lean();
+        if (!currentFee) {
+          settlementFailure = { status: 404, message: 'Associated fee voucher not found in database' };
+          throw new Error(settlementFailure.message);
+        }
+        const currentPending = Number(currentFee.pending_amount) || 0;
+        const currentPaid = Number(currentFee.paid_amount) || 0;
+        const currentTotal = Number(currentFee.total_amount) || 0;
+        if (paymentDoc.amount > currentPending) {
+          settlementFailure = {
+            status: 400,
+            message: `Approved payment amount (PKR ${paymentDoc.amount.toLocaleString()}) exceeds current remaining balance (PKR ${currentPending.toLocaleString()}).`,
+          };
+          throw new Error(settlementFailure.message);
+        }
 
-    if (!updatedFee) {
-      await releasePaymentLock(paymentDoc._id);
-      paymentLocked = false;
-      return res.status(409).json({
-        error: 'Voucher balance changed during approval. Payment remains pending; refresh and review the latest balance.',
+        const nextPaid = currentPaid + paymentDoc.amount;
+        const nextPending = Math.max(0, currentTotal - nextPaid);
+        const nextStatus: FeeVoucherStatus = nextPending === 0 ? 'Paid' : 'Partial';
+        updatedFee = await FeeModel.findOneAndUpdate(
+          { _id: currentFee._id, pending_amount: currentPending, paid_amount: currentPaid },
+          {
+            $set: { paid_amount: nextPaid, pending_amount: nextPending, status: nextStatus },
+            $push: { payment_history: paymentRecord },
+          },
+          { returnDocument: 'after', session }
+        ).lean();
+
+        if (!updatedFee) {
+          settlementFailure = {
+            status: 409,
+            message: 'Voucher balance changed during approval. Payment remains pending; refresh and review the latest balance.',
+          };
+          throw new Error(settlementFailure.message);
+        }
+
+        approvedPayment = await FeePaymentModel.findOneAndUpdate(
+          { _id: paymentDoc._id, status: 'Processing', verification_status: 'Pending' },
+          {
+            $set: {
+              status: 'Paid',
+              verification_status: 'Verified',
+              receipt_no: receiptNo,
+              verified_by_id: req.user!.id,
+              verified_by_name: req.user!.name,
+              verified_at: new Date().toISOString(),
+              received_by: req.user!.name,
+            },
+          },
+          { returnDocument: 'after', session }
+        );
+        if (!approvedPayment) {
+          settlementFailure = {
+            status: 409,
+            message: 'Payment state changed during approval. No voucher balance change was committed.',
+          };
+          throw new Error(settlementFailure.message);
+        }
       });
+    } catch (settlementError) {
+      if (settlementFailure) {
+        await releasePaymentLock(paymentDoc._id);
+        paymentLocked = false;
+        return res.status(settlementFailure.status).json({ error: settlementFailure.message });
+      }
+      throw settlementError;
+    } finally {
+      await session.endSession();
     }
     feeBalanceApplied = true;
-
-    // Finalize only after the voucher balance has been updated successfully.
-    const approvedPayment = await FeePaymentModel.findOneAndUpdate(
-      { _id: paymentDoc._id, status: 'Processing', verification_status: 'Pending' },
-      {
-        $set: {
-          status: 'Paid',
-          verification_status: 'Verified',
-          receipt_no: receiptNo,
-          verified_by_id: req.user!.id,
-          verified_by_name: req.user!.name,
-          verified_at: new Date().toISOString(),
-          received_by: req.user!.name,
-        },
-      },
-      { returnDocument: 'after' }
-    );
-    if (!approvedPayment) {
-      throw new Error('Fee balance was updated but payment finalization failed; manual reconciliation is required.');
-    }
 
     // Send SMS Confirmation to parent
     const smsResult = await sendPaymentApprovalSms({
