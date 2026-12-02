@@ -154,6 +154,51 @@ test('query updates cannot bypass refund approval and disbursement validation', 
     ),
     /A refund decision requires the reviewer ID/
   );
+  await assert.rejects(
+    FeeRefundModel.findByIdAndUpdate(
+      refund._id,
+      { $inc: { refund_amount: 1 } },
+      { new: true }
+    ),
+    /Fee refund updates may only use \$set and \$unset operators/
+  );
+
+  await assert.rejects(
+    FeeRefundModel.findByIdAndUpdate(
+      refund._id,
+      [{ $set: { approval_status: 'Approved' } }],
+      { new: true }
+    ),
+    /Fee refund updates must use a supported update document/
+  );
+
+  const approved = await FeeRefundModel.findByIdAndUpdate(
+    refund._id,
+    {
+      $set: {
+        approval_status: 'Approved',
+        reviewed_by_id: 'ADMIN-REVIEWER-GUARD-0001',
+        reviewed_by_name: 'Guard Reviewer',
+        reviewed_by_role: 'admin',
+        reviewed_at: new Date('2026-12-02T12:00:00.000Z'),
+      },
+    },
+    { new: true }
+  );
+  assert.equal(approved?.approval_status, 'Approved');
+
+  await assert.rejects(
+    FeeRefundModel.findByIdAndUpdate(
+      refund._id,
+      { $unset: { reviewed_by_id: 1 } },
+      { new: true }
+    ),
+    /A refund decision requires the reviewer ID/
+  );
+
+  const approvedUnchanged = await FeeRefundModel.findById(refund._id).lean();
+  assert.equal(approvedUnchanged?.approval_status, 'Approved');
+  assert.equal(approvedUnchanged?.reviewed_by_id, 'ADMIN-REVIEWER-GUARD-0001');
 });
 
 
