@@ -147,6 +147,9 @@ test('admin refund API requires independent review and transaction-backed accoun
   assert.ok(routes.includes("router.post('/admin/refunds'"));
   assert.ok(routes.includes("router.post('/admin/refunds/:id/approve'"));
   assert.ok(routes.includes("router.post('/admin/refunds/:id/reject'"));
+  assert.ok(routes.includes("router.post('/admin/refunds/:id/disburse'"));
+  assert.ok(routes.includes('The requester and approving reviewer cannot record the disbursement.'));
+  assert.ok(routes.includes('This records an administrator-confirmed external return; it does not initiate a transfer.'));
   assert.ok(routes.includes('Requester cannot approve their own refund request.'));
   assert.ok(routes.includes('Requester cannot reject their own refund request.'));
   assert.ok(routes.includes('Refund approval requires MongoDB transaction support'));
@@ -172,4 +175,5 @@ test('admin refund management UI is wired to the authenticated review API', () =
   assert.ok(apiClient.includes("'/admin/refunds?status='"));
   assert.ok(apiClient.includes("'/admin/refunds/' + encodeURIComponent(id) + '/approve'"));
   assert.ok(apiClient.includes("'/admin/refunds/' + encodeURIComponent(id) + '/reject'"));
+  assert.ok(apiClient.includes("'/admin/refunds/' + encodeURIComponent(id) + '/disburse'"));
 });
