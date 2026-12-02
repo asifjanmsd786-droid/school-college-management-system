@@ -169,28 +169,17 @@ FeeRefundSchema.pre('validate', function () {
  * changes must be explicit compare-and-set operations on one refund.
  */
 const guardRefundQueryUpdate = async function (this: any) {
+  if (this.getOptions().upsert) {
+    throw new Error('Fee refund upserts are not supported; create a validated refund document');
+  }
+
   const update = this.getUpdate() as Record<string, any> | null;
   if (!update || Array.isArray(update)) {
     throw new Error('Fee refund updates must use a supported update document');
   }
 
   const unsupportedOperators = Object.keys(update).filter(
-    (key) => key.startsWith('
-
-FeeRefundSchema.index({ refund_reference: 1 }, { unique: true, name: 'fee_refund_reference_unique' });
-FeeRefundSchema.index(
-  { payment_id: 1, idempotency_key: 1 },
-  { unique: true, name: 'fee_refund_payment_idempotency_unique' }
-);
-FeeRefundSchema.index({ payment_id: 1, created_at: -1 }, { name: 'fee_refund_payment_history' });
-FeeRefundSchema.index(
-  { fee_id: 1, student_id: 1, created_at: -1 },
-  { name: 'fee_refund_voucher_history' }
-);
-
-export const FeeRefundModel =
-  mongoose.models.FeeRefund || mongoose.model<IFeeRefund>('FeeRefund', FeeRefundSchema);
-) && !['$set', '$unset'].includes(key)
+    (key) => key.startsWith('$') && !['$set', '$unset'].includes(key)
   );
   if (unsupportedOperators.length) {
     throw new Error('Fee refund updates may only use $set and $unset operators');
@@ -211,22 +200,7 @@ export const FeeRefundModel =
       Object.assign(candidate, value);
     } else if (key === '$unset' && value && typeof value === 'object') {
       for (const field of Object.keys(value)) delete candidate[field];
-    } else if (!key.startsWith('
-
-FeeRefundSchema.index({ refund_reference: 1 }, { unique: true, name: 'fee_refund_reference_unique' });
-FeeRefundSchema.index(
-  { payment_id: 1, idempotency_key: 1 },
-  { unique: true, name: 'fee_refund_payment_idempotency_unique' }
-);
-FeeRefundSchema.index({ payment_id: 1, created_at: -1 }, { name: 'fee_refund_payment_history' });
-FeeRefundSchema.index(
-  { fee_id: 1, student_id: 1, created_at: -1 },
-  { name: 'fee_refund_voucher_history' }
-);
-
-export const FeeRefundModel =
-  mongoose.models.FeeRefund || mongoose.model<IFeeRefund>('FeeRefund', FeeRefundSchema);
-)) {
+    } else if (!key.startsWith('$')) {
       candidate[key] = value;
     }
   }
