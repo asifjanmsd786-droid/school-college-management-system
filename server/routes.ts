@@ -29,6 +29,7 @@ import {
   clearSessionCookie,
 } from './auth.ts';
 import { buildStudentParentClaimFilter } from './parentAccess.ts';
+import { summarizeRefundAdjustedCollections } from './refundAccounting.ts';
 import { isClassAssignedToTeacher, normalizeClassAccessLabel } from './classAccess.ts';
 import { canAssignTeacherHomework, getTeacherAssignmentScopes, isTeacherAssignedToClassSection, isTeacherSubjectAssigned } from './teacherHomeworkAccess.ts';
 import {
@@ -86,6 +87,7 @@ import {
   type FeePaymentHistoryDto,
   type FeeVoucherStatus,
   FeePaymentModel,
+  FeeRefundModel,
   toFeePaymentDto,
   AdmissionModel,
   computeAdmissionDedupeKey,
@@ -7855,42 +7857,49 @@ router.get('/admin/payments', authenticateToken, requireRole(['super_admin', 'ad
       ];
     }
 
-    const [payments, totalCount, allPaidPayments, pendingCount, rejectedCount, feeVouchers] = await Promise.all([
+    const [payments, totalCount, collectionPayments, approvedRefunds, pendingCount, rejectedCount, feeVouchers] = await Promise.all([
       FeePaymentModel.find(filter)
         .sort({ created_at: -1 })
         .skip(Math.max(0, parseInt(String(skip), 10) || 0))
         .limit(Math.min(200, Math.max(1, parseInt(String(limit), 10) || 100)))
         .lean(),
       FeePaymentModel.countDocuments(filter),
-      FeePaymentModel.find({ status: 'Paid' }).select('amount date').lean(),
+      // Include fully Refunded records in gross receipts; their original receipt remains valid.
+      FeePaymentModel.find({ status: { $in: ['Paid', 'Refunded'] }, verification_status: 'Verified' })
+        .select('amount refunded_amount date status')
+        .lean(),
+      FeeRefundModel.find({ approval_status: 'Approved' })
+        .select('refund_amount approval_status reviewed_at')
+        .lean(),
       FeePaymentModel.countDocuments({ verification_status: 'Pending' }),
       FeePaymentModel.countDocuments({ verification_status: 'Rejected' }),
       FeeModel.find({}).select('pending_amount paid_amount').lean(),
     ]);
 
     const todayStr = new Date().toISOString().split('T')[0];
-    const currentYearMonth = todayStr.slice(0, 7);
-
-    const total_collected = allPaidPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-    const today_collected = allPaidPayments
-      .filter(p => p.date === todayStr)
-      .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-    const monthly_collected = allPaidPayments
-      .filter(p => p.date && p.date.startsWith(currentYearMonth))
-      .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-
+    const collectionSummary = summarizeRefundAdjustedCollections(collectionPayments, approvedRefunds, todayStr);
     const total_outstanding = feeVouchers.reduce((sum, f) => sum + (Number(f.pending_amount) || 0), 0);
 
     return res.json({
       payments: payments.map(toFeePaymentDto),
       totalCount,
       stats: {
-        total_collected,
-        today_collected,
-        monthly_collected,
+        // Keep the legacy total_collected key, but correct it to net collections.
+        total_collected: collectionSummary.net_collected,
+        gross_collected: collectionSummary.gross_collected,
+        approved_refunds: collectionSummary.approved_refunds,
+        net_collected: collectionSummary.net_collected,
+        today_collected: collectionSummary.today_net_collected,
+        today_gross_collected: collectionSummary.today_gross_collected,
+        today_refunds: collectionSummary.today_refunds,
+        today_net_collected: collectionSummary.today_net_collected,
+        monthly_collected: collectionSummary.monthly_net_collected,
+        monthly_gross_collected: collectionSummary.monthly_gross_collected,
+        monthly_refunds: collectionSummary.monthly_refunds,
+        monthly_net_collected: collectionSummary.monthly_net_collected,
         pending_approvals_count: pendingCount,
         rejected_count: rejectedCount,
-        total_successful: allPaidPayments.length,
+        total_successful: collectionPayments.length,
         total_outstanding,
       },
     });
