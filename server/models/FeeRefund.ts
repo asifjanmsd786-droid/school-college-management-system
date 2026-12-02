@@ -145,6 +145,72 @@ FeeRefundSchema.pre('validate', function () {
   }
 });
 
+
+/**
+ * Query updates do not execute document pre('validate') middleware. Rebuild
+ * and validate the resulting refund document for the supported atomic update
+ * operators so query-based writes cannot bypass lifecycle invariants.
+ * State transitions in API handlers must still use compare-and-set filters.
+ */
+FeeRefundSchema.pre('findOneAndUpdate', async function () {
+  const update = this.getUpdate() as Record<string, any> | null;
+  if (!update || Array.isArray(update)) {
+    throw new Error('Fee refund updates must use a supported update document');
+  }
+
+  const unsupportedOperators = Object.keys(update).filter(
+    (key) => key.startsWith(', { unique: true, name: 'fee_refund_reference_unique' });
+FeeRefundSchema.index(
+  { payment_id: 1, idempotency_key: 1 },
+  { unique: true, name: 'fee_refund_payment_idempotency_unique' }
+);
+FeeRefundSchema.index({ payment_id: 1, created_at: -1 }, { name: 'fee_refund_payment_history' });
+FeeRefundSchema.index(
+  { fee_id: 1, student_id: 1, created_at: -1 },
+  { name: 'fee_refund_voucher_history' }
+);
+
+export const FeeRefundModel =
+  mongoose.models.FeeRefund || mongoose.model<IFeeRefund>('FeeRefund', FeeRefundSchema);
+) && !['$set', '$unset'].includes(key)
+  );
+  if (unsupportedOperators.length) {
+    throw new Error('Fee refund updates may only use $set and $unset operators');
+  }
+
+  const session = this.getOptions().session;
+  let existingQuery = this.model.findOne(this.getQuery());
+  if (session) existingQuery = existingQuery.session(session);
+  const existing = await existingQuery.lean();
+  if (!existing) return;
+
+  const candidate: Record<string, any> = { ...existing };
+  for (const [key, value] of Object.entries(update)) {
+    if (key === '$set' && value && typeof value === 'object') {
+      Object.assign(candidate, value);
+    } else if (key === '$unset' && value && typeof value === 'object') {
+      for (const field of Object.keys(value)) delete candidate[field];
+    } else if (!key.startsWith(', { unique: true, name: 'fee_refund_reference_unique' });
+FeeRefundSchema.index(
+  { payment_id: 1, idempotency_key: 1 },
+  { unique: true, name: 'fee_refund_payment_idempotency_unique' }
+);
+FeeRefundSchema.index({ payment_id: 1, created_at: -1 }, { name: 'fee_refund_payment_history' });
+FeeRefundSchema.index(
+  { fee_id: 1, student_id: 1, created_at: -1 },
+  { name: 'fee_refund_voucher_history' }
+);
+
+export const FeeRefundModel =
+  mongoose.models.FeeRefund || mongoose.model<IFeeRefund>('FeeRefund', FeeRefundSchema);
+)) {
+      candidate[key] = value;
+    }
+  }
+
+  await new this.model(candidate).validate();
+});
+
 FeeRefundSchema.index({ refund_reference: 1 }, { unique: true, name: 'fee_refund_reference_unique' });
 FeeRefundSchema.index(
   { payment_id: 1, idempotency_key: 1 },
