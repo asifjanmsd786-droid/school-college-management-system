@@ -402,6 +402,77 @@ test('MongoDB transaction rollback leaves refund, payment and voucher unchanged'
 });
 
 
+test('concurrent transactional approvals cannot over-refund one payment or voucher', async () => {
+  const payment = await FeePaymentModel.create({
+    fee_id: 'VCH-INTEGRATION-APPROVAL-RACE-0001',
+    student_id: 'STU-INTEGRATION-APPROVAL-RACE-0001',
+    payment_reference: 'PAY-INTEGRATION-APPROVAL-RACE-0001',
+    receipt_no: 'REC-INTEGRATION-APPROVAL-RACE-0001',
+    date: '2026-12-02', amount: 1000, method: 'Cash',
+    status: 'Paid', verification_status: 'Verified',
+  });
+  const voucher = await FeeModel.create({
+    voucher_id: payment.fee_id, student_id: payment.student_id,
+    student_name: 'Concurrent Refund Student', class_name: 'Class 8',
+    fee_month: 'December', year: 2026, total_amount: 1000,
+    paid_amount: 1000, pending_amount: 0, due_date: '2026-12-31',
+    status: 'Paid', payment_history: [{
+      receipt_no: payment.receipt_no, date: payment.date,
+      amount: payment.amount, method: payment.method,
+    }],
+  });
+  const refunds = await FeeRefundModel.create([
+    validRefund({
+      refund_reference: 'REF-INTEGRATION-APPROVAL-RACE-A',
+      idempotency_key: 'approval-race-a', payment_id: String(payment._id),
+      payment_reference: payment.payment_reference, original_receipt_no: payment.receipt_no,
+      fee_id: voucher.voucher_id, student_id: payment.student_id, refund_amount: 700,
+      requested_by_id: 'REQUESTER-APPROVAL-RACE-A',
+    }),
+    validRefund({
+      refund_reference: 'REF-INTEGRATION-APPROVAL-RACE-B',
+      idempotency_key: 'approval-race-b', payment_id: String(payment._id),
+      payment_reference: payment.payment_reference, original_receipt_no: payment.receipt_no,
+      fee_id: voucher.voucher_id, student_id: payment.student_id, refund_amount: 700,
+      requested_by_id: 'REQUESTER-APPROVAL-RACE-B',
+    }),
+  ]);
+
+  const approve = async (refundId: string, reviewerId: string) => {
+    const session = await mongoose.startSession();
+    try {
+      await session.withTransaction(async () => {
+        await approveRefundInTransaction(refundId, {
+          id: reviewerId, name: 'Independent Concurrent Reviewer', role: 'admin',
+        }, session);
+      });
+      return true;
+    } catch (error) {
+      if (/exceeds the remaining refundable payment balance|no longer eligible/i.test(String((error as Error)?.message || error))) return false;
+      throw error;
+    } finally {
+      await session.endSession();
+    }
+  };
+
+  const outcomes = await Promise.all([
+    approve(String(refunds[0]._id), 'APPROVER-APPROVAL-RACE-A'),
+    approve(String(refunds[1]._id), 'APPROVER-APPROVAL-RACE-B'),
+  ]);
+  assert.equal(outcomes.filter(Boolean).length, 1, 'only one 700 PKR approval can fit into the 1000 PKR payment');
+
+  const storedPayment = await FeePaymentModel.findById(payment._id).lean();
+  const storedVoucher = await FeeModel.findById(voucher._id).lean();
+  const storedRefunds = await FeeRefundModel.find({ _id: { $in: refunds.map(refund => refund._id) } }).lean();
+  assert.equal(storedPayment?.refunded_amount, 700);
+  assert.equal(storedPayment?.status, 'Paid');
+  assert.equal(storedVoucher?.paid_amount, 300);
+  assert.equal(storedVoucher?.pending_amount, 700);
+  assert.equal(storedVoucher?.paid_amount + storedVoucher?.pending_amount, storedVoucher?.total_amount);
+  assert.equal(storedRefunds.filter(refund => refund.approval_status === 'Approved').length, 1);
+  assert.equal(storedRefunds.filter(refund => refund.approval_status === 'Pending').length, 1);
+});
+
 test('different idempotency keys cannot concurrently reserve more than the verified payment amount', async () => {
   const payment = await FeePaymentModel.create({
     fee_id: 'VCH-INTEGRATION-CAPACITY-0001',
