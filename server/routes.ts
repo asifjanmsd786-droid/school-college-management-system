@@ -29,7 +29,7 @@ import {
   clearSessionCookie,
 } from './auth.ts';
 import { buildStudentParentClaimFilter } from './parentAccess.ts';
-import { summarizeRefundAdjustedCollections } from './refundAccounting.ts';
+import { approveRefundInTransaction, summarizeRefundAdjustedCollections } from './refundAccounting.ts';
 import { isClassAssignedToTeacher, normalizeClassAccessLabel } from './classAccess.ts';
 import { canAssignTeacherHomework, getTeacherAssignmentScopes, isTeacherAssignedToClassSection, isTeacherSubjectAssigned } from './teacherHomeworkAccess.ts';
 import {
@@ -8293,6 +8293,126 @@ router.post('/admin/payments/:id/reject', authenticateToken, requireRole(['super
   } catch (err: any) {
     return sendRouteError(res, err, 'Failed to reject payment');
   }
+});
+
+
+// 7a. Admin Refund Request and Review Workflow
+router.get('/admin/refunds', authenticateToken, requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!ensureMongoReady(res)) return;
+  try {
+    const status = typeof req.query.status === 'string' ? req.query.status : 'all';
+    if (!['all', 'Pending', 'Approved', 'Rejected'].includes(status)) return res.status(400).json({ error: 'Invalid refund status filter' });
+    const filter: Record<string, any> = {};
+    if (status !== 'all') filter.approval_status = status;
+    const limit = Math.min(200, Math.max(1, Number.parseInt(String(req.query.limit || '100'), 10) || 100));
+    const refunds = await FeeRefundModel.find(filter).sort({ created_at: -1 }).limit(limit).lean();
+    return res.json(refunds.map(refund => ({
+      id: String(refund._id), refund_reference: refund.refund_reference,
+      payment_reference: refund.payment_reference, original_receipt_no: refund.original_receipt_no,
+      fee_id: refund.fee_id, student_id: refund.student_id, refund_amount: refund.refund_amount,
+      currency: refund.currency, reason: refund.reason, requested_by_name: refund.requested_by_name,
+      requested_by_role: refund.requested_by_role, approval_status: refund.approval_status,
+      reviewed_by_name: refund.reviewed_by_name, reviewed_by_role: refund.reviewed_by_role,
+      reviewed_at: refund.reviewed_at, rejection_reason: refund.rejection_reason,
+      disbursement_status: refund.disbursement_status, created_at: refund.created_at,
+    })));
+  } catch (err: any) { return sendRouteError(res, err, 'Failed to retrieve refund requests'); }
+});
+
+router.post('/admin/refunds', authenticateToken, requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureMongoReady(res)) return;
+  try {
+    const paymentId = typeof req.body?.payment_id === 'string' ? req.body.payment_id.trim() : '';
+    const key = typeof req.body?.idempotency_key === 'string' ? req.body.idempotency_key.trim() : '';
+    const reason = sanitizePlainText(req.body?.reason, 1000);
+    const amount = Number(req.body?.refund_amount);
+    if (!paymentId || !key || key.length > 160 || !reason || reason.length < 3 ||
+      !Number.isFinite(amount) || amount <= 0 || Math.abs(amount * 100 - Math.round(amount * 100)) >= 1e-8) {
+      return res.status(400).json({ error: 'Payment ID, idempotency key, reason (3–1000 characters), and a positive amount with at most two decimals are required.' });
+    }
+    const existing = await FeeRefundModel.findOne({ payment_id: paymentId, idempotency_key: key }).lean();
+    if (existing) {
+      if (Number(existing.refund_amount) !== amount || existing.reason !== reason) return res.status(409).json({ error: 'Idempotency key was already used for a different refund request.' });
+      return res.status(200).json({ message: 'Existing refund request returned; no duplicate created.', refund: { id: String(existing._id), refund_reference: existing.refund_reference, approval_status: existing.approval_status } });
+    }
+    const payment = await FeePaymentModel.findById(paymentId).lean();
+    if (!payment) return res.status(404).json({ error: 'Original payment record not found.' });
+    if (payment.status !== 'Paid' || payment.verification_status !== 'Verified') return res.status(409).json({ error: 'Only paid and verified payments can have refund requests.' });
+    const remaining = Number((Number(payment.amount) - Number(payment.refunded_amount || 0)).toFixed(2));
+    if (!Number.isFinite(remaining) || amount > remaining + 0.000001) return res.status(409).json({ error: 'Refund amount exceeds the remaining refundable payment balance.' });
+    const voucher = await FeeModel.findOne({
+      student_id: payment.student_id,
+      $or: [{ voucher_id: payment.fee_id }, ...(mongoose.Types.ObjectId.isValid(payment.fee_id) ? [{ _id: payment.fee_id }] : [])],
+    }).select('_id').lean();
+    if (!voucher) return res.status(409).json({ error: 'Payment does not match a fee voucher for this student.' });
+    const reference = 'REF-' + new mongoose.Types.ObjectId().toString().toUpperCase();
+    const [refund] = await FeeRefundModel.create([{
+      refund_reference: reference, idempotency_key: key, payment_id: String(payment._id),
+      payment_reference: payment.payment_reference, original_receipt_no: payment.receipt_no || '',
+      fee_id: payment.fee_id, student_id: payment.student_id, refund_amount: amount,
+      currency: 'PKR', reason, requested_by_id: req.user!.id, requested_by_name: req.user!.name,
+      requested_by_role: req.user!.role, approval_status: 'Pending', disbursement_status: 'Not Ready',
+    }]);
+    try { await recordMongoAudit(req.user!, 'Created Fee Refund Request', 'FeeRefund', String(refund._id), 'Created ' + reference); }
+    catch (auditError) { console.error('[Fee Refund] Request audit failed:', sanitizeErrorMessage((auditError as any)?.message || 'Audit failed')); }
+    return res.status(201).json({ message: 'Refund request created and awaits independent review.', refund: { id: String(refund._id), refund_reference: refund.refund_reference, approval_status: refund.approval_status, disbursement_status: refund.disbursement_status } });
+  } catch (err: any) {
+    if (err?.code === 11000) return res.status(409).json({ error: 'A refund request with this idempotency key already exists.' });
+    return sendRouteError(res, err, 'Failed to create refund request');
+  }
+});
+
+router.post('/admin/refunds/:id/approve', authenticateToken, requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureMongoReady(res)) return;
+  const id = String(req.params.id || '').trim();
+  if (!mongoose.Types.ObjectId.isValid(id)) return res.status(400).json({ error: 'Invalid refund request ID.' });
+  if (!(await doesMongoSupportTransactions())) return res.status(503).json({ error: 'Refund approval requires MongoDB transaction support; no accounting changes were made.' });
+  const session = await mongoose.startSession();
+  let result: any = null;
+  try {
+    await session.withTransaction(async () => {
+      const pending = await FeeRefundModel.findOne({ _id: id, approval_status: 'Pending' }).session(session).lean();
+      if (!pending) throw new Error('Pending refund request not found or already reviewed.');
+      if (String(pending.requested_by_id) === String(req.user!.id)) throw new Error('Requester cannot approve their own refund request.');
+      result = await approveRefundInTransaction(id, {
+        id: req.user!.id, name: req.user!.name, role: req.user!.role as 'admin' | 'super_admin',
+      }, session);
+      await recordMongoAudit(req.user!, 'Approved Fee Refund Request', 'FeeRefund', id, 'Approved ' + result.refund.refund_reference, session);
+    });
+    return res.json({
+      message: 'Refund approved. This is an accounting reversal, not confirmation of money disbursement.',
+      refund: { id: String(result.refund._id), refund_reference: result.refund.refund_reference, approval_status: result.refund.approval_status, disbursement_status: result.refund.disbursement_status },
+      payment: { status: result.payment.status, amount: result.payment.amount, refunded_amount: result.payment.refunded_amount, remaining_refundable: result.remainingRefundable },
+      voucher: { paid_amount: result.voucher.paid_amount, pending_amount: result.voucher.pending_amount, status: result.voucher.status },
+    });
+  } catch (err: any) {
+    const message = sanitizeErrorMessage(err?.message || 'Refund approval failed');
+    return res.status(/not found|already reviewed|own refund|exceeds|inconsistent|changed during|paid and verified|does not match|voucher/i.test(message) ? 409 : 500).json({ error: message });
+  } finally { await session.endSession(); }
+});
+
+router.post('/admin/refunds/:id/reject', authenticateToken, requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureMongoReady(res)) return;
+  const id = String(req.params.id || '').trim();
+  const reason = sanitizePlainText(req.body?.rejection_reason, 1000);
+  if (!mongoose.Types.ObjectId.isValid(id)) return res.status(400).json({ error: 'Invalid refund request ID.' });
+  if (!reason || reason.length < 3) return res.status(400).json({ error: 'A rejection reason of at least 3 characters is required.' });
+  try {
+    const pending = await FeeRefundModel.findOne({ _id: id, approval_status: 'Pending' }).select('requested_by_id').lean();
+    if (!pending) return res.status(409).json({ error: 'Pending refund request not found or already reviewed.' });
+    if (String(pending.requested_by_id) === String(req.user!.id)) return res.status(403).json({ error: 'Requester cannot reject their own refund request.' });
+    const rejected = await FeeRefundModel.findOneAndUpdate(
+      { _id: id, approval_status: 'Pending' },
+      { $set: { approval_status: 'Rejected', reviewed_by_id: req.user!.id, reviewed_by_name: req.user!.name,
+        reviewed_by_role: req.user!.role, reviewed_at: new Date(), rejection_reason: reason } },
+      { new: true, runValidators: true },
+    );
+    if (!rejected) return res.status(409).json({ error: 'Refund request was reviewed concurrently; refresh and retry.' });
+    try { await recordMongoAudit(req.user!, 'Rejected Fee Refund Request', 'FeeRefund', id, 'Rejected ' + rejected.refund_reference); }
+    catch (auditError) { console.error('[Fee Refund] Rejection audit failed:', sanitizeErrorMessage((auditError as any)?.message || 'Audit failed')); }
+    return res.json({ message: 'Refund request rejected. No payment or voucher balance was changed.', refund: { id: String(rejected._id), refund_reference: rejected.refund_reference, approval_status: rejected.approval_status, rejection_reason: rejected.rejection_reason } });
+  } catch (err: any) { return sendRouteError(res, err, 'Failed to reject refund request'); }
 });
 
 // 8. Admin Payment & SMS Configuration
