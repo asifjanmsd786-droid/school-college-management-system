@@ -170,6 +170,9 @@ test('admin refund API requires independent review and transaction-backed accoun
   assert.ok(routes.includes('The requester and approving reviewer cannot record the disbursement.'));
   assert.ok(routes.includes('This records an administrator-confirmed external return; it does not initiate a transfer.'));
   assert.ok(routes.includes('Requester cannot approve their own refund request.'));
+  assert.ok(routes.includes("message.includes('Requester cannot approve their own refund request') ? 403"));
+  const accounting = readFileSync(new URL('./refundAccounting.ts', import.meta.url), 'utf8');
+  assert.ok(accounting.includes("String(pendingRefund.requested_by_id) === reviewerId"));
   assert.ok(routes.includes('Requester cannot reject their own refund request.'));
   assert.ok(routes.includes('Refund approval requires MongoDB transaction support'));
   assert.ok(routes.includes('approveRefundInTransaction(id'));
