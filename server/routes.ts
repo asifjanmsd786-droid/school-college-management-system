@@ -8378,8 +8378,10 @@ router.post('/admin/refunds/:id/approve', authenticateToken, requireRole(['super
       result = await approveRefundInTransaction(id, {
         id: req.user!.id, name: req.user!.name, role: req.user!.role as 'admin' | 'super_admin',
       }, session);
-      await recordMongoAudit(req.user!, 'Approved Fee Refund Request', 'FeeRefund', id, 'Approved ' + result.refund.refund_reference, session);
+
     });
+    try { await recordMongoAudit(req.user!, 'Approved Fee Refund Request', 'FeeRefund', id, 'Approved ' + result.refund.refund_reference); }
+    catch (auditError) { console.error('[Fee Refund] Approval audit failed:', sanitizeErrorMessage((auditError as any)?.message || 'Audit failed')); }
     return res.json({
       message: 'Refund approved. This is an accounting reversal, not confirmation of money disbursement.',
       refund: { id: String(result.refund._id), refund_reference: result.refund.refund_reference, approval_status: result.refund.approval_status, disbursement_status: result.refund.disbursement_status },
