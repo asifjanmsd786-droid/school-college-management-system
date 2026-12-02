@@ -28,6 +28,9 @@ export interface IFeeRefund extends Document {
   disbursement_method?: FeeRefundDisbursementMethod;
   disbursement_reference?: string;
   disbursed_at?: Date;
+  disbursed_by_id?: string;
+  disbursed_by_name?: string;
+  disbursed_by_role?: string;
   disbursement_note?: string;
   created_at: Date;
   updated_at: Date;
@@ -101,6 +104,9 @@ const FeeRefundSchema = new Schema<IFeeRefund>(
       maxlength: [160, 'Disbursement reference must be 160 characters or fewer'],
     },
     disbursed_at: { type: Date },
+    disbursed_by_id: { type: String, trim: true },
+    disbursed_by_name: { type: String, trim: true },
+    disbursed_by_role: { type: String, enum: ['super_admin', 'admin'] },
     disbursement_note: {
       type: String,
       trim: true,
@@ -142,6 +148,11 @@ FeeRefundSchema.pre('validate', function () {
     if (!this.disbursed_at) {
       this.invalidate('disbursed_at', 'A completed disbursement requires a completion timestamp');
     }
+    if (!this.disbursed_by_id?.trim() || !this.disbursed_by_name?.trim() || !this.disbursed_by_role) {
+      this.invalidate('disbursed_by_id', 'A completed disbursement requires an authorized disbursement actor');
+    }
+  } else if (this.disbursement_method || this.disbursement_reference || this.disbursed_at || this.disbursed_by_id || this.disbursed_by_name || this.disbursed_by_role) {
+    this.invalidate('disbursement_status', 'Disbursement completion evidence is only valid for a completed refund');
   }
 });
 
