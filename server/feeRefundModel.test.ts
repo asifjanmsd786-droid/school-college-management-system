@@ -152,6 +152,8 @@ test('admin refund API requires independent review and transaction-backed accoun
   assert.ok(model.includes("existing.disbursement_status === 'Completed'"));
   assert.ok(model.includes('A completed refund record is immutable and cannot be updated'));
   assert.ok(model.includes("FeeRefundSchema.pre('updateOne', guardRefundQueryUpdate)"));
+  assert.ok(model.includes("if (this.getOptions().upsert)"));
+  assert.ok(model.includes('Fee refund upserts are not supported; create a validated refund document'));
   assert.ok(model.includes("FeeRefundSchema.pre('deleteOne', guardCompletedRefundDeletion)"));
   assert.ok(model.includes("FeeRefundSchema.pre('deleteMany', guardCompletedRefundBulkDeletion)"));
   assert.ok(model.includes("FeeRefundSchema.pre('findOneAndDelete', guardCompletedRefundDeletion)"));
