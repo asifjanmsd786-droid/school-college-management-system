@@ -143,6 +143,7 @@ test('refund-adjusted collection analytics excludes unverified payments and pend
 
 test('admin refund API requires independent review and transaction-backed accounting', () => {
   const routes = readFileSync(new URL('./routes.ts', import.meta.url), 'utf8');
+  const model = readFileSync(new URL('./models/FeeRefund.ts', import.meta.url), 'utf8');
   assert.ok(routes.includes("router.get('/admin/refunds'"));
   assert.ok(routes.includes("router.post('/admin/refunds'"));
   assert.ok(routes.includes("router.post('/admin/refunds/:id/approve'"));
