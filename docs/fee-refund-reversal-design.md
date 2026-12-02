@@ -151,3 +151,10 @@ The payment approval route and current models were reviewed before refund-route 
 - Added a real MongoDB integration test that races two independent administrator disbursement confirmations against the same Approved refund. The compare-and-set filter must allow exactly one Completed transition and retain only the winning external reference and actor.
 - Refund panel data loading now remains stable while switching local approval-status filters; changing a filter no longer re-fetches the same all-status list.
 - These are code/test additions only. The integration test still needs to execute on GitHub Actions before the race behavior is considered verified.
+
+
+## Completed-ledger immutability
+
+- The FeeRefund model's atomic update middleware now rejects every query-based update after a refund reaches `Completed`. This prevents later edits to the recorded payment reference, method, status, actor, timestamp, or other refund fields from rewriting the audit trail.
+- A real MongoDB integration test attempts to change a completed refund back to Failed and replace its external reference; the test asserts the write is rejected and the original completion evidence remains unchanged.
+- The test is committed as coverage but remains unverified until the exact-head GitHub Actions integration suite runs successfully.
