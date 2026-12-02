@@ -13,6 +13,7 @@ export const AdminRefundManagement: React.FC = () => {
   const [rows, setRows] = useState<AdminRefundRequest[]>([]);
   const [filter, setFilter] = useState<Filter>('Pending');
   const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [disbursementForms, setDisbursementForms] = useState<Record<string, { method: 'Cash' | 'Bank Transfer' | 'Bank Deposit' | 'Easypaisa / JazzCash'; reference: string; note: string }>>({});
   const [loading, setLoading] = useState(true);
   const [actionId, setActionId] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -69,6 +70,33 @@ export const AdminRefundManagement: React.FC = () => {
       await load();
     } catch (err: any) {
       setError(err?.message || 'Unable to review this refund request.');
+    } finally {
+      setActionId(null);
+    }
+  };
+
+  const completeDisbursement = async (row: AdminRefundRequest) => {
+    const form = disbursementForms[row.id] || { method: 'Cash' as const, reference: '', note: '' };
+    const reference = form.reference.trim();
+    if (reference.length < 3) {
+      setError('External payment reference kam az kam 3 characters ka hona chahiye.');
+      return;
+    }
+    const confirmed = window.confirm('Kya funds waqai student/parent ko return ho chukay hain? Sirf actual completed payment ke baad confirm karein.');
+    if (!confirmed) return;
+    setActionId(row.id);
+    setError('');
+    setNotice('');
+    try {
+      const result = await api.completeAdminRefundDisbursement(row.id, {
+        disbursement_method: form.method,
+        disbursement_reference: reference,
+        ...(form.note.trim() ? { disbursement_note: form.note.trim() } : {}),
+      });
+      setNotice(result.message || 'Refund disbursement recorded.');
+      await load();
+    } catch (err: any) {
+      setError(err?.message || 'Unable to record refund disbursement.');
     } finally {
       setActionId(null);
     }
@@ -172,6 +200,27 @@ export const AdminRefundManagement: React.FC = () => {
                   {row.rejection_reason ? <p className="mt-1 text-rose-700">Rejection: {row.rejection_reason}</p> : null}
                 </div>
               )}
+              {row.approval_status === 'Approved' && row.disbursement_status !== 'Completed' ? (
+                <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
+                  <p className="text-xs font-semibold text-amber-900">Record an actual completed return</p>
+                  <p className="mt-1 text-xs text-amber-800">This does not send money. Confirm only after cash/bank/mobile-wallet funds have already been returned. The requester and approving reviewer cannot record it.</p>
+                  <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <select aria-label="Disbursement method" value={(disbursementForms[row.id] || { method: 'Cash' }).method} onChange={event => setDisbursementForms(current => ({ ...current, [row.id]: { method: event.target.value as 'Cash' | 'Bank Transfer' | 'Bank Deposit' | 'Easypaisa / JazzCash', reference: current[row.id]?.reference || '', note: current[row.id]?.note || '' } }))} className="rounded-xl border border-amber-200 bg-white px-3 py-2 text-sm">
+                      <option>Cash</option><option>Bank Transfer</option><option>Bank Deposit</option><option>Easypaisa / JazzCash</option>
+                    </select>
+                    <input aria-label="External payment reference" maxLength={160} value={disbursementForms[row.id]?.reference || ''} onChange={event => setDisbursementForms(current => ({ ...current, [row.id]: { method: current[row.id]?.method || 'Cash', reference: event.target.value, note: current[row.id]?.note || '' } }))} placeholder="External receipt / transaction reference" className="rounded-xl border border-amber-200 bg-white px-3 py-2 text-sm" />
+                    <input aria-label="Disbursement note" maxLength={1000} value={disbursementForms[row.id]?.note || ''} onChange={event => setDisbursementForms(current => ({ ...current, [row.id]: { method: current[row.id]?.method || 'Cash', reference: current[row.id]?.reference || '', note: event.target.value } }))} placeholder="Optional note" className="rounded-xl border border-amber-200 bg-white px-3 py-2 text-sm sm:col-span-2" />
+                  </div>
+                  <div className="mt-3 flex justify-end">
+                    <button onClick={() => void completeDisbursement(row)} disabled={actionId === row.id} className="rounded-xl bg-amber-800 px-4 py-2.5 text-xs font-bold text-white hover:bg-amber-900 disabled:opacity-50">{actionId === row.id ? 'Saving…' : 'Confirm funds returned'}</button>
+                  </div>
+                </div>
+              ) : null}
+              {row.disbursement_status === 'Completed' ? (
+                <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+                  Returned via {row.disbursement_method || '—'} · Reference: {row.disbursement_reference || '—'} · {dateLabel(row.disbursed_at)} · Recorded by {row.disbursed_by_name || '—'}
+                </div>
+              ) : null}
             </article>
           ))}
         </div>
