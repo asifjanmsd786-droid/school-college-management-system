@@ -25,6 +25,8 @@ const RouteSchema = new Schema<ITransportRoute>({
   vehicle_id:{type:String,required:true,index:true}, vehicle_label:{type:String,required:true},
   active:{type:Boolean,default:true,index:true}, active_assignments_count:{type:Number,required:true,min:0,default:0}
 },{timestamps:{createdAt:'created_at',updatedAt:'updated_at'},autoIndex:false});
+// A vehicle serves one active route so route-scoped capacity counters cannot oversubscribe it.
+RouteSchema.index({vehicle_id:1},{unique:true,partialFilterExpression:{active:true},name:'uniq_active_vehicle_route'});
 const AssignmentSchema = new Schema<ITransportAssignment>({
   assignment_id:{type:String,required:true,unique:true,index:true}, student_id:{type:String,required:true,index:true},
   student_name:{type:String,required:true}, admission_no:{type:String,default:''}, class_name:{type:String,default:''},
