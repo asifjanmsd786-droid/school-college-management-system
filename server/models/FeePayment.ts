@@ -21,6 +21,7 @@ export interface IFeePayment extends Document {
   idempotency_key?: string;
   date: string;
   amount: number;
+  refunded_amount: number;
   method: FeePaymentMethod;
   status: PaymentLifecycleStatus;
   verification_status: PaymentVerificationStatus;
@@ -130,6 +131,16 @@ const FeePaymentSchema = new Schema<IFeePayment>(
       type: Number,
       required: true,
       min: [1, 'Payment amount must be greater than zero'],
+    },
+    refunded_amount: {
+      type: Number,
+      required: true,
+      default: 0,
+      min: [0, 'Refunded amount cannot be negative'],
+      validate: {
+        validator: (value: number) => Number.isFinite(value) && Math.abs(value * 100 - Math.round(value * 100)) < 1e-8,
+        message: 'Refunded amount must be a finite amount with at most two decimal places',
+      },
     },
     method: {
       type: String,
