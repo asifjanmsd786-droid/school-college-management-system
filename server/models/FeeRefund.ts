@@ -181,6 +181,9 @@ FeeRefundSchema.pre('findOneAndUpdate', async function () {
   if (session) existingQuery = existingQuery.session(session);
   const existing = await existingQuery.lean();
   if (!existing) return;
+  if (existing.disbursement_status === 'Completed') {
+    throw new Error('A completed refund record is immutable and cannot be updated');
+  }
 
   const candidate: Record<string, any> = { ...existing };
   for (const [key, value] of Object.entries(update)) {
