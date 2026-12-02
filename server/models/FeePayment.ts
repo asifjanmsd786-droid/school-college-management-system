@@ -61,6 +61,8 @@ export interface FeePaymentDto {
   transaction_id?: string;
   date: string;
   amount: number;
+  refunded_amount: number;
+  net_amount: number;
   method: FeePaymentMethod;
   status: PaymentLifecycleStatus;
   verification_status: PaymentVerificationStatus;
@@ -274,6 +276,8 @@ export function toFeePaymentDto(doc: any): FeePaymentDto {
     ...(doc.transaction_id ? { transaction_id: String(doc.transaction_id) } : {}),
     date: String(doc.date || ''),
     amount: Number(doc.amount || 0),
+    refunded_amount: Number(doc.refunded_amount || 0),
+    net_amount: Number(Math.max(0, Number(doc.amount || 0) - Number(doc.refunded_amount || 0)).toFixed(2)),
     method: (doc.method || 'Cash') as FeePaymentMethod,
     status: (doc.status || (doc.verification_status === 'Pending' ? 'Pending Verification' : 'Paid')) as PaymentLifecycleStatus,
     verification_status: (doc.verification_status || (doc.status === 'Paid' ? 'Verified' : 'Pending')) as PaymentVerificationStatus,
