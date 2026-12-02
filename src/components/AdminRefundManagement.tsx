@@ -24,7 +24,7 @@ export const AdminRefundManagement: React.FC = () => {
     setLoading(true);
     setError('');
     try {
-      const result = await api.getAdminRefundRequests(filter);
+      const result = await api.getAdminRefundRequests('all');
       if (version === loadVersion.current) setRows(Array.isArray(result) ? result : []);
     } catch (err: any) {
       if (version === loadVersion.current) setError(err?.message || 'Refund requests could not be loaded.');
@@ -37,6 +37,8 @@ export const AdminRefundManagement: React.FC = () => {
     void load();
     return () => { loadVersion.current += 1; };
   }, [load]);
+
+  const visibleRows = useMemo(() => filter === 'all' ? rows : rows.filter(row => row.approval_status === filter), [rows, filter]);
 
   const counts = useMemo(() => rows.reduce((acc, row) => {
     acc[row.approval_status] = (acc[row.approval_status] || 0) + 1;
@@ -126,7 +128,7 @@ export const AdminRefundManagement: React.FC = () => {
         </div>
       ) : (
         <div className="space-y-4">
-          {rows.map(row => (
+          {visibleRows.map(row => (
             <article key={row.id} className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div>
