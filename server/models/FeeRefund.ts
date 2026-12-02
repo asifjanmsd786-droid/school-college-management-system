@@ -159,20 +159,7 @@ FeeRefundSchema.pre('findOneAndUpdate', async function () {
   }
 
   const unsupportedOperators = Object.keys(update).filter(
-    (key) => key.startsWith(', { unique: true, name: 'fee_refund_reference_unique' });
-FeeRefundSchema.index(
-  { payment_id: 1, idempotency_key: 1 },
-  { unique: true, name: 'fee_refund_payment_idempotency_unique' }
-);
-FeeRefundSchema.index({ payment_id: 1, created_at: -1 }, { name: 'fee_refund_payment_history' });
-FeeRefundSchema.index(
-  { fee_id: 1, student_id: 1, created_at: -1 },
-  { name: 'fee_refund_voucher_history' }
-);
-
-export const FeeRefundModel =
-  mongoose.models.FeeRefund || mongoose.model<IFeeRefund>('FeeRefund', FeeRefundSchema);
-) && !['$set', '$unset'].includes(key)
+    (key) => key.startsWith('$') && !['$set', '$unset'].includes(key)
   );
   if (unsupportedOperators.length) {
     throw new Error('Fee refund updates may only use $set and $unset operators');
@@ -190,20 +177,7 @@ export const FeeRefundModel =
       Object.assign(candidate, value);
     } else if (key === '$unset' && value && typeof value === 'object') {
       for (const field of Object.keys(value)) delete candidate[field];
-    } else if (!key.startsWith(', { unique: true, name: 'fee_refund_reference_unique' });
-FeeRefundSchema.index(
-  { payment_id: 1, idempotency_key: 1 },
-  { unique: true, name: 'fee_refund_payment_idempotency_unique' }
-);
-FeeRefundSchema.index({ payment_id: 1, created_at: -1 }, { name: 'fee_refund_payment_history' });
-FeeRefundSchema.index(
-  { fee_id: 1, student_id: 1, created_at: -1 },
-  { name: 'fee_refund_voucher_history' }
-);
-
-export const FeeRefundModel =
-  mongoose.models.FeeRefund || mongoose.model<IFeeRefund>('FeeRefund', FeeRefundSchema);
-)) {
+    } else if (!key.startsWith('$')) {
       candidate[key] = value;
     }
   }
