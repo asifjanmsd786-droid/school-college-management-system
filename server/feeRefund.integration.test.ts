@@ -127,6 +127,48 @@ test('completed refund disbursement requires an independent actor and external e
   assert.equal(unchanged?.disbursement_reference, undefined);
 });
 
+test('real MongoDB allows only one concurrent refund disbursement completion', async () => {
+  const refund = await FeeRefundModel.create(validRefund({
+    refund_reference: 'REF-INTEGRATION-DISBURSE-RACE-0001',
+    idempotency_key: 'admin-request-disburse-race-0001',
+    payment_id: 'PAYMENT-INTEGRATION-DISBURSE-RACE-0001',
+    approval_status: 'Approved',
+    reviewed_by_id: 'ADMIN-REVIEWER-RACE-0001',
+    reviewed_by_name: 'Approving Admin',
+    reviewed_by_role: 'admin',
+    reviewed_at: new Date('2026-12-02T09:00:00.000Z'),
+  }));
+  const filter = {
+    _id: refund._id,
+    approval_status: 'Approved',
+    disbursement_status: { $in: ['Not Ready', 'Pending', 'Failed'] },
+    requested_by_id: { $ne: 'ADMIN-DISBURSE-RACE-A' },
+    reviewed_by_id: { $ne: 'ADMIN-DISBURSE-RACE-A' },
+  };
+  const complete = (actorId: string, reference: string) => FeeRefundModel.findOneAndUpdate(
+    { ...filter, requested_by_id: { $ne: actorId }, reviewed_by_id: { $ne: actorId } },
+    { $set: {
+      disbursement_status: 'Completed',
+      disbursement_method: 'Bank Transfer',
+      disbursement_reference: reference,
+      disbursed_at: new Date(),
+      disbursed_by_id: actorId,
+      disbursed_by_name: 'Independent Disbursement Admin',
+      disbursed_by_role: 'admin',
+    } },
+    { new: true, runValidators: true },
+  );
+  const outcomes = await Promise.all([
+    complete('ADMIN-DISBURSE-RACE-A', 'BANK-RACE-RETURN-A'),
+    complete('ADMIN-DISBURSE-RACE-B', 'BANK-RACE-RETURN-B'),
+  ]);
+  assert.equal(outcomes.filter(Boolean).length, 1);
+  const stored = await FeeRefundModel.findById(refund._id).lean();
+  assert.equal(stored?.disbursement_status, 'Completed');
+  assert.ok(['BANK-RACE-RETURN-A', 'BANK-RACE-RETURN-B'].includes(stored?.disbursement_reference || ''));
+  assert.ok(['ADMIN-DISBURSE-RACE-A', 'ADMIN-DISBURSE-RACE-B'].includes(stored?.disbursed_by_id || ''));
+});
+
 test('real MongoDB stores a new refund request as pending approval and pending disbursement', async () => {
   const refund = await FeeRefundModel.create(validRefund({
     refund_reference: 'REF-INTEGRATION-PENDING-0001',
