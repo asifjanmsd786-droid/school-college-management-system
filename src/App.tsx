@@ -28,6 +28,7 @@ import { LoginModal } from './components/LoginModal';
 import { StudentPortal } from './components/StudentPortal';
 import { TeacherPortal } from './components/TeacherPortal';
 import { AdminDashboard } from './components/AdminDashboard';
+import { SchoolLoadingScreen } from './components/SchoolLoadingScreen';
 
 function getScrollBehavior(): ScrollBehavior {
   if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
@@ -222,21 +223,7 @@ function SchoolApp() {
   };
 
   if (loading && !settings) {
-    return (
-      <div
-        role="status"
-        aria-live="polite"
-        className="min-h-screen bg-neutral-950 flex items-center justify-center p-4"
-      >
-        <div className="text-center space-y-3">
-          <div className="w-10 h-10 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin mx-auto" />
-          <h1 className="text-white text-lg font-bold font-display tracking-tight">
-            School &amp; College Management System with AI Assistant
-          </h1>
-          <p className="text-neutral-400 text-xs">Paharpur, Dera Ismail Khan, Pakistan</p>
-        </div>
-      </div>
-    );
+    return <SchoolLoadingScreen message="Preparing your school workspace" />;
   }
 
   if (!settings) {
