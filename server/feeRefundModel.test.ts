@@ -163,7 +163,8 @@ test('admin refund management UI is wired to the authenticated review API', () =
   const apiClient = readFileSync(new URL('../src/services/api.ts', import.meta.url), 'utf8');
   assert.ok(dashboard.includes("id: 'refund-management', label: 'Refund Management'"));
   assert.ok(dashboard.includes("activeSection === 'refund-management' && <AdminRefundManagement />"));
-  assert.ok(panel.includes("api.getAdminRefundRequests(filter)"));
+  assert.ok(panel.includes("api.getAdminRefundRequests('all')"));
+  assert.ok(panel.includes("filter === 'all' ? rows : rows.filter(row => row.approval_status === filter)"));
   assert.ok(panel.includes("api.approveAdminRefund(row.id)"));
   assert.ok(panel.includes("api.rejectAdminRefund(row.id, reason)"));
   assert.ok(panel.includes('Requester cannot review their own refund request.'));
