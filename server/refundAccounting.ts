@@ -202,3 +202,66 @@ export async function approveRefundInTransaction(
     remainingRefundable: Number((Number(reservedPayment.amount) - Number(reservedPayment.refunded_amount || 0)).toFixed(2)),
   };
 }
+
+
+export interface RefundAnalyticsPayment {
+  amount: number;
+  refunded_amount?: number;
+  status: string;
+  date?: string;
+}
+export interface RefundAnalyticsRefund {
+  refund_amount: number;
+  approval_status: string;
+  reviewed_at?: Date | string;
+}
+export interface RefundCollectionSummary {
+  gross_collected: number;
+  approved_refunds: number;
+  net_collected: number;
+  today_gross_collected: number;
+  today_refunds: number;
+  today_net_collected: number;
+  monthly_gross_collected: number;
+  monthly_refunds: number;
+  monthly_net_collected: number;
+}
+
+/** Pure accounting summary: receipts are gross; approved refunds reduce net. */
+export function summarizeRefundAdjustedCollections(
+  payments: RefundAnalyticsPayment[],
+  refunds: RefundAnalyticsRefund[],
+  today: string
+): RefundCollectionSummary {
+  const currentMonth = today.slice(0, 7);
+  const eligiblePayments = payments.filter(p => ['Paid', 'Refunded'].includes(p.status));
+  const gross = (rows: RefundAnalyticsPayment[]) => rows.reduce((sum, p) => sum + Number(p.amount || 0), 0);
+  const approved = refunds.filter(r => r.approval_status === 'Approved');
+  const refundTotal = (rows: RefundAnalyticsRefund[]) => rows.reduce((sum, r) => sum + Number(r.refund_amount || 0), 0);
+  const todayPayments = eligiblePayments.filter(p => p.date === today);
+  const monthPayments = eligiblePayments.filter(p => typeof p.date === 'string' && p.date.startsWith(currentMonth));
+  const reviewedOn = (r: RefundAnalyticsRefund) => {
+    if (!r.reviewed_at) return '';
+    const date = r.reviewed_at instanceof Date ? r.reviewed_at : new Date(r.reviewed_at);
+    return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 10) : '';
+  };
+  const todayRefunds = approved.filter(r => reviewedOn(r) === today);
+  const monthRefunds = approved.filter(r => reviewedOn(r).startsWith(currentMonth));
+  const grossCollected = Number(gross(eligiblePayments).toFixed(2));
+  const approvedRefunds = Number(refundTotal(approved).toFixed(2));
+  const todayGross = Number(gross(todayPayments).toFixed(2));
+  const todayRefundAmount = Number(refundTotal(todayRefunds).toFixed(2));
+  const monthGross = Number(gross(monthPayments).toFixed(2));
+  const monthRefundAmount = Number(refundTotal(monthRefunds).toFixed(2));
+  return {
+    gross_collected: grossCollected,
+    approved_refunds: approvedRefunds,
+    net_collected: Number((grossCollected - approvedRefunds).toFixed(2)),
+    today_gross_collected: todayGross,
+    today_refunds: todayRefundAmount,
+    today_net_collected: Number((todayGross - todayRefundAmount).toFixed(2)),
+    monthly_gross_collected: monthGross,
+    monthly_refunds: monthRefundAmount,
+    monthly_net_collected: Number((monthGross - monthRefundAmount).toFixed(2)),
+  };
+}
