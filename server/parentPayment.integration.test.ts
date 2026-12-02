@@ -390,6 +390,15 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
   assert.equal(onlineAttempt.status, 503);
   assert.equal(await FeePaymentModel.countDocuments({ transaction_id: 'SLIP-INTEGRATION-APPROVE' }), 1);
 
+  // A stale/corrupt pending balance must not permit settlement beyond the voucher total.
+  await FeeModel.updateOne({ voucher_id: 'VCH-INTEGRATION-B' }, { $set: { pending_amount: 2500 } });
+  const inconsistentBalanceApproval = await request(`/admin/payments/${submitted.body.payment.id}/approve`, adminToken, { method: 'POST', body: {} });
+  assert.equal(inconsistentBalanceApproval.status, 409);
+  assert.match(inconsistentBalanceApproval.body.error, /balance is inconsistent/i);
+  const pendingAfterBalanceConflict = await FeePaymentModel.findById(submitted.body.payment.id).lean();
+  assert.equal(pendingAfterBalanceConflict?.status, 'Pending Verification');
+  await FeeModel.updateOne({ voucher_id: 'VCH-INTEGRATION-B' }, { $set: { pending_amount: 3000 } });
+
   const approved = await request(`/admin/payments/${submitted.body.payment.id}/approve`, adminToken, { method: 'POST', body: {} });
   assert.equal(approved.status, 200, JSON.stringify(approved.body));
   assert.equal(approved.body.payment.status, 'Paid');
