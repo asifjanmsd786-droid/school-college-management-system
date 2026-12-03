@@ -18,10 +18,10 @@ import {
   EyeOff,
   Briefcase,
   Award,
+  LoaderCircle,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api, establishAuthenticatedSession } from '../services/api';
-import { SchoolLoadingScreen } from './SchoolLoadingScreen';
 
 interface LoginModalProps {
   isOpen: boolean;
@@ -409,21 +409,6 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     setError(null);
   };
 
-  if (loading) {
-    const loadingMessage = signinMode === 'login'
-      ? 'Verifying your account and opening the correct portal'
-      : activeTab === 'student-signup'
-      ? 'Creating your student account'
-      : activeTab === 'parent-signup'
-      ? 'Creating your parent account'
-      : activeTab === 'teacher-signup'
-      ? 'Submitting your faculty application'
-      : signinMode === 'forgot'
-      ? 'Preparing password recovery instructions'
-      : 'Securing your new password';
-    return <SchoolLoadingScreen message={loadingMessage} />;
-  }
-
   return (
     <div
       className="fixed inset-0 z-50 bg-neutral-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
@@ -537,6 +522,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                         placeholder="name@shawanschool.edu.pk"
                         value={email}
                         onChange={e => setEmail(e.target.value)}
+                        disabled={loading}
                         className="w-full text-xs py-2.5 pl-9.5 pr-3 bg-neutral-50 border border-neutral-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-700"
                         required
                       />
@@ -570,6 +556,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                         placeholder="Enter your password"
                         value={password}
                         onChange={e => setPassword(e.target.value)}
+                        disabled={loading}
                         className="w-full text-xs py-2.5 pl-9.5 pr-10 bg-neutral-50 border border-neutral-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-700"
                         required
                       />
@@ -589,7 +576,12 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                     disabled={loading}
                     className="min-h-[44px] w-full py-3 text-xs font-bold text-white bg-emerald-900 hover:bg-emerald-800 disabled:opacity-50 rounded-xl shadow-xs transition-colors cursor-pointer"
                   >
-                    {loading ? 'Signing in to Portal...' : 'Sign In to Portal'}
+                    {loading ? (
+                      <span className="inline-flex items-center justify-center gap-2">
+                        <LoaderCircle className="w-4 h-4 animate-spin" aria-hidden="true" />
+                        <span>Signing in and opening your portal...</span>
+                      </span>
+                    ) : 'Sign In to Portal'}
                   </button>
                 </form>
 
