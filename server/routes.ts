@@ -509,54 +509,30 @@ async function getLinkedStudentIdsForParent(user: {
   linked_id?: string;
   linked_student_ids?: string[];
 }): Promise<Set<string>> {
+  // JWT link claims are snapshots and can remain stale after an administrator
+  // unlinks or transfers a child. Resolve the account again and authorize only
+  // children whose current Student.parent_user_id points to this live account.
   const ids = new Set<string>();
-  if (user.linked_id) ids.add(String(user.linked_id).trim());
-  if (Array.isArray(user.linked_student_ids)) {
-    for (const s of user.linked_student_ids) {
-      if (s && String(s).trim()) ids.add(String(s).trim());
-    }
+  const liveUser = await findUserByAnyId(user.id);
+  if (!liveUser || liveUser.role !== 'parent' || liveUser.status !== 'active') {
+    return ids;
   }
 
-  const parentQueryClauses: Record<string, any>[] = [{ user_id: user.id }];
-  if (user.email) {
-    parentQueryClauses.push({ email: user.email.toLowerCase() });
-  }
-  const [parentDoc, childDocs] = await Promise.all([
-    ParentModel.findOne({ $or: parentQueryClauses }).lean(),
-    StudentModel.find({ parent_user_id: user.id }).select('record_id _id').lean(),
-  ]);
+  const ownerIds = Array.from(new Set([
+    String(liveUser.record_id || '').trim(),
+    liveUser._id ? liveUser._id.toString() : '',
+  ].filter(Boolean)));
 
-  if (parentDoc && Array.isArray(parentDoc.linked_students)) {
-    for (const rawLinked of parentDoc.linked_students) {
-      const clean = String(rawLinked || '').trim();
-      if (clean) ids.add(clean);
-    }
-  }
+  if (ownerIds.length === 0) return ids;
+
+  const childDocs = await StudentModel.find({
+    parent_user_id: { $in: ownerIds },
+  }).select('record_id admission_no _id').lean();
 
   for (const child of childDocs) {
-    const cid = child.record_id || (child._id ? child._id.toString() : '');
-    if (cid) ids.add(cid);
-  }
-
-  // Normalize any ObjectId or admission_no references in ids to include canonical student DTO IDs
-  if (ids.size > 0) {
-    const idArr = Array.from(ids);
-    const objIds = idArr
-      .filter(v => mongoose.Types.ObjectId.isValid(v) && /^[a-fA-F0-9]{24}$/.test(v))
-      .map(v => new mongoose.Types.ObjectId(v));
-    const matchedStudents = await StudentModel.find({
-      $or: [
-        { record_id: { $in: idArr } },
-        { admission_no: { $in: idArr } },
-        ...(objIds.length > 0 ? [{ _id: { $in: objIds } }] : []),
-      ],
-    })
-      .select('record_id _id')
-      .lean();
-    for (const st of matchedStudents) {
-      if (st.record_id) ids.add(st.record_id);
-      if (st._id) ids.add(st._id.toString());
-    }
+    if (child.record_id) ids.add(String(child.record_id));
+    if (child.admission_no) ids.add(String(child.admission_no));
+    if (child._id) ids.add(child._id.toString());
   }
 
   return ids;
