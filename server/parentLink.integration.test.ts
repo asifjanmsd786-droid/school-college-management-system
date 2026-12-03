@@ -1068,73 +1068,74 @@ test('real MongoDB HTTP: stale parent JWT cannot unlink a child after the live r
   }), 1, 'the stale request must not write a second unlink audit event');
 });
 
-
-test('real MongoDB HTTP: stale parent JWT cannot unlink a child after the live relationship was removed', async () => {
+test('real MongoDB HTTP: stale parent JWT cannot read a child after an administrator unlinks that child', async () => {
   const admin = await UserModel.create({
-    record_id: 'PARENT-STALE-UNLINK-ADMIN',
-    email: 'parent-stale-unlink-admin@example.test',
+    record_id: 'PARENT-STALE-READ-ADMIN',
+    email: 'parent-stale-read-admin@example.test',
     password_hash: 'integration-only',
-    name: 'Stale Unlink Admin',
+    name: 'Stale Read Admin',
     role: 'super_admin',
     status: 'active',
   });
   const parent = await UserModel.create({
-    record_id: 'PARENT-STALE-UNLINK-PARENT',
-    email: 'parent-stale-unlink@example.test',
+    record_id: 'PARENT-STALE-READ-PARENT',
+    email: 'parent-stale-read@example.test',
     password_hash: 'integration-only',
-    name: 'Stale Unlink Guardian',
+    name: 'Stale Read Guardian',
     role: 'parent',
     status: 'active',
-    linked_id: 'PARENT-STALE-UNLINK-STUDENT',
-    linked_student_ids: ['PARENT-STALE-UNLINK-STUDENT'],
+    linked_id: 'PARENT-STALE-READ-STUDENT',
+    linked_student_ids: ['PARENT-STALE-READ-STUDENT'],
   });
   await StudentModel.create({
-    record_id: 'PARENT-STALE-UNLINK-STUDENT',
-    admission_no: 'PL-STALE-UNLINK-01',
-    roll_no: 'PL-STALE-UNLINK-01',
-    full_name: 'Stale Unlink Student',
-    father_name: 'Stale Unlink Guardian',
-    gender: 'Male',
-    class_name: 'Class 5',
-    section: 'A',
+    record_id: 'PARENT-STALE-READ-STUDENT',
+    admission_no: 'PL-STALE-READ-01',
+    roll_no: 'PL-STALE-READ-01',
+    full_name: 'Stale Read Student',
+    father_name: parent.name,
+    gender: 'Female',
+    class_name: 'Class 4',
+    section: 'B',
     academic_status: 'Active',
     parent_user_id: parent.record_id,
   });
+  await ParentModel.create({
+    record_id: 'prt_PARENT-STALE-READ-PARENT',
+    user_id: parent.record_id,
+    name: parent.name,
+    father_name: parent.name,
+    phone: '',
+    email: parent.email,
+    linked_students: ['PARENT-STALE-READ-STUDENT'],
+  });
 
-  // Capture a token while the parent still has access to the child.
-  const staleParentToken = token(
-    parent.record_id!,
-    parent.email,
-    'parent',
-    parent.name,
-    ['PARENT-STALE-UNLINK-STUDENT']
-  );
+  const staleParentToken = generateToken({
+    id: parent.record_id!,
+    email: parent.email,
+    role: 'parent',
+    name: parent.name,
+    linked_id: 'PARENT-STALE-READ-STUDENT',
+    linked_student_ids: ['PARENT-STALE-READ-STUDENT'],
+  });
   const adminToken = token(admin.record_id!, admin.email, 'super_admin', admin.name);
-
   const adminUnlink = await request('/admin/parent-links/unlink', adminToken, {
     parent_id: parent.record_id,
-    student_id: 'PARENT-STALE-UNLINK-STUDENT',
+    student_id: 'PARENT-STALE-READ-STUDENT',
   });
   assert.equal(adminUnlink.status, 200, JSON.stringify(adminUnlink.body));
 
-  // The old JWT still claims the child, but the HTTP endpoint must authorize
-  // against the current persisted relationship rather than stale token claims.
-  const staleRequest = await request('/parents/unlink-child', staleParentToken, {
-    student_id: 'PARENT-STALE-UNLINK-STUDENT',
+  const staleRead = await fetch(baseUrl + '/students/PARENT-STALE-READ-STUDENT', {
+    headers: { Authorization: 'Bearer ' + staleParentToken },
   });
-  assert.equal(staleRequest.status, 403, JSON.stringify(staleRequest.body));
+  assert.equal(staleRead.status, 403, await staleRead.text());
 
-  const persistedParent = await UserModel.findById(parent._id).lean();
-  const persistedStudent = await StudentModel.findOne({ record_id: 'PARENT-STALE-UNLINK-STUDENT' }).lean();
+  const [persistedParent, persistedStudent, legacyParent] = await Promise.all([
+    UserModel.findById(parent._id).lean(),
+    StudentModel.findOne({ record_id: 'PARENT-STALE-READ-STUDENT' }).lean(),
+    ParentModel.findOne({ user_id: parent.record_id }).lean(),
+  ]);
   assert.deepEqual(persistedParent?.linked_student_ids, []);
-  assert.equal(persistedParent?.linked_id || '', '');
-  assert.equal(persistedStudent?.parent_user_id || '', '');
-  assert.equal(
-    await AuditLogModel.countDocuments({
-      action: 'Unlinked Student from Guardian Account',
-      target_id: 'PARENT-STALE-UNLINK-STUDENT',
-    }),
-    0,
-    'the stale parent request must not create a second unlink audit event'
-  );
+  assert.equal(persistedParent?.linked_id, '');
+  assert.equal(persistedStudent?.parent_user_id, '');
+  assert.deepEqual(legacyParent?.linked_students, []);
 });
