@@ -1694,3 +1694,99 @@ test('real MongoDB HTTP: inactive and deleted parent sessions are denied all not
     assert.equal(persisted?.read, false, `${scenario.key}: revoked account must not mutate notification state`);
   }
 });
+
+
+test('real MongoDB HTTP: transferred child disappears from former parent profile despite stale JWT and legacy links', async () => {
+  const formerParent = await UserModel.create({
+    record_id: 'PARENT-PROFILE-FORMER',
+    email: 'parent-profile-former@example.test',
+    password_hash: 'integration-only',
+    name: 'Former Profile Guardian',
+    role: 'parent',
+    status: 'active',
+    linked_id: 'PARENT-PROFILE-STUDENT',
+    linked_student_ids: ['PARENT-PROFILE-STUDENT'],
+  });
+  const currentParent = await UserModel.create({
+    record_id: 'PARENT-PROFILE-CURRENT',
+    email: 'parent-profile-current@example.test',
+    password_hash: 'integration-only',
+    name: 'Current Profile Guardian',
+    role: 'parent',
+    status: 'active',
+    linked_id: 'PARENT-PROFILE-STUDENT',
+    linked_student_ids: ['PARENT-PROFILE-STUDENT'],
+  });
+  await StudentModel.create({
+    record_id: 'PARENT-PROFILE-STUDENT',
+    admission_no: 'PP-001',
+    roll_no: 'PP-01',
+    full_name: 'Transferred Profile Student',
+    father_name: 'Current Profile Guardian',
+    gender: 'Male',
+    class_name: 'Class 5',
+    section: 'A',
+    academic_status: 'Active',
+    parent_user_id: currentParent.record_id,
+  });
+  // Keep the former parent's legacy profile deliberately stale to ensure it
+  // cannot restore a relationship after the live Student ownership changes.
+  await ParentModel.create([
+    {
+      record_id: 'prt_PARENT-PROFILE-FORMER',
+      user_id: formerParent.record_id!,
+      name: formerParent.name,
+      father_name: formerParent.name,
+      phone: '',
+      email: formerParent.email,
+      linked_students: ['PARENT-PROFILE-STUDENT'],
+    },
+    {
+      record_id: 'prt_PARENT-PROFILE-CURRENT',
+      user_id: currentParent.record_id!,
+      name: currentParent.name,
+      father_name: currentParent.name,
+      phone: '',
+      email: currentParent.email,
+      linked_students: ['PARENT-PROFILE-STUDENT'],
+    },
+  ]);
+
+  const formerToken = token(
+    formerParent.record_id!,
+    formerParent.email,
+    'parent',
+    formerParent.name,
+    ['PARENT-PROFILE-STUDENT']
+  );
+  const currentToken = token(
+    currentParent.record_id!,
+    currentParent.email,
+    'parent',
+    currentParent.name,
+    ['PARENT-PROFILE-STUDENT']
+  );
+  const formerHeaders = { Authorization: 'Bearer ' + formerToken };
+  const currentHeaders = { Authorization: 'Bearer ' + currentToken };
+
+  const formerProfile = await fetch(baseUrl + '/parents/' + formerParent.record_id, { headers: formerHeaders });
+  assert.equal(formerProfile.status, 200);
+  const formerProfileBody: any = await formerProfile.json();
+  assert.deepEqual(formerProfileBody.linked_students, []);
+
+  const formerStudents = await fetch(baseUrl + '/parents/my-students', { headers: formerHeaders });
+  assert.equal(formerStudents.status, 200);
+  assert.deepEqual(await formerStudents.json(), []);
+
+  const formerDirectory = await fetch(baseUrl + '/students', { headers: formerHeaders });
+  assert.equal(formerDirectory.status, 200);
+  assert.deepEqual(await formerDirectory.json(), []);
+
+  const currentProfile = await fetch(baseUrl + '/parents/' + currentParent.record_id, { headers: currentHeaders });
+  assert.equal(currentProfile.status, 200);
+  const currentProfileBody: any = await currentProfile.json();
+  assert.deepEqual(
+    currentProfileBody.linked_students.map((student: any) => student.id),
+    ['PARENT-PROFILE-STUDENT']
+  );
+});
