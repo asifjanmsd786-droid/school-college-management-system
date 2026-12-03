@@ -201,6 +201,17 @@ function SchoolApp() {
     return () => window.clearInterval(pollTimer);
   }, [settings, loading, loadError]);
 
+  useEffect(() => {
+    if (!user) return;
+    if (['super_admin', 'admin'].includes(user.role)) {
+      setCurrentView('admin');
+    } else if (user.role === 'teacher') {
+      setCurrentView('teacher');
+    } else if (user.role === 'student' || user.role === 'parent') {
+      setCurrentView('portal');
+    }
+  }, [user]);
+
   const scrollToSection = (sectionId: string) => {
     setCurrentView('public');
     setTimeout(() => {
