@@ -202,13 +202,19 @@ function SchoolApp() {
   }, [settings, loading, loadError]);
 
   useEffect(() => {
-    if (!user) return;
+    // Reset the view after logout so a previous role portal is never left mounted.
+    if (!user) {
+      setCurrentView('public');
+      return;
+    }
     if (['super_admin', 'admin'].includes(user.role)) {
       setCurrentView('admin');
     } else if (user.role === 'teacher') {
       setCurrentView('teacher');
     } else if (user.role === 'student' || user.role === 'parent') {
       setCurrentView('portal');
+    } else {
+      setCurrentView('public');
     }
   }, [user]);
 
