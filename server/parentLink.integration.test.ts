@@ -1383,3 +1383,100 @@ test('real MongoDB: concurrent admin unlink and relink preserve exactly one fina
     2,
   );
 });
+
+
+test('real MongoDB: deleting a parent atomically removes account aliases and only its current student ownership', async () => {
+  const admin = await UserModel.create({
+    record_id: 'PARENT-DELETE-ADMIN',
+    email: 'parent-delete-admin@example.test',
+    password_hash: 'integration-only',
+    name: 'Parent Delete Admin',
+    role: 'super_admin',
+    status: 'active',
+  });
+  const parent = await UserModel.create({
+    record_id: 'PARENT-DELETE-OWNER',
+    email: 'parent-delete-owner@example.test',
+    password_hash: 'integration-only',
+    name: 'Parent Delete Owner',
+    role: 'parent',
+    status: 'active',
+    linked_id: 'PARENT-DELETE-CHILD',
+    linked_student_ids: ['PARENT-DELETE-CHILD', 'PARENT-DELETE-STALE-ALIAS'],
+  });
+  const otherParent = await UserModel.create({
+    record_id: 'PARENT-DELETE-OTHER',
+    email: 'parent-delete-other@example.test',
+    password_hash: 'integration-only',
+    name: 'Parent Delete Other',
+    role: 'parent',
+    status: 'active',
+    linked_student_ids: ['PARENT-DELETE-OTHER-CHILD'],
+  });
+  await StudentModel.create([
+    {
+      record_id: 'PARENT-DELETE-CHILD',
+      admission_no: 'PD-001',
+      roll_no: 'PD-001',
+      full_name: 'Parent Delete Child',
+      father_name: parent.name,
+      gender: 'Male',
+      class_name: 'Class 4',
+      section: 'A',
+      academic_status: 'Active',
+      parent_user_id: parent.record_id,
+    },
+    {
+      record_id: 'PARENT-DELETE-OTHER-CHILD',
+      admission_no: 'PD-002',
+      roll_no: 'PD-002',
+      full_name: 'Parent Delete Other Child',
+      father_name: otherParent.name,
+      gender: 'Female',
+      class_name: 'Class 4',
+      section: 'B',
+      academic_status: 'Active',
+      parent_user_id: otherParent.record_id,
+    },
+  ]);
+  await ParentModel.create([
+    {
+      record_id: 'prt_PARENT-DELETE-OWNER',
+      user_id: parent.record_id!,
+      name: parent.name,
+      father_name: parent.name,
+      phone: '',
+      email: parent.email,
+      linked_students: ['PARENT-DELETE-CHILD', 'PARENT-DELETE-STALE-ALIAS'],
+    },
+    {
+      record_id: 'prt_PARENT-DELETE-OTHER',
+      user_id: otherParent.record_id!,
+      name: otherParent.name,
+      father_name: otherParent.name,
+      phone: '',
+      email: otherParent.email,
+      linked_students: ['PARENT-DELETE-OTHER-CHILD'],
+    },
+  ]);
+
+  const response = await fetch(baseUrl + '/parents/' + parent.record_id, {
+    method: 'DELETE',
+    headers: { Authorization: 'Bearer ' + token(admin.record_id!, admin.email, 'super_admin', admin.name) },
+  });
+  const raw = await response.text();
+  let body: any = null;
+  try { body = raw ? JSON.parse(raw) : null; } catch { body = raw; }
+  assert.equal(response.status, 200, JSON.stringify(body));
+
+  assert.equal(await UserModel.findById(parent._id), null);
+  assert.equal(await ParentModel.countDocuments({ user_id: parent.record_id }), 0);
+  const deletedChild = await StudentModel.findOne({ record_id: 'PARENT-DELETE-CHILD' }).lean();
+  const otherChild = await StudentModel.findOne({ record_id: 'PARENT-DELETE-OTHER-CHILD' }).lean();
+  assert.equal(deletedChild?.parent_user_id, '');
+  assert.equal(otherChild?.parent_user_id, otherParent.record_id);
+  assert.equal(await AuditLogModel.countDocuments({
+    action: 'Deleted Parent Account',
+    target_id: parent.record_id,
+  }), 1);
+});
