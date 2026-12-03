@@ -243,7 +243,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
   };
 
   // 1. Initial Load of Teacher Dashboard and Academic Data
-  const loadInitialData = async () => {
+  const loadInitialData = async (preserveCurrentSelection = false) => {
     if (!user || !['teacher', 'admin', 'super_admin'].includes(user.role)) {
       setLoading(false);
       return;
@@ -274,12 +274,12 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
       if (dash) {
         setDashboardData(dash);
         setTeacher(dash.teacher || prof);
-        if (dash.assignedClasses && dash.assignedClasses.length > 0) {
+        if (!preserveCurrentSelection && dash.assignedClasses && dash.assignedClasses.length > 0) {
           setSelectedClass(dash.assignedClasses[0]);
         }
       } else if (prof) {
         setTeacher(prof);
-        if (prof.classes && prof.classes.length > 0) {
+        if (!preserveCurrentSelection && prof.classes && prof.classes.length > 0) {
           setSelectedClass(prof.classes[0]);
         }
       }
@@ -288,7 +288,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
       setTeacherTimetable(ttable.timetable || []);
       setTodayDay(ttable.today || '');
       setExams(exms || []);
-      if (exms && exms.length > 0) {
+      if (exms && exms.length > 0 && (!preserveCurrentSelection || !selectedExamId || !exms.some(exam => exam.id === selectedExamId))) {
         setSelectedExamId(exms[0].id);
       }
       setAnnouncements(anns || []);
@@ -298,11 +298,11 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
       setHomeworkList(hwkRes?.homework || []);
 
       // Load initial students for the default selected class
-      const targetClass = dash?.assignedClasses?.[0] || prof?.classes?.[0];
+      const targetClass = preserveCurrentSelection
+        ? selectedClass || dash?.assignedClasses?.[0] || prof?.classes?.[0]
+        : dash?.assignedClasses?.[0] || prof?.classes?.[0];
       if (targetClass) {
-        loadStudents(targetClass);
-        loadAttendance(targetClass);
-        loadResults(targetClass);
+        await Promise.all([loadStudents(targetClass), loadAttendance(targetClass), loadResults(targetClass)]);
       }
     } catch (err: any) {
       console.warn('Teacher portal initial load notice:', err);
@@ -657,10 +657,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
           <button
             type="button"
             onClick={async () => {
-              await loadInitialData();
-              if (selectedClass) {
-                await Promise.all([loadStudents(selectedClass), loadAttendance(selectedClass), loadResults(selectedClass)]);
-              }
+              await loadInitialData(true);
             }}
             disabled={loading}
             aria-label="Refresh teacher portal data"
