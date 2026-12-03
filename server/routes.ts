@@ -10696,12 +10696,13 @@ router.delete(
 
 async function resolveNotificationAllowedUserIds(
   user: NonNullable<AuthenticatedRequest['user']>
-): Promise<string[]> {
+): Promise<string[] | null> {
   // JWT link claims can outlive a profile unlink/transfer. Notification scope
   // must be rebuilt from the active account and its current database ownership.
+  // A deleted, inactive, or role-changed account must not retain notification access.
   const baseIds: string[] = [user.id, (user.phone || '').trim()].filter(Boolean);
   const liveUser = await findUserByAnyId(user.id);
-  if (!liveUser || liveUser.status !== 'active' || liveUser.role !== user.role) return baseIds;
+  if (!liveUser || liveUser.status !== 'active' || liveUser.role !== user.role) return null;
 
   if (user.role === 'parent') {
     const parentLinked = await getLinkedStudentIdsForParent(user);
@@ -10775,6 +10776,7 @@ router.get('/notifications', authenticateToken, async (req: AuthenticatedRequest
   try {
     const userRole = req.user!.role;
     const allowedUserIds = await resolveNotificationAllowedUserIds(req.user!);
+    if (!allowedUserIds) return res.status(403).json({ error: 'Active account required' });
 
     const notifs = await NotificationModel.find(
       buildNotificationVisibilityFilter(userRole, allowedUserIds)
@@ -10799,6 +10801,7 @@ router.get('/notifications/unread-count', authenticateToken, async (req: Authent
   try {
     const userRole = req.user!.role;
     const allowedUserIds = await resolveNotificationAllowedUserIds(req.user!);
+    if (!allowedUserIds) return res.status(403).json({ error: 'Active account required' });
 
     const count = await NotificationModel.countDocuments({
       read: false,
@@ -10819,6 +10822,7 @@ router.put('/notifications/:id/read', authenticateToken, async (req: Authenticat
     }
     const userRole = req.user!.role;
     const allowedUserIds = await resolveNotificationAllowedUserIds(req.user!);
+    if (!allowedUserIds) return res.status(403).json({ error: 'Active account required' });
     const notif = await NotificationModel.findOneAndUpdate(
       {
         _id: req.params.id,
@@ -10845,6 +10849,7 @@ router.put('/notifications/mark-all-read', authenticateToken, async (req: Authen
   try {
     const userRole = req.user!.role;
     const allowedUserIds = await resolveNotificationAllowedUserIds(req.user!);
+    if (!allowedUserIds) return res.status(403).json({ error: 'Active account required' });
 
     await NotificationModel.updateMany(
       {
@@ -12006,6 +12011,7 @@ router.get('/teacher/dashboard', authenticateToken, requireExactRole(['teacher']
       TeacherTaskModel.find({ teacher_id: { $in: teacherIds } }).sort({ due_date: 1 }).lean(),
       (async () => {
         const allowedNotificationUserIds = await resolveNotificationAllowedUserIds(req.user!);
+        if (!allowedNotificationUserIds) return 0;
         if (!allowedNotificationUserIds.includes(teacher.id)) {
           allowedNotificationUserIds.push(teacher.id);
         }
