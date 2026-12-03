@@ -291,6 +291,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
 
   const loadParentChildren = async () => {
     if (user?.role === 'parent') {
+      setLoading(true);
       setPortalError(null);
       try {
         const myKids = await api.getMyStudents();
@@ -964,7 +965,17 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
           </span>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3 text-xs shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-3 text-xs shrink-0">
+          <button
+            type="button"
+            onClick={() => user?.role === 'parent' ? loadParentChildren() : loadPortalData(selectedStudentId || studentProfile?.id || user?.linked_id || '')}
+            disabled={loading}
+            aria-label="Refresh portal data"
+            title="Refresh latest attendance, fees, results and notifications"
+            className="min-h-[38px] min-w-[38px] p-2 text-emerald-200 hover:text-white rounded-xl hover:bg-emerald-900/70 disabled:opacity-50 cursor-pointer transition-colors flex items-center justify-center"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
           {/* Quick Notifications Button */}
           <button
             type="button"
