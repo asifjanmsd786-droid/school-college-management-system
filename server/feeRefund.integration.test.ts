@@ -4,6 +4,9 @@ import mongoose from 'mongoose';
 import { FeeRefundModel } from './models/FeeRefund.ts';
 import { FeePaymentModel } from './models/FeePayment.ts';
 import { FeeModel } from './models/Fee.ts';
+import { ParentModel } from './models/Parent.ts';
+import { StudentModel } from './models/Student.ts';
+import { getCurrentLinkedStudentIdsForParent } from './refundHistoryAccess.ts';
 import { reserveRefundCapacity, approveRefundInTransaction } from './refundAccounting.ts';
 
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
@@ -36,7 +39,7 @@ before(async () => {
   }
   parsed.pathname = '/' + TEST_DATABASE_NAME;
   await mongoose.connect(parsed.toString());
-  await Promise.all([FeeRefundModel.createIndexes(), FeePaymentModel.createIndexes(), FeeModel.createIndexes()]);
+  await Promise.all([FeeRefundModel.createIndexes(), FeePaymentModel.createIndexes(), FeeModel.createIndexes(), ParentModel.createIndexes(), StudentModel.createIndexes()]);
 });
 
 after(async () => {
@@ -982,4 +985,55 @@ test('real MongoDB refund query upserts are rejected instead of bypassing docume
   assert.equal(await FeeRefundModel.countDocuments({
     refund_reference: { $in: [updateOneReference, findOneReference] },
   }), 0);
+});
+
+
+test('real MongoDB revokes refund-history access immediately after parent unlinks a child, even with stale JWT claims', async () => {
+  const suffix = String(process.pid);
+  const parentUserId = `PARENT-UNLINK-REFUND-${suffix}`;
+  const studentRecordId = `STU-UNLINK-REFUND-${suffix}`;
+  const email = `parent-refund-unlink-${suffix}@example.test`;
+  const admissionNo = `ADM-REFUND-UNLINK-${suffix}`;
+
+  await ParentModel.create({
+    user_id: parentUserId,
+    name: 'Refund History Parent',
+    phone: '03000000000',
+    email,
+    linked_students: [studentRecordId],
+  });
+  const student = await StudentModel.create({
+    record_id: studentRecordId,
+    admission_no: admissionNo,
+    roll_no: `ROLL-${suffix}`,
+    full_name: 'Refund History Student',
+    father_name: 'Refund History Parent',
+    gender: 'Male',
+    class_name: '10',
+    section: 'A',
+    parent_user_id: parentUserId,
+  });
+
+  const staleJwtIdentity = {
+    id: parentUserId,
+    email,
+    linked_id: studentRecordId,
+    linked_student_ids: [studentRecordId],
+  };
+  const beforeUnlink = await getCurrentLinkedStudentIdsForParent(staleJwtIdentity);
+  assert.ok(beforeUnlink.has(studentRecordId));
+  assert.ok(beforeUnlink.has(student._id.toString()));
+
+  await ParentModel.updateOne(
+    { user_id: parentUserId },
+    { $set: { linked_students: [] } },
+  );
+  await StudentModel.updateOne(
+    { _id: student._id, parent_user_id: parentUserId },
+    { $unset: { parent_user_id: 1 } },
+  );
+
+  // The same stale JWT still carries the old link claims, but the resolver receives only current DB ownership.
+  const afterUnlink = await getCurrentLinkedStudentIdsForParent(staleJwtIdentity);
+  assert.deepEqual(Array.from(afterUnlink), []);
 });
