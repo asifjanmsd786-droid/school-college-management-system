@@ -168,6 +168,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const [timetable, setTimetable] = useState<TimetableEntry[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [portalError, setPortalError] = useState<string | null>(null);
 
   // Print DMC and Fee Challan states
@@ -246,13 +247,13 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     }
   };
 
-  const loadPortalData = async (targetStudentId: string) => {
+  const loadPortalData = async (targetStudentId: string, silentRefresh = false) => {
     if (!targetStudentId) {
       setLoading(false);
       return;
     }
 
-    setLoading(true);
+    if (!silentRefresh) setLoading(true);
     setPortalError(null);
     try {
       const details = await api.getStudentById(targetStudentId);
@@ -289,9 +290,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     }
   };
 
-  const loadParentChildren = async () => {
+  const loadParentChildren = async (silentRefresh = false) => {
     if (user?.role === 'parent') {
-      setLoading(true);
+      if (!silentRefresh) setLoading(true);
       setPortalError(null);
       try {
         const myKids = await api.getMyStudents();
@@ -300,7 +301,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
           const target =
             selectedStudentId && myKids.some(k => k.id === selectedStudentId) ? selectedStudentId : myKids[0].id;
           setSelectedStudentId(target);
-          await loadPortalData(target);
+          await loadPortalData(target, silentRefresh);
         } else {
           setStudent(null);
           setAttendanceData(null);
@@ -972,13 +973,21 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         <div className="flex items-center gap-1.5 sm:gap-3 text-xs shrink-0">
           <button
             type="button"
-            onClick={() => user?.role === 'parent' ? loadParentChildren() : loadPortalData(selectedStudentId || studentProfile?.id || user?.linked_id || '')}
-            disabled={loading}
+            onClick={async () => {
+              setRefreshing(true);
+              try {
+                if (user?.role === 'parent') await loadParentChildren(true);
+                else await loadPortalData(selectedStudentId || studentProfile?.id || user?.linked_id || '', true);
+              } finally {
+                setRefreshing(false);
+              }
+            }}
+            disabled={loading || refreshing}
             aria-label="Refresh portal data"
             title="Refresh latest attendance, fees, results and notifications"
             className="min-h-[38px] min-w-[38px] p-2 text-emerald-200 hover:text-white rounded-xl hover:bg-emerald-900/70 disabled:opacity-50 cursor-pointer transition-colors flex items-center justify-center"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
           </button>
           {/* Quick Notifications Button */}
           <button
