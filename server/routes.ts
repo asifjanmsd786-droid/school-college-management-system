@@ -503,6 +503,34 @@ async function findParentByAnyId(rawId: string): Promise<any | null> {
   return ParentModel.findOne({ $or: clauses });
 }
 
+async function getAuthenticatedStudentMongo(user: {
+  id: string;
+  email?: string;
+  linked_id?: string;
+}): Promise<any | null> {
+  const liveUser = await findUserByAnyId(user.id);
+  if (!liveUser || liveUser.role !== 'student' || liveUser.status !== 'active') return null;
+  const userIds = Array.from(new Set([
+    String(liveUser.record_id || '').trim(),
+    liveUser._id ? liveUser._id.toString() : '',
+    String(user.id || '').trim(),
+  ].filter(Boolean)));
+  const ownedStudent = await StudentModel.findOne({ user_id: { $in: userIds } }).lean();
+  if (ownedStudent) return ownedStudent;
+  const linkedId = String(liveUser.linked_id || '').trim();
+  if (!linkedId) return null;
+  const identity: Record<string, unknown>[] = [{ record_id: linkedId }, { admission_no: linkedId }];
+  if (mongoose.Types.ObjectId.isValid(linkedId) && /^[a-fA-F0-9]{24}$/.test(linkedId)) {
+    identity.push({ _id: new mongoose.Types.ObjectId(linkedId) });
+  }
+  return StudentModel.findOne({
+    $and: [
+      { $or: identity },
+      { $or: [{ user_id: { $exists: false } }, { user_id: null }, { user_id: '' }, { user_id: { $in: userIds } }] },
+    ],
+  }).lean();
+}
+
 async function getLinkedStudentIdsForParent(user: {
   id: string;
   email?: string;
@@ -3592,8 +3620,7 @@ router.get('/students', authenticateToken, requireRole(['super_admin', 'admin', 
     // Object-level isolation for students (own record only)
     if (req.user?.role === 'student') {
       const ownDoc =
-        (req.user.linked_id ? await findStudentByAnyId(req.user.linked_id) : null) ||
-        (await StudentModel.findOne({ user_id: req.user.id }));
+        await getAuthenticatedStudentMongo(req.user);
       return res.json(ownDoc ? [toStudentDto(ownDoc)] : []);
     }
 
@@ -3699,9 +3726,9 @@ router.get('/students/:id', authenticateToken, requireRole(['super_admin', 'admi
 
     // OBJECT-LEVEL SECURITY CHECK: STUDENT (own record only)
     if (req.user?.role === 'student') {
+      const ownDoc = await getAuthenticatedStudentMongo(req.user);
       const isStudentSelf =
-        (req.user.linked_id && studentIds.has(req.user.linked_id)) ||
-        (student.user_id && student.user_id === req.user.id);
+        Boolean(ownDoc && String(ownDoc._id) === String(studentDoc._id));
       if (!isStudentSelf) {
         return res.status(403).json({ error: 'Access denied: You may only view your own student record.' });
       }
@@ -6492,12 +6519,9 @@ router.get('/attendance', authenticateToken, requireRole(['super_admin', 'admin'
 
     // Student object-level isolation: only own attendance
     if (req.user?.role === 'student') {
-      const ownDoc = req.user.linked_id
-        ? await findStudentByAnyId(req.user.linked_id)
-        : await StudentModel.findOne({ user_id: req.user.id }).lean();
+      const ownDoc = await getAuthenticatedStudentMongo(req.user);
       const ownIds = new Set<string>(
         [
-          req.user.linked_id,
           ownDoc?.record_id,
           ownDoc?._id ? ownDoc._id.toString() : '',
         ].filter(Boolean) as string[]
@@ -6839,12 +6863,9 @@ router.get('/attendance/student/:studentId', authenticateToken, requireRole(['su
 
     // Object-level authorization check: Student
     if (req.user?.role === 'student') {
-      const ownDoc = req.user.linked_id
-        ? await findStudentByAnyId(req.user.linked_id)
-        : await StudentModel.findOne({ user_id: req.user.id }).lean();
+      const ownDoc = await getAuthenticatedStudentMongo(req.user);
       const ownIds = new Set<string>(
         [
-          req.user.linked_id,
           ownDoc?.record_id,
           ownDoc?._id ? ownDoc._id.toString() : '',
         ].filter(Boolean) as string[]
@@ -6921,12 +6942,9 @@ router.get('/fees', authenticateToken, requireRole(['super_admin', 'admin', 'tea
 
     // Object-level isolation: students only see their own fees
     if (req.user?.role === 'student') {
-      const ownDoc = req.user.linked_id
-        ? await findStudentByAnyId(req.user.linked_id)
-        : await StudentModel.findOne({ user_id: req.user.id }).lean();
+      const ownDoc = await getAuthenticatedStudentMongo(req.user);
       const ownIds = new Set<string>(
         [
-          req.user.linked_id,
           ownDoc?.record_id,
           ownDoc?._id ? ownDoc._id.toString() : '',
         ].filter(Boolean) as string[]
@@ -9118,12 +9136,9 @@ router.get('/results', authenticateToken, requireRole(['super_admin', 'admin', '
 
     // Object-level isolation: students only see their own published results
     if (req.user?.role === 'student') {
-      const ownDoc = req.user.linked_id
-        ? await findStudentByAnyId(req.user.linked_id)
-        : await StudentModel.findOne({ user_id: req.user.id }).lean();
+      const ownDoc = await getAuthenticatedStudentMongo(req.user);
       const ownIds = new Set<string>(
         [
-          req.user.linked_id,
           ownDoc?.record_id,
           ownDoc?._id ? ownDoc._id.toString() : '',
         ].filter(Boolean) as string[]
@@ -11131,12 +11146,9 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
   if (cleanStudentId && !isCallerAdmin) {
     if (!ensureMongoReady(res)) return;
     if (req.user?.role === 'student') {
-      const ownDoc = req.user.linked_id
-        ? await findStudentByAnyId(req.user.linked_id)
-        : await StudentModel.findOne({ user_id: req.user.id }).lean();
+      const ownDoc = await getAuthenticatedStudentMongo(req.user);
       const ownIds = new Set<string>(
         [
-          req.user.linked_id,
           ownDoc?.record_id,
           ownDoc?._id ? ownDoc._id.toString() : '',
         ].filter(Boolean) as string[]
@@ -11230,12 +11242,9 @@ router.get('/documents/:filename', sensitiveActionRateLimiter, authenticateToken
       // A parent must still have the live child link; being the historical uploader
       // must not preserve access after unlinking.
       if (user.role === 'student') {
-        const ownDoc = user.linked_id
-          ? await findStudentByAnyId(user.linked_id)
-          : await StudentModel.findOne({ user_id: user.id }).lean();
+        const ownDoc = await getAuthenticatedStudentMongo(user);
         const ownIds = new Set<string>(
           [
-            user.linked_id,
             ownDoc?.record_id,
             ownDoc?._id ? ownDoc._id.toString() : '',
             ownDoc?.admission_no,
@@ -11533,9 +11542,7 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
     // STUDENT PORTAL AI
     // ====================================================
     if (userRole === 'student') {
-      const studentDoc = req.user!.linked_id
-        ? await findStudentByAnyId(req.user!.linked_id)
-        : await StudentModel.findOne({ user_id: req.user!.id }).lean();
+      const studentDoc = await getAuthenticatedStudentMongo(req.user!);
       if (!studentDoc) {
         return res.status(404).json({ error: 'Student profile not linked to user account.' });
       }
