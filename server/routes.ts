@@ -2926,35 +2926,72 @@ router.delete('/parents/:id', authenticateToken, requireRole(['super_admin', 'ad
     return res.status(400).json({ error: 'Invalid parent ID format' });
   }
   if (!ensureMongoReady(res)) return;
+  const session = await mongoose.startSession();
   try {
     const parentDoc = await findParentByAnyId(req.params.id);
     const userDoc = await findUserByAnyId(parentDoc?.user_id || req.params.id);
 
     if (!parentDoc && (!userDoc || userDoc.role !== 'parent')) {
+      await session.endSession();
+      return res.status(404).json({ error: 'Parent profile not found' });
+    }
+    if (userDoc && userDoc.role !== 'parent') {
+      await session.endSession();
       return res.status(404).json({ error: 'Parent profile not found' });
     }
 
     const ownerUserId = userDoc ? userDoc.record_id || userDoc._id.toString() : parentDoc?.user_id;
     const parentName = userDoc?.name || parentDoc?.name || req.params.id;
+    const ownerAliases = Array.from(new Set([
+      ownerUserId || '',
+      userDoc?._id?.toString() || '',
+      parentDoc?.user_id || '',
+    ].filter(Boolean)));
 
-    if (parentDoc) {
-      await ParentModel.deleteOne({ _id: parentDoc._id });
-    } else if (ownerUserId) {
-      await ParentModel.deleteMany({ user_id: ownerUserId });
-    }
+    await session.withTransaction(async () => {
+      // Remove every legacy profile alias for this account in the same
+      // transaction as account deletion and student ownership cleanup.
+      const profileFilters: any[] = [];
+      if (ownerAliases.length) profileFilters.push({ user_id: { $in: ownerAliases } });
+      if (userDoc?.email) profileFilters.push({ email: userDoc.email.toLowerCase() });
+      if (parentDoc?._id) profileFilters.push({ _id: parentDoc._id });
+      if (profileFilters.length) {
+        await ParentModel.deleteMany({ $or: profileFilters }, { session });
+      }
 
-    if (userDoc && userDoc.role === 'parent') {
-      await UserModel.deleteOne({ _id: userDoc._id });
-    }
+      if (userDoc) {
+        const deletedUser = await UserModel.deleteOne(
+          { _id: userDoc._id, role: 'parent' },
+          { session }
+        );
+        if (deletedUser.deletedCount !== 1) {
+          throw new Error('Parent account changed while deletion was in progress. Please retry.');
+        }
+      }
 
-    if (ownerUserId) {
-      await StudentModel.updateMany({ parent_user_id: ownerUserId }, { $set: { parent_user_id: '' } });
-    }
+      if (ownerAliases.length) {
+        await StudentModel.updateMany(
+          { parent_user_id: { $in: ownerAliases } },
+          { $set: { parent_user_id: '' } },
+          { session }
+        );
+      }
 
-    await recordMongoAudit(req.user!, 'Deleted Parent Account', 'Parent', ownerUserId || req.params.id, `Name: ${parentName}`);
+      await recordMongoAudit(
+        req.user!,
+        'Deleted Parent Account',
+        'Parent',
+        ownerUserId || req.params.id,
+        `Name: ${parentName}`,
+        session
+      );
+    });
+
     return res.json({ message: 'Parent account deleted successfully', id: ownerUserId || req.params.id });
   } catch (err: any) {
     return res.status(500).json({ error: sanitizeErrorMessage(err?.message || 'Failed to delete parent account') });
+  } finally {
+    await session.endSession();
   }
 });
 
