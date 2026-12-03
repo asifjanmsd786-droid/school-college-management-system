@@ -1024,13 +1024,13 @@ test('real MongoDB revokes refund-history access immediately after parent unlink
   assert.ok(beforeUnlink.has(studentRecordId));
   assert.ok(beforeUnlink.has(student._id.toString()));
 
-  await ParentModel.updateOne(
-    { user_id: parentUserId },
-    { $set: { linked_students: [] } },
+  await ParentModel.updateMany(
+    { $or: [{ user_id: parentUserId }, { email }] },
+    { $pull: { linked_students: { $in: [studentRecordId, student._id.toString(), admissionNo] } } },
   );
   await StudentModel.updateOne(
     { _id: student._id, parent_user_id: parentUserId },
-    { $unset: { parent_user_id: 1 } },
+    { $set: { parent_user_id: '' } },
   );
 
   // The same stale JWT still carries the old link claims, but the resolver receives only current DB ownership.
