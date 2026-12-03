@@ -11,6 +11,8 @@ import { AuditLogModel } from './models/AuditLog.ts';
 import { RateLimitBucketModel } from './models/RateLimitBucket.ts';
 import { NotificationModel } from './models/index.ts';
 import { FeeRefundModel } from './models/FeeRefund.ts';
+import { FeeModel } from './models/Fee.ts';
+import { FeePaymentModel } from './models/FeePayment.ts';
 
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
 const TEST_DATABASE_NAME = `school_mgmt_it_parent_link_${process.pid}`;
@@ -51,7 +53,7 @@ before(async () => {
     throw new Error('Parent-link integration tests require a transaction-capable MongoDB replica set or sharded cluster.');
   }
 
-  await Promise.all([UserModel.init(), StudentModel.init(), ParentModel.init(), AuditLogModel.init(), RateLimitBucketModel.init(), FeeRefundModel.init()]);
+  await Promise.all([UserModel.init(), StudentModel.init(), ParentModel.init(), AuditLogModel.init(), RateLimitBucketModel.init(), FeeRefundModel.init(), FeeModel.init(), FeePaymentModel.init()]);
 
   const app = express();
   app.use(express.json());
@@ -1789,4 +1791,120 @@ test('real MongoDB HTTP: transferred child disappears from former parent profile
     currentProfileBody.linked_students.map((student: any) => student.id),
     ['PARENT-PROFILE-STUDENT']
   );
+});
+
+
+test('real MongoDB HTTP: former parent cannot read transferred child fee summary or payment history', async () => {
+  const formerParent = await UserModel.create({
+    record_id: 'PARENT-FEE-FORMER',
+    email: 'parent-fee-former@example.test',
+    password_hash: 'integration-only',
+    name: 'Former Fee Guardian',
+    role: 'parent',
+    status: 'active',
+    linked_id: 'PARENT-FEE-STUDENT',
+    linked_student_ids: ['PARENT-FEE-STUDENT'],
+  });
+  const currentParent = await UserModel.create({
+    record_id: 'PARENT-FEE-CURRENT',
+    email: 'parent-fee-current@example.test',
+    password_hash: 'integration-only',
+    name: 'Current Fee Guardian',
+    role: 'parent',
+    status: 'active',
+    linked_id: 'PARENT-FEE-STUDENT',
+    linked_student_ids: ['PARENT-FEE-STUDENT'],
+  });
+  await StudentModel.create({
+    record_id: 'PARENT-FEE-STUDENT',
+    admission_no: 'PF-001',
+    roll_no: 'PF-01',
+    full_name: 'Transferred Fee Student',
+    father_name: currentParent.name,
+    gender: 'Female',
+    class_name: 'Class 7',
+    section: 'A',
+    academic_status: 'Active',
+    parent_user_id: currentParent.record_id,
+  });
+  await ParentModel.create({
+    record_id: 'prt_PARENT-FEE-FORMER',
+    user_id: formerParent.record_id!,
+    name: formerParent.name,
+    father_name: formerParent.name,
+    phone: '',
+    email: formerParent.email,
+    linked_students: ['PARENT-FEE-STUDENT'],
+  });
+  await FeeModel.create({
+    voucher_id: 'VCH-PARENT-FEE-TRANSFER-001',
+    student_id: 'PARENT-FEE-STUDENT',
+    student_name: 'Transferred Fee Student',
+    class_name: 'Class 7',
+    fee_month: 'December',
+    year: 2026,
+    tuition_fee: 500,
+    total_amount: 500,
+    paid_amount: 200,
+    pending_amount: 300,
+    due_date: '2026-12-10',
+    status: 'Partial',
+    payment_history: [],
+  });
+  await FeePaymentModel.create({
+    fee_id: 'VCH-PARENT-FEE-TRANSFER-001',
+    student_id: 'PARENT-FEE-STUDENT',
+    payment_reference: 'PAY-PARENT-FEE-TRANSFER-001',
+    date: '2026-12-01',
+    amount: 200,
+    method: 'Bank Deposit',
+    status: 'Paid',
+    verification_status: 'Verified',
+    parent_user_id: formerParent.record_id,
+    parent_name: formerParent.name,
+    student_name: 'Transferred Fee Student',
+    class_name: 'Class 7',
+  });
+
+  const formerHeaders = {
+    Authorization: 'Bearer ' + token(
+      formerParent.record_id!,
+      formerParent.email,
+      'parent',
+      formerParent.name,
+      ['PARENT-FEE-STUDENT']
+    ),
+  };
+  const currentHeaders = {
+    Authorization: 'Bearer ' + token(
+      currentParent.record_id!,
+      currentParent.email,
+      'parent',
+      currentParent.name,
+      ['PARENT-FEE-STUDENT']
+    ),
+  };
+
+  const formerSummaryResponse = await fetch(baseUrl + '/parent/fees/summary', { headers: formerHeaders });
+  assert.equal(formerSummaryResponse.status, 200);
+  const formerSummary: any = await formerSummaryResponse.json();
+  assert.equal(formerSummary.total_outstanding, 0);
+  assert.equal(formerSummary.pending_vouchers_count, 0);
+
+  const formerHistoryResponse = await fetch(baseUrl + '/parent/payments/history', { headers: formerHeaders });
+  assert.equal(formerHistoryResponse.status, 200);
+  assert.deepEqual(await formerHistoryResponse.json(), []);
+
+  const currentSummaryResponse = await fetch(baseUrl + '/parent/fees/summary', { headers: currentHeaders });
+  assert.equal(currentSummaryResponse.status, 200);
+  const currentSummary: any = await currentSummaryResponse.json();
+  assert.equal(currentSummary.total_outstanding, 300);
+  assert.equal(currentSummary.pending_vouchers_count, 1);
+
+  const currentHistoryResponse = await fetch(baseUrl + '/parent/payments/history', { headers: currentHeaders });
+  assert.equal(currentHistoryResponse.status, 200);
+  const currentHistory: any = await currentHistoryResponse.json();
+  assert.equal(currentHistory.length, 1);
+  assert.equal(currentHistory[0].student_id, 'PARENT-FEE-STUDENT');
+  assert.equal(currentHistory[0].payment_reference, 'PAY-PARENT-FEE-TRANSFER-001');
 });
