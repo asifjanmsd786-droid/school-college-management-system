@@ -45,3 +45,12 @@ test('responsibility notifications target only the active account of the assigne
   assert.doesNotMatch(route, /role: 'all'/);
   assert.doesNotMatch(route, /NotificationModel\.create\(\[\s*\{/);
 });
+
+
+test('all notifications receive a MongoDB TTL index for automatic deletion after 48 hours', () => {
+  const modelSource = readFileSync(new URL('./models/Notification.ts', import.meta.url), 'utf8');
+  assert.match(modelSource, /NotificationSchema\.index\(/);
+  assert.match(modelSource, /\{ created_at: 1 \}/);
+  assert.match(modelSource, /expireAfterSeconds: 48 \* 60 \* 60/);
+  assert.match(modelSource, /notification_auto_delete_after_48_hours/);
+});
