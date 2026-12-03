@@ -526,7 +526,7 @@ async function getAuthenticatedStudentMongo(user: {
   return StudentModel.findOne({
     $and: [
       { $or: identity },
-      { $or: [{ user_id: { $exists: false } }, { user_id: null }, { user_id: '' }, { user_id: { $in: userIds } }] },
+      { $or: [{ user_id: { $exists: false } }, { user_id: null }, { user_id: { $in: userIds } }] },
     ],
   }).lean();
 }
