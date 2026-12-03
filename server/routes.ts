@@ -10769,7 +10769,10 @@ function buildNotificationVisibilityFilter(
 ): Record<string, any> {
   const clauses: Record<string, any>[] = [
     { user_id: { $in: allowedUserIds } },
-    { role: 'all' },
+    // Absent SMS alerts are private child-specific alerts, never institution-wide
+    // broadcasts. They are visible only when their user_id matches the active
+    // student or one of that student's currently linked parents.
+    { role: 'all', title: { $not: /SEND_SMS_ABSENT/i } },
   ];
 
   // Role-wide administrative notices are shared only with administrators.
