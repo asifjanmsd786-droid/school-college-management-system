@@ -1564,14 +1564,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onBackToWebsite}
-          className="min-h-[38px] px-3 py-1.5 text-xs font-semibold text-neutral-200 hover:text-white bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 rounded-xl flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <ChevronLeft className="w-3.5 h-3.5" />
-          <span>Website</span>
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={loadAllData}
+            disabled={loading}
+            aria-label="Refresh admin portal data"
+            title="Refresh dashboard and school records"
+            className="min-h-[38px] min-w-[38px] p-2 text-emerald-300 hover:text-white bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 rounded-xl flex items-center justify-center disabled:opacity-50 cursor-pointer"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+          <button
+            type="button"
+            onClick={onBackToWebsite}
+            className="min-h-[38px] px-3 py-1.5 text-xs font-semibold text-neutral-200 hover:text-white bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 rounded-xl flex items-center gap-1 whitespace-nowrap cursor-pointer"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+            <span>Website</span>
+          </button>
+        </div>
       </header>
 
       {/* Mobile Drawer Backdrop */}
@@ -1612,7 +1624,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </button>
           </div>
 
-          <div className="p-3 shrink-0">
+          <div className="p-3 shrink-0 space-y-2">
+            <button
+              type="button"
+              onClick={loadAllData}
+              disabled={loading}
+              aria-label="Refresh admin portal data"
+              title="Refresh dashboard and school records"
+              className="w-full min-h-[38px] py-2 px-3 text-xs font-semibold text-emerald-200 hover:text-white bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 rounded-xl flex items-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              <RefreshCw className={`w-4 h-4 shrink-0 ${loading ? 'animate-spin' : ''}`} />
+              <span>Refresh Data</span>
+            </button>
             <button
               type="button"
               onClick={onBackToWebsite}
