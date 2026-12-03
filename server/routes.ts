@@ -2786,8 +2786,8 @@ router.get('/parents/my-students', authenticateToken, requireRole(['parent']), a
   if (!ensureMongoReady(res)) return;
   try {
     const userDoc = await findUserByAnyId(req.user!.id);
-    if (!userDoc) {
-      return res.status(404).json({ error: 'User not found' });
+    if (!userDoc || userDoc.role !== 'parent' || userDoc.status !== 'active') {
+      return res.status(403).json({ error: 'Active parent account required' });
     }
     const canonicalUserId = userDoc.record_id || userDoc._id.toString();
     const students = await fetchLinkedStudentsForParentUser(canonicalUserId, userDoc.email);
@@ -2813,6 +2813,11 @@ router.get('/parents/:id', authenticateToken, async (req: AuthenticatedRequest, 
 
     if (!parentDoc && (!userDoc || userDoc.role !== 'parent')) {
       return res.status(404).json({ error: 'Parent profile not found' });
+    }
+    // Legacy Parent rows are not an authentication source. A parent session
+    // must still belong to a live active User account before profile access.
+    if (!isAdmin && (!userDoc || userDoc.role !== 'parent' || userDoc.status !== 'active')) {
+      return res.status(403).json({ error: 'Active parent account required' });
     }
 
     const ownerUserId = userDoc ? userDoc.record_id || userDoc._id.toString() : parentDoc?.user_id;
@@ -2853,6 +2858,11 @@ router.put('/parents/:id', authenticateToken, async (req: AuthenticatedRequest, 
 
     if (!parentDoc && (!userDoc || userDoc.role !== 'parent')) {
       return res.status(404).json({ error: 'Parent profile not found' });
+    }
+    // Legacy Parent rows are not an authentication source. A parent session
+    // must still belong to a live active User account before profile access.
+    if (!isAdmin && (!userDoc || userDoc.role !== 'parent' || userDoc.status !== 'active')) {
+      return res.status(403).json({ error: 'Active parent account required' });
     }
 
     const ownerUserId = userDoc ? userDoc.record_id || userDoc._id.toString() : parentDoc?.user_id;
