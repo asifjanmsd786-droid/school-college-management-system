@@ -1480,3 +1480,59 @@ test('real MongoDB: deleting a parent atomically removes account aliases and onl
     target_id: parent.record_id,
   }), 1);
 });
+
+
+test('real MongoDB HTTP: inactive and deleted parent sessions are denied all notification operations', async () => {
+  const scenarios = [
+    { key: 'INACTIVE', status: 'inactive' as const },
+    { key: 'DELETED', status: 'active' as const },
+  ];
+
+  for (const scenario of scenarios) {
+    const parent = await UserModel.create({
+      record_id: `PARENT-NOTIF-REVOKED-${scenario.key}`,
+      email: `parent-notif-revoked-${scenario.key.toLowerCase()}@example.test`,
+      password_hash: 'integration-only',
+      name: `Revoked Notification ${scenario.key}`,
+      role: 'parent',
+      status: scenario.status,
+      linked_id: '',
+      linked_student_ids: [],
+    });
+    const staleToken = token(parent.record_id!, parent.email, 'parent', parent.name);
+    if (scenario.key === 'DELETED') {
+      await UserModel.deleteOne({ _id: parent._id, role: 'parent' });
+    }
+
+    const notification = await NotificationModel.create({
+      notification_id: `NOTIF-PARENT-REVOKED-${scenario.key}`,
+      user_id: parent.record_id,
+      role: 'parent',
+      title: 'Private parent notice',
+      message: 'This notice must not be accessible after account revocation.',
+      read: false,
+    });
+    const headers = { Authorization: 'Bearer ' + staleToken };
+
+    const list = await fetch(baseUrl + '/notifications', { headers });
+    assert.equal(list.status, 403, `${scenario.key}: notification list must reject revoked account`);
+
+    const unread = await fetch(baseUrl + '/notifications/unread-count', { headers });
+    assert.equal(unread.status, 403, `${scenario.key}: unread count must reject revoked account`);
+
+    const markOne = await fetch(baseUrl + '/notifications/' + notification._id.toString() + '/read', {
+      method: 'PUT',
+      headers,
+    });
+    assert.equal(markOne.status, 403, `${scenario.key}: marking one notification must reject revoked account`);
+
+    const markAll = await fetch(baseUrl + '/notifications/mark-all-read', {
+      method: 'PUT',
+      headers,
+    });
+    assert.equal(markAll.status, 403, `${scenario.key}: mark-all-read must reject revoked account`);
+
+    const persisted = await NotificationModel.findById(notification._id).lean();
+    assert.equal(persisted?.read, false, `${scenario.key}: revoked account must not mutate notification state`);
+  }
+});
