@@ -114,6 +114,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     recentFees: [],
   });
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -564,8 +565,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setTimeout(() => setErrorMsg(null), 5000);
   };
 
-  const loadAllData = async () => {
-    setLoading(true);
+  const loadAllData = async (silentRefresh = false) => {
+    if (silentRefresh) setRefreshing(true);
+    else setLoading(true);
     try {
       const [
         statsRes,
@@ -656,7 +658,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       console.warn('Sync issue in admin dashboard:', err);
       showError(err?.message || 'Failed to load management console data.');
     } finally {
-      setLoading(false);
+      if (silentRefresh) setRefreshing(false);
+      else setLoading(false);
     }
   };
 
@@ -1374,10 +1377,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     });
   };
 
-  if (loginLoading) {
-    return <SchoolLoadingScreen message="Signing in to the administration workspace" />;
-  }
-
   // If not logged in or role not authorized, show institution admin login gate
   if (!user || !['super_admin', 'admin', 'teacher'].includes(user.role)) {
     return (
@@ -1439,7 +1438,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               >
                 <div className="flex items-center gap-2">
                   <span className="text-base">👑</span>
-                  <span>Sign In as Super Administrator</span>
+                  <span>{loginLoading ? 'Signing in...' : 'Sign In as Super Administrator'}</span>
                 </div>
                 <span className="text-[10px] bg-emerald-800 text-emerald-100 px-2 py-0.5 rounded font-mono">
                   Principal
@@ -1464,7 +1463,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               >
                 <div className="flex items-center gap-2">
                   <span className="text-base">🎓</span>
-                  <span>Sign In as Faculty / Teacher</span>
+                  <span>{loginLoading ? 'Signing in...' : 'Sign In as Faculty / Teacher'}</span>
                 </div>
                 <span className="text-[10px] bg-neutral-300 text-neutral-800 px-2 py-0.5 rounded font-mono">
                   Staff
@@ -1571,13 +1570,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={loadAllData}
-            disabled={loading}
+            onClick={() => loadAllData(true)}
+            disabled={loading || refreshing}
             aria-label="Refresh admin portal data"
             title="Refresh dashboard and school records"
             className="min-h-[38px] min-w-[38px] p-2 text-emerald-300 hover:text-white bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 rounded-xl flex items-center justify-center disabled:opacity-50 cursor-pointer"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
           </button>
           <button
             type="button"
