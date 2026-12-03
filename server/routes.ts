@@ -142,6 +142,24 @@ function getUploadsBaseDir(): string {
     : path.resolve(process.cwd(), 'data', 'uploads');
 }
 
+
+function persistOptionalProfileImage(dataUrl: unknown, filename: unknown): string {
+  if (dataUrl === undefined || dataUrl === null || dataUrl === '') return '';
+  if (typeof dataUrl !== 'string' || dataUrl.length > 3_000_000) throw new Error('Profile image must be an image smaller than 2 MB.');
+  const match = dataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/i);
+  if (!match) throw new Error('Profile image must be JPG, PNG, or WebP.');
+  const mime = match[1].toLowerCase();
+  const buffer = Buffer.from(match[2], 'base64');
+  if (!buffer.length || buffer.length > 2 * 1024 * 1024) throw new Error('Profile image must be smaller than 2 MB.');
+  const ext = mime === 'image/jpeg' ? '.jpg' : mime === 'image/png' ? '.png' : '.webp';
+  const dir = getUploadsBaseDir();
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  const base = path.basename(String(filename || 'profile')).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 32) || 'profile';
+  const unique = base + '_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8) + ext;
+  fs.writeFileSync(path.join(dir, unique), buffer);
+  return '/uploads/' + unique;
+}
+
 function getPrivateUploadsDir(): string {
   return path.resolve(getUploadsBaseDir(), 'private');
 }
@@ -1021,6 +1039,7 @@ router.post('/auth/login', authRateLimiter, async (req: Request, res: Response) 
         name: userDto.name,
         role: userDto.role,
         phone: userDto.phone,
+        avatar: userDto.avatar,
         linked_id: userDto.linked_id,
         linked_student_ids: userDto.linked_student_ids || [],
       },
@@ -1532,6 +1551,7 @@ router.post('/auth/register-student', authRateLimiter, async (req: Request, res:
     address,
     class_name,
     section,
+    profile_image,
     role: injectedRole,
   } = req.body || {};
 
@@ -1610,6 +1630,7 @@ router.post('/auth/register-student', authRateLimiter, async (req: Request, res:
 
     const admissionDate = new Date().toISOString().split('T')[0];
     const cleanFullName = sanitizePlainText(full_name, 150);
+    const savedProfileImage = persistOptionalProfileImage(profile_image, 'student_' + newStudentId);
     const cleanFatherName = sanitizePlainText(father_name, 150);
     const cleanPhone = phone ? sanitizePlainText(phone, 40) : '';
     const cleanAddress = address ? sanitizePlainText(address, 300) : 'Paharpur, Dera Ismail Khan';
@@ -1624,6 +1645,7 @@ router.post('/auth/register-student', authRateLimiter, async (req: Request, res:
       name: cleanFullName,
       role: 'student',
       phone: cleanPhone,
+      avatar: savedProfileImage,
       linked_id: newStudentId,
       linked_student_ids: [],
       status: 'active',
@@ -1645,6 +1667,7 @@ router.post('/auth/register-student', authRateLimiter, async (req: Request, res:
         contact_no: cleanPhone,
         address: cleanAddress,
         emergency_contact: cleanPhone,
+        profile_image: savedProfileImage,
         admission_date: admissionDate,
         academic_status: 'Active',
       });
@@ -1722,6 +1745,7 @@ router.post('/auth/register-parent', authRateLimiter, async (req: Request, res: 
     occupation,
     child_admission_no,
     child_dob,
+    avatar,
     role: injectedRole,
   } = req.body || {};
 
@@ -1794,6 +1818,7 @@ router.post('/auth/register-parent', authRateLimiter, async (req: Request, res: 
     const cleanPhone = phone ? sanitizePlainText(phone, 40) : '';
     const cleanAddress = address ? sanitizePlainText(address, 300) : '';
     const cleanOccupation = occupation ? sanitizePlainText(occupation, 150) : '';
+    const savedProfileImage = persistOptionalProfileImage(avatar, 'parent_' + newUserId);
 
     const createdUser = await UserModel.create({
       record_id: newUserId,
@@ -1802,6 +1827,7 @@ router.post('/auth/register-parent', authRateLimiter, async (req: Request, res: 
       name: cleanName,
       role: 'parent',
       phone: cleanPhone,
+      avatar: savedProfileImage,
       linked_id: linkedStudentIds[0] || '',
       linked_student_ids: linkedStudentIds,
       status: 'active',
@@ -1873,6 +1899,7 @@ router.post('/auth/register-parent', authRateLimiter, async (req: Request, res: 
         name: userDto.name,
         role: userDto.role,
         phone: userDto.phone,
+        avatar: userDto.avatar,
         linked_id: userDto.linked_id,
         linked_student_ids: userDto.linked_student_ids,
       },
@@ -1956,6 +1983,7 @@ router.post('/auth/register-teacher', authRateLimiter, async (req: Request, res:
     const newTeacherId = `tch_${ts}_${randSuffix}`;
     const newUserId = `usr_${ts}_${randSuffix}`;
 
+    const savedProfileImage = persistOptionalProfileImage(profile_photo, 'teacher_' + newUserId);
     const chosenSubject = String(subject || specialization || 'General').trim();
     const chosenSpec = String(specialization || subject || '').trim();
 
@@ -1966,7 +1994,7 @@ router.post('/auth/register-teacher', authRateLimiter, async (req: Request, res:
       name: String(full_name).trim(),
       father_name: father_name ? String(father_name).trim() : '',
       cnic: cnic ? String(cnic).trim() : '',
-      profile_photo: profile_photo ? String(profile_photo).trim() : '',
+      profile_photo: savedProfileImage,
       qualification: String(qualification).trim(),
       subject: chosenSubject,
       specialization: chosenSpec,
@@ -1989,6 +2017,7 @@ router.post('/auth/register-teacher', authRateLimiter, async (req: Request, res:
       status: 'pending',
       linked_id: newTeacherId,
       phone: cleanPhone,
+      avatar: savedProfileImage,
     });
 
     // 3. Log to AuditLog
