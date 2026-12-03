@@ -30,3 +30,18 @@ test('notification list, unread count and read mutations share the same recipien
     assert.match(body, /buildNotificationVisibilityFilter\(/, route + ' uses scoped recipients');
   }
 });
+
+test('responsibility notifications target only the active account of the assigned teacher', () => {
+  const routeStart = source.indexOf("router.post('/admin/teacher-tasks'");
+  const routeEnd = source.indexOf("\nrouter.patch('/admin/teacher-tasks/", routeStart);
+  assert.notEqual(routeStart, -1, 'teacher task assignment route exists');
+  assert.notEqual(routeEnd, -1, 'teacher task update route follows assignment route');
+  const route = source.slice(routeStart, routeEnd);
+  assert.match(route, /targetTeacherUser\?\.role === 'teacher'/);
+  assert.match(route, /targetTeacherUser\?\.status === 'active'/);
+  assert.match(route, /role: 'teacher'/);
+  assert.match(route, /user_id: targetUserId/);
+  assert.match(route, /targetTeacherUser\?\.record_id \|\| targetTeacherUser\?\._id/);
+  assert.doesNotMatch(route, /role: 'all'/);
+  assert.doesNotMatch(route, /NotificationModel\.create\(\[\s*\{/);
+});
