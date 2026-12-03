@@ -242,6 +242,7 @@ export const api = {
     address?: string;
     class_name: string;
     section?: string;
+    profile_image?: string;
   }) =>
     request<{ token: string; user: User; studentProfile: Student }>('/auth/register-student', {
       method: 'POST',
@@ -257,6 +258,7 @@ export const api = {
     address?: string;
     child_admission_no?: string;
     child_dob?: string;
+    avatar?: string;
   }) =>
     request<{ token: string; user: User; linked_students: Student[] }>('/auth/register-parent', {
       method: 'POST',
