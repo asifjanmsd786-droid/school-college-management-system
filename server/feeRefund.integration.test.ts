@@ -1091,3 +1091,54 @@ test('real MongoDB: stale legacy parent aliases cannot expose refund history aft
   const formerParentIds = await getCurrentLinkedStudentIdsForParent(staleJwtIdentity);
   assert.deepEqual(Array.from(formerParentIds), []);
 });
+
+
+test('real MongoDB: refund history requires an active parent and supports canonical MongoDB account IDs', async () => {
+  const suffix = String(process.pid);
+  const inactiveId = `PARENT-REFUND-INACTIVE-${suffix}`;
+  const inactiveEmail = `inactive-refund-parent-${suffix}@example.test`;
+  await UserModel.create({
+    record_id: inactiveId,
+    email: inactiveEmail,
+    password_hash: 'integration-only',
+    name: 'Inactive Refund Parent',
+    role: 'parent',
+    status: 'inactive',
+  });
+  await StudentModel.create({
+    record_id: `STU-REFUND-INACTIVE-${suffix}`,
+    admission_no: `ADM-REFUND-INACTIVE-${suffix}`,
+    roll_no: `ROLL-REFUND-INACTIVE-${suffix}`,
+    full_name: 'Inactive Parent Child',
+    father_name: 'Inactive Refund Parent',
+    gender: 'Female',
+    class_name: '7',
+    section: 'A',
+    parent_user_id: inactiveId,
+  });
+  const inactiveScope = await getCurrentLinkedStudentIdsForParent({ id: inactiveId, email: inactiveEmail });
+  assert.deepEqual(Array.from(inactiveScope), []);
+
+  const activeParent = await UserModel.create({
+    record_id: `PARENT-REFUND-OID-${suffix}`,
+    email: `oid-refund-parent-${suffix}@example.test`,
+    password_hash: 'integration-only',
+    name: 'Object ID Refund Parent',
+    role: 'parent',
+    status: 'active',
+  });
+  const childId = `STU-REFUND-OID-${suffix}`;
+  await StudentModel.create({
+    record_id: childId,
+    admission_no: `ADM-REFUND-OID-${suffix}`,
+    roll_no: `ROLL-REFUND-OID-${suffix}`,
+    full_name: 'Object ID Parent Child',
+    father_name: 'Object ID Refund Parent',
+    gender: 'Male',
+    class_name: '7',
+    section: 'B',
+    parent_user_id: activeParent.record_id,
+  });
+  const mongoIdScope = await getCurrentLinkedStudentIdsForParent({ id: activeParent._id.toString() });
+  assert.ok(mongoIdScope.has(childId));
+});
