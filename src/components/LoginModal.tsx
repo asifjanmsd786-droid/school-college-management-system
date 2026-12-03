@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api, establishAuthenticatedSession } from '../services/api';
+import { SchoolLoadingScreen } from './SchoolLoadingScreen';
 
 interface LoginModalProps {
   isOpen: boolean;
@@ -407,6 +408,21 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     setPassword(demoPass);
     setError(null);
   };
+
+  if (loading) {
+    const loadingMessage = signinMode === 'login'
+      ? 'Verifying your account and opening the correct portal'
+      : activeTab === 'student-signup'
+      ? 'Creating your student account'
+      : activeTab === 'parent-signup'
+      ? 'Creating your parent account'
+      : activeTab === 'teacher-signup'
+      ? 'Submitting your faculty application'
+      : signinMode === 'forgot'
+      ? 'Preparing password recovery instructions'
+      : 'Securing your new password';
+    return <SchoolLoadingScreen message={loadingMessage} />;
+  }
 
   return (
     <div
