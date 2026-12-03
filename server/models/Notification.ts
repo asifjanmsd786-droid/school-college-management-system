@@ -46,4 +46,11 @@ const NotificationSchema = new Schema<INotification>(
   }
 );
 
+// MongoDB TTL cleanup: remove every notification 48 hours after it was created.
+// TTL deletion is asynchronous (MongoDB's TTL monitor typically runs about once per minute).
+NotificationSchema.index(
+  { created_at: 1 },
+  { expireAfterSeconds: 48 * 60 * 60, name: 'notification_auto_delete_after_48_hours' }
+);
+
 export const NotificationModel = mongoose.models.Notification || mongoose.model<INotification>('Notification', NotificationSchema);
