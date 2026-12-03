@@ -10645,12 +10645,16 @@ router.delete(
 async function resolveNotificationAllowedUserIds(
   user: NonNullable<AuthenticatedRequest['user']>
 ): Promise<string[]> {
-  const baseIds: string[] = [
-    user.id,
-    user.linked_id || '',
-    (user.phone || '').trim(),
-    ...(Array.isArray(user.linked_student_ids) ? user.linked_student_ids : []),
-  ].filter(Boolean);
+  // Parent JWTs may contain child IDs from before an unlink/transfer. Never
+  // include those claims in notification visibility; resolve current ownership.
+  const baseIds: string[] = user.role === 'parent'
+    ? [user.id, (user.phone || '').trim()].filter(Boolean)
+    : [
+        user.id,
+        user.linked_id || '',
+        (user.phone || '').trim(),
+        ...(Array.isArray(user.linked_student_ids) ? user.linked_student_ids : []),
+      ].filter(Boolean);
 
   if (user.role === 'parent') {
     const parentLinked = await getLinkedStudentIdsForParent(user);
