@@ -69,6 +69,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   const [stdAddress, setStdAddress] = useState('Paharpur, Dera Ismail Khan');
   const [stdClassName, setStdClassName] = useState('Grade 9 - Matric');
   const [stdSection, setStdSection] = useState('A');
+  const [stdProfileImage, setStdProfileImage] = useState('');
 
   // Parent Signup State
   const [parFullName, setParFullName] = useState('');
@@ -79,6 +80,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   const [parAddress, setParAddress] = useState('Paharpur, Dera Ismail Khan');
   const [childAdmNo, setChildAdmNo] = useState('');
   const [childDob, setChildDob] = useState('');
+  const [parProfileImage, setParProfileImage] = useState('');
 
   // Teacher Signup State
   const [tchFullName, setTchFullName] = useState('');
@@ -93,6 +95,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   const [tchPassword, setTchPassword] = useState('');
   const [tchConfirmPassword, setTchConfirmPassword] = useState('');
   const [tchBio, setTchBio] = useState('');
+  const [tchProfileImage, setTchProfileImage] = useState('');
   const [tchSignupComplete, setTchSignupComplete] = useState(false);
 
   const [loading, setLoading] = useState(false);
@@ -218,6 +221,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         address: stdAddress.trim(),
         class_name: stdClassName,
         section: stdSection,
+        profile_image: stdProfileImage || undefined,
       });
 
       await establishAuthenticatedSession(res.token);
@@ -264,6 +268,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         address: parAddress.trim(),
         child_admission_no: childAdmNo.trim() || undefined,
         child_dob: childDob.trim() || undefined,
+        avatar: parProfileImage || undefined,
       });
 
       await establishAuthenticatedSession(res.token);
@@ -325,6 +330,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         password: tchPassword,
         confirm_password: tchConfirmPassword,
         bio: tchBio.trim(),
+        profile_photo: tchProfileImage || undefined,
       });
 
       setTchSignupComplete(true);
@@ -850,6 +856,14 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         {/* 2. STUDENT SIGNUP TAB */}
         {activeTab === 'student-signup' && (
           <form onSubmit={handleStudentSignup} className="space-y-3.5">
+            <div className="rounded-xl border border-dashed border-neutral-300 bg-neutral-50 p-3 space-y-2">
+              <label htmlFor="std-profile-image" className="block text-xs font-semibold text-neutral-700">Student Profile Picture <span className="font-normal text-neutral-500">(Optional · JPG/PNG/WebP · max 2 MB)</span></label>
+              <div className="flex items-center gap-3">
+                {stdProfileImage ? <img src={stdProfileImage} alt="Profile preview" className="w-14 h-14 rounded-full object-cover border border-neutral-200" /> : <div className="w-14 h-14 rounded-full bg-emerald-100 text-emerald-900 flex items-center justify-center font-bold text-lg">{stdFullName.trim().split(/\s+/).slice(0,2).map(part => part[0]).join('').toUpperCase() || '?'}</div>}
+                <input id="std-profile-image" type="file" accept="image/jpeg,image/png,image/webp" className="min-w-0 text-xs" onChange={e => { const file=e.target.files?.[0]; if(!file){setStdProfileImage('');return;} if(file.size>2*1024*1024){setError('Profile image must be smaller than 2 MB.');e.target.value='';return;} const reader=new FileReader(); reader.onload=()=>setStdProfileImage(String(reader.result||'')); reader.readAsDataURL(file); }} />
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label htmlFor="std-fullname" className="block text-xs font-semibold text-neutral-700 mb-1">
@@ -1069,6 +1083,14 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         {/* 3. PARENT SIGNUP TAB */}
         {activeTab === 'parent-signup' && (
           <form onSubmit={handleParentSignup} className="space-y-3.5">
+            <div className="rounded-xl border border-dashed border-neutral-300 bg-neutral-50 p-3 space-y-2">
+              <label htmlFor="par-profile-image" className="block text-xs font-semibold text-neutral-700">Parent / Guardian Profile Picture <span className="font-normal text-neutral-500">(Optional · JPG/PNG/WebP · max 2 MB)</span></label>
+              <div className="flex items-center gap-3">
+                {parProfileImage ? <img src={parProfileImage} alt="Profile preview" className="w-14 h-14 rounded-full object-cover border border-neutral-200" /> : <div className="w-14 h-14 rounded-full bg-emerald-100 text-emerald-900 flex items-center justify-center font-bold text-lg">{parFullName.trim().split(/\s+/).slice(0,2).map(part => part[0]).join('').toUpperCase() || '?'}</div>}
+                <input id="par-profile-image" type="file" accept="image/jpeg,image/png,image/webp" className="min-w-0 text-xs" onChange={e => { const file=e.target.files?.[0]; if(!file){setParProfileImage('');return;} if(file.size>2*1024*1024){setError('Profile image must be smaller than 2 MB.');e.target.value='';return;} const reader=new FileReader(); reader.onload=()=>setParProfileImage(String(reader.result||'')); reader.readAsDataURL(file); }} />
+              </div>
+            </div>
+
             <div className="p-3 bg-emerald-50/80 border border-emerald-200 rounded-xl text-xs text-emerald-950 leading-relaxed">
               <strong>Guardian Portal Access:</strong> Register to monitor your children&apos;s attendance, examination DMC results, fee vouchers, and class timetable.
             </div>
@@ -1292,6 +1314,14 @@ export const LoginModal: React.FC<LoginModalProps> = ({
               </div>
             ) : (
               <form onSubmit={handleTeacherSignup} className="space-y-3.5">
+            <div className="rounded-xl border border-dashed border-neutral-300 bg-neutral-50 p-3 space-y-2">
+              <label htmlFor="tch-profile-image" className="block text-xs font-semibold text-neutral-700">Teacher Profile Picture <span className="font-normal text-neutral-500">(Optional · JPG/PNG/WebP · max 2 MB)</span></label>
+              <div className="flex items-center gap-3">
+                {tchProfileImage ? <img src={tchProfileImage} alt="Profile preview" className="w-14 h-14 rounded-full object-cover border border-neutral-200" /> : <div className="w-14 h-14 rounded-full bg-emerald-100 text-emerald-900 flex items-center justify-center font-bold text-lg">{tchFullName.trim().split(/\s+/).slice(0,2).map(part => part[0]).join('').toUpperCase() || '?'}</div>}
+                <input id="tch-profile-image" type="file" accept="image/jpeg,image/png,image/webp" className="min-w-0 text-xs" onChange={e => { const file=e.target.files?.[0]; if(!file){setTchProfileImage('');return;} if(file.size>2*1024*1024){setError('Profile image must be smaller than 2 MB.');e.target.value='';return;} const reader=new FileReader(); reader.onload=()=>setTchProfileImage(String(reader.result||'')); reader.readAsDataURL(file); }} />
+              </div>
+            </div>
+
                 <div className="p-3 bg-neutral-50 border border-neutral-200 rounded-xl text-xs text-neutral-700 flex items-start gap-2.5">
                   <Briefcase className="w-4 h-4 text-emerald-800 shrink-0 mt-0.5" />
                   <div className="leading-relaxed">
