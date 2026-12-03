@@ -1284,3 +1284,90 @@ test('real MongoDB: inactive parent accounts cannot discover or claim children t
     action: { $in: ['Linked Student to Parent', 'Linked Student to Guardian Account'] },
   }), 0);
 });
+
+
+test('real MongoDB: concurrent admin unlink and relink preserve exactly one final parent owner', async () => {
+  const admin = await UserModel.findOne({ record_id: 'PARENT-LINK-ADMIN' });
+  assert.ok(admin, 'integration admin fixture must exist');
+  const [formerParent, nextParent] = await UserModel.create([
+    {
+      record_id: 'PARENT-TRANSFER-RACE-FORMER',
+      email: 'parent-transfer-race-former@example.test',
+      password_hash: 'integration-only',
+      name: 'Transfer Race Former Guardian',
+      role: 'parent',
+      status: 'active',
+      linked_id: 'PARENT-TRANSFER-RACE-STUDENT',
+      linked_student_ids: ['PARENT-TRANSFER-RACE-STUDENT'],
+    },
+    {
+      record_id: 'PARENT-TRANSFER-RACE-NEXT',
+      email: 'parent-transfer-race-next@example.test',
+      password_hash: 'integration-only',
+      name: 'Transfer Race New Guardian',
+      role: 'parent',
+      status: 'active',
+      linked_id: '',
+      linked_student_ids: [],
+    },
+  ]);
+  await StudentModel.create({
+    record_id: 'PARENT-TRANSFER-RACE-STUDENT',
+    admission_no: 'PL-TRANSFER-RACE-01',
+    roll_no: 'PL-TRANSFER-RACE-01',
+    full_name: 'Transfer Race Student',
+    father_name: 'Transfer Race New Guardian',
+    dob: '2015-08-19',
+    gender: 'Female',
+    class_name: 'Class 4',
+    section: 'A',
+    academic_status: 'Active',
+    parent_user_id: formerParent.record_id,
+  });
+  await ParentModel.create({
+    record_id: 'prt_PARENT-TRANSFER-RACE-FORMER',
+    user_id: formerParent.record_id!,
+    name: formerParent.name,
+    father_name: formerParent.name,
+    email: formerParent.email,
+    linked_students: ['PARENT-TRANSFER-RACE-STUDENT'],
+  });
+
+  const adminToken = token(admin!.record_id!, admin!.email, 'super_admin', admin!.name);
+  const [unlink, relink] = await Promise.all([
+    request('/admin/parent-links/unlink', adminToken, {
+      parent_id: formerParent.record_id,
+      student_id: 'PARENT-TRANSFER-RACE-STUDENT',
+    }),
+    request('/admin/parent-links/link', adminToken, {
+      parent_id: nextParent.record_id,
+      student_id: 'PARENT-TRANSFER-RACE-STUDENT',
+    }),
+  ]);
+
+  assert.equal(unlink.status, 200, JSON.stringify(unlink.body));
+  assert.equal(relink.status, 200, JSON.stringify(relink.body));
+
+  const [student, former, next, legacyFormer, legacyNext] = await Promise.all([
+    StudentModel.findOne({ record_id: 'PARENT-TRANSFER-RACE-STUDENT' }).lean(),
+    UserModel.findById(formerParent._id).lean(),
+    UserModel.findById(nextParent._id).lean(),
+    ParentModel.findOne({ user_id: formerParent.record_id }).lean(),
+    ParentModel.findOne({ user_id: nextParent.record_id }).lean(),
+  ]);
+
+  assert.equal(student?.parent_user_id, nextParent.record_id);
+  assert.deepEqual(former?.linked_student_ids || [], []);
+  assert.equal(former?.linked_id || '', '');
+  assert.deepEqual(next?.linked_student_ids, ['PARENT-TRANSFER-RACE-STUDENT']);
+  assert.equal(next?.linked_id, 'PARENT-TRANSFER-RACE-STUDENT');
+  assert.deepEqual(legacyFormer?.linked_students || [], []);
+  assert.deepEqual(legacyNext?.linked_students || [], ['PARENT-TRANSFER-RACE-STUDENT']);
+  assert.equal(
+    await AuditLogModel.countDocuments({
+      action: { $in: ['Admin Linked Student to Parent', 'Admin Unlinked Student from Parent'] },
+      target_id: 'PARENT-TRANSFER-RACE-STUDENT',
+    }),
+    2,
+  );
+});
