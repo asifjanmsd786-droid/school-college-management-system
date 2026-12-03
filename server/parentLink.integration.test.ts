@@ -9,6 +9,7 @@ import { StudentModel } from './models/Student.ts';
 import { ParentModel } from './models/Parent.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
 import { RateLimitBucketModel } from './models/RateLimitBucket.ts';
+import { NotificationModel } from './models/index.ts';
 
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
 const TEST_DATABASE_NAME = `school_mgmt_it_parent_link_${process.pid}`;
@@ -1138,4 +1139,82 @@ test('real MongoDB HTTP: stale parent JWT cannot read a child after an administr
   assert.equal(persistedParent?.linked_id, '');
   assert.equal(persistedStudent?.parent_user_id, '');
   assert.deepEqual(legacyParent?.linked_students, []);
+});
+
+
+test('real MongoDB HTTP: stale parent JWT cannot see child-targeted notifications after unlink', async () => {
+  const admin = await UserModel.create({
+    record_id: 'PARENT-STALE-NOTIF-ADMIN',
+    email: 'parent-stale-notif-admin@example.test',
+    password_hash: 'integration-only',
+    name: 'Stale Notification Admin',
+    role: 'super_admin',
+    status: 'active',
+  });
+  const parent = await UserModel.create({
+    record_id: 'PARENT-STALE-NOTIF-PARENT',
+    email: 'parent-stale-notif@example.test',
+    password_hash: 'integration-only',
+    name: 'Stale Notification Guardian',
+    role: 'parent',
+    status: 'active',
+    linked_id: 'PARENT-STALE-NOTIF-STUDENT',
+    linked_student_ids: ['PARENT-STALE-NOTIF-STUDENT'],
+  });
+  await StudentModel.create({
+    record_id: 'PARENT-STALE-NOTIF-STUDENT',
+    admission_no: 'PL-STALE-NOTIF-01',
+    roll_no: 'PL-STALE-NOTIF-01',
+    full_name: 'Stale Notification Student',
+    father_name: parent.name,
+    gender: 'Male',
+    class_name: 'Class 5',
+    section: 'A',
+    academic_status: 'Active',
+    parent_user_id: parent.record_id,
+  });
+  await ParentModel.create({
+    record_id: 'prt_PARENT-STALE-NOTIF-PARENT',
+    user_id: parent.record_id,
+    name: parent.name,
+    father_name: parent.name,
+    phone: '',
+    email: parent.email,
+    linked_students: ['PARENT-STALE-NOTIF-STUDENT'],
+  });
+
+  const staleParentToken = generateToken({
+    id: parent.record_id!,
+    email: parent.email,
+    role: 'parent',
+    name: parent.name,
+    linked_id: 'PARENT-STALE-NOTIF-STUDENT',
+    linked_student_ids: ['PARENT-STALE-NOTIF-STUDENT'],
+  });
+  const adminToken = token(admin.record_id!, admin.email, 'super_admin', admin.name);
+  const adminUnlink = await request('/admin/parent-links/unlink', adminToken, {
+    parent_id: parent.record_id,
+    student_id: 'PARENT-STALE-NOTIF-STUDENT',
+  });
+  assert.equal(adminUnlink.status, 200, JSON.stringify(adminUnlink.body));
+
+  const notification = await NotificationModel.create({
+    notification_id: 'NOTIF-STALE-PARENT-CHILD-001',
+    user_id: 'PARENT-STALE-NOTIF-STUDENT',
+    role: 'parent',
+    title: 'Former child alert',
+    message: 'This alert belongs to the unlinked child.',
+    read: false,
+  });
+
+  const response = await fetch(baseUrl + '/notifications', {
+    headers: { Authorization: 'Bearer ' + staleParentToken },
+  });
+  assert.equal(response.status, 200);
+  const visible = await response.json() as any[];
+  assert.equal(
+    visible.some(item => String(item.id || item.notification_id) === String(notification._id)),
+    false,
+    'an old child link in the JWT must not keep child-targeted notifications visible'
+  );
 });
