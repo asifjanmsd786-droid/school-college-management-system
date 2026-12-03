@@ -1065,11 +1065,12 @@ test('real MongoDB: stale legacy parent aliases cannot expose refund history aft
     parent_user_id: currentParentId,
   });
 
-  const formerParentIds = await getCurrentLinkedStudentIdsForParent({
+  const staleJwtIdentity = {
     id: formerParentId,
     email,
     linked_id: studentRecordId,
     linked_student_ids: [studentRecordId],
-  } as any);
+  };
+  const formerParentIds = await getCurrentLinkedStudentIdsForParent(staleJwtIdentity);
   assert.deepEqual(Array.from(formerParentIds), []);
 });
