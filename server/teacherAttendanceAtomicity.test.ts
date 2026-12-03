@@ -49,3 +49,31 @@ test('teacher full-profile access resolves self identity from the live active ac
   assert.match(route, /getAuthenticatedTeacherMongo\(req\)/);
   assert.doesNotMatch(route, /req\.user\.linked_id|req\.user\.email/);
 });
+
+
+test('notification scopes ignore stale JWT link claims and use live account ownership', () => {
+  const start = routes.indexOf('async function resolveNotificationAllowedUserIds(');
+  const end = routes.indexOf('function buildNotificationVisibilityFilter(', start);
+  assert.ok(start >= 0 && end > start, 'notification scope resolver must exist');
+  const resolver = routes.slice(start, end);
+  assert.doesNotMatch(resolver, /user\.linked_id|user\.linked_student_ids/);
+  assert.match(resolver, /findUserByAnyId\(user\.id\)/);
+  assert.match(resolver, /getAuthenticatedStudentMongo\(user\)/);
+  assert.match(resolver, /liveUser\.linked_id/);
+  assert.match(resolver, /TeacherModel\.findOne/);
+  assert.match(resolver, /getLinkedStudentIdsForParent\(user\)/);
+});
+
+test('notification list, unread count, mark-read and mark-all-read share the live scope resolver', () => {
+  for (const route of [
+    "router.get('/notifications'",
+    "router.get('/notifications/unread-count'",
+    "router.put('/notifications/:id/read'",
+    "router.put('/notifications/mark-all-read'",
+  ]) {
+    const start = routes.indexOf(route);
+    assert.ok(start >= 0, route + ' must exist');
+    const body = routes.slice(start, routes.indexOf('\n});', start) + 4);
+    assert.match(body, /resolveNotificationAllowedUserIds\(req\.user!\)/);
+  }
+});
