@@ -10,6 +10,7 @@ import { ParentModel } from './models/Parent.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
 import { RateLimitBucketModel } from './models/RateLimitBucket.ts';
 import { NotificationModel } from './models/index.ts';
+import { FeeRefundModel } from './models/FeeRefund.ts';
 
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
 const TEST_DATABASE_NAME = `school_mgmt_it_parent_link_${process.pid}`;
@@ -50,7 +51,7 @@ before(async () => {
     throw new Error('Parent-link integration tests require a transaction-capable MongoDB replica set or sharded cluster.');
   }
 
-  await Promise.all([UserModel.init(), StudentModel.init(), ParentModel.init(), AuditLogModel.init(), RateLimitBucketModel.init()]);
+  await Promise.all([UserModel.init(), StudentModel.init(), ParentModel.init(), AuditLogModel.init(), RateLimitBucketModel.init(), FeeRefundModel.init()]);
 
   const app = express();
   app.use(express.json());
@@ -1323,6 +1324,21 @@ test('real MongoDB HTTP: reactivating a former parent never restores a transferr
     academic_status: 'Active',
     parent_user_id: formerParent.record_id,
   });
+  await FeeRefundModel.create({
+    refund_reference: 'REF-PARENT-UNLINK-HISTORY-0001',
+    idempotency_key: 'parent-unlink-history-0001',
+    payment_id: 'PAYMENT-PARENT-UNLINK-HISTORY-0001',
+    payment_reference: 'PAY-PARENT-UNLINK-HISTORY-0001',
+    original_receipt_no: 'REC-PARENT-UNLINK-HISTORY-0001',
+    fee_id: 'FEE-PARENT-UNLINK-HISTORY-0001',
+    student_id: 'PARENT-REACTIVATE-STUDENT',
+    refund_amount: 125,
+    currency: 'PKR',
+    reason: 'Duplicate fee payment',
+    requested_by_id: 'INTEGRATION-ADMIN',
+    requested_by_name: 'Integration Admin',
+    requested_by_role: 'admin',
+  });
   await ParentModel.create({
     record_id: 'prt_PARENT-REACTIVATE-FORMER',
     user_id: formerParent.record_id!,
@@ -1382,6 +1398,21 @@ test('real MongoDB HTTP: reactivating a former parent never restores a transferr
   assert.deepEqual(newParentAfter?.linked_student_ids, ['PARENT-REACTIVATE-STUDENT']);
   assert.deepEqual(formerLegacy?.linked_students || [], []);
   assert.deepEqual(newLegacy?.linked_students, ['PARENT-REACTIVATE-STUDENT']);
+
+  const formerRefundHistory = await fetch(baseUrl + '/parent/refunds/history', {
+    headers: { Authorization: 'Bearer ' + formerParentToken },
+  });
+  assert.equal(formerRefundHistory.status, 200);
+  assert.deepEqual(await formerRefundHistory.json(), [], 'stale parent JWT must not expose refunds for a child transferred to another guardian');
+
+  const newParentToken = token(newParent.record_id!, newParent.email, 'parent', newParent.name, ['PARENT-REACTIVATE-STUDENT']);
+  const currentRefundHistory = await fetch(baseUrl + '/parent/refunds/history', {
+    headers: { Authorization: 'Bearer ' + newParentToken },
+  });
+  assert.equal(currentRefundHistory.status, 200);
+  const currentRefunds = await currentRefundHistory.json();
+  assert.equal(currentRefunds.length, 1, 'current guardian must retain access to the transferred student refund history');
+  assert.equal(currentRefunds[0]?.refund_reference, 'REF-PARENT-UNLINK-HISTORY-0001');
 
   const formerAccess = await fetch(baseUrl + '/students/PARENT-REACTIVATE-STUDENT', {
     headers: { Authorization: 'Bearer ' + formerParentToken },
