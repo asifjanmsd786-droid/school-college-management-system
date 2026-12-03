@@ -1286,6 +1286,109 @@ test('real MongoDB: inactive parent accounts cannot discover or claim children t
 });
 
 
+
+test('real MongoDB HTTP: reactivating a former parent never restores a transferred guardian relationship', async () => {
+  const admin = await UserModel.findOne({ record_id: 'PARENT-LINK-ADMIN' });
+  assert.ok(admin, 'shared integration super-admin fixture must exist');
+
+  const formerParent = await UserModel.create({
+    record_id: 'PARENT-REACTIVATE-FORMER',
+    email: 'parent-reactivate-former@example.test',
+    password_hash: 'integration-only',
+    name: 'Former Guardian',
+    role: 'parent',
+    status: 'active',
+    linked_id: 'PARENT-REACTIVATE-STUDENT',
+    linked_student_ids: ['PARENT-REACTIVATE-STUDENT'],
+  });
+  const newParent = await UserModel.create({
+    record_id: 'PARENT-REACTIVATE-NEW',
+    email: 'parent-reactivate-new@example.test',
+    password_hash: 'integration-only',
+    name: 'Current Guardian',
+    role: 'parent',
+    status: 'active',
+    linked_id: '',
+    linked_student_ids: [],
+  });
+  await StudentModel.create({
+    record_id: 'PARENT-REACTIVATE-STUDENT',
+    admission_no: 'PL-REACTIVATE-01',
+    roll_no: 'PL-REACTIVATE-01',
+    full_name: 'Reactivation Transfer Student',
+    father_name: 'Former Guardian',
+    gender: 'Female',
+    class_name: 'Class 4',
+    section: 'A',
+    academic_status: 'Active',
+    parent_user_id: formerParent.record_id,
+  });
+  await ParentModel.create({
+    record_id: 'prt_PARENT-REACTIVATE-FORMER',
+    user_id: formerParent.record_id!,
+    name: formerParent.name,
+    father_name: formerParent.name,
+    phone: '',
+    email: formerParent.email,
+    linked_students: ['PARENT-REACTIVATE-STUDENT'],
+  });
+
+  const adminToken = token(admin.record_id!, admin.email, 'super_admin', admin.name);
+  const formerParentToken = token(
+    formerParent.record_id!,
+    formerParent.email,
+    'parent',
+    formerParent.name,
+    ['PARENT-REACTIVATE-STUDENT'],
+  );
+
+  const deactivate = await fetch(baseUrl + '/users/' + formerParent.record_id, {
+    method: 'PUT',
+    headers: { Authorization: 'Bearer ' + adminToken, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status: 'inactive' }),
+  });
+  assert.equal(deactivate.status, 200, await deactivate.text());
+
+  const unlink = await request('/admin/parent-links/unlink', adminToken, {
+    parent_id: formerParent.record_id,
+    student_id: 'PARENT-REACTIVATE-STUDENT',
+  });
+  assert.equal(unlink.status, 200, JSON.stringify(unlink.body));
+
+  const transfer = await request('/admin/parent-links/link', adminToken, {
+    parent_id: newParent.record_id,
+    student_id: 'PARENT-REACTIVATE-STUDENT',
+  });
+  assert.equal(transfer.status, 200, JSON.stringify(transfer.body));
+
+  const reactivate = await fetch(baseUrl + '/users/' + formerParent.record_id, {
+    method: 'PUT',
+    headers: { Authorization: 'Bearer ' + adminToken, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status: 'active' }),
+  });
+  assert.equal(reactivate.status, 200, await reactivate.text());
+
+  const formerParentAfter = await UserModel.findById(formerParent._id).lean();
+  const newParentAfter = await UserModel.findById(newParent._id).lean();
+  const studentAfter = await StudentModel.findOne({ record_id: 'PARENT-REACTIVATE-STUDENT' }).lean();
+  const formerLegacy = await ParentModel.findOne({ user_id: formerParent.record_id }).lean();
+  const newLegacy = await ParentModel.findOne({ user_id: newParent.record_id }).lean();
+
+  assert.equal(formerParentAfter?.status, 'active');
+  assert.equal(formerParentAfter?.linked_id || '', '');
+  assert.deepEqual(formerParentAfter?.linked_student_ids || [], []);
+  assert.equal(studentAfter?.parent_user_id, newParent.record_id);
+  assert.equal(newParentAfter?.linked_id, 'PARENT-REACTIVATE-STUDENT');
+  assert.deepEqual(newParentAfter?.linked_student_ids, ['PARENT-REACTIVATE-STUDENT']);
+  assert.deepEqual(formerLegacy?.linked_students || [], []);
+  assert.deepEqual(newLegacy?.linked_students, ['PARENT-REACTIVATE-STUDENT']);
+
+  const formerAccess = await fetch(baseUrl + '/students/PARENT-REACTIVATE-STUDENT', {
+    headers: { Authorization: 'Bearer ' + formerParentToken },
+  });
+  assert.equal(formerAccess.status, 403);
+});
+
 test('real MongoDB: concurrent admin unlink and relink preserve exactly one final parent owner', async () => {
   const admin = await UserModel.findOne({ record_id: 'PARENT-LINK-ADMIN' });
   assert.ok(admin, 'integration admin fixture must exist');
