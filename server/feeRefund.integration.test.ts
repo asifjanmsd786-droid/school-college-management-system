@@ -1037,3 +1037,39 @@ test('real MongoDB revokes refund-history access immediately after parent unlink
   const afterUnlink = await getCurrentLinkedStudentIdsForParent(staleJwtIdentity);
   assert.deepEqual(Array.from(afterUnlink), []);
 });
+
+
+test('real MongoDB: stale legacy parent aliases cannot expose refund history after a child is transferred', async () => {
+  const suffix = String(process.pid);
+  const formerParentId = `PARENT-REFUND-FORMER-${suffix}`;
+  const currentParentId = `PARENT-REFUND-CURRENT-${suffix}`;
+  const studentRecordId = `STU-REFUND-TRANSFER-${suffix}`;
+  const email = `former-refund-parent-${suffix}@example.test`;
+
+  await ParentModel.create({
+    user_id: formerParentId,
+    name: 'Former Refund Guardian',
+    phone: '03000000000',
+    email,
+    linked_students: [studentRecordId],
+  });
+  await StudentModel.create({
+    record_id: studentRecordId,
+    admission_no: `ADM-REFUND-TRANSFER-${suffix}`,
+    roll_no: `ROLL-REFUND-TRANSFER-${suffix}`,
+    full_name: 'Transferred Refund Student',
+    father_name: 'Current Guardian',
+    gender: 'Female',
+    class_name: '8',
+    section: 'B',
+    parent_user_id: currentParentId,
+  });
+
+  const formerParentIds = await getCurrentLinkedStudentIdsForParent({
+    id: formerParentId,
+    email,
+    linked_id: studentRecordId,
+    linked_student_ids: [studentRecordId],
+  } as any);
+  assert.deepEqual(Array.from(formerParentIds), []);
+});
