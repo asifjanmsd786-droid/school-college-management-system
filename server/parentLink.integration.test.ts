@@ -1500,7 +1500,18 @@ test('real MongoDB HTTP: inactive and deleted parent sessions are denied all not
       linked_student_ids: [],
     });
     const staleToken = token(parent.record_id!, parent.email, 'parent', parent.name);
+    await ParentModel.create({
+      record_id: `prt_${parent.record_id}`,
+      user_id: parent.record_id!,
+      name: parent.name,
+      father_name: parent.name,
+      phone: '',
+      email: parent.email,
+      linked_students: [],
+    });
     if (scenario.key === 'DELETED') {
+      // Deliberately retain an orphan legacy profile to prove it cannot
+      // resurrect access for a deleted account's still-valid JWT.
       await UserModel.deleteOne({ _id: parent._id, role: 'parent' });
     }
 
@@ -1513,6 +1524,19 @@ test('real MongoDB HTTP: inactive and deleted parent sessions are denied all not
       read: false,
     });
     const headers = { Authorization: 'Bearer ' + staleToken };
+
+    const myStudents = await fetch(baseUrl + '/parents/my-students', { headers });
+    assert.equal(myStudents.status, 403, `${scenario.key}: revoked account must not read linked students`);
+
+    const profile = await fetch(baseUrl + '/parents/' + parent.record_id, { headers });
+    assert.equal(profile.status, 403, `${scenario.key}: legacy profile must not restore access`);
+
+    const updateProfile = await fetch(baseUrl + '/parents/' + parent.record_id, {
+      method: 'PUT',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Unauthorized Profile Update' }),
+    });
+    assert.equal(updateProfile.status, 403, `${scenario.key}: revoked account must not update profile`);
 
     const list = await fetch(baseUrl + '/notifications', { headers });
     assert.equal(list.status, 403, `${scenario.key}: notification list must reject revoked account`);
