@@ -233,6 +233,25 @@ function SchoolApp() {
     scrollToSection(sectionId);
   };
 
+  // Authenticated portals must not wait for public-homepage settings to finish loading.
+  // This keeps a successful sign-in routed to the user's own role even if public data is delayed.
+  if (currentView === 'portal') {
+    return <StudentPortal onBackToWebsite={() => setCurrentView('public')} />;
+  }
+
+  if (currentView === 'admin') {
+    return (
+      <AdminDashboard
+        onBackToWebsite={() => setCurrentView('public')}
+        onRefreshSiteSettings={fetchPublicData}
+      />
+    );
+  }
+
+  if (currentView === 'teacher') {
+    return <TeacherPortal onBackToWebsite={() => setCurrentView('public')} />;
+  }
+
   if (loading && !settings) {
     return <SchoolLoadingScreen message="Preparing your school workspace" />;
   }
@@ -261,26 +280,6 @@ function SchoolApp() {
         </div>
       </div>
     );
-  }
-
-  // Render Student / Parent Portal View
-  if (currentView === 'portal') {
-    return <StudentPortal onBackToWebsite={() => setCurrentView('public')} />;
-  }
-
-  // Render Admin Console View
-  if (currentView === 'admin') {
-    return (
-      <AdminDashboard
-        onBackToWebsite={() => setCurrentView('public')}
-        onRefreshSiteSettings={fetchPublicData}
-      />
-    );
-  }
-
-  // Render Teacher Portal View
-  if (currentView === 'teacher') {
-    return <TeacherPortal onBackToWebsite={() => setCurrentView('public')} />;
   }
 
   // Render Public Website
