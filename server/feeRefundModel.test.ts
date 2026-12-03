@@ -207,6 +207,7 @@ test('admin refund management UI is wired to the authenticated review API', () =
 
 test('parent and student refund history requires current database ownership', () => {
   const routes = readFileSync(new URL('./routes.ts', import.meta.url), 'utf8');
+  const accessService = readFileSync(new URL('./refundHistoryAccess.ts', import.meta.url), 'utf8');
   const routeStart = routes.indexOf("router.get('/parent/refunds/history'");
   const routeEnd = routes.indexOf('// 5. Admin Payments Management', routeStart);
   assert.ok(routeStart >= 0 && routeEnd > routeStart);
@@ -219,13 +220,11 @@ test('parent and student refund history requires current database ownership', ()
   assert.ok(historyRoute.includes("FeeRefundModel.find({ student_id: { $in: studentIds } })"));
   assert.ok(historyRoute.includes("return res.status(403).json({ error: 'Access denied: Refund history is available only to parents and students.' })"));
 
-  const helperStart = routes.indexOf('async function getCurrentLinkedStudentIdsForParent');
-  const helperEnd = routes.indexOf('async function getAuthenticatedTeacherMongo', helperStart);
-  assert.ok(helperStart >= 0 && helperEnd > helperStart);
-  const liveLinkHelper = routes.slice(helperStart, helperEnd);
-  assert.ok(liveLinkHelper.includes('ParentModel.findOne({ $or: parentClauses })'));
-  assert.ok(liveLinkHelper.includes('StudentModel.find({ parent_user_id: user.id })'));
-  assert.ok(liveLinkHelper.includes('parentDoc.linked_students'));
-  assert.ok(!liveLinkHelper.includes('user.linked_id'));
-  assert.ok(!liveLinkHelper.includes('user.linked_student_ids'));
+  assert.ok(accessService.includes('export async function getCurrentLinkedStudentIdsForParent'));
+  assert.ok(accessService.includes('ParentModel.findOne({ $or: parentClauses })'));
+  assert.ok(accessService.includes('StudentModel.find({ parent_user_id: user.id })'));
+  assert.ok(accessService.includes('parentDoc.linked_students'));
+  assert.ok(!accessService.includes('user.linked_id'));
+  assert.ok(!accessService.includes('user.linked_student_ids'));
+  assert.ok(routes.includes("import { getCurrentLinkedStudentIdsForParent } from './refundHistoryAccess.ts'"));
 });
