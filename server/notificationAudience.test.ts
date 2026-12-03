@@ -37,8 +37,8 @@ test('responsibility notifications target only the active account of the assigne
   assert.notEqual(routeStart, -1, 'teacher task assignment route exists');
   assert.notEqual(routeEnd, -1, 'teacher task update route follows assignment route');
   const route = source.slice(routeStart, routeEnd);
-  assert.match(route, /targetTeacherUser\?\.role === 'teacher'/);
-  assert.match(route, /targetTeacherUser\?\.status === 'active'/);
+  assert.match(route, /linkedUser\?\.role === 'teacher' && linkedUser\.status === 'active'/);
+  assert.match(route, /role: 'teacher',\s*status: 'active'/);
   assert.match(route, /role: 'teacher'/);
   assert.match(route, /user_id: targetUserId/);
   assert.match(route, /targetTeacherUser\?\.record_id \|\| targetTeacherUser\?\._id/);
