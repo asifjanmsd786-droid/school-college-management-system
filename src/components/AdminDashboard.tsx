@@ -1374,6 +1374,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     });
   };
 
+  if (loginLoading) {
+    return <SchoolLoadingScreen message="Signing in to the administration workspace" />;
+  }
+
   // If not logged in or role not authorized, show institution admin login gate
   if (!user || !['super_admin', 'admin', 'teacher'].includes(user.role)) {
     return (
