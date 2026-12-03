@@ -3263,7 +3263,7 @@ router.get('/dashboard/stats', authenticateToken, requireRole(['super_admin', 'a
     const today = new Date().toISOString().split('T')[0];
     const teacher = isTeacher ? await getAuthenticatedTeacherMongo(req) : null;
     const teacherIds = teacher
-      ? Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))))
+      ? Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))))
       : [];
     const assignmentScopes = teacher ? await getTeacherAssignmentScopes(teacherIds) : [];
 
@@ -3638,7 +3638,7 @@ router.get('/students', authenticateToken, requireRole(['super_admin', 'admin', 
       const teacher = await getAuthenticatedTeacherMongo(req);
       const assignedClasses = teacher?.classes || [];
       const teacherIds = teacher
-        ? Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))))
+        ? Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))))
         : [];
       const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
       if (class_name && !isClassAssignedToTeacher(assignedClasses, String(class_name))) {
@@ -3751,7 +3751,7 @@ router.get('/students/:id', authenticateToken, requireRole(['super_admin', 'admi
       const teacher = await getAuthenticatedTeacherMongo(req);
       const assignedClasses = teacher?.classes || [];
       const teacherIds = teacher
-        ? Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))))
+        ? Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))))
         : [];
       const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
       if (!isTeacherAssignedToClassSection(
@@ -4281,11 +4281,13 @@ router.get('/teachers/:id', authenticateToken, requireRole(['super_admin', 'admi
 
     // Object-level authorization: Teacher can only view their own full profile
     if (req.user?.role === 'teacher') {
-      const isSelf =
-        req.user.linked_id === teacher.id ||
-        req.user.linked_id === teacherDoc._id.toString() ||
-        teacher.user_id === req.user.id ||
-        (teacher.email && teacher.email.toLowerCase() === req.user.email.toLowerCase());
+      // Resolve the teacher profile through the active database account. JWT
+      // linked_id/email claims can be stale after relinking or account changes.
+      const authenticatedTeacher = await getAuthenticatedTeacherMongo(req);
+      const isSelf = Boolean(
+        authenticatedTeacher &&
+        (authenticatedTeacher.id === teacher.id || authenticatedTeacher.id === teacherDoc._id.toString())
+      );
       if (!isSelf) {
         return res.status(403).json({ error: 'Access denied: You may only view your own teacher profile.' });
       }
@@ -6570,7 +6572,7 @@ router.get('/attendance', authenticateToken, requireRole(['super_admin', 'admin'
       const teacher = await getAuthenticatedTeacherMongo(req);
       const assignedClasses = teacher?.classes || [];
       const teacherIds = teacher
-        ? Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))))
+        ? Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))))
         : [];
       const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
 
@@ -6747,7 +6749,7 @@ router.post('/attendance/batch', authenticateToken, requireRole(['super_admin', 
       if (!teacher) {
         return res.status(404).json({ error: 'Teacher profile not linked.' });
       }
-      const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
+      const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
       const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
       for (const { rec, studentDoc } of resolvedEntries) {
         const studentClass = String(studentDoc.class_name || '');
@@ -6891,7 +6893,7 @@ router.get('/attendance/student/:studentId', authenticateToken, requireRole(['su
       const teacher = await getAuthenticatedTeacherMongo(req);
       const assignedClasses = teacher?.classes || [];
       const teacherIds = teacher
-        ? Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))))
+        ? Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))))
         : [];
       const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
       const isAssigned = Boolean(targetStudent && isTeacherAssignedToClassSection(
@@ -9201,7 +9203,7 @@ router.get('/results', authenticateToken, requireRole(['super_admin', 'admin', '
       const teacher = await getAuthenticatedTeacherMongo(req);
       const assignedClasses = teacher?.classes || [];
       const teacherIds = teacher
-        ? Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))))
+        ? Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))))
         : [];
       const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
 
@@ -9299,7 +9301,7 @@ router.post('/results', authenticateToken, requireRole(['super_admin', 'admin', 
       if (!teacher) {
         return res.status(404).json({ error: 'Teacher profile not linked.' });
       }
-      const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
+      const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
       const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
       const studentSection = studentDoc.section || 'A';
       if (!isTeacherAssignedToClassSection(teacher.classes || [], assignmentScopes, studentDoc.class_name, studentSection)) {
@@ -9452,7 +9454,7 @@ router.delete('/results/:id', authenticateToken, requireRole(['super_admin', 'ad
       if (!teacher) {
         return res.status(404).json({ error: 'Teacher profile not linked.' });
       }
-      const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
+      const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
       const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
       const linkedStudent = await findStudentByAnyId(String(existing.student_id || ''));
       const storedSection = String(existing.section || 'A');
@@ -9515,7 +9517,7 @@ router.patch('/results/:id/publish', authenticateToken, requireRole(['super_admi
       if (!teacher) {
         return res.status(404).json({ error: 'Teacher profile not linked.' });
       }
-      const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
+      const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
       const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
       const linkedStudent = await findStudentByAnyId(String(existing.student_id || ''));
       const storedSection = String(existing.section || 'A');
@@ -12109,7 +12111,7 @@ router.get('/teacher/classes', authenticateToken, requireExactRole(['teacher']),
 
     const todayDate = new Date().toISOString().split('T')[0];
     const assignedClasses = teacher.classes || [];
-    const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
     const [allClassDocs, allSectionDocs, allStudentDocs, todayAttDocs] = await Promise.all([
       ClassModel.find().lean(),
@@ -12171,7 +12173,7 @@ router.get('/teacher/students', authenticateToken, requireExactRole(['teacher'])
 
     const { class_name, section, search } = req.query;
     const assignedClasses = teacher.classes || [];
-    const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
 
     if (class_name) {
@@ -12266,7 +12268,7 @@ router.get('/teacher/attendance', authenticateToken, requireExactRole(['teacher'
 
     const { class_name, section, date, filter, start_date, end_date } = req.query;
     const assignedClasses = teacher.classes || [];
-    const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
 
     if (class_name) {
@@ -12475,7 +12477,7 @@ router.post('/teacher/attendance', authenticateToken, requireExactRole(['teacher
     }
 
     const assignedClasses = teacher.classes || [];
-    const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
     const isAssigned = isClassAssignedToTeacher(assignedClasses, String(class_name));
     if (!isAssigned) {
@@ -12624,7 +12626,7 @@ router.get('/teacher/results', authenticateToken, requireExactRole(['teacher']),
 
     const { exam_id, class_name, subject } = req.query;
     const assignedClasses = teacher.classes || [];
-    const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
 
     if (class_name) {
@@ -12707,7 +12709,7 @@ router.post('/teacher/results', authenticateToken, requireExactRole(['teacher'])
     const canonicalStudentId = studentDoc.record_id || studentDoc._id.toString();
 
     const assignedClasses = teacher.classes || [];
-    const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
     const isAssigned = isTeacherAssignedToClassSection(
       assignedClasses, assignmentScopes, studentDoc.class_name, studentDoc.section || 'A'
@@ -13587,7 +13589,7 @@ router.post('/teacher/ai/query', aiRateLimiter, authenticateToken, requireExactR
 
     const lower = prompt.toLowerCase().trim();
     const assignedClasses = teacher.classes || [];
-    const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
     // Build a MongoDB-level scope so records outside the teacher's current
     // class/section assignments are never loaded into the AI request context.
@@ -13915,7 +13917,7 @@ router.post('/teacher/ai/execute-action', authenticateToken, requireExactRole(['
       return res.status(404).json({ error: 'Teacher profile not linked to user account.' });
     }
 
-    const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
     const { actionType, payload, confirmed } = req.body || {};
     if (!confirmed) {
