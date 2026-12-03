@@ -50,7 +50,7 @@ import {
   ChartNoAxesCombined,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { api } from '../services/api';
+import { api, resolveBackendUrl } from '../services/api';
 import { AdminAiAssistant } from './AdminAiAssistant';
 import { ModernAdminOverview } from './ModernAdminOverview';
 import { ConfirmDialog } from './ui/ConfirmDialog';
@@ -7460,7 +7460,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div className="flex gap-4 items-center">
                 <div className="w-20 h-24 rounded-xl bg-white/10 border-2 border-white/30 overflow-hidden flex items-center justify-center shadow-inner shrink-0">
                   {selectedStudentForModal.profile_image ? (
-                    <img src={selectedStudentForModal.profile_image} alt={selectedStudentForModal.full_name + ' profile'} className="w-full h-full object-cover" />
+                    <img src={resolveBackendUrl(selectedStudentForModal.profile_image)} alt={selectedStudentForModal.full_name + ' profile'} className="w-full h-full object-cover" />
                   ) : (
                     <span className="text-2xl font-bold font-display text-white">
                       {selectedStudentForModal.full_name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase()}
