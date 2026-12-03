@@ -1217,4 +1217,16 @@ test('real MongoDB HTTP: stale parent JWT cannot see child-targeted notification
     false,
     'an old child link in the JWT must not keep child-targeted notifications visible'
   );
+
+  const unreadCount = await fetch(baseUrl + '/notifications/unread-count', {
+    headers: { Authorization: 'Bearer ' + staleParentToken },
+  });
+  assert.equal(unreadCount.status, 200);
+  assert.equal((await unreadCount.json() as any).unreadCount, 0);
+
+  const markFormerChildNotificationRead = await fetch(
+    baseUrl + '/notifications/' + notification._id.toString() + '/read',
+    { method: 'PUT', headers: { Authorization: 'Bearer ' + staleParentToken } },
+  );
+  assert.equal(markFormerChildNotificationRead.status, 404);
 });
