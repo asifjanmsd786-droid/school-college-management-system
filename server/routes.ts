@@ -509,33 +509,9 @@ async function getLinkedStudentIdsForParent(user: {
   linked_id?: string;
   linked_student_ids?: string[];
 }): Promise<Set<string>> {
-  // JWT link claims are snapshots and can remain stale after an administrator
-  // unlinks or transfers a child. Resolve the account again and authorize only
-  // children whose current Student.parent_user_id points to this live account.
-  const ids = new Set<string>();
-  const liveUser = await findUserByAnyId(user.id);
-  if (!liveUser || liveUser.role !== 'parent' || liveUser.status !== 'active') {
-    return ids;
-  }
-
-  const ownerIds = Array.from(new Set([
-    String(liveUser.record_id || '').trim(),
-    liveUser._id ? liveUser._id.toString() : '',
-  ].filter(Boolean)));
-
-  if (ownerIds.length === 0) return ids;
-
-  const childDocs = await StudentModel.find({
-    parent_user_id: { $in: ownerIds },
-  }).select('record_id admission_no _id').lean();
-
-  for (const child of childDocs) {
-    if (child.record_id) ids.add(String(child.record_id));
-    if (child.admission_no) ids.add(String(child.admission_no));
-    if (child._id) ids.add(child._id.toString());
-  }
-
-  return ids;
+  // Use the same active-account/live-ownership resolver for fees, payments,
+  // notifications, and private student documents to prevent policy drift.
+  return getCurrentLinkedStudentIdsForParent(user);
 }
 
 async function getAuthenticatedTeacherMongo(req:AuthenticatedRequest):Promise<TeacherDto|null>{
