@@ -1346,7 +1346,19 @@ test('real MongoDB: concurrent admin unlink and relink preserve exactly one fina
   ]);
 
   assert.equal(unlink.status, 200, JSON.stringify(unlink.body));
-  assert.equal(relink.status, 200, JSON.stringify(relink.body));
+  assert.ok(
+    relink.status === 200 || relink.status === 409,
+    `concurrent relink should either win after unlink or safely report the existing owner: ${JSON.stringify(relink.body)}`,
+  );
+  // If the relink observed the old owner before the unlink committed, a clean
+  // retry after both transactions settle must succeed without touching any other owner.
+  const finalRelink = relink.status === 409
+    ? await request('/admin/parent-links/link', adminToken, {
+        parent_id: nextParent.record_id,
+        student_id: 'PARENT-TRANSFER-RACE-STUDENT',
+      })
+    : relink;
+  assert.equal(finalRelink.status, 200, JSON.stringify(finalRelink.body));
 
   const [student, former, next, legacyFormer, legacyNext] = await Promise.all([
     StudentModel.findOne({ record_id: 'PARENT-TRANSFER-RACE-STUDENT' }).lean(),
