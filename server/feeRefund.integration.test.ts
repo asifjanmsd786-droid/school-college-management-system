@@ -6,6 +6,7 @@ import { FeePaymentModel } from './models/FeePayment.ts';
 import { FeeModel } from './models/Fee.ts';
 import { ParentModel } from './models/Parent.ts';
 import { StudentModel } from './models/Student.ts';
+import { UserModel } from './models/User.ts';
 import { getCurrentLinkedStudentIdsForParent } from './refundHistoryAccess.ts';
 import { reserveRefundCapacity, approveRefundInTransaction } from './refundAccounting.ts';
 
@@ -995,6 +996,14 @@ test('real MongoDB revokes refund-history access immediately after parent unlink
   const email = `parent-refund-unlink-${suffix}@example.test`;
   const admissionNo = `ADM-REFUND-UNLINK-${suffix}`;
 
+  await UserModel.create({
+    record_id: parentUserId,
+    email,
+    password_hash: 'integration-only',
+    name: 'Refund History Parent',
+    role: 'parent',
+    status: 'active',
+  });
   await ParentModel.create({
     user_id: parentUserId,
     name: 'Refund History Parent',
@@ -1046,6 +1055,14 @@ test('real MongoDB: stale legacy parent aliases cannot expose refund history aft
   const studentRecordId = `STU-REFUND-TRANSFER-${suffix}`;
   const email = `former-refund-parent-${suffix}@example.test`;
 
+  await UserModel.create({
+    record_id: formerParentId,
+    email,
+    password_hash: 'integration-only',
+    name: 'Former Refund Guardian',
+    role: 'parent',
+    status: 'active',
+  });
   await ParentModel.create({
     user_id: formerParentId,
     name: 'Former Refund Guardian',
