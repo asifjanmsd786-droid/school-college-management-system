@@ -11893,7 +11893,7 @@ router.get('/teacher/dashboard', authenticateToken, requireExactRole(['teacher']
 
     const assignedClasses = teacher.classes || [];
     const teacherIds = Array.from(
-      new Set([teacher.id, req.user?.linked_id, req.user?.id].filter(Boolean))
+      new Set([teacher.id, req.user?.id].filter(Boolean))
     );
 
     const [allStudentDocs, allTtDocs, annDocs, allAttDocs, allResDocs, assignmentDocs, taskDocs, notifCount] = await Promise.all([
@@ -12381,7 +12381,7 @@ router.post('/teacher/attendance/qr-checkin', authenticateToken, requireExactRol
     if (!student || student.academic_status !== 'Active') return res.status(404).json({ error: 'Active student not found for this attendance QR.' });
 
     const assignmentScopes = await getTeacherAssignmentScopes(
-      Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((v): v is string => Boolean(v))))
+      Array.from(new Set([teacher.id, req.user?.id].filter((v): v is string => Boolean(v))))
     );
     if (!isTeacherAssignedToClassSection(teacher.classes || [], assignmentScopes, className, section)) {
       return res.status(403).json({ error: 'You are not assigned to this class and section.' });
@@ -12900,7 +12900,7 @@ router.get('/teacher/tasks', authenticateToken, requireExactRole(['teacher']), a
     }
 
     const teacherIds = Array.from(
-      new Set([teacher.id, req.user?.linked_id, req.user?.id].filter(Boolean))
+      new Set([teacher.id, req.user?.id].filter(Boolean))
     );
 
     const tasks = await TeacherTaskModel.find({
@@ -12925,7 +12925,7 @@ router.patch('/teacher/tasks/:id', authenticateToken, requireExactRole(['teacher
     }
 
     const teacherIds = Array.from(
-      new Set([teacher.id, req.user?.linked_id, req.user?.id].filter(Boolean))
+      new Set([teacher.id, req.user?.id].filter(Boolean))
     );
 
     const task = await TeacherTaskModel.findOne({
