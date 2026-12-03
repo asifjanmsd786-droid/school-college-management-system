@@ -2953,7 +2953,6 @@ router.delete('/parents/:id', authenticateToken, requireRole(['super_admin', 'ad
       // transaction as account deletion and student ownership cleanup.
       const profileFilters: any[] = [];
       if (ownerAliases.length) profileFilters.push({ user_id: { $in: ownerAliases } });
-      if (userDoc?.email) profileFilters.push({ email: userDoc.email.toLowerCase() });
       if (parentDoc?._id) profileFilters.push({ _id: parentDoc._id });
       if (profileFilters.length) {
         await ParentModel.deleteMany({ $or: profileFilters }, { session });
