@@ -10638,23 +10638,58 @@ router.delete(
 async function resolveNotificationAllowedUserIds(
   user: NonNullable<AuthenticatedRequest['user']>
 ): Promise<string[]> {
-  // Parent JWTs may contain child IDs from before an unlink/transfer. Never
-  // include those claims in notification visibility; resolve current ownership.
-  const baseIds: string[] = user.role === 'parent'
-    ? [user.id, (user.phone || '').trim()].filter(Boolean)
-    : [
-        user.id,
-        user.linked_id || '',
-        (user.phone || '').trim(),
-        ...(Array.isArray(user.linked_student_ids) ? user.linked_student_ids : []),
-      ].filter(Boolean);
+  // JWT link claims can outlive a profile unlink/transfer. Notification scope
+  // must be rebuilt from the active account and its current database ownership.
+  const baseIds: string[] = [user.id, (user.phone || '').trim()].filter(Boolean);
+  const liveUser = await findUserByAnyId(user.id);
+  if (!liveUser || liveUser.status !== 'active' || liveUser.role !== user.role) return baseIds;
 
   if (user.role === 'parent') {
     const parentLinked = await getLinkedStudentIdsForParent(user);
     for (const sid of parentLinked) {
       if (sid && !baseIds.includes(sid)) baseIds.push(sid);
     }
+    return baseIds;
   }
+
+  const ownerIds = Array.from(new Set([
+    user.id,
+    String(liveUser.record_id || '').trim(),
+    String(liveUser._id || ''),
+  ].filter(Boolean)));
+
+  if (user.role === 'student') {
+    const student = await getAuthenticatedStudentMongo(user);
+    if (student) {
+      for (const sid of [student.record_id, student.admission_no, student._id?.toString()]) {
+        if (sid && !baseIds.includes(String(sid))) baseIds.push(String(sid));
+      }
+    }
+  } else if (user.role === 'teacher') {
+    let teacher = await TeacherModel.findOne({ user_id: { $in: ownerIds } })
+      .select('record_id id _id').lean();
+    if (!teacher) {
+      const liveLinkedId = String(liveUser.linked_id || '').trim();
+      if (liveLinkedId) {
+        const identity: Record<string, unknown>[] = [{ record_id: liveLinkedId }, { id: liveLinkedId }];
+        if (mongoose.Types.ObjectId.isValid(liveLinkedId) && /^[a-fA-F0-9]{24}$/.test(liveLinkedId)) {
+          identity.push({ _id: new mongoose.Types.ObjectId(liveLinkedId) });
+        }
+        teacher = await TeacherModel.findOne({
+          $and: [
+            { $or: identity },
+            { $or: [{ user_id: { $exists: false } }, { user_id: null }, { user_id: { $in: ownerIds } }] },
+          ],
+        }).select('record_id id _id').lean();
+      }
+    }
+    if (teacher) {
+      for (const tid of [teacher.record_id, teacher.id, teacher._id?.toString()]) {
+        if (tid && !baseIds.includes(String(tid))) baseIds.push(String(tid));
+      }
+    }
+  }
+
   return baseIds;
 }
 
