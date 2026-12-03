@@ -35,3 +35,17 @@ test('teacher class attendance rejects duplicate student aliases before opening 
   assert.match(route, /seenStudentIds\.has\(canonicalStudentId\)/);
   assert.ok(route.indexOf('seenStudentIds.has(canonicalStudentId)') < route.indexOf('mongoose.startSession()'));
 });
+
+
+test('teacher authorization never uses a stale JWT linked_id to widen assignment scope', () => {
+  assert.doesNotMatch(routes, /\[teacher\.id,\s*req\.user\?\.linked_id,\s*req\.user\?\.id\]/);
+});
+
+test('teacher full-profile access resolves self identity from the live active account', () => {
+  const start = routes.indexOf("router.get('/teachers/:id'");
+  const end = routes.indexOf("router.post('/teachers'", start);
+  assert.ok(start >= 0 && end > start, 'teacher profile route must exist');
+  const route = routes.slice(start, end);
+  assert.match(route, /getAuthenticatedTeacherMongo\(req\)/);
+  assert.doesNotMatch(route, /req\.user\.linked_id|req\.user\.email/);
+});
