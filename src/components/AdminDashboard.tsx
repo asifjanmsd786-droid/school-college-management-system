@@ -1630,13 +1630,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div className="p-3 shrink-0 space-y-2">
             <button
               type="button"
-              onClick={loadAllData}
-              disabled={loading}
+              onClick={() => loadAllData(true)}
+              disabled={loading || refreshing}
               aria-label="Refresh admin portal data"
               title="Refresh dashboard and school records"
               className="w-full min-h-[38px] py-2 px-3 text-xs font-semibold text-emerald-200 hover:text-white bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 rounded-xl flex items-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
             >
-              <RefreshCw className={`w-4 h-4 shrink-0 ${loading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-4 h-4 shrink-0 ${refreshing ? 'animate-spin' : ''}`} />
               <span>Refresh Data</span>
             </button>
             <button
