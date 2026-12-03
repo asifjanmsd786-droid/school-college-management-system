@@ -303,6 +303,10 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
           await loadPortalData(target);
         } else {
           setStudent(null);
+          setAttendanceData(null);
+          setFees([]);
+          setResults([]);
+          setTimetable([]);
           setLoading(false);
         }
       } catch (e: any) {
