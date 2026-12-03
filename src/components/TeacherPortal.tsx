@@ -138,6 +138,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
   const [actionExecuting, setActionExecuting] = useState<boolean>(false);
 
   const [loading, setLoading] = useState<boolean>(true);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
   const [portalError, setPortalError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -243,12 +244,12 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
   };
 
   // 1. Initial Load of Teacher Dashboard and Academic Data
-  const loadInitialData = async (preserveCurrentSelection = false) => {
+  const loadInitialData = async (preserveCurrentSelection = false, silentRefresh = false) => {
     if (!user || !['teacher', 'admin', 'super_admin'].includes(user.role)) {
       setLoading(false);
       return;
     }
-    setLoading(true);
+    if (!silentRefresh) setLoading(true);
     setPortalError(null);
     try {
       const [dashRes, profRes, classes, ttable, exms, anns, notifs, unread, taskRes, hwkRes] = await Promise.all([
@@ -308,7 +309,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
       console.warn('Teacher portal initial load notice:', err);
       setPortalError(err?.message || 'Unable to load teacher portal data.');
     } finally {
-      setLoading(false);
+      if (!silentRefresh) setLoading(false);
     }
   };
 
@@ -657,14 +658,19 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
           <button
             type="button"
             onClick={async () => {
-              await loadInitialData(true);
+              setRefreshing(true);
+              try {
+                await loadInitialData(true, true);
+              } finally {
+                setRefreshing(false);
+              }
             }}
-            disabled={loading}
+            disabled={loading || refreshing}
             aria-label="Refresh teacher portal data"
             title="Refresh timetable, attendance, classes, tasks and notifications"
             className="min-h-[38px] min-w-[38px] p-2 text-emerald-200 hover:text-white rounded-xl hover:bg-emerald-900/70 disabled:opacity-50 cursor-pointer transition-colors flex items-center justify-center"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
           </button>
           {/* Quick Notifications Button */}
           <button
