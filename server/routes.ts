@@ -4949,17 +4949,57 @@ router.post('/admin/teacher-tasks', authenticateToken, requireRole(['super_admin
       assigned_by: req.user?.name || 'Administration',
     });
 
-    // Notify teacher
-    if (teacher?.user_id) {
-      await NotificationModel.create({
-        notification_id: `notif_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        user_id: teacher.user_id,
-        role: 'teacher',
-        title: 'New Responsibility Assigned',
-        message: `Admin assigned a new duty: "${title}" (Due: ${due_date}). Please review your tasks tab.`,
-        type: 'info',
-        read: false,
-      }).catch(() => {});
+    // Notify only the active teacher account linked to this exact teacher record.
+    // Never fall back to role-wide or institution-wide notification delivery.
+    if (teacher) {
+      const teacherIdentityIds = [
+        String(teacher.record_id || '').trim(),
+        String(teacher._id || '').trim(),
+        String(teacher.user_id || '').trim(),
+      ].filter(Boolean);
+      const teacherEmail = String(teacher.email || '').trim().toLowerCase();
+      let targetTeacherUser: any = null;
+
+      if (teacher.user_id) {
+        const linkedUser = await findUserByAnyId(String(teacher.user_id));
+        if (linkedUser?.role === 'teacher' && linkedUser.status === 'active') {
+          targetTeacherUser = linkedUser;
+        }
+      }
+
+      if (!targetTeacherUser) {
+        const identityClauses: Record<string, any>[] = [];
+        for (const identity of teacherIdentityIds) {
+          identityClauses.push({ linked_id: identity });
+          identityClauses.push({ record_id: identity });
+        }
+        if (teacherEmail) identityClauses.push({ email: teacherEmail });
+
+        if (identityClauses.length) {
+          targetTeacherUser = await UserModel.findOne({
+            role: 'teacher',
+            status: 'active',
+            $or: identityClauses,
+          }).select('record_id _id role status').lean();
+        }
+      }
+
+      const targetUserId = String(
+        targetTeacherUser?.record_id || targetTeacherUser?._id || ''
+      ).trim();
+
+      if (targetTeacherUser && targetUserId) {
+        await NotificationModel.create({
+          notification_id: `notif_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          user_id: targetUserId,
+          role: 'teacher',
+          title: 'New Responsibility Assigned',
+          message: `Admin assigned a new duty: "${String(title).trim()}" (Due: ${String(due_date).trim()}). Please review your tasks tab.`,
+          type: 'info',
+          link: '/teacher?tab=tasks',
+          read: false,
+        }).catch(() => {});
+      }
     }
 
     await recordMongoAudit(
