@@ -38,7 +38,7 @@ test('teacher class attendance rejects duplicate student aliases before opening 
 
 
 test('teacher authorization never uses a stale JWT linked_id to widen assignment scope', () => {
-  assert.doesNotMatch(routes, /\[teacher\.id,\s*req\.user\?\.linked_id,\s*req\.user\?\.id\]/);
+  assert.doesNotMatch(routes, /teacher\.id,\s*req\.user\?\.linked_id/);
 });
 
 test('teacher full-profile access resolves self identity from the live active account', () => {
