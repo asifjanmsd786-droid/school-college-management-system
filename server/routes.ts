@@ -2245,6 +2245,9 @@ router.post('/parents/link-student', sensitiveActionRateLimiter, authenticateTok
     if (!userDoc) {
       return res.status(404).json({ error: 'Parent user account not found' });
     }
+    if (userDoc.status !== 'active') {
+      return res.status(403).json({ error: 'Parent account is inactive. Please contact school administration.' });
+    }
 
     const canonicalStudentId = studentDoc.record_id || studentDoc._id.toString();
     const canonicalUserId = userDoc.record_id || userDoc._id.toString();
@@ -2275,14 +2278,18 @@ router.post('/parents/link-student', sensitiveActionRateLimiter, authenticateTok
         if (!claimedStudent) return;
 
         const updatedUser = await UserModel.findOneAndUpdate(
-          { _id: userDoc._id, role: 'parent' },
+          { _id: userDoc._id, role: 'parent', status: 'active' },
           {
             $addToSet: { linked_student_ids: canonicalStudentId },
             $set: { linked_id: canonicalStudentId },
           },
           { returnDocument: 'after', runValidators: true, session }
         );
-        if (!updatedUser) throw new Error('Parent account no longer exists.');
+        if (!updatedUser) {
+          const parentError: any = new Error('Parent account is inactive or no longer exists. Please sign in again.');
+          parentError.code = 'PARENT_ACCOUNT_NO_LONGER_ACTIVE';
+          throw parentError;
+        }
 
         await ParentModel.findOneAndUpdate(
           { $or: [{ user_id: canonicalUserId }, { email: userDoc.email.toLowerCase() }] },
@@ -2312,6 +2319,9 @@ router.post('/parents/link-student', sensitiveActionRateLimiter, authenticateTok
     } catch (err: any) {
       if (err?.code === 'PARENT_STUDENT_IDENTITY_CHANGED') {
         return res.status(409).json({ error: err.message });
+      }
+      if (err?.code === 'PARENT_ACCOUNT_NO_LONGER_ACTIVE') {
+        return res.status(403).json({ error: err.message });
       }
       throw err;
     } finally {
@@ -2355,6 +2365,9 @@ router.post('/parents/find-child', sensitiveActionRateLimiter, authenticateToken
     const userDoc = await findUserByAnyId(req.user!.id);
     if (!userDoc) {
       return res.status(404).json({ error: 'Parent account not found' });
+    }
+    if (userDoc.status !== 'active') {
+      return res.status(403).json({ error: 'Parent account is inactive. Please contact school administration.' });
     }
 
     const canonicalUserId = userDoc.record_id || userDoc._id.toString();
@@ -2423,6 +2436,9 @@ router.post('/parents/confirm-link-child', sensitiveActionRateLimiter, authentic
     if (!userDoc) {
       return res.status(404).json({ error: 'Parent account not found' });
     }
+    if (userDoc.status !== 'active') {
+      return res.status(403).json({ error: 'Parent account is inactive. Please contact school administration.' });
+    }
 
     const studentDoc = await findStudentByAnyId(String(student_id));
     if (!studentDoc) {
@@ -2474,14 +2490,18 @@ router.post('/parents/confirm-link-child', sensitiveActionRateLimiter, authentic
         if (!claimedStudent) return;
 
         const updatedUser = await UserModel.findOneAndUpdate(
-          { _id: userDoc._id, role: 'parent' },
+          { _id: userDoc._id, role: 'parent', status: 'active' },
           {
             $addToSet: { linked_student_ids: canonicalStudentId },
             $set: { linked_id: canonicalStudentId },
           },
           { returnDocument: 'after', runValidators: true, session }
         );
-        if (!updatedUser) throw new Error('Parent account no longer exists.');
+        if (!updatedUser) {
+          const parentError: any = new Error('Parent account is inactive or no longer exists. Please sign in again.');
+          parentError.code = 'PARENT_ACCOUNT_NO_LONGER_ACTIVE';
+          throw parentError;
+        }
 
         await ParentModel.findOneAndUpdate(
           { $or: [{ user_id: canonicalUserId }, { email: userDoc.email.toLowerCase() }] },
@@ -2511,6 +2531,9 @@ router.post('/parents/confirm-link-child', sensitiveActionRateLimiter, authentic
     } catch (err: any) {
       if (err?.code === 'PARENT_STUDENT_IDENTITY_CHANGED') {
         return res.status(409).json({ error: err.message });
+      }
+      if (err?.code === 'PARENT_ACCOUNT_NO_LONGER_ACTIVE') {
+        return res.status(403).json({ error: err.message });
       }
       throw err;
     } finally {
