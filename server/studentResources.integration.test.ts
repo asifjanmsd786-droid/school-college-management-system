@@ -276,6 +276,18 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   const staleStudentResources=await request('/student/resources',staleStudentToken);
   assert.equal(staleStudentResources.status,200);
   assert.deepEqual(staleStudentResources.body.students.map((row:any)=>row.id),['RESOURCE-STUDENT-A'],'Student resource scope must use the live DB-linked profile, not a stale JWT link.');
+
+  const staleStudentDirectory = await request('/students', staleStudentToken);
+  assert.equal(staleStudentDirectory.status, 200);
+  assert.deepEqual(staleStudentDirectory.body.map((row: any) => row.id), ['RESOURCE-STUDENT-A']);
+  const staleStudentProfile = await request('/students/RESOURCE-STUDENT-B', staleStudentToken);
+  assert.equal(staleStudentProfile.status, 403);
+  const staleStudentAttendance = await request('/attendance?student_id=RESOURCE-STUDENT-B', staleStudentToken);
+  assert.equal(staleStudentAttendance.status, 403);
+  const staleStudentFees = await request('/fees?student_id=RESOURCE-STUDENT-B', staleStudentToken);
+  assert.equal(staleStudentFees.status, 403);
+  const staleStudentResults = await request('/results?student_id=RESOURCE-STUDENT-B', staleStudentToken);
+  assert.equal(staleStudentResults.status, 403);
   const staleStudentQr=await request('/student/resources/qr-token',staleStudentToken,{method:'POST',body:{student_id:'RESOURCE-STUDENT-B'}});
   assert.equal(staleStudentQr.status,403,'A stale student token must not mint an attendance QR for another student.');
 
