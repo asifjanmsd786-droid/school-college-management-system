@@ -987,3 +987,83 @@ test('real MongoDB: concurrent parent child unlinks recompute the active child f
   const legacyParent = await ParentModel.findOne({ user_id: parentUser.record_id }).lean();
   assert.deepEqual(legacyParent?.linked_students, []);
 });
+
+test('real MongoDB HTTP: stale parent JWT cannot unlink a child after the live relationship has been removed', async () => {
+  const admin = await UserModel.create({
+    record_id: 'PARENT-STALE-UNLINK-ADMIN',
+    email: 'parent-stale-unlink-admin@example.test',
+    password_hash: 'integration-only',
+    name: 'Stale Unlink Admin',
+    role: 'super_admin',
+    status: 'active',
+  });
+  const parent = await UserModel.create({
+    record_id: 'PARENT-STALE-UNLINK-PARENT',
+    email: 'parent-stale-unlink@example.test',
+    password_hash: 'integration-only',
+    name: 'Stale Unlink Parent',
+    role: 'parent',
+    status: 'active',
+    linked_id: 'PARENT-STALE-UNLINK-STUDENT',
+    linked_student_ids: ['PARENT-STALE-UNLINK-STUDENT'],
+  });
+  await StudentModel.create({
+    record_id: 'PARENT-STALE-UNLINK-STUDENT',
+    admission_no: 'PL-STALE-UNLINK-01',
+    roll_no: 'PL-STALE-01',
+    full_name: 'Stale Unlink Student',
+    father_name: parent.name,
+    gender: 'Male',
+    class_name: 'Class 5',
+    section: 'A',
+    academic_status: 'Active',
+    parent_user_id: parent.record_id,
+  });
+  await ParentModel.create({
+    record_id: 'prt_PARENT-STALE-UNLINK-PARENT',
+    user_id: parent.record_id,
+    name: parent.name,
+    father_name: parent.name,
+    phone: '',
+    email: parent.email,
+    linked_students: ['PARENT-STALE-UNLINK-STUDENT'],
+  });
+
+  // Capture a token while the relationship exists, then remove the relationship
+  // through the real admin endpoint before reusing that old token.
+  const staleParentToken = generateToken({
+    id: parent.record_id!,
+    email: parent.email,
+    role: 'parent',
+    name: parent.name,
+    linked_id: 'PARENT-STALE-UNLINK-STUDENT',
+    linked_student_ids: ['PARENT-STALE-UNLINK-STUDENT'],
+  });
+  const adminToken = token(admin.record_id!, admin.email, 'super_admin', admin.name);
+  const adminUnlink = await request('/admin/parent-links/unlink', adminToken, {
+    parent_id: parent.record_id,
+    student_id: 'PARENT-STALE-UNLINK-STUDENT',
+  });
+  assert.equal(adminUnlink.status, 200, JSON.stringify(adminUnlink.body));
+
+  const staleAttempt = await request(
+    '/parents/unlink-child',
+    staleParentToken,
+    { student_id: 'PARENT-STALE-UNLINK-STUDENT' }
+  );
+  assert.equal(staleAttempt.status, 403, JSON.stringify(staleAttempt.body));
+
+  const [persistedParent, persistedStudent, legacyParent] = await Promise.all([
+    UserModel.findById(parent._id).lean(),
+    StudentModel.findOne({ record_id: 'PARENT-STALE-UNLINK-STUDENT' }).lean(),
+    ParentModel.findOne({ user_id: parent.record_id }).lean(),
+  ]);
+  assert.deepEqual(persistedParent?.linked_student_ids, []);
+  assert.equal(persistedParent?.linked_id, '');
+  assert.equal(persistedStudent?.parent_user_id, '');
+  assert.deepEqual(legacyParent?.linked_students, []);
+  assert.equal(await AuditLogModel.countDocuments({
+    action: 'Admin Unlinked Student from Parent',
+    target_id: 'PARENT-STALE-UNLINK-STUDENT',
+  }), 1, 'the stale request must not write a second unlink audit event');
+});
