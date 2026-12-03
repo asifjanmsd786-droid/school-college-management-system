@@ -473,6 +473,120 @@ test('concurrent transactional approvals cannot over-refund one payment or vouch
   assert.equal(storedRefunds.filter(refund => refund.approval_status === 'Pending').length, 1);
 });
 
+
+test('concurrent refund approval and rejection allow exactly one terminal decision with consistent accounting', async () => {
+  const payment = await FeePaymentModel.create({
+    fee_id: 'VCH-INTEGRATION-APPROVE-REJECT-RACE-0001',
+    student_id: 'STU-INTEGRATION-APPROVE-REJECT-RACE-0001',
+    payment_reference: 'PAY-INTEGRATION-APPROVE-REJECT-RACE-0001',
+    receipt_no: 'REC-INTEGRATION-APPROVE-REJECT-RACE-0001',
+    date: '2026-12-03',
+    amount: 500,
+    method: 'Cash',
+    status: 'Paid',
+    verification_status: 'Verified',
+  });
+  const voucher = await FeeModel.create({
+    voucher_id: payment.fee_id,
+    student_id: payment.student_id,
+    student_name: 'Approval Rejection Race Student',
+    class_name: 'Class 8',
+    fee_month: 'December',
+    year: 2026,
+    total_amount: 500,
+    paid_amount: 500,
+    pending_amount: 0,
+    due_date: '2026-12-31',
+    status: 'Paid',
+    payment_history: [{
+      receipt_no: payment.receipt_no,
+      date: payment.date,
+      amount: payment.amount,
+      method: payment.method,
+    }],
+  });
+  const [refund] = await FeeRefundModel.create([validRefund({
+    refund_reference: 'REF-INTEGRATION-APPROVE-REJECT-RACE-0001',
+    idempotency_key: 'approve-reject-race-0001',
+    payment_id: String(payment._id),
+    payment_reference: payment.payment_reference,
+    original_receipt_no: payment.receipt_no,
+    fee_id: voucher.voucher_id,
+    student_id: payment.student_id,
+    refund_amount: 250,
+    requested_by_id: 'REQUESTER-APPROVE-REJECT-RACE-0001',
+  })]);
+
+  const approve = async () => {
+    const session = await mongoose.startSession();
+    try {
+      await session.withTransaction(async () => {
+        await approveRefundInTransaction(String(refund._id), {
+          id: 'APPROVER-APPROVE-REJECT-RACE-0001',
+          name: 'Concurrent Approval Reviewer',
+          role: 'admin',
+        }, session);
+      });
+      return true;
+    } catch (error) {
+      if (/Pending refund request not found or already reviewed|Refund request was reviewed concurrently/i.test(
+        String((error as Error)?.message || error)
+      )) return false;
+      throw error;
+    } finally {
+      await session.endSession();
+    }
+  };
+
+  // Mirrors the rejection endpoint's pending-state compare-and-set.
+  const reject = async () => FeeRefundModel.findOneAndUpdate(
+    { _id: refund._id, approval_status: 'Pending' },
+    {
+      $set: {
+        approval_status: 'Rejected',
+        reviewed_by_id: 'REJECTOR-APPROVE-REJECT-RACE-0001',
+        reviewed_by_name: 'Concurrent Rejection Reviewer',
+        reviewed_by_role: 'admin',
+        reviewed_at: new Date('2026-12-03T12:00:00.000Z'),
+        rejection_reason: 'Supporting documents were not sufficient.',
+      },
+    },
+    { new: true, runValidators: true }
+  ).exec();
+
+  const [approvalWon, rejectionWon] = await Promise.all([approve(), reject()]);
+  assert.equal(Number(approvalWon) + Number(Boolean(rejectionWon)), 1,
+    'exactly one of approval or rejection must win the pending-state race');
+
+  const storedRefund = await FeeRefundModel.findById(refund._id).lean();
+  const storedPayment = await FeePaymentModel.findById(payment._id).lean();
+  const storedVoucher = await FeeModel.findById(voucher._id).lean();
+
+  if (approvalWon) {
+    assert.equal(rejectionWon, null);
+    assert.equal(storedRefund?.approval_status, 'Approved');
+    assert.equal(storedRefund?.reviewed_by_id, 'APPROVER-APPROVE-REJECT-RACE-0001');
+    assert.equal(storedRefund?.rejection_reason, undefined);
+    assert.equal(storedPayment?.refunded_amount, 250);
+    assert.equal(storedPayment?.status, 'Paid');
+    assert.equal(storedVoucher?.paid_amount, 250);
+    assert.equal(storedVoucher?.pending_amount, 250);
+    assert.equal(storedVoucher?.status, 'Partial');
+  } else {
+    assert.equal(Boolean(rejectionWon), true);
+    assert.equal(storedRefund?.approval_status, 'Rejected');
+    assert.equal(storedRefund?.reviewed_by_id, 'REJECTOR-APPROVE-REJECT-RACE-0001');
+    assert.equal(storedRefund?.rejection_reason, 'Supporting documents were not sufficient.');
+    assert.equal(storedPayment?.refunded_amount || 0, 0,
+      'a rejected request must not reserve or reverse payment funds');
+    assert.equal(storedPayment?.status, 'Paid');
+    assert.equal(storedVoucher?.paid_amount, 500,
+      'a rejected request must not change the voucher paid balance');
+    assert.equal(storedVoucher?.pending_amount, 0);
+    assert.equal(storedVoucher?.status, 'Paid');
+  }
+});
+
 test('different idempotency keys cannot concurrently reserve more than the verified payment amount', async () => {
   const payment = await FeePaymentModel.create({
     fee_id: 'VCH-INTEGRATION-CAPACITY-0001',
