@@ -1230,3 +1230,57 @@ test('real MongoDB HTTP: stale parent JWT cannot see child-targeted notification
   );
   assert.equal(markFormerChildNotificationRead.status, 404);
 });
+
+
+test('real MongoDB: inactive parent accounts cannot discover or claim children through self-service linking', async () => {
+  const parent = await UserModel.create({
+    record_id: 'PARENT-INACTIVE-LINK',
+    email: 'parent-inactive-link@example.test',
+    password_hash: 'integration-only',
+    name: 'Inactive Link Guardian',
+    role: 'parent',
+    status: 'inactive',
+    linked_id: '',
+    linked_student_ids: [],
+  });
+  await StudentModel.create({
+    record_id: 'PARENT-INACTIVE-LINK-STUDENT',
+    admission_no: 'PL-INACTIVE-01',
+    roll_no: 'PL-INACTIVE-01',
+    full_name: 'Inactive Link Student',
+    father_name: 'Inactive Link Guardian',
+    dob: '2014-06-12',
+    gender: 'Female',
+    class_name: 'Class 5',
+    section: 'A',
+    academic_status: 'Active',
+    parent_user_id: '',
+  });
+
+  const auth = token(parent.record_id!, parent.email, 'parent', parent.name);
+  const discover = await request('/parents/find-child', auth, {
+    father_name: 'Inactive Link Guardian',
+    student_name: 'Inactive Link Student',
+    class_name: 'Class 5',
+    roll_no: 'PL-INACTIVE-01',
+  });
+  const admissionLink = await request('/parents/link-student', auth, {
+    admission_no: 'PL-INACTIVE-01',
+    dob: '2014-06-12',
+  });
+  const confirmLink = await request('/parents/confirm-link-child', auth, {
+    student_id: 'PARENT-INACTIVE-LINK-STUDENT',
+    father_name: 'Inactive Link Guardian',
+  });
+
+  assert.deepEqual([discover.status, admissionLink.status, confirmLink.status], [403, 403, 403]);
+  const persistedParent = await UserModel.findById(parent._id).lean();
+  const persistedStudent = await StudentModel.findOne({ record_id: 'PARENT-INACTIVE-LINK-STUDENT' }).lean();
+  assert.deepEqual(persistedParent?.linked_student_ids, []);
+  assert.equal(persistedParent?.linked_id || '', '');
+  assert.equal(persistedStudent?.parent_user_id || '', '');
+  assert.equal(await AuditLogModel.countDocuments({
+    target_id: 'PARENT-INACTIVE-LINK-STUDENT',
+    action: { $in: ['Linked Student to Parent', 'Linked Student to Guardian Account'] },
+  }), 0);
+});
