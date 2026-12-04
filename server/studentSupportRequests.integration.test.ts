@@ -161,10 +161,13 @@ test('real MongoDB: live student/parent ownership, active account checks, duplic
   assert.equal(new Set([...studentPageOne.body.requests,...studentPageTwo.body.requests].map((row:any)=>row.request_id)).size,4);
   const parentPageOne = await request('/student/support-requests?page=1&limit=2', parentToken);
   const parentPageTwo = await request('/student/support-requests?page=2&limit=2', parentToken);
+  const parentPageThree = await request('/student/support-requests?page=3&limit=2', parentToken);
   assert.equal(parentPageOne.body.requests.length,2);
   assert.equal(parentPageTwo.body.requests.length,2);
-  assert.ok(parentPageOne.body.requests.some((row:any)=>row.request_id===legacyAdmissionCreated.body.request.request_id));
-  assert.ok([...parentPageOne.body.requests,...parentPageTwo.body.requests].some((row:any)=>row.request_id===parentLegacyRequest.body.request.request_id));
+  assert.equal(parentPageThree.body.requests.length,2);
+  const allParentPages=[...parentPageOne.body.requests,...parentPageTwo.body.requests,...parentPageThree.body.requests];
+  assert.ok(allParentPages.some((row:any)=>row.request_id===legacyAdmissionCreated.body.request.request_id));
+  assert.ok(allParentPages.some((row:any)=>row.request_id===parentLegacyRequest.body.request.request_id));
   assert.equal((await request('/student/support-requests?page=0',studentToken)).status,400);
 
   const adminQueue = await request('/admin/support-requests', adminToken);
