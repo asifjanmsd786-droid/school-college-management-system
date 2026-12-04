@@ -109,6 +109,8 @@ test('real MongoDB: teacher scope, pending privacy, admin review races and audit
   assert.equal(invalidCombination.status, 400);
   const futureDateDenied = await request('/teacher/behavior-records', teacher, { method: 'POST', body: { ...payload('BEHAV-STUDENT-A', 'Future record date'), record_date: futureRecordDate } });
   assert.equal(futureDateDenied.status, 400, 'The API must reject future record dates even when called outside the UI.');
+  const malformedStudentId = await request('/teacher/behavior-records', teacher, { method: 'POST', body: payload('abcdefghijkl', 'Malformed student id') });
+  assert.equal(malformedStudentId.status, 404);
 
   const originalAuditCreate = (AuditLogModel as any).create;
   (AuditLogModel as any).create = async () => { throw new Error('simulated behavior creation audit failure'); };
@@ -146,6 +148,7 @@ test('real MongoDB: teacher scope, pending privacy, admin review races and audit
   assert.ok(adminPageOne.body.has_more);
   assert.equal(new Set([...adminPageOne.body.records,...adminPageTwo.body.records].map((row:any)=>row.record_id)).size,4);
   assert.equal((await request('/admin/behavior-records?status=Invalid',adminA)).status,400);
+  assert.equal((await request('/admin/behavior-records?page=0',adminA)).status,400);
   assert.equal((await request('/teacher/behavior-records?page=0',teacher)).status,400);
 
   const studentBefore = await request('/student/behavior-records', student);
