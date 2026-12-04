@@ -67,7 +67,8 @@ db.transportroutes.aggregate([
   { $lookup: { from: "transportvehicles", localField: "vehicle_id", foreignField: "vehicle_id", as: "vehicle" } },
   { $unwind: { path: "$vehicle", preserveNullAndEmptyArrays: true } },
   { $match: { $expr: { $or: [
-    { $eq: [{ $size: "$vehicle" }, 0] },
+    { $eq: ["$vehicle", null] },
+    { $ne: ["$vehicle.active", true] },
     { $gt: ["$active_assignments_count", "$vehicle.capacity"] }
   ] } } },
   { $project: { route_id: 1, vehicle_id: 1, active_assignments_count: 1, vehicle: 1 } }
