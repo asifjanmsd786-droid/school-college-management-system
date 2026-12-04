@@ -43,7 +43,9 @@ before(async () => {
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error('A dedicated test JWT_SECRET is required.');
   parsed.pathname = '/' + TEST_DATABASE_NAME;
   await mongoose.connect(parsed.toString());
-  // This process-scoped database is unique to this test process; initialize indexes without a startup drop race.
+  // Reset only this process-scoped disposable database before creating indexes.
+  await mongoose.connection.db!.dropDatabase();
+  await Promise.all([UserModel.init(), StudentModel.init(), StudentDocumentRequestModel.init(), AuditLogModel.init()]);
   await StudentDocumentRequestModel.createIndexes();
 
   const app = express();
@@ -141,6 +143,13 @@ test('real MongoDB: document requests enforce ownership, role access, concurrenc
   assert.equal(studentHistory.status, 200);
   assert.match(studentHistory.cacheControl,/no-store/i);
   assert.ok(studentHistory.body.requests.every((r: any) => r.student_id === 'DOC-STUDENT-A'));
+  const studentPageOne = await request('/student/document-requests?page=1&limit=2', studentToken);
+  const studentPageTwo = await request('/student/document-requests?page=2&limit=2', studentToken);
+  assert.equal(studentPageOne.body.requests.length, 2);
+  assert.equal(studentPageTwo.body.requests.length, 2);
+  assert.ok(studentPageOne.body.has_more);
+  assert.equal(new Set([...studentPageOne.body.requests, ...studentPageTwo.body.requests].map((row: any) => row.request_id)).size, 4);
+  assert.equal((await request('/student/document-requests?page=0', studentToken)).status, 400);
   assert.ok(studentHistory.body.requests.some((r: any) => r.request_id === parentCreate.body.request.request_id));
   const parentHistory = await request('/student/document-requests', parentToken);
   assert.equal(parentHistory.status, 200);
@@ -152,6 +161,15 @@ test('real MongoDB: document requests enforce ownership, role access, concurrenc
   assert.equal((await request('/admin/document-requests', parentToken)).status, 403);
   const adminQueue=await request('/admin/document-requests',adminToken);
   assert.equal(adminQueue.status,200);
+  assert.ok(adminQueue.body.status_counts.Pending >= 1);
+  const adminPageOne = await request('/admin/document-requests?status=All&page=1&limit=2', adminToken);
+  const adminPageTwo = await request('/admin/document-requests?status=All&page=2&limit=2', adminToken);
+  assert.equal(adminPageOne.body.requests.length, 2);
+  assert.equal(adminPageTwo.body.requests.length, 2);
+  assert.ok(adminPageOne.body.has_more);
+  assert.equal(new Set([...adminPageOne.body.requests, ...adminPageTwo.body.requests].map((row: any) => row.request_id)).size, 4);
+  assert.equal((await request('/admin/document-requests?status=Invalid', adminToken)).status, 400);
+  assert.equal((await request('/admin/document-requests?page=0', adminToken)).status, 400);
   const staleStudentHistory = await request('/student/document-requests', staleStudentToken);
   assert.equal(staleStudentHistory.status, 200);
   assert.ok(staleStudentHistory.body.requests.every((row: any) => row.student_id === 'DOC-STUDENT-A'));
