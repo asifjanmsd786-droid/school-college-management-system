@@ -10,9 +10,9 @@ import { TeacherModel } from './models/Teacher.ts';
 import { TeacherLeaveRequestModel } from './models/TeacherLeaveRequest.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
 
+const TEST_RUN_ID = randomUUID();
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
 const TEST_DATABASE_NAME = `school_mgmt_it_teacher_leave_${TEST_RUN_ID}`;
-const TEST_RUN_ID = randomUUID();
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
