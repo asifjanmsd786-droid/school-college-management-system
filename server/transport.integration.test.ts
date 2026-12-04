@@ -98,6 +98,7 @@ test('real MongoDB: transport access, vehicle/route setup, active-student assign
     method: 'POST', body: { registration_no: 'TR-001', vehicle_type: 'Coaster', driver_name: 'Driver One', driver_phone: '03001234567', capacity: 2 },
   });
   assert.equal(vehicle.status, 201, JSON.stringify(vehicle.body));
+  assert.equal(Object.prototype.hasOwnProperty.call(vehicle.body, 'capacity_lock'), false, 'Internal vehicle lock must not be exposed on create.');
   const vehicleId = vehicle.body.vehicle_id;
 
   const duplicateVehicle = await request('/transport/vehicles', adminToken, {
@@ -193,6 +194,8 @@ test('real MongoDB: transport access, vehicle/route setup, active-student assign
   assert.equal(editedVehicle.status, 200, JSON.stringify(editedVehicle.body));
   assert.equal(editedVehicle.body.capacity, 3);
   assert.equal(Object.prototype.hasOwnProperty.call(editedVehicle.body, 'capacity_lock'), false);
+  const routeLabelAfterVehicleEdit = await TransportRouteModel.findOne({ route_id: routeId }).lean();
+  assert.equal(routeLabelAfterVehicleEdit?.vehicle_label, 'TR-001-UPDATED', 'Vehicle registration changes must refresh route display labels.');
   const restoreCapacity = await request('/transport/vehicles/' + vehicleId, adminToken, {
     method: 'PATCH', body: { capacity: 2 },
   });
