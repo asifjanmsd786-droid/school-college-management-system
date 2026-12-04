@@ -92,7 +92,7 @@ studentResourcesRouter.post('/qr-token', async (req: AuthenticatedRequest, res: 
       // competing refresh could let both overlapping requests report success.
       session.startTransaction();
       await QrAttendanceTokenModel.deleteMany(
-        { student_id: canonicalStudentId, used_at: { $exists: false } },
+        { student_id: canonicalStudentId, used_at: null },
         { session },
       );
       await QrAttendanceTokenModel.create([{
