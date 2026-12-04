@@ -1546,6 +1546,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'teacher-daily-attendance', label: 'Teacher Daily Attendance', icon: Calendar, teacherAllowed: false },
     { id: 'teacher-substitutions', label: 'Substitute & Class Coverage', icon: Calendar, teacherAllowed: false },
     { id: 'teacher-leave', label: 'Teacher Leave Requests', icon: Calendar, teacherAllowed: false },
+    { id: 'exit-requests', label: 'Transfer / Withdrawal Clearance', icon: FileText, teacherAllowed: false },
     { id: 'messages', label: 'Inquiries', icon: Mail, badge: stats?.unreadMessages, teacherAllowed: false },
     { id: 'settings', label: 'Website CMS & Settings', icon: SettingsIcon, teacherAllowed: false },
   ];
@@ -1747,6 +1748,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {activeSection === 'teacher-daily-attendance' && <AdminTeacherDailyAttendance />}
         {activeSection === 'teacher-substitutions' && <AdminTeacherSubstitutions />}
         {activeSection === 'teacher-leave' && <TeacherLeaveManagement />}
+        {activeSection === 'exit-requests' && <AdminStudentExitRequests />}
 
         {activeSection === 'ai-assistant' && (
           <div className="space-y-4">
