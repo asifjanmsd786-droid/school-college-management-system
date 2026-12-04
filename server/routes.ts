@@ -6864,7 +6864,7 @@ router.post('/attendance/batch', authenticateToken, requireRole(['super_admin', 
       if (!teacher) {
         return res.status(404).json({ error: 'Teacher profile not linked.' });
       }
-      const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
+      const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
       const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
       for (const { rec, studentDoc } of resolvedEntries) {
         const studentClass = String(studentDoc.class_name || '');
