@@ -115,9 +115,22 @@ test('real MongoDB: consent ownership, unique requests, concurrent responses, au
   const consentId = created.body.consent.consent_id;
   const duplicate = await request('/admin/permission-consents', adminToken, { method: 'POST', body: payload('Annual science trip') });
   assert.equal(duplicate.status, 409);
+  const malformedStudentId = await request('/admin/permission-consents', adminToken, { method: 'POST', body: payload('Malformed student identifier', 'abcdefghijkl') });
+  assert.equal(malformedStudentId.status, 404, 'Malformed ObjectId-like student identifiers must return a normal not-found response.');
+  const paginationCreates = await Promise.all(['Pagination consent one','Pagination consent two','Pagination consent three'].map(title =>
+    request('/admin/permission-consents', adminToken, { method: 'POST', body: payload(title) })
+  ));
+  assert.ok(paginationCreates.every(result => result.status === 201));
 
   const parentView = await request('/student/permission-consents', parentToken);
   assert.equal(parentView.status, 200);
+  const parentPageOne = await request('/student/permission-consents?page=1&limit=2', parentToken);
+  const parentPageTwo = await request('/student/permission-consents?page=2&limit=2', parentToken);
+  assert.equal(parentPageOne.body.consents.length, 2);
+  assert.equal(parentPageTwo.body.consents.length, 2);
+  assert.ok(parentPageOne.body.has_more);
+  assert.equal(new Set([...parentPageOne.body.consents, ...parentPageTwo.body.consents].map((row: any) => row.consent_id)).size, 4);
+  assert.equal((await request('/student/permission-consents?page=0', parentToken)).status, 400);
   const staleParentView = await request('/student/permission-consents', staleParentToken);
   assert.equal(staleParentView.status, 200);
   assert.ok(staleParentView.body.consents.every((row: any) => row.student_id === 'CONSENT-STUDENT-A'));
@@ -125,6 +138,12 @@ test('real MongoDB: consent ownership, unique requests, concurrent responses, au
   assert.ok(parentView.body.consents.some((row: any) => row.consent_id === consentId));
   const studentView = await request('/student/permission-consents', studentToken);
   assert.equal(studentView.status, 200);
+  const studentPageOne = await request('/student/permission-consents?page=1&limit=2', studentToken);
+  const studentPageTwo = await request('/student/permission-consents?page=2&limit=2', studentToken);
+  assert.equal(studentPageOne.body.consents.length, 2);
+  assert.equal(studentPageTwo.body.consents.length, 2);
+  assert.ok(studentPageOne.body.has_more);
+  assert.equal(new Set([...studentPageOne.body.consents, ...studentPageTwo.body.consents].map((row: any) => row.consent_id)).size, 4);
   const staleStudentView = await request('/student/permission-consents', staleStudentToken);
   assert.equal(staleStudentView.status, 200);
   assert.ok(staleStudentView.body.consents.every((row: any) => row.student_id === 'CONSENT-STUDENT-A'));
@@ -133,6 +152,15 @@ test('real MongoDB: consent ownership, unique requests, concurrent responses, au
   assert.equal((await request('/admin/permission-consents', parentToken)).status, 403);
   const adminView=await request('/admin/permission-consents',adminToken);
   assert.match(adminView.cacheControl,/no-store/i);
+  assert.ok(adminView.body.status_counts.Pending >= 5);
+  const adminPageOne = await request('/admin/permission-consents?status=All&page=1&limit=2', adminToken);
+  const adminPageTwo = await request('/admin/permission-consents?status=All&page=2&limit=2', adminToken);
+  assert.equal(adminPageOne.body.consents.length, 2);
+  assert.equal(adminPageTwo.body.consents.length, 2);
+  assert.ok(adminPageOne.body.has_more);
+  assert.equal(new Set([...adminPageOne.body.consents, ...adminPageTwo.body.consents].map((row: any) => row.consent_id)).size, 4);
+  assert.equal((await request('/admin/permission-consents?status=Invalid', adminToken)).status, 400);
+  assert.equal((await request('/admin/permission-consents?page=0', adminToken)).status, 400);
   assert.equal(studentView.body.consents[0].parent_response_note,undefined);
 
   const unrelatedParent = await request('/parent/permission-consents/' + consentId + '/respond', otherParentToken, { method: 'POST', body: { response: 'Granted' } });
