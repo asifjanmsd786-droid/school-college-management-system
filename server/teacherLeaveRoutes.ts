@@ -58,8 +58,19 @@ async function resolveTeacher(req: AuthenticatedRequest, session?: ClientSession
 teacherLeaveRouter.get('/teacher/my-leave-requests',authenticateToken,requireExactRole(['teacher']),async(req:AuthenticatedRequest,res:Response)=>{
   if(!ready(res))return;
   try{const teacher=await resolveTeacher(req);if(!teacher)return res.status(403).json({error:'An active linked teacher profile is required.'});
-    const rows=await TeacherLeaveRequestModel.find({teacher_id:teacher.id}).sort({from_date:-1,created_at:-1}).limit(200).lean();
-    return res.json({requests:rows});
+    const page=req.query.page===undefined?1:Number(req.query.page);
+    const limit=req.query.limit===undefined?20:Number(req.query.limit);
+    const offset=(page-1)*limit;
+    if(!Number.isSafeInteger(page)||page<1||!Number.isSafeInteger(limit)||limit<1||limit>100||
+       !Number.isSafeInteger(offset)||offset>Number.MAX_SAFE_INTEGER-limit){
+      return res.status(400).json({error:'Page must be a positive whole number and limit must be between 1 and 100.'});
+    }
+    const filter={teacher_id:teacher.id};
+    const [total,rows]=await Promise.all([
+      TeacherLeaveRequestModel.countDocuments(filter),
+      TeacherLeaveRequestModel.find(filter).sort({from_date:-1,created_at:-1,request_id:1}).skip(offset).limit(limit).lean(),
+    ]);
+    return res.json({requests:rows,page,limit,total,has_more:offset+rows.length<total});
   }catch{return res.status(500).json({error:'Unable to load your leave requests.'});}
 });
 
@@ -113,8 +124,26 @@ teacherLeaveRouter.patch('/teacher/my-leave-requests/:id/cancel',authenticateTok
 
 teacherLeaveRouter.get('/admin/teacher-leave-requests',authenticateToken,requireExactRole(['admin','super_admin']),async(req:AuthenticatedRequest,res:Response)=>{
   if(!ready(res))return;
-  try{const admin=await findLiveUser(req.user!.id,['admin','super_admin']);if(!admin)return res.status(403).json({error:'An active school administrator account is required.'});const rows=await TeacherLeaveRequestModel.find({}).sort({status:1,from_date:1,created_at:-1}).limit(1000).lean();return res.json({requests:rows});}
-  catch{return res.status(500).json({error:'Unable to load teacher leave requests.'});}
+  try{
+    const admin=await findLiveUser(req.user!.id,['admin','super_admin']);
+    if(!admin)return res.status(403).json({error:'An active school administrator account is required.'});
+    const requestedStatus=String(req.query.status??'All');
+    if(!['All','Pending','Approved','Rejected','Cancelled'].includes(requestedStatus))return res.status(400).json({error:'Choose a valid teacher leave status filter.'});
+    const page=req.query.page===undefined?1:Number(req.query.page);
+    const limit=req.query.limit===undefined?20:Number(req.query.limit);
+    const offset=(page-1)*limit;
+    if(!Number.isSafeInteger(page)||page<1||!Number.isSafeInteger(limit)||limit<1||limit>100||
+       !Number.isSafeInteger(offset)||offset>Number.MAX_SAFE_INTEGER-limit)return res.status(400).json({error:'Page must be a positive whole number and limit must be between 1 and 100.'});
+    const filter:Record<string,unknown>=requestedStatus==='All'?{}:{status:requestedStatus};
+    const [total,rows,statusRows]=await Promise.all([
+      TeacherLeaveRequestModel.countDocuments(filter),
+      TeacherLeaveRequestModel.find(filter).sort({status:1,from_date:1,created_at:-1,request_id:1}).skip(offset).limit(limit).lean(),
+      TeacherLeaveRequestModel.aggregate([{ $group:{_id:'$status',count:{$sum:1}} }]),
+    ]);
+    const statusCounts:Record<string,number>={Pending:0,Approved:0,Rejected:0,Cancelled:0};
+    for(const item of statusRows)if(item._id in statusCounts)statusCounts[item._id]=item.count;
+    return res.json({requests:rows,page,limit,total,has_more:offset+rows.length<total,status_counts:statusCounts});
+  }catch{return res.status(500).json({error:'Unable to load teacher leave requests.'});}
 });
 
 teacherLeaveRouter.patch('/admin/teacher-leave-requests/:id/review',authenticateToken,requireExactRole(['admin','super_admin']),async(req:AuthenticatedRequest,res:Response)=>{
