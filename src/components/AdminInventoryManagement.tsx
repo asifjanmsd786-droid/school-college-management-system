@@ -8,6 +8,10 @@ export const AdminInventoryManagement: React.FC = () => {
   const {user}=useAuth();
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [movements, setMovements] = useState<InventoryMovement[]>([]);
+  const [movementPage, setMovementPage] = useState(1);
+  const [movementTotal, setMovementTotal] = useState(0);
+  const [movementLoading, setMovementLoading] = useState(false);
+  const movementPageSize = 20;
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -23,11 +27,24 @@ export const AdminInventoryManagement: React.FC = () => {
   const loadVersion=useRef(0);
   const load=useCallback(async()=>{
     const version=++loadVersion.current;setLoading(true);setError('');
-    try{const [rows,logs]=await Promise.all([api.getInventoryItems(),api.getInventoryMovements()]);if(version===loadVersion.current){setItems(rows);setMovements(logs);}}
+    try{const [rows,logs]=await Promise.all([api.getInventoryItems(),api.getInventoryMovements({page:1,limit:movementPageSize})]);if(version===loadVersion.current){setItems(rows);setMovements(logs.items);setMovementPage(logs.page);setMovementTotal(logs.total);}}
     catch(e:any){if(version===loadVersion.current)setError(e?.message||'Unable to load inventory.');}
     finally{if(version===loadVersion.current)setLoading(false);}
   },[user?.id]);
-  useEffect(()=>{setItems([]);setMovements([]);void load();return()=>{loadVersion.current+=1;};},[load]);
+  const loadMovementPage = async (page:number) => {
+    setMovementLoading(true);
+    try {
+      const result = await api.getInventoryMovements({ page, limit: movementPageSize });
+      setMovements(result.items);
+      setMovementPage(result.page);
+      setMovementTotal(result.total);
+    } catch (e:any) {
+      setError(e?.message || 'Unable to load stock movement history.');
+    } finally {
+      setMovementLoading(false);
+    }
+  };
+  useEffect(()=>{setItems([]);setMovements([]);setMovementPage(1);setMovementTotal(0);void load();return()=>{loadVersion.current+=1;};},[load]);
   const filtered = useMemo(() => { const q = search.trim().toLowerCase(); return items.filter(item => !q || [item.name, item.category, item.location].some(v => String(v || '').toLowerCase().includes(q))); }, [items, search]);
   const lowStock = items.filter(item => item.quantity_on_hand <= item.reorder_level);
   const totalUnits = items.reduce((sum, item) => sum + item.quantity_on_hand, 0);
@@ -114,6 +131,6 @@ export const AdminInventoryManagement: React.FC = () => {
     <div className="rounded-xl border bg-white p-4 space-y-3"><div className="flex items-center gap-2"><Search className="h-4 w-4 text-neutral-400"/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search inventory..." className="w-full bg-transparent text-sm outline-none"/></div>
       {loading?<p className="py-6 text-center text-sm text-neutral-500">Loading inventory...</p>:filtered.length===0?<p className="py-6 text-center text-sm text-neutral-500">No inventory items found.</p>:<div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-xs"><thead className="bg-neutral-50 text-neutral-600"><tr><th className="p-3">Item</th><th className="p-3">Category</th><th className="p-3">Stock</th><th className="p-3">Alert level</th><th className="p-3">Location</th><th className="p-3">Status</th><th className="p-3">Actions</th></tr></thead><tbody className="divide-y">{filtered.map(item=><tr key={item.item_id}><td className="p-3"><strong>{item.name}</strong><p className="text-neutral-400">{item.unit}</p></td><td className="p-3">{item.category}</td><td className="p-3 font-mono font-bold">{item.quantity_on_hand}</td><td className="p-3">{item.reorder_level}</td><td className="p-3">{item.location||'—'}</td><td className="p-3">{item.quantity_on_hand<=item.reorder_level?<span className="rounded-full bg-amber-50 px-2 py-1 text-amber-800">Low stock</span>:<span className="rounded-full bg-emerald-50 px-2 py-1 text-emerald-800">In stock</span>}</td><td className="p-3"><div className="flex gap-2"><button onClick={()=>beginEdit(item)} disabled={saving} className="rounded-lg border px-2.5 py-1.5 font-semibold">Edit</button><button onClick={()=>{setEditingItem(null);setShowItemForm(false);setMovement({movement_type:'Stock In',quantity:1,reason:'',reference:''});setMovementItem(item);}} disabled={saving} className="rounded-lg border px-2.5 py-1.5 font-semibold disabled:opacity-40">Stock ±</button><button onClick={()=>void archive(item)} disabled={saving || item.quantity_on_hand > 0} title={item.quantity_on_hand > 0 ? 'Record stock-out movements until the balance is zero before archiving' : 'Archive item'} className="rounded-lg border p-1.5 text-rose-700 disabled:opacity-40"><Archive className="h-3.5 w-3.5"/></button></div></td></tr>)}</tbody></table></div>}
     </div>
-    <div className="rounded-xl border bg-white p-4 space-y-3"><h3 className="font-bold">Recent Stock Movements</h3>{movements.length===0?<p className="text-sm text-neutral-500">No stock movements recorded.</p>:<div className="space-y-2">{movements.slice(0,20).map(m=><div key={m.movement_id} className="flex flex-wrap items-center justify-between gap-2 border-b pb-2 text-xs"><div className="flex items-center gap-2">{m.movement_type==='Stock In'?<TrendingUp className="h-4 w-4 text-emerald-700"/>:<TrendingDown className="h-4 w-4 text-rose-700"/>}<div><strong>{m.item_name}</strong><p className="text-neutral-500">{m.reason} · {m.performed_by_name}</p></div></div><div className="text-right font-mono"><strong>{m.movement_type==='Stock In'?'+':'−'}{m.quantity}</strong><p className="text-neutral-400">Balance {m.balance_after}</p></div></div>)}</div>}</div>
+    <div className="rounded-xl border bg-white p-4 space-y-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-bold">Stock Movement History</h3><p className="text-xs text-neutral-500">Complete movement ledger, newest first · {movementTotal.toLocaleString()} records</p></div><span className="text-xs text-neutral-500">Page {movementPage} of {Math.max(1,Math.ceil(movementTotal/movementPageSize))}</span></div>{movementLoading?<p className="py-4 text-sm text-neutral-500">Loading movement history...</p>:movements.length===0?<p className="text-sm text-neutral-500">No stock movements recorded.</p>:<div className="space-y-2">{movements.map(m=><div key={m.movement_id} className="flex flex-wrap items-center justify-between gap-2 border-b pb-2 text-xs"><div className="flex items-center gap-2">{m.movement_type==='Stock In'?<TrendingUp className="h-4 w-4 text-emerald-700"/>:<TrendingDown className="h-4 w-4 text-rose-700"/>}<div><strong>{m.item_name}</strong><p className="text-neutral-500">{m.reason} · {m.performed_by_name}</p><p className="text-neutral-400">{new Date(m.created_at).toLocaleString()}</p></div></div><div className="text-right font-mono"><strong>{m.movement_type==='Stock In'?'+':'−'}{m.quantity}</strong><p className="text-neutral-400">Balance {m.balance_after}</p></div></div>)}</div>}<div className="flex items-center justify-between border-t pt-3"><p className="text-xs text-neutral-500">Showing {movementTotal===0?0:(movementPage-1)*movementPageSize+1}–{Math.min(movementPage*movementPageSize,movementTotal)} of {movementTotal}</p><div className="flex gap-2"><button type="button" disabled={movementLoading||movementPage<=1} onClick={()=>void loadMovementPage(movementPage-1)} className="rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-40">Previous</button><button type="button" disabled={movementLoading||movementPage*movementPageSize>=movementTotal} onClick={()=>void loadMovementPage(movementPage+1)} className="rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-40">Next</button></div></div></div>
   </div>;
 };
