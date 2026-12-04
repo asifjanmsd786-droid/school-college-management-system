@@ -2207,8 +2207,8 @@ test('real MongoDB: school calendar changes are atomic and preserve RSVP snapsho
   const teacher=await UserModel.create({record_id:'CALENDAR-TEACHER',email:'calendar.teacher@example.test',password_hash:'test-only',name:'Calendar Teacher',role:'teacher',status:'active'});
   const adminToken=authToken({id:admin.record_id!,email:admin.email,role:'super_admin',name:admin.name});
   const teacherToken=authToken({id:teacher.record_id!,email:teacher.email,role:'teacher',name:teacher.name});
-  assert.equal((await request('/events',teacherToken,{method:'POST',body:{title:'Forbidden event',date,time:'10:00 AM'}})).status,403,'Teachers must not manage school calendar entries.');
   const date=new Date(Date.now()+14*86400000).toISOString().slice(0,10);
+  assert.equal((await request('/events',teacherToken,{method:'POST',body:{title:'Forbidden event',date,time:'10:00 AM'}})).status,403,'Teachers must not manage school calendar entries.');
   const originalAuditCreate=(AuditLogModel as any).create;
   (AuditLogModel as any).create=async()=>{throw new Error('simulated calendar audit failure');};
   try{
