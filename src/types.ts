@@ -808,3 +808,40 @@ export interface StaffWorkloadAnalytics {
   rows: Array<{ teacher_id: string; teacher_name: string; subject: string; classes: string[]; status: string; weekly_timetable_sessions: number; weekly_timetable_hours: number; approved_leave_days: number; pending_leave_requests: number; completed_training_hours: number; review_count: number; latest_performance_score: number | null; latest_review_period: string }>;
   data_notes: { teacher_daily_attendance: 'not_tracked' | string; workload_source: string; leave_source: string; training_source: string; performance_source: string };
 }
+
+export interface StudentExitClearanceItem {
+  status: 'Pending' | 'Cleared' | 'Waived';
+  note: string;
+  updated_by_user_id: string;
+  updated_by_name: string;
+  updated_at?: string;
+}
+
+export interface StudentExitRequest {
+  request_id: string;
+  student_id: string;
+  student_name: string;
+  class_name: string;
+  section: string;
+  requested_by_user_id: string;
+  requested_by_name: string;
+  requested_by_role: 'student' | 'parent';
+  exit_type: 'Transfer' | 'Withdrawal';
+  effective_date: string;
+  destination_school: string;
+  reason: string;
+  status: 'PendingClearance' | 'ReadyForApproval' | 'Approved' | 'Rejected' | 'Cancelled';
+  clearances: {
+    finance: StudentExitClearanceItem;
+    library: StudentExitClearanceItem;
+    transport: StudentExitClearanceItem;
+    inventory: StudentExitClearanceItem;
+    academic: StudentExitClearanceItem;
+    documents: StudentExitClearanceItem;
+  };
+  decision_note: string;
+  decided_by_user_id: string;
+  decided_by_name: string;
+  decided_at?: string;
+  created_at?: string;
+}
