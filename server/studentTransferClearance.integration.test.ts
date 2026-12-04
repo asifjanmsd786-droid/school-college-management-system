@@ -72,6 +72,7 @@ test('transfer and withdrawal clearance enforces live ownership, checklist compl
  assert.equal(created.body.request.status,'Pending');
  assert.equal(created.body.request.checklist.length,6);
  assert.equal((await request('/student/transfer-clearance',parentToken,{method:'POST',body:payload})).status,409,'A parent cannot create a second active request for the same child.');
+ assert.equal((await request('/student/transfer-clearance/'+requestId+'/withdraw',parentToken,{method:'POST'})).status,403,'A linked parent cannot withdraw a request created by the student.');
  const studentHistory=await request('/student/transfer-clearance',studentToken);
  const parentHistory=await request('/student/transfer-clearance',parentToken);
  assert.equal(studentHistory.status,200);assert.equal(studentHistory.body.requests.length,1);
