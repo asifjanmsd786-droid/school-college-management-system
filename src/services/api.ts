@@ -1219,13 +1219,22 @@ export const api = {
     request<{ success: boolean; request: StudentSupportRequest }>('/admin/support-requests/' + encodeURIComponent(id) + '/review', { method: 'PATCH', body: JSON.stringify({ status, review_note }) }),
 
 // Student Behavior & Merit Records
-  getTeacherBehaviorRecords: () => request<{ records: StudentBehaviorRecord[] }>('/teacher/behavior-records'),
+  getTeacherBehaviorRecords: (params: { page?: number; limit?: number } = {}) => {
+    const query = new URLSearchParams(Object.entries(params).reduce((result, [key, value]) => { if (value !== undefined) result[key] = String(value); return result; }, {} as Record<string, string>)).toString();
+    return request<{ records: StudentBehaviorRecord[]; page: number; limit: number; total: number; has_more: boolean }>('/teacher/behavior-records' + (query ? '?' + query : ''));
+  },
   createTeacherBehaviorRecord: (data: { student_id: string; category: StudentBehaviorRecord['category']; record_type: StudentBehaviorRecord['record_type']; severity: StudentBehaviorRecord['severity']; title: string; description: string; record_date: string }) =>
     request<{ success: boolean; record: StudentBehaviorRecord }>('/teacher/behavior-records', { method: 'POST', body: JSON.stringify(data) }),
-  getAdminBehaviorRecords: () => request<{ records: StudentBehaviorRecord[] }>('/admin/behavior-records'),
+  getAdminBehaviorRecords: (params: { page?: number; limit?: number; status?: 'All' | StudentBehaviorRecord['status'] } = {}) => {
+    const query = new URLSearchParams(Object.entries(params).reduce((result, [key, value]) => { if (value !== undefined) result[key] = String(value); return result; }, {} as Record<string, string>)).toString();
+    return request<{ records: StudentBehaviorRecord[]; page: number; limit: number; total: number; has_more: boolean; status_counts: Record<StudentBehaviorRecord['status'], number> }>('/admin/behavior-records' + (query ? '?' + query : ''));
+  },
   reviewBehaviorRecord: (id: string, status: 'Approved' | 'Dismissed', reviewer_note?: string) =>
     request<{ success: boolean; record: StudentBehaviorRecord }>('/admin/behavior-records/' + encodeURIComponent(id) + '/review', { method: 'PATCH', body: JSON.stringify({ status, reviewer_note }) }),
-  getMyBehaviorRecords: () => request<{ records: StudentBehaviorRecord[] }>('/student/behavior-records'),
+  getMyBehaviorRecords: (params: { page?: number; limit?: number } = {}) => {
+    const query = new URLSearchParams(Object.entries(params).reduce((result, [key, value]) => { if (value !== undefined) result[key] = String(value); return result; }, {} as Record<string, string>)).toString();
+    return request<{ records: StudentBehaviorRecord[]; page: number; limit: number; total: number; has_more: boolean }>('/student/behavior-records' + (query ? '?' + query : ''));
+  },
 
 // Parent permission consent workflow
   getMyPermissionConsents: (params: { page?: number; limit?: number } = {}) => {
