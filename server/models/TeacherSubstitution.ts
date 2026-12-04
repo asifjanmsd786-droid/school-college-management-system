@@ -19,9 +19,9 @@ const schema=new Schema<ITeacherSubstitution>({
  created_by_user_id:{type:String,required:true},created_by_name:{type:String,required:true},
  cancelled_by_user_id:{type:String,default:''},cancelled_at:{type:Date},cancel_reason:{type:String,default:''}
 },{timestamps:{createdAt:'created_at',updatedAt:'updated_at'},autoIndex:false});
-schema.index({timetable_id:1,date_key:1},{unique:true,partialFilterExpression:{status:{$in:['Scheduled','Acknowledged','Completed']}}});
-schema.index({substitute_teacher_id:1,date_key:1,status:1});
+schema.index({timetable_id:1,date_key:1},{unique:true,partialFilterExpression:{status:{$in:['Scheduled','Acknowledged','Completed']}},name:'teacher_substitution_slot_date_unique'});
+schema.index({substitute_teacher_id:1,date_key:1,status:1},{name:'teacher_substitution_teacher_date_status'});
 schema.index({substitute_teacher_id:1,date_key:1,minute_slots:1},{unique:true,partialFilterExpression:{status:{$in:['Scheduled','Acknowledged']}},name:'uniq_active_substitute_teacher_minute'});
 schema.index({date_key:1,class_name:1,section:1,minute_slots:1},{unique:true,partialFilterExpression:{status:{$in:['Scheduled','Acknowledged']}},name:'uniq_active_class_section_minute'});
-schema.index({date_key:1,status:1});
+schema.index({date_key:1,status:1},{name:'teacher_substitution_date_status'});
 export const TeacherSubstitutionModel=mongoose.models.TeacherSubstitution||mongoose.model<ITeacherSubstitution>('TeacherSubstitution',schema);
