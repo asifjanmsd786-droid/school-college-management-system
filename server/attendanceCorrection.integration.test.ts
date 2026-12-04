@@ -96,6 +96,10 @@ test('attendance correction requests enforce live ownership, current-state reval
  assert.match(parentHistory.cacheControl,/no-store/i);
  assert.equal((await request('/student/attendance-corrections?page=0',studentToken)).status,400);
  assert.equal((await request('/student/attendance-corrections?page_size=101',studentToken)).status,400);
+ assert.equal((await request('/student/attendance-corrections',studentToken,{method:'POST',body:{...payload,date:schoolDate(-15)}})).status,400);
+ assert.equal((await request('/student/attendance-corrections',studentToken,{method:'POST',body:{...payload,date:schoolDate(1)}})).status,400);
+ assert.equal((await request('/student/attendance-corrections',studentToken,{method:'POST',body:{...payload,requested_status:'Absent'}})).status,400);
+ assert.equal((await request('/student/attendance-corrections',studentToken,{method:'POST',body:{...payload,reason:'short'}})).status,400);
 
  const legacyRequest=await request('/student/attendance-corrections',parentToken,{method:'POST',body:{student_id:'ATT-CORR-ADM-LEGACY',date:d3,requested_status:'Leave',reason:'Student was on approved medical leave on this date.'}});
  assert.equal(legacyRequest.status,201,'Live parent links should resolve legacy children by admission number.');
@@ -129,7 +133,7 @@ test('attendance correction requests enforce live ownership, current-state reval
  const rejected=await request('/admin/attendance-corrections/'+legacyRequest.body.request.request_id+'/review',adminToken,{method:'PATCH',body:{status:'Rejected',review_note:'Please attach supporting evidence.'}});
  assert.equal(rejected.status,200);assert.equal(rejected.body.request.status,'Rejected');
  const rejectWithoutReason=await request('/admin/attendance-corrections/'+legacyRequest.body.request.request_id+'/review',adminToken,{method:'PATCH',body:{status:'Rejected',review_note:' '}});
- assert.equal(rejectWithoutReason.status,409);
+ assert.equal(rejectWithoutReason.status,400);
  const finalStudent=await request('/student/attendance-corrections',studentToken);
  assert.ok(finalStudent.body.requests.some((row:any)=>row.request_id===reapply.body.request.request_id&&row.status==='Approved'));
  const finalAdmin=await request('/admin/attendance-corrections?status=All',adminToken);
