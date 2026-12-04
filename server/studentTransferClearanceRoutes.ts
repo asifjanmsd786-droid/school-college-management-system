@@ -148,7 +148,7 @@ studentTransferClearanceRouter.get('/admin/transfer-clearance',authenticateToken
  if(!dbReady(res))return;
  try{
   const admin=await findLiveUser(req.user!.id,['admin','super_admin']);if(!admin)return res.status(403).json({error:'An active administrator account is required.'});
-  const status=String(req.query.status??'All');if(!['All',...allStatuses].includes(status))return res.status(400).json({error:'Choose a valid clearance status filter.'});
+  const status=String(req.query.status??'All');const allowedStatuses:string[]=['All',...allStatuses];if(!allowedStatuses.includes(status))return res.status(400).json({error:'Choose a valid clearance status filter.'});
   const paging=pagination(req,res);if(!paging)return;
   const filter:Record<string,unknown>=status==='All'?{}:{status};
   const[total,requests,statusRows]=await Promise.all([
