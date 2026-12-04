@@ -845,3 +845,26 @@ export interface StudentExitRequest {
   decided_at?: string;
   created_at?: string;
 }
+
+export type StudentPickupContactStatus = 'Pending' | 'Approved' | 'Rejected' | 'Revoked';
+export interface StudentPickupContact {
+  contact_id: string;
+  student_id: string;
+  student_name: string;
+  class_name: string;
+  section: string;
+  contact_name: string;
+  relationship: string;
+  phone: string;
+  note: string;
+  status: StudentPickupContactStatus;
+  created_by_user_id: string;
+  created_by_name: string;
+  reviewed_by_user_id?: string;
+  reviewed_by_name?: string;
+  review_note?: string;
+  reviewed_at?: string;
+  revoked_at?: string;
+  created_at?: string;
+  updated_at?: string;
+}
