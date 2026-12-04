@@ -445,12 +445,34 @@ test('real MongoDB: parent signup rejects missing or mismatched child DOB withou
   });
   assert.equal(mismatchedDob.status, 404, JSON.stringify(mismatchedDob.body));
 
-  assert.equal(await UserModel.countDocuments({
-    email: { $in: ['parent-missing-child-dob@example.test', 'parent-mismatched-child-dob@example.test'] },
-  }), 0);
-  assert.equal(await ParentModel.countDocuments({
-    email: { $in: ['parent-missing-child-dob@example.test', 'parent-mismatched-child-dob@example.test'] },
-  }), 0);
+  const impossibleDob = await registerParent({
+    full_name: 'Impossible DOB Guardian',
+    email: 'parent-impossible-child-dob@example.test',
+    password: 'parent-test-password',
+    confirm_password: 'parent-test-password',
+    child_admission_no: 'PARENT-DOB-VALIDATION-001',
+    child_dob: '2012-02-30',
+  });
+  assert.equal(impossibleDob.status, 400, JSON.stringify(impossibleDob.body));
+
+  const futureDob = await registerParent({
+    full_name: 'Future DOB Guardian',
+    email: 'parent-future-child-dob@example.test',
+    password: 'parent-test-password',
+    confirm_password: 'parent-test-password',
+    child_admission_no: 'PARENT-DOB-VALIDATION-001',
+    child_dob: '2099-01-01',
+  });
+  assert.equal(futureDob.status, 400, JSON.stringify(futureDob.body));
+
+  const rejectedEmails = [
+    'parent-missing-child-dob@example.test',
+    'parent-mismatched-child-dob@example.test',
+    'parent-impossible-child-dob@example.test',
+    'parent-future-child-dob@example.test',
+  ];
+  assert.equal(await UserModel.countDocuments({ email: { $in: rejectedEmails } }), 0);
+  assert.equal(await ParentModel.countDocuments({ email: { $in: rejectedEmails } }), 0);
   const student = await StudentModel.findOne({ record_id: 'PARENT-DOB-VALIDATION-STUDENT' }).lean();
   assert.equal(student?.parent_user_id || '', '');
 });
