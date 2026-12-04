@@ -46,7 +46,6 @@ before(async () => {
   parsed.pathname = '/' + TEST_DATABASE_NAME;
   await mongoose.connect(parsed.toString());
   // This process-scoped database is disposable; reset it before creating test-only indexes.
-  await mongoose.connection.db!.dropDatabase();
   await StudentDocumentRequestModel.createIndexes();
 
   const app = express();
