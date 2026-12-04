@@ -113,6 +113,11 @@ test('real MongoDB: document requests enforce ownership, role access, concurrenc
 
   const parentCreate = await request('/student/document-requests', parentToken, { method: 'POST', body: { ...payload, document_type: 'Fee Certificate' } });
   assert.equal(parentCreate.status, 201, JSON.stringify(parentCreate.body));
+  const parentCancel = await request('/student/document-requests/' + parentCreate.body.request.request_id + '/cancel', parentToken, { method: 'POST' });
+  assert.equal(parentCancel.status, 200);
+  assert.equal(parentCancel.body.request.status, 'Cancelled');
+  const parentResubmit = await request('/student/document-requests', parentToken, { method: 'POST', body: { ...payload, document_type: 'Fee Certificate' } });
+  assert.equal(parentResubmit.status, 201, 'A cancelled request must no longer block a new active request.');
   const outsider = await request('/student/document-requests', otherParentToken, { method: 'POST', body: payload });
   assert.equal(outsider.status, 403);
   const unrelatedStudent = await request('/student/document-requests', studentToken, { method: 'POST', body: { ...payload, student_id: 'DOC-STUDENT-B', document_type: 'Character Certificate' } });
@@ -123,6 +128,17 @@ test('real MongoDB: document requests enforce ownership, role access, concurrenc
   assert.equal(staleStudentOwnChild.status, 201, JSON.stringify(staleStudentOwnChild.body));
   const staleParentWrongChild = await request('/student/document-requests', staleParentToken, { method: 'POST', body: { ...payload, student_id: 'DOC-STUDENT-B', document_type: 'Academic Transcript' } });
   assert.equal(staleParentWrongChild.status, 403);
+
+  const pendingToCancel = await request('/student/document-requests', studentToken, { method: 'POST', body: { ...payload, document_type: 'Other' } });
+  assert.equal(pendingToCancel.status, 201);
+  const outsiderCancel = await request('/student/document-requests/' + pendingToCancel.body.request.request_id + '/cancel', otherParentToken, { method: 'POST' });
+  assert.equal(outsiderCancel.status, 403);
+  const studentCancel = await request('/student/document-requests/' + pendingToCancel.body.request.request_id + '/cancel', studentToken, { method: 'POST' });
+  assert.equal(studentCancel.status, 200);
+  assert.equal(studentCancel.body.request.status, 'Cancelled');
+  assert.ok(studentCancel.body.request.cancelled_at);
+  const afterCancelResubmit = await request('/student/document-requests', studentToken, { method: 'POST', body: { ...payload, document_type: 'Other' } });
+  assert.equal(afterCancelResubmit.status, 201);
 
   const invalidPurpose = await request('/student/document-requests', studentToken, { method: 'POST', body: { ...payload, document_type: 'Academic Transcript', purpose: 'no' } });
   assert.equal(invalidPurpose.status, 400);
@@ -170,6 +186,8 @@ test('real MongoDB: document requests enforce ownership, role access, concurrenc
   assert.equal(new Set([...adminPageOne.body.requests, ...adminPageTwo.body.requests].map((row: any) => row.request_id)).size, 4);
   assert.equal((await request('/admin/document-requests?status=Invalid', adminToken)).status, 400);
   assert.equal((await request('/admin/document-requests?page=0', adminToken)).status, 400);
+  const cancelledQueue = await request('/admin/document-requests?status=Cancelled', adminToken);
+  assert.ok(cancelledQueue.body.total >= 2);
   const staleStudentHistory = await request('/student/document-requests', staleStudentToken);
   assert.equal(staleStudentHistory.status, 200);
   assert.ok(staleStudentHistory.body.requests.every((row: any) => row.student_id === 'DOC-STUDENT-A'));
@@ -191,6 +209,8 @@ test('real MongoDB: document requests enforce ownership, role access, concurrenc
   assert.equal(issued.status, 200);
   const closed = await request('/admin/document-requests/' + studentId, adminToken, { method: 'PATCH', body: { status: 'Rejected', admin_note: 'Too late' } });
   assert.equal(closed.status, 409);
+  const cancelIssued = await request('/student/document-requests/' + studentId + '/cancel', studentToken, { method: 'POST' });
+  assert.equal(cancelIssued.status, 409, 'Issued requests cannot be cancelled by requesters.');
 
   const concurrentReviewRequest = await request('/student/document-requests', studentToken, {
     method: 'POST', body: { ...payload, document_type: 'Academic Transcript' },
@@ -205,11 +225,7 @@ test('real MongoDB: document requests enforce ownership, role access, concurrenc
   const reviewRaceRow = await StudentDocumentRequestModel.findOne({ request_id: concurrentReviewId }).lean();
   assert.equal(reviewRaceRow?.status, 'Approved', 'Concurrent duplicate approvals must not overwrite the first committed review.');
 
-  const auditRollbackRequest = await request('/student/document-requests', studentToken, {
-    method: 'POST', body: { ...payload, document_type: 'Other' },
-  });
-  assert.equal(auditRollbackRequest.status, 201);
-  const auditRollbackId = auditRollbackRequest.body.request.request_id;
+  const auditRollbackId = afterCancelResubmit.body.request.request_id;
   (AuditLogModel as any).create = async () => { throw new Error('simulated document review audit failure'); };
   try {
     const failedReviewAudit = await request('/admin/document-requests/' + auditRollbackId, adminToken, { method: 'PATCH', body: { status: 'Approved' } });
