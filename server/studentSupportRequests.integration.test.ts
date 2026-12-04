@@ -93,6 +93,8 @@ test('real MongoDB: live student/parent ownership, active account checks, duplic
     { record_id: 'SUPPORT-STUDENT-B', user_id: otherStudentUser.record_id, admission_no: 'SUPPORT-ADM-B', roll_no: 'S-02', full_name: 'Other Student B', father_name: 'Parent B', gender: 'Female', class_name: 'Class 6', section: 'B', academic_status: 'Active' },
     { record_id: 'SUPPORT-LEGACY-ADMISSION', admission_no: 'SUPPORT-LEGACY-ADM', roll_no: 'S-03', full_name: 'Legacy Admission Student', father_name: 'Parent Legacy', gender: 'Male', class_name: 'Class 7', section: 'A', academic_status: 'Active' },
   ]);
+  await UserModel.updateOne({record_id:parentUser.record_id},{$addToSet:{linked_student_ids:'SUPPORT-LEGACY-ADM'}});
+  await StudentModel.updateOne({record_id:'SUPPORT-LEGACY-ADMISSION'},{$set:{parent_user_id:parentUser.record_id}});
 
   const studentToken = token(studentUser.record_id!, studentUser.email, 'student', studentUser.name, 'SUPPORT-STUDENT-B');
   const legacyAdmissionToken = token(legacyAdmissionStudentUser.record_id!, legacyAdmissionStudentUser.email, 'student', legacyAdmissionStudentUser.name, 'SUPPORT-LEGACY-ADM');
@@ -137,6 +139,10 @@ test('real MongoDB: live student/parent ownership, active account checks, duplic
   assert.equal(wrongChildParent.status, 403);
   const parentCreated = await request('/student/support-requests', parentToken, { method: 'POST', body: { ...payload, request_type: 'FeeConcession' } });
   assert.equal(parentCreated.status, 201, JSON.stringify(parentCreated.body));
+  const parentLegacyRequest = await request('/student/support-requests', parentToken, { method: 'POST', body: { ...payload, student_id: 'SUPPORT-LEGACY-ADM', request_type: 'Scholarship', academic_year: '2027-2028' } });
+  assert.equal(parentLegacyRequest.status, 201, 'Parent live links may resolve legacy children by admission number.');
+  const studentNextYearRequest = await request('/student/support-requests', studentToken, { method: 'POST', body: { ...payload, academic_year: '2027-2028' } });
+  assert.equal(studentNextYearRequest.status, 201);
   const studentHistoryAfterParentApplication = await request('/student/support-requests', studentToken);
   assert.equal(studentHistoryAfterParentApplication.status, 200);
   assert.ok(studentHistoryAfterParentApplication.body.requests.some((row: any) => row.request_id === parentCreated.body.request.request_id), 'A student must see an application submitted by their linked parent.');
@@ -147,9 +153,32 @@ test('real MongoDB: live student/parent ownership, active account checks, duplic
   const reapply = await request('/student/support-requests', parentToken, { method: 'POST', body: { ...payload, request_type: 'FeeConcession' } });
   assert.equal(reapply.status, 201, 'Withdrawal must release the active request slot.');
 
+  const studentPageOne = await request('/student/support-requests?page=1&limit=2', studentToken);
+  const studentPageTwo = await request('/student/support-requests?page=2&limit=2', studentToken);
+  assert.equal(studentPageOne.body.requests.length,2);
+  assert.equal(studentPageTwo.body.requests.length,2);
+  assert.ok(studentPageOne.body.has_more);
+  assert.equal(new Set([...studentPageOne.body.requests,...studentPageTwo.body.requests].map((row:any)=>row.request_id)).size,4);
+  const parentPageOne = await request('/student/support-requests?page=1&limit=2', parentToken);
+  const parentPageTwo = await request('/student/support-requests?page=2&limit=2', parentToken);
+  assert.equal(parentPageOne.body.requests.length,2);
+  assert.equal(parentPageTwo.body.requests.length,2);
+  assert.ok(parentPageOne.body.requests.some((row:any)=>row.request_id===legacyAdmissionCreated.body.request.request_id));
+  assert.ok([...parentPageOne.body.requests,...parentPageTwo.body.requests].some((row:any)=>row.request_id===parentLegacyRequest.body.request.request_id));
+  assert.equal((await request('/student/support-requests?page=0',studentToken)).status,400);
+
   const adminQueue = await request('/admin/support-requests', adminToken);
   assert.equal(adminQueue.status, 200);
   assert.match(adminQueue.cacheControl, /no-store/i);
+  assert.ok(adminQueue.body.status_counts.Pending >= 4);
+  const adminPageOne=await request('/admin/support-requests?status=All&page=1&limit=2',adminToken);
+  const adminPageTwo=await request('/admin/support-requests?status=All&page=2&limit=2',adminToken);
+  assert.equal(adminPageOne.body.requests.length,2);
+  assert.equal(adminPageTwo.body.requests.length,2);
+  assert.ok(adminPageOne.body.has_more);
+  assert.equal(new Set([...adminPageOne.body.requests,...adminPageTwo.body.requests].map((row:any)=>row.request_id)).size,4);
+  assert.equal((await request('/admin/support-requests?status=Invalid',adminToken)).status,400);
+  assert.equal((await request('/admin/support-requests?page=0',adminToken)).status,400);
   const rejectWithoutReason = await request('/admin/support-requests/' + created.body.request.request_id + '/review', adminToken, { method: 'PATCH', body: { status: 'Rejected', review_note: '  ' } });
   assert.equal(rejectWithoutReason.status, 400);
 
