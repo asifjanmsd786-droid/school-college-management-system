@@ -49,6 +49,7 @@ import { DocumentRequestsPanel } from './DocumentRequestsPanel';
 import { PermissionConsentsPanel } from './PermissionConsentsPanel';
 import { StudentBehaviorPanel } from './StudentBehaviorPanel';
 import { SupportRequestsPanel } from './SupportRequestsPanel';
+import { StudentExitRequestsPanel } from './StudentExitRequestsPanel';
 import {
   Student,
   AttendanceRecord,
