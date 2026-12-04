@@ -30,6 +30,7 @@ import {
   StudentBehaviorRecord,
   StudentSupportRequest,
   StudentExitRequest,
+  StudentPickupContact,
   TeacherLeaveRequest,
   StaffTraining,
   StaffPerformanceReview,
@@ -1224,6 +1225,21 @@ export const api = {
     request<{success:boolean;request:StudentExitRequest}>('/student/exit-requests',{method:'POST',body:JSON.stringify(data)}),
   cancelExitRequest: (id:string) =>
     request<{success:boolean;request:StudentExitRequest}>('/student/exit-requests/'+encodeURIComponent(id)+'/cancel',{method:'PATCH'}),
+  // Authorized student pickup contacts
+  getMyPickupContacts: (params:{page?:number;limit?:number}={}) => {
+    const query=new URLSearchParams(Object.entries(params).reduce((result,[key,value])=>{if(value!==undefined)result[key]=String(value);return result;},{} as Record<string,string>)).toString();
+    return request<{contacts:StudentPickupContact[];page:number;limit:number;total:number;has_more:boolean}>('/student/pickup-contacts'+(query?'?'+query:''));
+  },
+  createPickupContact: (data:{student_id:string;contact_name:string;relationship:string;phone:string;note?:string}) =>
+    request<{success:boolean;contact:StudentPickupContact}>('/parent/pickup-contacts',{method:'POST',body:JSON.stringify(data)}),
+  revokePickupContact: (id:string) =>
+    request<{success:boolean;contact:StudentPickupContact}>('/parent/pickup-contacts/'+encodeURIComponent(id)+'/revoke',{method:'PATCH',body:JSON.stringify({})}),
+  getAdminPickupContacts: (params:{page?:number;limit?:number;status?:'All'|StudentPickupContact['status']}={}) => {
+    const query=new URLSearchParams(Object.entries(params).reduce((result,[key,value])=>{if(value!==undefined)result[key]=String(value);return result;},{} as Record<string,string>)).toString();
+    return request<{contacts:StudentPickupContact[];page:number;limit:number;total:number;has_more:boolean;status_counts:Record<StudentPickupContact['status'],number>}>('/admin/pickup-contacts'+(query?'?'+query:''));
+  },
+  reviewPickupContact: (id:string,status:'Approved'|'Rejected',review_note:string='') =>
+    request<{success:boolean;contact:StudentPickupContact}>('/admin/pickup-contacts/'+encodeURIComponent(id)+'/review',{method:'PATCH',body:JSON.stringify({status,review_note})}),
   getAdminExitRequests: (params:{page?:number;limit?:number;status?:'All'|StudentExitRequest['status']}={}) => {
     const query=new URLSearchParams(Object.entries(params).reduce((result,[key,value])=>{if(value!==undefined)result[key]=String(value);return result;},{} as Record<string,string>)).toString();
     return request<{requests:StudentExitRequest[];page:number;limit:number;total:number;has_more:boolean;status_counts:Record<StudentExitRequest['status'],number>}>('/admin/student-exit-requests'+(query?'?'+query:''));
