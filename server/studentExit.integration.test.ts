@@ -115,6 +115,8 @@ test('student transfer and withdrawal requests enforce six clearances, live owne
  const unchanged=await StudentExitRequestModel.findOne({request_id:requestId}).lean();
  assert.equal(unchanged?.status,'PendingClearance');
  assert.equal(unchanged?.clearances.finance.status,'Pending','Audit failure must roll back the clearance update.');
+ const approveBeforeClearance=await request('/admin/student-exit-requests/'+requestId+'/decision',adminToken,{method:'PATCH',body:{status:'Approved',decision_note:'Premature approval attempt.'}});
+ assert.equal(approveBeforeClearance.status,409,'The API must revalidate all six checklist entries before approval.');
 
  assert.equal((await request('/admin/student-exit-requests/'+requestId+'/clearance',inactiveAdminToken,{method:'PATCH',body:{department:'finance',status:'Cleared'}})).status,403);
  assert.equal((await request('/admin/student-exit-requests/'+requestId+'/clearance',adminToken,{method:'PATCH',body:{department:'payroll',status:'Cleared'}})).status,400);
