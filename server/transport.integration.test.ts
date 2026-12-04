@@ -141,6 +141,18 @@ test('real MongoDB: transport access, vehicle/route setup, active-student assign
   storedRoute = await TransportRouteModel.findOne({ route_id: routeId }).lean();
   assert.equal(storedRoute?.active_assignments_count, 1);
 
+  const removeUsedPickup = await request('/transport/routes/' + routeId, adminToken, {
+    method: 'PATCH', body: { pickup_points: ['School Gate'] },
+  });
+  assert.equal(removeUsedPickup.status, 409, 'A pickup point used by an active student cannot be removed.');
+  const editedRoute = await request('/transport/routes/' + routeId, adminToken, {
+    method: 'PATCH', body: { name: 'Main City Route Revised', monthly_fee: 2600, pickup_points: ['Main Chowk', 'School Gate', 'North Stop'] },
+  });
+  assert.equal(editedRoute.status, 200, JSON.stringify(editedRoute.body));
+  assert.equal(editedRoute.body.name, 'Main City Route Revised');
+  const prematureRouteArchive = await request('/transport/routes/' + routeId, adminToken, { method: 'DELETE' });
+  assert.equal(prematureRouteArchive.status, 409);
+
   const duplicateStudentAssignment = await request('/transport/assignments', adminToken, {
     method: 'POST', body: { student_id: students[0].record_id, route_id: secondRouteId, pickup_point: 'Market' },
   });
@@ -170,6 +182,23 @@ test('real MongoDB: transport access, vehicle/route setup, active-student assign
   const successfulConcurrent = concurrent.find(result => result.status === 201)!;
   const secondAssignmentId = successfulConcurrent.body.assignment_id;
   assert.equal(await TransportAssignmentModel.countDocuments({ route_id: { $in: [routeId, secondRouteId] }, status: 'Active' }), 2);
+
+  const tooSmallVehicle = await request('/transport/vehicles/' + vehicleId, adminToken, {
+    method: 'PATCH', body: { capacity: 1 },
+  });
+  assert.equal(tooSmallVehicle.status, 409, 'Vehicle capacity cannot be reduced below active occupancy.');
+  const editedVehicle = await request('/transport/vehicles/' + vehicleId, adminToken, {
+    method: 'PATCH', body: { registration_no: 'TR-001-UPDATED', driver_name: 'Updated Driver', capacity: 3 },
+  });
+  assert.equal(editedVehicle.status, 200, JSON.stringify(editedVehicle.body));
+  assert.equal(editedVehicle.body.capacity, 3);
+  assert.equal(Object.prototype.hasOwnProperty.call(editedVehicle.body, 'capacity_lock'), false);
+  const restoreCapacity = await request('/transport/vehicles/' + vehicleId, adminToken, {
+    method: 'PATCH', body: { capacity: 2 },
+  });
+  assert.equal(restoreCapacity.status, 200);
+  const prematureVehicleArchive = await request('/transport/vehicles/' + vehicleId, adminToken, { method: 'DELETE' });
+  assert.equal(prematureVehicleArchive.status, 409);
 
   const fifthStudent = await StudentModel.create({
     record_id: 'TR-STU-005', admission_no: 'TR-ADM-005', roll_no: '05', full_name: 'Fifth Transport Student',
@@ -213,7 +242,23 @@ test('real MongoDB: transport access, vehicle/route setup, active-student assign
   assert.ok(overview.body.vehicles.every((row: any) => !Object.prototype.hasOwnProperty.call(row, 'capacity_lock')), 'Internal vehicle lock counters must not be exposed.');
   assert.ok(overview.body.assignments.some((row: any) => row.assignment_id === secondAssignmentId));
 
-  const audits = await AuditLogModel.find({ target_type: 'TransportAssignment' }).lean();
+  const cancelSecond = await request('/transport/assignments/' + secondAssignmentId + '/cancel', adminToken, { method: 'POST' });
+  assert.equal(cancelSecond.status, 200);
+  const cancelFifth = await request('/transport/assignments/' + afterCapacityRelease.body.assignment_id + '/cancel', adminToken, { method: 'POST' });
+  assert.equal(cancelFifth.status, 200);
+  assert.equal(await TransportAssignmentModel.countDocuments({ route_id: { $in: [routeId, secondRouteId] }, status: 'Active' }), 0);
+
+  const archiveFirstRoute = await request('/transport/routes/' + routeId, adminToken, { method: 'DELETE' });
+  assert.equal(archiveFirstRoute.status, 200);
+  const archiveSecondRoute = await request('/transport/routes/' + secondRouteId, adminToken, { method: 'DELETE' });
+  assert.equal(archiveSecondRoute.status, 200);
+  const archiveVehicle = await request('/transport/vehicles/' + vehicleId, adminToken, { method: 'DELETE' });
+  assert.equal(archiveVehicle.status, 200);
+  const finalOverview = await request('/transport/overview', adminToken);
+  assert.equal(finalOverview.body.vehicles.some((row: any) => row.vehicle_id === vehicleId), false);
+  assert.equal(finalOverview.body.routes.some((row: any) => [routeId, secondRouteId].includes(row.route_id)), false);
+
+  const audits = await AuditLogModel.find({ target_type: { $in: ['TransportAssignment', 'TransportVehicle', 'TransportRoute'] } }).lean();
   assert.ok(audits.some(row => row.action === 'TRANSPORT_STUDENT_ASSIGNED'));
   assert.ok(audits.some(row => row.action === 'TRANSPORT_ASSIGNMENT_CANCELLED'));
 });
