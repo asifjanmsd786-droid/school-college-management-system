@@ -14,7 +14,6 @@ import{StaffPerformanceReviewModel}from'./models/StaffPerformanceReview.ts';
 
 const BASE_TEST_DATABASE_NAME='school_management_integration_test';
 const TEST_DATABASE_NAME=`school_mgmt_it_staff_workload_${TEST_RUN_ID}`;
-const TEST_RUN_ID = randomUUID();
 const mongoUri=process.env.MONGODB_TEST_URI||'';
 let server:any,baseUrl='';
 const token=(id:string,role:'super_admin'|'teacher')=>generateToken({id,email:id+'@example.test',role,name:role==='teacher'?'Test Teacher':'Test Admin',linked_student_ids:[]});
