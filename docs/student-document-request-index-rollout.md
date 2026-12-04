@@ -1,12 +1,19 @@
-# Student document request active-index rollout
+# Student Document Request Index Rollout
 
-The document request workflow allows one active request per student and document type, regardless of whether the student or parent submitted it. Active statuses are `Pending`, `Approved`, and `Ready`. Rejected and Issued requests do not block a new request.
+The document request workflow allows one active request per student and document type, regardless of whether the student or parent submitted it. Active statuses are `Pending`, `Approved`, and `Ready`. Rejected and Issued requests do not block a new request. The schema uses `autoIndex: false`, so existing school databases require an explicit operator-approved index rollout.
 
 ## Read-only preflight
 
-Before creating the index on an existing database, inspect active duplicates:
+Run these checks against the intended database before creating indexes.
 
-```js
+```javascript
+// Duplicate request IDs
+db.studentdocumentrequests.aggregate([
+  { $group: { _id: "$request_id", count: { $sum: 1 } } },
+  { $match: { count: { $gt: 1 } } }
+]);
+
+// Duplicate active requests across student and parent requesters
 db.studentdocumentrequests.aggregate([
   { $match: { status: { $in: ["Pending", "Approved", "Ready"] } } },
   {
@@ -27,7 +34,13 @@ An authorized school administrator must review any duplicate groups and decide w
 
 After the preflight returns no duplicate groups, run during an approved rollout window:
 
-```js
+```javascript
+db.studentdocumentrequests.createIndex({ request_id: 1 }, { unique: true, name: "request_id_1" });
+db.studentdocumentrequests.createIndex({ student_id: 1 }, { name: "student_id_1" });
+db.studentdocumentrequests.createIndex({ requested_by_user_id: 1 }, { name: "requested_by_user_id_1" });
+db.studentdocumentrequests.createIndex({ status: 1 }, { name: "status_1" });
+db.studentdocumentrequests.createIndex({ requested_by_user_id: 1, created_at: -1 }, { name: "requested_by_user_id_1_created_at_-1" });
+db.studentdocumentrequests.createIndex({ student_id: 1, status: 1 }, { name: "student_id_1_status_1" });
 db.studentdocumentrequests.createIndex(
   { student_id: 1, document_type: 1 },
   {
