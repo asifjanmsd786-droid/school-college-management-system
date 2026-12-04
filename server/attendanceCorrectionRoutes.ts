@@ -7,6 +7,7 @@ import { UserModel, StudentModel, AttendanceModel, AttendanceCorrectionRequestMo
 export const attendanceCorrectionRouter = express.Router();
 attendanceCorrectionRouter.use((_req, res, next) => {
   res.set('Cache-Control', 'private, no-store');
+  res.set('Vary','Cookie, Authorization');
   next();
 });
 const clean = (value: unknown, max: number) => String(value ?? '').trim().slice(0, max);
@@ -116,10 +117,11 @@ async function audit(
   id: string,
   details: string,
   session: ClientSession,
+  actor?: any,
 ) {
   const entry = new AuditLogModel({
-    user_id: req.user?.id || 'unknown',
-    user_name: req.user?.name || 'User',
+    user_id: String(actor?.record_id || actor?._id || req.user?.id || 'unknown'),
+    user_name: actor?.name || req.user?.name || 'User',
     user_role: req.user?.role || 'unknown',
     action,
     target_type: 'AttendanceCorrectionRequest',
@@ -128,6 +130,13 @@ async function audit(
     timestamp: new Date().toISOString(),
   });
   await entry.save({ session });
+}
+async function findLiveActor(userId:string,roles:string[],session?:ClientSession){
+ const identity:Record<string,unknown>[]=[{record_id:userId}];
+ if(mongoose.Types.ObjectId.isValid(userId)&&/^[a-fA-F0-9]{24}$/.test(userId))identity.push({_id:new mongoose.Types.ObjectId(userId)});
+ let query=UserModel.findOne({$and:[{$or:identity},{role:{$in:roles}},{status:'active'}]});
+ if(session)query=query.session(session);
+ return query.lean();
 }
 
 async function getLiveParentOwnershipFilters(userId: string, session?: ClientSession) {
@@ -158,7 +167,7 @@ async function getLiveParentOwnershipFilters(userId: string, session?: ClientSes
   ].map(value => value.trim()).filter(Boolean)));
   if (!linkedStudentIds.length) return [];
 
-  const studentIdentity: Record<string, unknown>[] = [{ record_id: { $in: linkedStudentIds } }];
+  const studentIdentity: Record<string, unknown>[] = [{ record_id: { $in: linkedStudentIds } }, { admission_no: { $in: linkedStudentIds } }];
   const objectIds = linkedStudentIds
     .filter(id => mongoose.Types.ObjectId.isValid(id))
     .map(id => new mongoose.Types.ObjectId(id));
@@ -263,9 +272,14 @@ attendanceCorrectionRouter.get(
       // Parents can review the full correction history for currently linked children,
       // including requests submitted by the student. Students see only their own submissions.
       if (req.user!.role === 'student') historyFilter.requested_by_user_id = req.user!.id;
-      const rows = await AttendanceCorrectionRequestModel.find(historyFilter)
-        .sort({ created_at: -1 }).limit(100).lean();
-      return res.json({ requests: rows });
+      const requestedPage=Number(req.query.page??1),requestedPageSize=Number(req.query.page_size??20);
+      if(!Number.isSafeInteger(requestedPage)||requestedPage<1||!Number.isSafeInteger(requestedPageSize)||requestedPageSize<1||requestedPageSize>100)return res.status(400).json({error:'Page must be positive and page_size must be between 1 and 100.'});
+      const page=requestedPage,pageSize=requestedPageSize;
+      const[rows,total]=await Promise.all([
+        AttendanceCorrectionRequestModel.find(historyFilter).sort({created_at:-1,_id:-1}).skip((page-1)*pageSize).limit(pageSize).lean(),
+        AttendanceCorrectionRequestModel.countDocuments(historyFilter),
+      ]);
+      return res.json({requests:rows,pagination:{page,page_size:pageSize,total,total_pages:Math.ceil(total/pageSize)}});
     } catch {
       return res.status(500).json({ error: 'Unable to load attendance correction requests.' });
     }
@@ -413,12 +427,13 @@ attendanceCorrectionRouter.get(
   async (req: AuthenticatedRequest, res: Response) => {
     if (!ready(res)) return;
     try {
+      const admin=await findLiveActor(req.user!.id,['admin','super_admin']);
+      if(!admin)return res.status(403).json({error:'An active administrator account is required.'});
       const requestedPage = Number(req.query.page ?? 1);
       const requestedPageSize = Number(req.query.page_size ?? 20);
-      const page = Number.isSafeInteger(requestedPage) ? Math.max(1, requestedPage) : 1;
-      const pageSize = Number.isSafeInteger(requestedPageSize)
-        ? Math.min(50, Math.max(1, requestedPageSize))
-        : 20;
+      if(!Number.isSafeInteger(requestedPage)||requestedPage<1||!Number.isSafeInteger(requestedPageSize)||requestedPageSize<1||requestedPageSize>50)return res.status(400).json({error:'Page must be positive and page_size must be between 1 and 50.'});
+      const page = requestedPage;
+      const pageSize = requestedPageSize;
       const status = clean(req.query.status, 20);
       const allowedStatuses = ['Pending', 'Approved', 'Rejected', 'Withdrawn'];
       if (status && status !== 'All' && !allowedStatuses.includes(status)) {
@@ -470,6 +485,8 @@ attendanceCorrectionRouter.get(
   async (req: AuthenticatedRequest, res: Response) => {
     if (!ready(res)) return;
     try {
+      const admin=await findLiveActor(req.user!.id,['admin','super_admin']);
+      if(!admin)return res.status(403).json({error:'An active administrator account is required.'});
       const id = clean(req.params.id, 120);
       if (!id) return res.status(400).json({ error: 'A correction request ID is required.' });
       const requestExists = await AttendanceCorrectionRequestModel.exists({ request_id: id });
@@ -507,6 +524,8 @@ attendanceCorrectionRouter.patch(
       await prepareTransactionCollections();
       let reviewed: any = null;
       await session.withTransaction(async () => {
+        const admin=await findLiveActor(req.user!.id,['admin','super_admin'],session);
+        if(!admin)throw new CorrectionRouteError(403,'An active administrator account is required.');
         const row = await AttendanceCorrectionRequestModel.findOne({ request_id: id }).session(session);
         if (!row) throw new CorrectionRouteError(404, 'Correction request not found.');
         if (row.status !== 'Pending') throw new CorrectionRouteError(409, 'Only pending correction requests can be reviewed.');
@@ -571,15 +590,15 @@ attendanceCorrectionRouter.patch(
             $set: {
               status,
               review_note: note,
-              reviewed_by_user_id: req.user!.id,
-              reviewed_by_name: req.user!.name || 'School Admin',
+              reviewed_by_user_id: String(admin.record_id||admin._id),
+              reviewed_by_name: admin.name || 'School Admin',
               reviewed_at: new Date(),
             },
           },
           { session, returnDocument: 'after' },
         );
         if (!reviewed) throw new CorrectionRouteError(409, 'This correction request has already been reviewed.');
-        await audit(req, 'Reviewed attendance correction request', id, status + ' · ' + row.date, session);
+        await audit(req, 'Reviewed attendance correction request', id, status + ' · ' + row.date, session, admin);
       });
       return res.json({ success: true, request: reviewed });
     } catch (error: any) {
