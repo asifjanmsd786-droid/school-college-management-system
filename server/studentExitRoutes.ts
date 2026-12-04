@@ -319,7 +319,7 @@ studentExitRouter.patch('/admin/student-exit-requests/:id/clearance', authentica
 
       let current = await StudentExitRequestModel.findOne({ request_id: id }).session(session);
       if (!current) throw new StudentExitError(404, 'Exit request not found.');
-      const allComplete = departments.every(key => current!.clearances[key].status !== 'Pending');
+      const allComplete = departments.every(key => ['Cleared','Waived'].includes((current!.clearances as any)?.[key]?.status));
       if (allComplete) {
         const promoted = await StudentExitRequestModel.findOneAndUpdate(
           { request_id: id, status: { $in: ['PendingClearance', 'ReadyForApproval'] } },
