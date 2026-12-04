@@ -10,9 +10,9 @@ import { ParentModel } from './models/Parent.ts';
 import { StudentModel } from './models/Student.ts';
 import { HomeworkModel } from './models/Homework.ts';
 
+const TEST_RUN_ID = randomUUID();
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
 const TEST_DATABASE_NAME = `school_mgmt_it_homework_access_${TEST_RUN_ID}`;
-const TEST_RUN_ID = randomUUID();
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
