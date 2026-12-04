@@ -1,0 +1,177 @@
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import mongoose from 'mongoose';
+import { router } from './routes.ts';
+import { generateToken } from './auth.ts';
+import { UserModel } from './models/User.ts';
+import { StudentModel } from './models/Student.ts';
+import { LibraryBookModel, LibraryLoanModel } from './models/Library.ts';
+import { AuditLogModel } from './models/AuditLog.ts';
+
+const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
+const TEST_DATABASE_NAME = `${BASE_TEST_DATABASE_NAME}_library_${process.pid}`;
+const mongoUri = process.env.MONGODB_TEST_URI || '';
+let server: any;
+let baseUrl = '';
+
+function token(user: { id: string; email: string; role: 'admin' | 'super_admin' | 'teacher'; name: string }) {
+  return generateToken({ ...user, linked_student_ids: [] });
+}
+
+async function request(path: string, auth: string, init: { method?: string; body?: unknown } = {}) {
+  const response = await fetch(baseUrl + path, {
+    method: init.method || 'GET',
+    headers: { Authorization: 'Bearer ' + auth, ...(init.body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+    ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+  });
+  const raw = await response.text();
+  let body: any = null;
+  try { body = raw ? JSON.parse(raw) : null; } catch { body = raw; }
+  return { status: response.status, body, cacheControl: response.headers.get('cache-control') || '' };
+}
+
+before(async () => {
+  if (!mongoUri) throw new Error('MONGODB_TEST_URI is required for the real MongoDB library integration suite.');
+  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error('A dedicated 32+ character test JWT_SECRET is required.');
+  const parsed = new URL(mongoUri);
+  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || parsed.pathname.replace(/^\\//, '') !== BASE_TEST_DATABASE_NAME) {
+    throw new Error('Library tests may only use localhost and the isolated integration-test database.');
+  }
+  parsed.pathname = '/' + TEST_DATABASE_NAME;
+  await mongoose.connect(parsed.toString());
+  await Promise.all([
+    UserModel.init(), StudentModel.init(), LibraryBookModel.init(), LibraryLoanModel.init(), AuditLogModel.init(),
+  ]);
+  await Promise.all([LibraryBookModel.createIndexes(), LibraryLoanModel.createIndexes()]);
+  const app = express();
+  app.use(express.json());
+  app.use('/api', router);
+  server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve, reject) => {
+    server.once('listening', resolve);
+    server.once('error', reject);
+  });
+  baseUrl = 'http://127.0.0.1:' + server.address().port + '/api';
+});
+
+after(async () => {
+  if (server) await new Promise<void>((resolve, reject) => server.close((error: Error | undefined) => error ? reject(error) : resolve()));
+  if (mongoose.connection.readyState === 1) {
+    await mongoose.connection.db!.dropDatabase();
+    await mongoose.disconnect();
+  }
+});
+
+test('real MongoDB: library authorization, catalogue, copy accounting, issue/return atomicity and audit history', async () => {
+  const admin = await UserModel.create({
+    record_id: 'LIBRARY-ADMIN', email: 'library-admin@example.test', password_hash: 'integration-only',
+    name: 'Library Admin', role: 'admin', status: 'active',
+  });
+  const teacher = await UserModel.create({
+    record_id: 'LIBRARY-TEACHER', email: 'library-teacher@example.test', password_hash: 'integration-only',
+    name: 'Library Teacher', role: 'teacher', status: 'active',
+  });
+  const activeStudent = await StudentModel.create({
+    record_id: 'LIB-STU-001', admission_no: 'LIB-ADM-001', roll_no: '01', full_name: 'Library Student',
+    father_name: 'Parent One', gender: 'Male', class_name: 'Class 8', section: 'A', academic_status: 'Active',
+  });
+  const inactiveStudent = await StudentModel.create({
+    record_id: 'LIB-STU-002', admission_no: 'LIB-ADM-002', roll_no: '02', full_name: 'Inactive Student',
+    father_name: 'Parent Two', gender: 'Female', class_name: 'Class 8', section: 'A', academic_status: 'Inactive',
+  });
+  const adminToken = token({ id: admin.record_id!, email: admin.email, role: 'admin', name: admin.name });
+  const teacherToken = token({ id: teacher.record_id!, email: teacher.email, role: 'teacher', name: teacher.name });
+
+  const forbidden = await request('/library/books', teacherToken);
+  assert.equal(forbidden.status, 403);
+  assert.match(forbidden.cacheControl, /no-store/i);
+
+  const invalidFilter = await request('/library/loans?status=unexpected', adminToken);
+  assert.equal(invalidFilter.status, 400, 'Unknown status filters must not silently return the full loan register.');
+
+  const invalidBook = await request('/library/books', adminToken, {
+    method: 'POST', body: { title: 'Bad', author: 'Author', category: 'General', total_copies: 1.5 },
+  });
+  assert.equal(invalidBook.status, 400);
+
+  const created = await request('/library/books', adminToken, {
+    method: 'POST',
+    body: { title: 'Science Fundamentals', author: 'A. Writer', category: 'Science', isbn: '978-TEST-001', publisher: 'School Press', shelf_location: 'A-02', total_copies: 2 },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const bookId = created.body.book_id;
+  assert.equal(created.body.available_copies, 2);
+
+  const duplicateIsbn = await request('/library/books', adminToken, {
+    method: 'POST', body: { title: 'Duplicate', author: 'Other', category: 'Science', isbn: '978-TEST-001', total_copies: 1 },
+  });
+  assert.equal(duplicateIsbn.status, 409);
+
+  const invalidDueDate = await request('/library/loans', adminToken, {
+    method: 'POST', body: { book_id: bookId, student_id: activeStudent.record_id, due_date: '2026-02-31' },
+  });
+  assert.equal(invalidDueDate.status, 400);
+
+  const inactiveIssue = await request('/library/loans', adminToken, {
+    method: 'POST', body: { book_id: bookId, student_id: inactiveStudent.record_id, due_date: '2027-01-15' },
+  });
+  assert.equal(inactiveIssue.status, 400);
+  let storedBook = await LibraryBookModel.findOne({ book_id: bookId }).lean();
+  assert.equal(storedBook?.available_copies, 2, 'A rejected issue must not reserve stock.');
+
+  const issue = await request('/library/loans', adminToken, {
+    method: 'POST', body: { book_id: bookId, student_id: activeStudent.record_id, due_date: '2027-01-15' },
+  });
+  assert.equal(issue.status, 201, JSON.stringify(issue.body));
+  const loanId = issue.body.loan_id;
+  storedBook = await LibraryBookModel.findOne({ book_id: bookId }).lean();
+  assert.equal(storedBook?.available_copies, 1);
+
+  const duplicateIssue = await request('/library/loans', adminToken, {
+    method: 'POST', body: { book_id: bookId, student_id: activeStudent.record_id, due_date: '2027-01-20' },
+  });
+  assert.equal(duplicateIssue.status, 409);
+  storedBook = await LibraryBookModel.findOne({ book_id: bookId }).lean();
+  assert.equal(storedBook?.available_copies, 1, 'Duplicate issue must not decrement stock.');
+
+  const cannotReduceBelowIssued = await request('/library/books/' + bookId, adminToken, {
+    method: 'PATCH', body: { total_copies: 0 },
+  });
+  assert.equal(cannotReduceBelowIssued.status, 400);
+
+  const updated = await request('/library/books/' + bookId, adminToken, {
+    method: 'PATCH', body: { title: 'Science Fundamentals - Revised', total_copies: 3, shelf_location: 'B-01' },
+  });
+  assert.equal(updated.status, 200, JSON.stringify(updated.body));
+  assert.equal(updated.body.total_copies, 3);
+  assert.equal(updated.body.available_copies, 2, 'Increasing total copies must preserve issued-copy accounting.');
+
+  const prematureArchive = await request('/library/books/' + bookId, adminToken, { method: 'DELETE' });
+  assert.equal(prematureArchive.status, 409);
+
+  const returnBook = await request('/library/loans/' + loanId + '/return', adminToken, { method: 'POST' });
+  assert.equal(returnBook.status, 200);
+  storedBook = await LibraryBookModel.findOne({ book_id: bookId }).lean();
+  assert.equal(storedBook?.available_copies, 3);
+
+  const doubleReturn = await request('/library/loans/' + loanId + '/return', adminToken, { method: 'POST' });
+  assert.equal(doubleReturn.status, 404);
+  storedBook = await LibraryBookModel.findOne({ book_id: bookId }).lean();
+  assert.equal(storedBook?.available_copies, 3, 'A repeated return must not inflate stock.');
+
+  const archived = await request('/library/books/' + bookId, adminToken, { method: 'DELETE' });
+  assert.equal(archived.status, 200);
+  const activeBooks = await request('/library/books', adminToken);
+  assert.equal(activeBooks.status, 200);
+  assert.equal(activeBooks.body.some((book: any) => book.book_id === bookId), false);
+  const history = await request('/library/loans', adminToken);
+  assert.equal(history.status, 200);
+  assert.ok(history.body.some((loan: any) => loan.loan_id === loanId && loan.status === 'Returned'));
+
+  const audits = await AuditLogModel.find({ target_type: { $in: ['LibraryBook', 'LibraryLoan'] } }).lean();
+  assert.ok(audits.some(row => row.action === 'LIBRARY_BOOK_CREATED'));
+  assert.ok(audits.some(row => row.action === 'LIBRARY_BOOK_ISSUED'));
+  assert.ok(audits.some(row => row.action === 'LIBRARY_BOOK_RETURNED'));
+  assert.ok(audits.some(row => row.action === 'LIBRARY_BOOK_ARCHIVED'));
+});
