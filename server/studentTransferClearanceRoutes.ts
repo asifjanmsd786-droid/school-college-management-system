@@ -104,13 +104,13 @@ studentTransferClearanceRouter.post('/student/transfer-clearance',authenticateTo
    const existing=await StudentTransferClearanceModel.findOne({student_id:canonicalStudentId,status:{$in:activeStatuses}}).session(session).lean();
    if(existing)throw new ClearanceError(409,'An active transfer or withdrawal clearance already exists for this student.');
    const requestId='TCR-'+crypto.randomUUID();
-   const checklist=TRANSFER_CLEARANCE_DEPARTMENTS.map(department=>({department,status:'Pending',note:''}));
+   const checklist=TRANSFER_CLEARANCE_DEPARTMENTS.map(department=>({department,status:'Pending' as const,note:''}));
    const docs=await StudentTransferClearanceModel.create([{
     request_id:requestId,student_id:canonicalStudentId,student_name:student.full_name||'Student',
     admission_no:student.admission_no||'',class_name:student.class_name||'',section:student.section||'',
-    request_type:requestType,reason,destination_school:destination,
+    request_type:requestType as 'Transfer'|'Withdrawal',reason,destination_school:destination,
     requested_by_user_id:String(requester.record_id||requester._id),requested_by_name:requester.name||'Student/Parent',
-    requested_by_role:req.user!.role,status:'Pending',checklist,created_at:new Date(),updated_at:new Date(),
+    requested_by_role:req.user!.role as 'student'|'parent',status:'Pending',checklist,created_at:new Date(),updated_at:new Date(),
    }],{session});
    created=docs[0];
    await writeAudit(session,req,requester,'Submitted student '+requestType.toLowerCase()+' clearance request',requestId,reason);
