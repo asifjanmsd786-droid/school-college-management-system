@@ -41,6 +41,6 @@ const TeacherLeaveRequestSchema = new Schema<ITeacherLeaveRequest>({
   reviewed_at: { type: Date },
 }, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }, autoIndex: false });
 
-TeacherLeaveRequestSchema.index({ teacher_id: 1, day_keys: 1 }, { unique: true, partialFilterExpression: { status: { $in: ['Pending', 'Approved'] } } });
+TeacherLeaveRequestSchema.index({ teacher_id: 1, day_keys: 1 }, { unique: true, partialFilterExpression: { status: { $in: ['Pending', 'Approved'] } }, name: 'teacher_id_1_day_keys_1_active_unique' });
 TeacherLeaveRequestSchema.index({ teacher_user_id: 1, created_at: -1 });
 export const TeacherLeaveRequestModel = mongoose.models.TeacherLeaveRequest || mongoose.model<ITeacherLeaveRequest>('TeacherLeaveRequest', TeacherLeaveRequestSchema);
