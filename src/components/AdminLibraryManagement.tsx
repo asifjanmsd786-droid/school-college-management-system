@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Plus, Search, RefreshCw, RotateCcw, Archive, Library, AlertCircle } from 'lucide-react';
+import { Plus, Search, RefreshCw, RotateCcw, Archive, Library, AlertCircle, Pencil } from 'lucide-react';
 import { api } from '../services/api';
 import type { LibraryBook, LibraryLoan, Student } from '../types';
 
@@ -19,6 +19,7 @@ export const AdminLibraryManagement: React.FC = () => {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [showBookForm, setShowBookForm] = useState(false);
+  const [editingBookId, setEditingBookId] = useState<string | null>(null);
   const [showIssueForm, setShowIssueForm] = useState(false);
   const [bookForm, setBookForm] = useState({ title: '', author: '', category: 'General', isbn: '', publisher: '', shelf_location: '', total_copies: 1 });
   const [issueForm, setIssueForm] = useState({ book_id: '', student_id: '', due_date: dateAfterDays(14) });
@@ -42,9 +43,10 @@ export const AdminLibraryManagement: React.FC = () => {
   const submitBook = async (event: React.FormEvent) => {
     event.preventDefault(); setSaving(true); setError(''); setNotice('');
     try {
-      await api.createLibraryBook(bookForm);
+      if (editingBookId) { await api.updateLibraryBook(editingBookId, bookForm); setNotice('Book details updated successfully.'); }
+      else { await api.createLibraryBook(bookForm); setNotice('Book added to the library catalogue.'); }
       setBookForm({ title: '', author: '', category: 'General', isbn: '', publisher: '', shelf_location: '', total_copies: 1 });
-      setShowBookForm(false); setNotice('Book added to the library catalogue.'); await load();
+      setEditingBookId(null); setShowBookForm(false); await load();
     } catch (e: any) { setError(e?.message || 'Could not add book.'); }
     finally { setSaving(false); }
   };
@@ -65,6 +67,12 @@ export const AdminLibraryManagement: React.FC = () => {
     try { const result = await api.returnLibraryBook(loan.id); setNotice(result.message); await load(); }
     catch (e: any) { setError(e?.message || 'Could not return book.'); }
     finally { setSaving(false); }
+  };
+
+  const editBook = (book: LibraryBook) => {
+    setEditingBookId(book.id);
+    setBookForm({ title: book.title, author: book.author, category: book.category, isbn: book.isbn || '', publisher: book.publisher || '', shelf_location: book.shelf_location || '', total_copies: book.total_copies });
+    setShowBookForm(true); setTab('catalogue'); setError(''); setNotice('');
   };
 
   const archiveBook = async (book: LibraryBook) => {
@@ -111,7 +119,7 @@ export const AdminLibraryManagement: React.FC = () => {
       <div><label className={labelClass}>Publisher</label><input className={fieldClass} value={bookForm.publisher} onChange={e => setBookForm(v => ({...v,publisher:e.target.value}))} /></div>
       <div><label className={labelClass}>Shelf / Rack</label><input className={fieldClass} value={bookForm.shelf_location} onChange={e => setBookForm(v => ({...v,shelf_location:e.target.value}))} /></div>
       <div><label className={labelClass}>Total copies *</label><input className={fieldClass} type="number" min="1" max="100000" required value={bookForm.total_copies} onChange={e => setBookForm(v => ({...v,total_copies:Number(e.target.value)}))} /></div>
-      <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-3"><button disabled={saving} className="rounded-xl bg-emerald-950 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{saving ? 'Saving...' : 'Save book'}</button><button type="button" onClick={() => setShowBookForm(false)} className="rounded-xl border border-neutral-200 px-4 py-2.5 text-sm font-semibold">Cancel</button></div>
+      <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-3"><button disabled={saving} className="rounded-xl bg-emerald-950 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{saving ? 'Saving...' : editingBookId ? 'Update book' : 'Save book'}</button><button type="button" onClick={() => { setShowBookForm(false); setEditingBookId(null); }} className="rounded-xl border border-neutral-200 px-4 py-2.5 text-sm font-semibold">Cancel</button></div>
     </form>}
 
     {showIssueForm && tab === 'issues' && <form onSubmit={submitIssue} className="grid grid-cols-1 gap-3 rounded-2xl border border-neutral-200 bg-white p-4 sm:grid-cols-3">
@@ -123,7 +131,7 @@ export const AdminLibraryManagement: React.FC = () => {
 
     {tab === 'catalogue' && <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white">
       <div className="flex flex-col gap-3 border-b border-neutral-100 p-4 sm:flex-row sm:items-center sm:justify-between"><h3 className="font-bold text-neutral-900">Book catalogue</h3><div className="relative w-full sm:max-w-xs"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" /><input className={`${fieldClass} pl-9`} placeholder="Search title, author, ISBN..." value={search} onChange={e => setSearch(e.target.value)} /></div></div>
-      {loading ? <p className="p-6 text-sm text-neutral-500">Loading catalogue...</p> : filteredBooks.length === 0 ? <p className="p-6 text-sm text-neutral-500">No books found. Add your first catalogue record.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-neutral-50 text-xs uppercase text-neutral-500"><tr><th className="p-3">Book</th><th className="p-3">Category</th><th className="p-3">ISBN</th><th className="p-3">Shelf</th><th className="p-3">Stock</th><th className="p-3">Action</th></tr></thead><tbody className="divide-y divide-neutral-100">{filteredBooks.map(book => <tr key={book.id}><td className="p-3"><p className="font-semibold text-neutral-900">{book.title}</p><p className="text-xs text-neutral-500">{book.author}{book.publisher ? ` · ${book.publisher}` : ''}</p></td><td className="p-3">{book.category}</td><td className="p-3">{book.isbn || '—'}</td><td className="p-3">{book.shelf_location || '—'}</td><td className="p-3"><span className="font-semibold">{book.available_copies}</span> / {book.total_copies}</td><td className="p-3"><button onClick={() => void archiveBook(book)} disabled={saving || book.available_copies !== book.total_copies} title={book.available_copies !== book.total_copies ? 'Return all copies before archiving' : 'Archive book'} className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 px-2.5 py-1.5 text-xs font-semibold text-neutral-600 disabled:opacity-40"><Archive className="h-3.5 w-3.5" /> Archive</button></td></tr>)}</tbody></table></div>}
+      {loading ? <p className="p-6 text-sm text-neutral-500">Loading catalogue...</p> : filteredBooks.length === 0 ? <p className="p-6 text-sm text-neutral-500">No books found. Add your first catalogue record.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-neutral-50 text-xs uppercase text-neutral-500"><tr><th className="p-3">Book</th><th className="p-3">Category</th><th className="p-3">ISBN</th><th className="p-3">Shelf</th><th className="p-3">Stock</th><th className="p-3">Action</th></tr></thead><tbody className="divide-y divide-neutral-100">{filteredBooks.map(book => <tr key={book.id}><td className="p-3"><p className="font-semibold text-neutral-900">{book.title}</p><p className="text-xs text-neutral-500">{book.author}{book.publisher ? ` · ${book.publisher}` : ''}</p></td><td className="p-3">{book.category}</td><td className="p-3">{book.isbn || '—'}</td><td className="p-3">{book.shelf_location || '—'}</td><td className="p-3"><span className="font-semibold">{book.available_copies}</span> / {book.total_copies}</td><td className="p-3"><button onClick={() => editBook(book)} disabled={saving} className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 px-2.5 py-1.5 text-xs font-semibold text-neutral-700 disabled:opacity-40"><Pencil className="h-3.5 w-3.5" /> Edit</button><button onClick={() => void archiveBook(book)} disabled={saving || book.available_copies !== book.total_copies} title={book.available_copies !== book.total_copies ? 'Return all copies before archiving' : 'Archive book'} className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 px-2.5 py-1.5 text-xs font-semibold text-neutral-600 disabled:opacity-40"><Archive className="h-3.5 w-3.5" /> Archive</button></td></tr>)}</tbody></table></div>}
     </div>}
 
     {tab === 'issues' && <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white"><div className="border-b border-neutral-100 p-4"><h3 className="font-bold text-neutral-900">Book issue register</h3><p className="mt-1 text-xs text-neutral-500">Active, overdue and returned books. Stock changes are recorded with every issue and return.</p></div>
