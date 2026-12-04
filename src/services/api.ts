@@ -1323,7 +1323,7 @@ export const api = {
     request<LibraryBook>(`/library/books/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   archiveLibraryBook: (id: string) =>
     request<{ success: boolean; message: string }>(`/library/books/${id}`, { method: 'DELETE' }),
-  getLibraryLoans: (status?: 'Issued' | 'Returned') =>
+  getLibraryLoans: (status?: 'All' | 'Issued' | 'Overdue' | 'Returned') =>
     request<LibraryLoan[]>(`/library/loans${status ? `?status=${status}` : ''}`),
   issueLibraryBook: (data: { book_id: string; student_id: string; due_date: string }) =>
     request<LibraryLoan>('/library/loans', { method: 'POST', body: JSON.stringify(data) }),
