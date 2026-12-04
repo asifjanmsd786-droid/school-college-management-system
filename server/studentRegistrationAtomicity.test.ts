@@ -60,5 +60,5 @@ test('student registration integration suite restricts connections to an isolate
   assert.match(integration, /const hello = await mongoose\.connection\.db!\.admin\(\)\.command\(\{ hello: 1 \}\)/);
   assert.match(integration, /if \(!hello\?\.setName && hello\?\.msg !== 'isdbgrid'\)/);
   assert.ok(integration.indexOf("databaseName !== BASE_TEST_DATABASE_NAME") < integration.indexOf('await mongoose.connect(parsed.toString())'));
-  assert.doesNotMatch(integration, /dropDatabase\\(\\)/);
+  assert.doesNotMatch(integration, /dropDatabase\(\)/);
 });
