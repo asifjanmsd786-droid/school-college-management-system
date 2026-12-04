@@ -148,8 +148,17 @@ inventoryRouter.get('/movements', async (req: AuthenticatedRequest, res: Respons
   try {
     const filter: Record<string, unknown> = {};
     if (req.query.item_id) filter.item_id = clean(req.query.item_id, 100);
-    const movements = await InventoryMovementModel.find(filter).sort({ created_at: -1 }).limit(500).lean();
-    return res.json(movements);
+    const page = req.query.page === undefined ? 1 : Number(req.query.page);
+    const limit = req.query.limit === undefined ? 20 : Number(req.query.limit);
+    if (!Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100 ||
+        !Number.isSafeInteger((page - 1) * limit)) {
+      return res.status(400).json({ error: 'Page must be a positive whole number and limit must be between 1 and 100.' });
+    }
+    const [total, items] = await Promise.all([
+      InventoryMovementModel.countDocuments(filter),
+      InventoryMovementModel.find(filter).sort({ created_at: -1, movement_id: -1 }).skip((page - 1) * limit).limit(limit).lean(),
+    ]);
+    return res.json({ items, page, limit, total, has_more: page * limit < total });
   } catch { return res.status(500).json({ error: 'Unable to load stock movement history.' }); }
 });
 
