@@ -70,6 +70,8 @@ test('transfer and withdrawal clearance enforces live ownership, checklist compl
  const created=await request('/student/transfer-clearance',studentToken,{method:'POST',body:payload});
  assert.equal(created.status,201,JSON.stringify(created.body));
  const requestId=created.body.request.request_id;
+ assert.equal((await request('/admin/transfer-clearance/'+requestId+'/checklist',inactiveAdminToken,{method:'PATCH',body:{department:'Library',status:'Cleared'}})).status,403);
+ assert.equal((await request('/admin/transfer-clearance/'+requestId+'/checklist',adminToken,{method:'PATCH',body:{department:'Payroll',status:'Cleared'}})).status,400);
  assert.equal(created.body.request.status,'Pending');
  assert.equal(created.body.request.checklist.length,6);
  assert.equal((await request('/student/transfer-clearance',parentToken,{method:'POST',body:payload})).status,409,'A parent cannot create a second active request for the same child.');
