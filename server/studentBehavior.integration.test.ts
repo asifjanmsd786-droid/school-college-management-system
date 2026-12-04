@@ -12,9 +12,9 @@ import { TeacherAssignmentModel } from './models/TeacherAssignment.ts';
 import { StudentBehaviorRecordModel } from './models/StudentBehaviorRecord.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
 
+const TEST_RUN_ID = randomUUID();
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
 const TEST_DATABASE_NAME = `school_mgmt_it_behavior_${TEST_RUN_ID}`;
-const TEST_RUN_ID = randomUUID();
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
