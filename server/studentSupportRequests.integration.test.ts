@@ -39,7 +39,8 @@ before(async () => {
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error('A dedicated test JWT_SECRET is required.');
   parsed.pathname = '/' + TEST_DATABASE_NAME;
   await mongoose.connect(parsed.toString());
-
+  // Reset only this PID-scoped disposable database before creating indexes.
+  await mongoose.connection.db!.dropDatabase();
   await Promise.all([UserModel.init(), StudentModel.init(), StudentSupportRequestModel.init(), AuditLogModel.init()]);
   await StudentSupportRequestModel.createIndexes();
   const app = express();
