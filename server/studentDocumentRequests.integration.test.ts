@@ -133,6 +133,15 @@ test('real MongoDB: document requests enforce ownership, role access, concurrenc
   assert.equal(pendingToCancel.status, 201);
   const outsiderCancel = await request('/student/document-requests/' + pendingToCancel.body.request.request_id + '/cancel', otherParentToken, { method: 'POST' });
   assert.equal(outsiderCancel.status, 403);
+  (AuditLogModel as any).create = async () => { throw new Error('simulated cancellation audit failure'); };
+  try {
+    const failedCancelAudit = await request('/student/document-requests/' + pendingToCancel.body.request.request_id + '/cancel', studentToken, { method: 'POST' });
+    assert.equal(failedCancelAudit.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+  const stillPendingAfterCancelFailure = await StudentDocumentRequestModel.findOne({ request_id: pendingToCancel.body.request.request_id }).lean();
+  assert.equal(stillPendingAfterCancelFailure?.status, 'Pending', 'Failed cancellation audit must roll back request status.');
   const studentCancel = await request('/student/document-requests/' + pendingToCancel.body.request.request_id + '/cancel', studentToken, { method: 'POST' });
   assert.equal(studentCancel.status, 200);
   assert.equal(studentCancel.body.request.status, 'Cancelled');
