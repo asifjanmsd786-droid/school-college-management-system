@@ -53,3 +53,5 @@ export * from './StaffPerformanceReview.ts';
 export * from './TeacherDailyAttendance.ts';
 
 export * from './TeacherSubstitution.ts';
+
+export * from './StudentExitRequest.ts';
