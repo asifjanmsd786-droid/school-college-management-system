@@ -133,9 +133,32 @@ test('real MongoDB: live teacher ownership, overlapping dates, cancellation, act
   const reapply = await request('/teacher/my-leave-requests', teacherToken, { method: 'POST', body: payload });
   assert.equal(reapply.status, 201, 'Cancellation must release the requested days.');
 
+  const extraRequests = await Promise.all([26,28,30].map(days => {
+    const day = new Date(Date.parse(from+'T00:00:00Z') + days*86400000).toISOString().slice(0,10);
+    return request('/teacher/my-leave-requests', teacherToken, { method: 'POST', body: { ...payload, from_date: day, to_date: day } });
+  }));
+  assert.ok(extraRequests.every(result => result.status === 201), JSON.stringify(extraRequests));
+  const teacherPageOne = await request('/teacher/my-leave-requests?page=1&limit=2', teacherToken);
+  const teacherPageTwo = await request('/teacher/my-leave-requests?page=2&limit=2', teacherToken);
+  assert.equal(teacherPageOne.body.requests.length,2);
+  assert.equal(teacherPageTwo.body.requests.length,2);
+  assert.ok(teacherPageOne.body.has_more);
+  assert.equal(new Set([...teacherPageOne.body.requests,...teacherPageTwo.body.requests].map((row:any)=>row.request_id)).size,4);
+  assert.equal((await request('/teacher/my-leave-requests?page=0',teacherToken)).status,400);
+
   const adminQueue = await request('/admin/teacher-leave-requests', adminToken);
   assert.equal(adminQueue.status, 200);
   assert.match(adminQueue.cacheControl, /no-store/i);
+  assert.equal(adminQueue.body.total,6);
+  assert.ok(adminQueue.body.status_counts.Pending>=4);
+  const adminPageOne=await request('/admin/teacher-leave-requests?status=All&page=1&limit=2',adminToken);
+  const adminPageTwo=await request('/admin/teacher-leave-requests?status=All&page=2&limit=2',adminToken);
+  assert.equal(adminPageOne.body.requests.length,2);
+  assert.equal(adminPageTwo.body.requests.length,2);
+  assert.ok(adminPageOne.body.has_more);
+  assert.equal(new Set([...adminPageOne.body.requests,...adminPageTwo.body.requests].map((row:any)=>row.request_id)).size,4);
+  assert.equal((await request('/admin/teacher-leave-requests?status=Invalid',adminToken)).status,400);
+  assert.equal((await request('/admin/teacher-leave-requests?page=0',adminToken)).status,400);
   const rejectWithoutReason = await request('/admin/teacher-leave-requests/' + reapply.body.request.request_id + '/review', adminToken, { method: 'PATCH', body: { status: 'Rejected', review_note: ' ' } });
   assert.equal(rejectWithoutReason.status, 400);
   (AuditLogModel as any).create = async () => { throw new Error('simulated review audit failure'); };
