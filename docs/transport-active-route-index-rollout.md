@@ -1,6 +1,6 @@
 # Transport Management Index Rollout
 
-Transport Vehicle, Route and Assignment schemas set `autoIndex: false`. Application startup must not create or modify indexes in an existing school database without an approved operator rollout.
+Transport Vehicle, Route and Assignment schemas set `autoIndex: false`. Application startup must not create or modify indexes in an existing school database without an approved operator rollout. Multiple active routes may share one vehicle: assignment and cancellation transactions serialize through the vehicle's internal `capacity_lock` and calculate occupancy across every active route. The route-level `active_assignments_count` is a reconciled display counter, not the global capacity authority.
 
 ## Read-only preflight
 
@@ -22,13 +22,6 @@ db.transportvehicles.aggregate([
 // Duplicate route IDs
 db.transportroutes.aggregate([
   { $group: { _id: "$route_id", count: { $sum: 1 } } },
-  { $match: { count: { $gt: 1 } } }
-]);
-
-// A vehicle may have only one active route
-db.transportroutes.aggregate([
-  { $match: { active: true } },
-  { $group: { _id: "$vehicle_id", route_ids: { $push: "$route_id" }, count: { $sum: 1 } } },
   { $match: { count: { $gt: 1 } } }
 ]);
 
@@ -61,17 +54,31 @@ db.transportroutes.aggregate([
   { $project: { route_id: 1, vehicle_id: 1, active_assignments_count: 1, actualActiveCount: 1 } }
 ]);
 
-// Active route occupancy must not exceed the assigned active vehicle's capacity
-db.transportroutes.aggregate([
+// Vehicle-wide active occupancy must not exceed vehicle capacity across all active routes
+db.transportvehicles.aggregate([
   { $match: { active: true } },
-  { $lookup: { from: "transportvehicles", localField: "vehicle_id", foreignField: "vehicle_id", as: "vehicle" } },
-  { $unwind: { path: "$vehicle", preserveNullAndEmptyArrays: true } },
-  { $match: { $expr: { $or: [
-    { $eq: ["$vehicle", null] },
-    { $ne: ["$vehicle.active", true] },
-    { $gt: ["$active_assignments_count", "$vehicle.capacity"] }
-  ] } } },
-  { $project: { route_id: 1, vehicle_id: 1, active_assignments_count: 1, vehicle: 1 } }
+  { $lookup: {
+      from: "transportroutes",
+      let: { vehicleId: "$vehicle_id" },
+      pipeline: [
+        { $match: { $expr: { $and: [{ $eq: ["$vehicle_id", "$vehicleId"] }, { $eq: ["$active", true] }] } } },
+        { $project: { route_id: 1 } }
+      ],
+      as: "activeRoutes"
+  } },
+  { $set: { activeRouteIds: "$activeRoutes.route_id" } },
+  { $lookup: {
+      from: "transportassignments",
+      let: { routeIds: "$activeRouteIds" },
+      pipeline: [
+        { $match: { $expr: { $and: [{ $in: ["$route_id", "$routeIds"] }, { $eq: ["$status", "Active"] }] } } },
+        { $count: "occupied" }
+      ],
+      as: "occupancy"
+  } },
+  { $set: { actualOccupied: { $ifNull: [{ $first: "$occupancy.occupied" }, 0] } } },
+  { $match: { $expr: { $gt: ["$actualOccupied", "$capacity"] } } },
+  { $project: { vehicle_id: 1, capacity: 1, actualOccupied: 1, activeRouteIds: 1 } }
 ]);
 ```
 
@@ -87,10 +94,6 @@ db.transportvehicles.createIndex({ registration_no: 1 }, { unique: true, name: "
 db.transportroutes.createIndex({ route_id: 1 }, { unique: true, name: "route_id_1" });
 db.transportroutes.createIndex({ vehicle_id: 1 }, { name: "vehicle_id_1" });
 db.transportroutes.createIndex({ active: 1 }, { name: "active_1" });
-db.transportroutes.createIndex(
-  { vehicle_id: 1 },
-  { unique: true, partialFilterExpression: { active: true }, name: "uniq_active_vehicle_route" }
-);
 
 db.transportassignments.createIndex({ assignment_id: 1 }, { unique: true, name: "assignment_id_1" });
 db.transportassignments.createIndex({ student_id: 1 }, { name: "student_id_1" });
