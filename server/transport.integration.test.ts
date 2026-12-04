@@ -259,6 +259,12 @@ test('real MongoDB: transport access, vehicle/route setup, active-student assign
   assert.equal(finalOverview.body.routes.some((row: any) => [routeId, secondRouteId].includes(row.route_id)), false);
 
   const audits = await AuditLogModel.find({ target_type: { $in: ['TransportAssignment', 'TransportVehicle', 'TransportRoute'] } }).lean();
+  assert.ok(audits.some(row => row.action === 'TRANSPORT_VEHICLE_CREATED'));
+  assert.ok(audits.some(row => row.action === 'TRANSPORT_VEHICLE_UPDATED'));
+  assert.ok(audits.some(row => row.action === 'TRANSPORT_VEHICLE_ARCHIVED'));
+  assert.ok(audits.some(row => row.action === 'TRANSPORT_ROUTE_CREATED'));
+  assert.ok(audits.some(row => row.action === 'TRANSPORT_ROUTE_UPDATED'));
+  assert.ok(audits.some(row => row.action === 'TRANSPORT_ROUTE_ARCHIVED'));
   assert.ok(audits.some(row => row.action === 'TRANSPORT_STUDENT_ASSIGNED'));
   assert.ok(audits.some(row => row.action === 'TRANSPORT_ASSIGNMENT_CANCELLED'));
 });
