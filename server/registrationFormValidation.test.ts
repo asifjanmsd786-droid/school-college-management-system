@@ -40,7 +40,7 @@ test('parent signup rejects malformed, impossible, and future child dates of bir
   const end = routes.indexOf('// ', start + 1);
   assert.ok(start >= 0);
   const route = routes.slice(start, end > start ? end : undefined);
-  assert.ok(route.includes('const parsedChildDob = /^\\\\d{4}-\\\\d{2}-\\\\d{2}$/.test'));
+  assert.ok(route.includes('const parsedChildDob = /^\d{4}-\d{2}-\d{2}$/.test'));
   assert.match(route, /parsedChildDob\.toISOString\(\)\.slice\(0, 10\) !== signupChildDob/);
   assert.match(route, /parsedChildDob\.getTime\(\) > Date\.now\(\)/);
   assert.match(route, /valid child date of birth that is not in the future/);
