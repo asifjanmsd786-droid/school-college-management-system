@@ -66,6 +66,11 @@ before(async () => {
     TeacherModel.init(),
     NotificationModel.init(),
   ]);
+  // Mirror the production rollout index in this isolated test database.
+  await UserModel.collection.createIndex(
+    { phone: 1 },
+    { name: 'user_phone_non_empty_unique', unique: true, partialFilterExpression: { phone: { $type: 'string', $gt: '' } } },
+  );
 
   const app = express();
   app.use(express.json());
@@ -208,4 +213,31 @@ test('real MongoDB: teacher signup commits teacher, pending user, and audit toge
     title: 'New Teacher Signup Application',
     message: { $regex: 'teacher-rollback@example.test' },
   }), 0);
+});
+
+
+test('real MongoDB: concurrent teacher signups cannot claim the same non-empty phone number', async () => {
+  const registerTeacher = (email: string) => fetch(`${baseUrl}/auth/register-teacher`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      full_name: 'Concurrent Teacher',
+      email,
+      password: 'teacher-test-password',
+      confirm_password: 'teacher-test-password',
+      phone: '+92 300 1234567',
+      qualification: 'BS Education',
+      subject: 'Computer Science',
+    }),
+  });
+
+  const responses = await Promise.all([
+    registerTeacher('teacher-phone-race-a@example.test'),
+    registerTeacher('teacher-phone-race-b@example.test'),
+  ]);
+  const statuses = responses.map(response => response.status).sort((a, b) => a - b);
+  assert.deepEqual(statuses, [201, 409]);
+
+  assert.equal(await UserModel.countDocuments({ phone: '+92 300 1234567' }), 1);
+  assert.equal(await TeacherModel.countDocuments({ contact_no: '+92 300 1234567' }), 1);
 });
