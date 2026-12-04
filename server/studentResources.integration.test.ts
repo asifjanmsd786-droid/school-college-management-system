@@ -295,12 +295,12 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   ]);
   assert.ok(qrRefreshRace.every(result => [201, 409].includes(result.status)), JSON.stringify(qrRefreshRace));
   assert.ok(qrRefreshRace.some(result => result.status === 201));
-  assert.equal(await QrAttendanceTokenModel.countDocuments({ student_id: 'RESOURCE-STUDENT-A', used_at: { $exists: false } }), 1);
+  assert.equal(await QrAttendanceTokenModel.countDocuments({ student_id: 'RESOURCE-STUDENT-A', used_at: null }), 1);
 
   const parentQr=await request('/student/resources/qr-token',parentToken,{method:'POST',body:{student_id:'RESOURCE-STUDENT-A'}});
   assert.equal(parentQr.status,201,JSON.stringify(parentQr.body));
   assert.match(parentQr.cacheControl,/no-store/i);
-  assert.equal(await QrAttendanceTokenModel.countDocuments({student_id:'RESOURCE-STUDENT-A',used_at:{$exists:false}}),1);
+  assert.equal(await QrAttendanceTokenModel.countDocuments({student_id:'RESOURCE-STUDENT-A',used_at:null}),1);
   const rawQr=String(parentQr.body.qr_value).replace('SHW-ATTENDANCE:','');
   const qrHash=crypto.createHash('sha256').update(rawQr).digest('hex');
   const storedQr=await QrAttendanceTokenModel.findOne({token_hash:qrHash}).lean();
