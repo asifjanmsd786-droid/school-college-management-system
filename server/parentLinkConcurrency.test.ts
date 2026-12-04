@@ -628,3 +628,42 @@ test('parent child unlink recomputes the primary child from the live transaction
   assert.match(route, /ownershipConfirmed = true/);
   assert.doesNotMatch(route, /const filteredIds = \(userDoc\.linked_student_ids/);
 });
+
+test('parent attendance, published results, and homework feeds authorize only currently linked active children', () => {
+  const attendanceStart = routes.indexOf("router.get('/attendance'");
+  const attendanceEnd = routes.indexOf("router.post('/attendance/batch'", attendanceStart);
+  assert.ok(attendanceStart >= 0 && attendanceEnd > attendanceStart);
+  const attendanceRoute = routes.slice(attendanceStart, attendanceEnd);
+  assert.match(attendanceRoute, /getLinkedStudentIdsForParent\(req\.user\)/);
+  assert.match(attendanceRoute, /parentStudentIds\.has\(String\(student_id\)\)/);
+  assert.match(attendanceRoute, /student_id:\s*\{\s*\$in:\s*allowedIds\s*\}/);
+
+  const studentAttendanceStart = routes.indexOf("router.get('/attendance/student/:studentId'");
+  const studentAttendanceEnd = routes.indexOf('// 9. FEE MANAGEMENT', studentAttendanceStart);
+  assert.ok(studentAttendanceStart >= 0 && studentAttendanceEnd > studentAttendanceStart);
+  const studentAttendanceRoute = routes.slice(studentAttendanceStart, studentAttendanceEnd);
+  assert.match(studentAttendanceRoute, /getLinkedStudentIdsForParent\(req\.user\)/);
+  assert.match(studentAttendanceRoute, /Array\.from\(targetIds\)\.some\(tid => parentStudentIds\.has\(tid\)\)/);
+
+  const resultsStart = routes.indexOf("router.get('/results'");
+  const resultsEnd = routes.indexOf("router.post('/results'", resultsStart);
+  assert.ok(resultsStart >= 0 && resultsEnd > resultsStart);
+  const resultsRoute = routes.slice(resultsStart, resultsEnd);
+  assert.match(resultsRoute, /getLinkedStudentIdsForParent\(req\.user\)/);
+  assert.match(resultsRoute, /published:\s*\{\s*\$ne:\s*false\s*\}/);
+  assert.match(resultsRoute, /student_id:\s*\{\s*\$in:\s*targetStudentFilter\s*\}/);
+
+  const homeworkStart = routes.indexOf("router.get('/homework'");
+  const homeworkEnd = routes.indexOf('// Read the authenticated account from MongoDB', homeworkStart);
+  assert.ok(homeworkStart >= 0 && homeworkEnd > homeworkStart);
+  const homeworkRoute = routes.slice(homeworkStart, homeworkEnd);
+  assert.match(homeworkRoute, /fetchLinkedStudentsForParentUser\(req\.user\.id,\s*req\.user\.email\)/);
+
+  const linkedStudentsStart = routes.indexOf('async function fetchLinkedStudentsForParentUser');
+  const linkedStudentsEnd = routes.indexOf('async function claimStudentForParent', linkedStudentsStart);
+  assert.ok(linkedStudentsStart >= 0 && linkedStudentsEnd > linkedStudentsStart);
+  const linkedStudentsHelper = routes.slice(linkedStudentsStart, linkedStudentsEnd);
+  assert.match(linkedStudentsHelper, /userDoc\.role\s*!==\s*'parent'\s*\|\|\s*userDoc\.status\s*!==\s*'active'/);
+  assert.match(linkedStudentsHelper, /getLinkedStudentIdsForParent\(/);
+  assert.match(linkedStudentsHelper, /parent_user_id:\s*\{\s*\$in:\s*parentIds\s*\}/);
+});
