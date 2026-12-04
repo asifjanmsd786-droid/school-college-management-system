@@ -55,6 +55,9 @@ transportRouter.patch('/vehicles/:id',async(req:AuthenticatedRequest,res)=>{
  const driver=req.body?.driver_name===undefined?undefined:clean(req.body.driver_name,100);
  const phone=req.body?.driver_phone===undefined?undefined:clean(req.body.driver_phone,30);
  const capacity=req.body?.capacity===undefined?undefined:Number(req.body.capacity);
+ if(registration===undefined&&type===undefined&&driver===undefined&&phone===undefined&&capacity===undefined){
+  return res.status(400).json({error:'At least one vehicle field must be provided for an update.'});
+ }
  if(registration!==undefined&&!registration||type!==undefined&&!type||driver!==undefined&&!driver||
     capacity!==undefined&&(!Number.isInteger(capacity)||capacity<1||capacity>200)){
   return res.status(400).json({error:'Provide valid registration, vehicle type, driver details and a seat capacity between 1 and 200.'});
@@ -115,7 +118,8 @@ transportRouter.delete('/vehicles/:id',async(req:AuthenticatedRequest,res)=>{
 transportRouter.post('/routes',async(req:AuthenticatedRequest,res)=>{
  if(!ready(res))return;
  const name=clean(req.body?.name,100),area=clean(req.body?.area,120),vehicleId=clean(req.body?.vehicle_id,100),fee=Number(req.body?.monthly_fee);
- const points=Array.isArray(req.body?.pickup_points)?req.body.pickup_points.map((x:unknown)=>clean(x,100)).filter(Boolean).slice(0,40):[];
+ const rawPoints=Array.isArray(req.body?.pickup_points)?req.body.pickup_points.map((x:unknown)=>clean(x,100)).filter(Boolean):[];
+ const points=rawPoints.filter((value:string,index:number)=>rawPoints.findIndex((other:string)=>other.toLowerCase()===value.toLowerCase())===index).slice(0,40);
  if(!name||!vehicleId||!points.length||!Number.isFinite(fee)||fee<0)return res.status(400).json({error:'Route name, vehicle, at least one pickup point and a valid monthly fee are required.'});
  const session=await mongoose.startSession();
  try{
@@ -146,6 +150,9 @@ transportRouter.patch('/routes/:id',async(req:AuthenticatedRequest,res)=>{
    const cleaned=req.body.pickup_points.map((value:unknown)=>clean(value,100)).filter(Boolean);
    points=cleaned.filter((value:string,index:number)=>cleaned.findIndex((other:string)=>other.toLowerCase()===value.toLowerCase())===index).slice(0,40);
   }else points=[];
+ }
+ if(name===undefined&&area===undefined&&fee===undefined&&points===undefined){
+  return res.status(400).json({error:'At least one route field must be provided for an update.'});
  }
  if(name!==undefined&&!name||fee!==undefined&&(!Number.isFinite(fee)||fee<0)||points!==undefined&&!points.length){
   return res.status(400).json({error:'Provide a valid route name, non-negative monthly fee and at least one pickup point.'});
