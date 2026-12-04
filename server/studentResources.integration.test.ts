@@ -16,8 +16,7 @@ import { QrAttendanceTokenModel } from './models/QrAttendanceToken.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
 
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
-const TEST_DATABASE_NAME = `${BASE_TEST_DATABASE_NAME}_student_resources_${TEST_RUN_ID}`;
-const TEST_RUN_ID = randomUUID();
+const TEST_DATABASE_NAME = `${BASE_TEST_DATABASE_NAME}_student_resources_${crypto.randomUUID()}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
