@@ -30,7 +30,9 @@ export interface IStudentExitRequest extends Document {
     finance: { status: StudentClearanceStatus; note: string; updated_by_user_id: string; updated_by_name: string; updated_at?: Date };
     library: { status: StudentClearanceStatus; note: string; updated_by_user_id: string; updated_by_name: string; updated_at?: Date };
     transport: { status: StudentClearanceStatus; note: string; updated_by_user_id: string; updated_by_name: string; updated_at?: Date };
+    inventory: { status: StudentClearanceStatus; note: string; updated_by_user_id: string; updated_by_name: string; updated_at?: Date };
     academic: { status: StudentClearanceStatus; note: string; updated_by_user_id: string; updated_by_name: string; updated_at?: Date };
+    documents: { status: StudentClearanceStatus; note: string; updated_by_user_id: string; updated_by_name: string; updated_at?: Date };
   };
   decision_note: string;
   decided_by_user_id: string;
@@ -58,7 +60,9 @@ const StudentExitRequestSchema = new Schema<IStudentExitRequest>({
     finance: { type: ClearanceItemSchema, default: () => ({}) },
     library: { type: ClearanceItemSchema, default: () => ({}) },
     transport: { type: ClearanceItemSchema, default: () => ({}) },
+    inventory: { type: ClearanceItemSchema, default: () => ({}) },
     academic: { type: ClearanceItemSchema, default: () => ({}) },
+    documents: { type: ClearanceItemSchema, default: () => ({}) },
   },
   decision_note: { type: String, default: '', maxlength: 1000 },
   decided_by_user_id: { type: String, default: '' },
