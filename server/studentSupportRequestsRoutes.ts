@@ -28,7 +28,7 @@ async function getLiveParentStudentFilter(userId: string, session?: ClientSessio
   const parentIds = Array.from(new Set([userId, String(parent.record_id || ''), String(parent._id || '')].filter(Boolean)));
   const linkedIds = Array.from(new Set([...(Array.isArray(parent.linked_student_ids) ? parent.linked_student_ids.map(String) : []), String(parent.linked_id || '')].map(v => v.trim()).filter(Boolean)));
   if (!linkedIds.length) return [];
-  const studentIdentity: Record<string, unknown>[] = [{ record_id: { $in: linkedIds } }];
+  const studentIdentity: Record<string, unknown>[] = [{ record_id: { $in: linkedIds } }, { admission_no: { $in: linkedIds } }];
   const objectIds = linkedIds.filter(id => mongoose.Types.ObjectId.isValid(id) && /^[a-fA-F0-9]{24}$/.test(id)).map(id => new mongoose.Types.ObjectId(id));
   if (objectIds.length) studentIdentity.push({ _id: { $in: objectIds } });
   return [{ $and: [{ parent_user_id: { $in: parentIds } }, { $or: studentIdentity }, { academic_status: 'Active' }] }];
@@ -68,22 +68,33 @@ async function audit(session: ClientSession, req: AuthenticatedRequest, action: 
 studentSupportRequestsRouter.get('/student/support-requests', authenticateToken, requireExactRole(['student', 'parent']), async (req: AuthenticatedRequest, res: Response) => {
   if (!dbReady(res)) return;
   try {
+    let studentIds:string[]=[];
     if (req.user!.role === 'parent') {
       const filters = await getLiveParentStudentFilter(req.user!.id);
       if (filters === null) return res.status(403).json({ error: 'An active parent account is required.' });
       const children = filters.length ? await StudentModel.find({ $and: filters }).select('record_id').lean() : [];
-      const ids = children.map(row => String(row.record_id || (row as any)._id));
-      const requests = await StudentSupportRequestModel.find({ student_id: { $in: ids } }).sort({ created_at: -1 }).limit(100).lean();
-      return res.json({ requests });
+      studentIds = children.map(row => String(row.record_id || (row as any)._id));
+    } else {
+      const activeStudent = await liveRequesterIds(req);
+      if (!activeStudent) return res.status(403).json({ error: 'An active student account is required.' });
+      const student = await findOwnedStudent(req);
+      if (!student) return res.status(403).json({ error: 'An active linked student profile is required.' });
+      // Include applications submitted by a linked parent as well as those submitted directly by the student.
+      studentIds=[String(student.record_id || (student as any)._id)];
     }
-    const activeStudent = await liveRequesterIds(req);
-    if (!activeStudent) return res.status(403).json({ error: 'An active student account is required.' });
-    const student = await findOwnedStudent(req);
-    if (!student) return res.status(403).json({ error: 'An active linked student profile is required.' });
-    // The student's own live profile is the authorization boundary. Include applications
-    // submitted by a linked parent as well as those submitted directly by the student.
-    const requests = await StudentSupportRequestModel.find({ student_id: String(student.record_id || (student as any)._id) }).sort({ created_at: -1 }).limit(100).lean();
-    return res.json({ requests });
+    const page=req.query.page===undefined?1:Number(req.query.page);
+    const limit=req.query.limit===undefined?20:Number(req.query.limit);
+    const offset=(page-1)*limit;
+    if(!Number.isSafeInteger(page)||page<1||!Number.isSafeInteger(limit)||limit<1||limit>100||
+       !Number.isSafeInteger(offset)||offset>Number.MAX_SAFE_INTEGER-limit){
+      return res.status(400).json({error:'Page must be a positive whole number and limit must be between 1 and 100.'});
+    }
+    const filter={student_id:{$in:studentIds}};
+    const [total,requests]=await Promise.all([
+      StudentSupportRequestModel.countDocuments(filter),
+      StudentSupportRequestModel.find(filter).sort({created_at:-1,request_id:1}).skip(offset).limit(limit).lean(),
+    ]);
+    return res.json({requests,page,limit,total,has_more:offset+requests.length<total});
   } catch { return res.status(500).json({ error: 'Unable to load your support requests.' }); }
 });
 
@@ -145,8 +156,26 @@ studentSupportRequestsRouter.get('/admin/support-requests', authenticateToken, r
   if (!dbReady(res)) return;
   try {
     if (!await findLiveUser(req.user!.id, ['admin', 'super_admin'])) return res.status(403).json({ error: 'An active school administrator account is required.' });
-    const requests = await StudentSupportRequestModel.find({}).sort({ created_at: -1 }).limit(1000).lean();
-    return res.json({ requests });
+    const requestedStatus=String(req.query.status??'All');
+    if(!['All','Pending','Approved','Rejected','Withdrawn'].includes(requestedStatus)){
+      return res.status(400).json({error:'Choose a valid scholarship/concession status filter.'});
+    }
+    const page=req.query.page===undefined?1:Number(req.query.page);
+    const limit=req.query.limit===undefined?20:Number(req.query.limit);
+    const offset=(page-1)*limit;
+    if(!Number.isSafeInteger(page)||page<1||!Number.isSafeInteger(limit)||limit<1||limit>100||
+       !Number.isSafeInteger(offset)||offset>Number.MAX_SAFE_INTEGER-limit){
+      return res.status(400).json({error:'Page must be a positive whole number and limit must be between 1 and 100.'});
+    }
+    const filter:Record<string,unknown>=requestedStatus==='All'?{}:{status:requestedStatus};
+    const [total,requests,statusRows]=await Promise.all([
+      StudentSupportRequestModel.countDocuments(filter),
+      StudentSupportRequestModel.find(filter).sort({created_at:-1,request_id:1}).skip(offset).limit(limit).lean(),
+      StudentSupportRequestModel.aggregate([{ $group:{_id:'$status',count:{$sum:1}} }]),
+    ]);
+    const statusCounts:Record<string,number>={Pending:0,Approved:0,Rejected:0,Withdrawn:0};
+    for(const item of statusRows)if(item._id in statusCounts)statusCounts[item._id]=item.count;
+    return res.json({requests,page,limit,total,has_more:offset+requests.length<total,status_counts:statusCounts});
   } catch { return res.status(500).json({ error: 'Unable to load support requests.' }); }
 });
 
