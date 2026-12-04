@@ -17,8 +17,11 @@ testCase('long purpose and remarks remain capped and wrap instead of widening th
   assert.match(source, /textarea maxLength=\{500\}[^>]*value=\{remarks\}/s);
   assert.match(source, /overflow-wrap:\s*anywhere/);
   assert.match(source, /@page\s*\{\s*size:\s*A4 portrait/);
-  assert.match(source, /width:\s*190mm/);
-  assert.match(source, /font-size:\s*9\.5pt/);
+  assert.match(source, /@page\\s*\\{\\s*size:\\s*A4 portrait;\\s*margin:\\s*7mm/);
+  assert.match(source, /zoom:\\s*0\\.88/);
+  assert.match(source, /width:\\s*222\\.7mm/);
+  assert.match(source, /break-inside:\\s*avoid/);
+  assert.match(source, /font-size:\\s*9pt/);
 });
 
 testCase('long student and signatory names can wrap in print output', async () => {
