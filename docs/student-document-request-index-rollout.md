@@ -1,6 +1,6 @@
 # Student Document Request Index Rollout
 
-The document request workflow allows one active request per student and document type, regardless of whether the student or parent submitted it. Active statuses are `Pending`, `Approved`, and `Ready`. Rejected and Issued requests do not block a new request. The schema uses `autoIndex: false`, so existing school databases require an explicit operator-approved index rollout.
+The document request workflow allows one active request per student and document type, regardless of whether the student or parent submitted it. Active statuses are `Pending`, `Approved`, and `Ready`. Rejected, Issued and requester-cancelled requests do not block a new request. The schema uses `autoIndex: false`, so existing school databases require an explicit operator-approved index rollout.
 
 ## Read-only preflight
 
