@@ -1336,7 +1336,13 @@ export const api = {
   createInventoryItem: (data: { name: string; category: string; unit: string; quantity_on_hand: number; reorder_level: number; location?: string; description?: string }) => request<InventoryItem>('/inventory/items', { method: 'POST', body: JSON.stringify(data) }),
   updateInventoryItem: (id: string, data: Partial<InventoryItem>) => request<InventoryItem>('/inventory/items/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify(data) }),
   archiveInventoryItem: (id: string) => request<{ success: boolean }>('/inventory/items/' + encodeURIComponent(id), { method: 'DELETE' }),
-  getInventoryMovements: (itemId?: string) => request<InventoryMovement[]>('/inventory/movements' + (itemId ? '?item_id=' + encodeURIComponent(itemId) : '')),
+  getInventoryMovements: (params: { item_id?: string; page?: number; limit?: number } = {}) => {
+    const query = new URLSearchParams(Object.entries(params).reduce((result, [key, value]) => {
+      if (value !== undefined) result[key] = String(value);
+      return result;
+    }, {} as Record<string, string>)).toString();
+    return request<{ items: InventoryMovement[]; page: number; limit: number; total: number; has_more: boolean }>('/inventory/movements' + (query ? '?' + query : ''));
+  },
   recordInventoryMovement: (id: string, data: { movement_type: 'Stock In' | 'Stock Out'; quantity: number; reason: string; reference?: string }) => request<{ movement: InventoryMovement; item: InventoryItem }>('/inventory/items/' + encodeURIComponent(id) + '/movements', { method: 'POST', body: JSON.stringify(data) }),
 
 // Transport management (administrator-only API)
