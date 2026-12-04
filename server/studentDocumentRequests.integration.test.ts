@@ -1,5 +1,4 @@
 import test, { before, after } from 'node:test';
-import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import express from 'express';
 import mongoose from 'mongoose';
@@ -12,8 +11,8 @@ import { StudentDocumentRequestModel } from './models/StudentDocumentRequest.ts'
 import { AuditLogModel } from './models/AuditLog.ts';
 
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
-const TEST_DATABASE_NAME = `school_mgmt_it_doc_${TEST_RUN_ID}`;
 const TEST_RUN_ID = randomUUID();
+const TEST_DATABASE_NAME = `school_mgmt_it_doc_${TEST_RUN_ID}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
