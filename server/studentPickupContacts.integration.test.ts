@@ -87,6 +87,7 @@ test('authorized pickup contacts enforce live parent links, approval, revocation
  const parentHistory=await request('/student/pickup-contacts?page=1&limit=1',parentAToken);
  assert.equal(parentHistory.status,200);assert.equal(parentHistory.body.total,3);assert.equal(parentHistory.body.contacts.length,1);assert.ok(parentHistory.body.has_more);
  assert.match(parentHistory.cacheControl,/no-store/i);
+ const parentBHistory=await request('/student/pickup-contacts',parentBToken);assert.equal(parentBHistory.status,200);assert.equal(parentBHistory.body.total,0,'A parent cannot see another parent’s submitted contacts.');
  const studentBeforeApproval=await request('/student/pickup-contacts',studentAToken);
  assert.equal(studentBeforeApproval.status,200);assert.equal(studentBeforeApproval.body.total,0,'Students must not see pending pickup contacts.');
 
