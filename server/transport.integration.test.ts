@@ -112,9 +112,15 @@ test('real MongoDB: transport access, vehicle/route setup, active-student assign
   const routeId = route.body.route_id;
 
   const secondActiveRoute = await request('/transport/routes', adminToken, {
-    method: 'POST', body: { name: 'Duplicate Vehicle Route', area: 'Other Area', vehicle_id: vehicleId, monthly_fee: 2000, pickup_points: ['Market'] },
+    method: 'POST', body: { name: 'Second Shared Vehicle Route', area: 'Other Area', vehicle_id: vehicleId, monthly_fee: 2000, pickup_points: ['Market'] },
   });
-  assert.equal(secondActiveRoute.status, 409, 'A vehicle cannot be reserved by two active routes.');
+  assert.equal(secondActiveRoute.status, 201, 'Multiple active routes may share one vehicle.');
+  const secondRouteId = secondActiveRoute.body.route_id;
+
+  const malformedStudentId = await request('/transport/assignments', adminToken, {
+    method: 'POST', body: { student_id: 'abcdefghijkl', route_id: routeId, pickup_point: 'Main Chowk' },
+  });
+  assert.equal(malformedStudentId.status, 404, 'Malformed ObjectId-like student IDs must return a normal not-found response.');
 
   const invalidPickup = await request('/transport/assignments', adminToken, {
     method: 'POST', body: { student_id: students[0].record_id, route_id: routeId, pickup_point: 'Unknown Stop' },
@@ -136,7 +142,7 @@ test('real MongoDB: transport access, vehicle/route setup, active-student assign
   assert.equal(storedRoute?.active_assignments_count, 1);
 
   const duplicateStudentAssignment = await request('/transport/assignments', adminToken, {
-    method: 'POST', body: { student_id: students[0].record_id, route_id: routeId, pickup_point: 'School Gate' },
+    method: 'POST', body: { student_id: students[0].record_id, route_id: secondRouteId, pickup_point: 'Market' },
   });
   assert.equal(duplicateStudentAssignment.status, 409);
   storedRoute = await TransportRouteModel.findOne({ route_id: routeId }).lean();
@@ -146,7 +152,7 @@ test('real MongoDB: transport access, vehicle/route setup, active-student assign
   (AuditLogModel as any).create = async () => { throw new Error('simulated transport assignment audit failure'); };
   try {
     const failedAssignment = await request('/transport/assignments', adminToken, {
-      method: 'POST', body: { student_id: students[1].record_id, route_id: routeId, pickup_point: 'School Gate' },
+      method: 'POST', body: { student_id: students[1].record_id, route_id: secondRouteId, pickup_point: 'Market' },
     });
     assert.equal(failedAssignment.status, 500);
   } finally {
@@ -157,15 +163,22 @@ test('real MongoDB: transport access, vehicle/route setup, active-student assign
   assert.equal(await TransportAssignmentModel.countDocuments({ route_id: routeId, status: 'Active' }), 1);
 
   const concurrent = await Promise.all([
-    request('/transport/assignments', adminToken, { method: 'POST', body: { student_id: students[1].record_id, route_id: routeId, pickup_point: 'School Gate' } }),
+    request('/transport/assignments', adminToken, { method: 'POST', body: { student_id: students[1].record_id, route_id: secondRouteId, pickup_point: 'Market' } }),
     request('/transport/assignments', adminToken, { method: 'POST', body: { student_id: students[2].record_id, route_id: routeId, pickup_point: 'Main Chowk' } }),
   ]);
-  assert.deepEqual(concurrent.map(result => result.status).sort(), [201, 409], 'Concurrent requests must not exceed the vehicle capacity.');
+  assert.deepEqual(concurrent.map(result => result.status).sort(), [201, 409], 'Concurrent requests across routes must not exceed the shared vehicle capacity.');
   const successfulConcurrent = concurrent.find(result => result.status === 201)!;
   const secondAssignmentId = successfulConcurrent.body.assignment_id;
-  storedRoute = await TransportRouteModel.findOne({ route_id: routeId }).lean();
-  assert.equal(storedRoute?.active_assignments_count, 2);
-  assert.equal(await TransportAssignmentModel.countDocuments({ route_id: routeId, status: 'Active' }), 2);
+  assert.equal(await TransportAssignmentModel.countDocuments({ route_id: { $in: [routeId, secondRouteId] }, status: 'Active' }), 2);
+
+  const fifthStudent = await StudentModel.create({
+    record_id: 'TR-STU-005', admission_no: 'TR-ADM-005', roll_no: '05', full_name: 'Fifth Transport Student',
+    father_name: 'Parent Five', gender: 'Male', class_name: 'Class 7', section: 'A', academic_status: 'Active',
+  });
+  const overCapacity = await request('/transport/assignments', adminToken, {
+    method: 'POST', body: { student_id: fifthStudent.record_id, route_id: secondRouteId, pickup_point: 'Market' },
+  });
+  assert.equal(overCapacity.status, 409, 'Capacity must be shared across all routes for the vehicle.');
 
   (AuditLogModel as any).create = async () => { throw new Error('simulated transport cancellation audit failure'); };
   try {
@@ -176,21 +189,29 @@ test('real MongoDB: transport access, vehicle/route setup, active-student assign
   }
   const firstAfterFailedCancel = await TransportAssignmentModel.findOne({ assignment_id: firstAssignmentId }).lean();
   assert.equal(firstAfterFailedCancel?.status, 'Active');
-  storedRoute = await TransportRouteModel.findOne({ route_id: routeId }).lean();
-  assert.equal(storedRoute?.active_assignments_count, 2, 'Failed cancellation audit must roll back both status and capacity.');
+  assert.equal(await TransportAssignmentModel.countDocuments({ route_id: { $in: [routeId, secondRouteId] }, status: 'Active' }), 2, 'Failed cancellation audit must roll back assignment status.');
 
   const cancelled = await request('/transport/assignments/' + firstAssignmentId + '/cancel', adminToken, { method: 'POST' });
   assert.equal(cancelled.status, 200);
   const doubleCancel = await request('/transport/assignments/' + firstAssignmentId + '/cancel', adminToken, { method: 'POST' });
   assert.equal(doubleCancel.status, 404);
-  storedRoute = await TransportRouteModel.findOne({ route_id: routeId }).lean();
-  assert.equal(storedRoute?.active_assignments_count, 1);
-  assert.equal(await TransportAssignmentModel.countDocuments({ route_id: routeId, status: 'Active' }), 1);
+  assert.equal(await TransportAssignmentModel.countDocuments({ route_id: { $in: [routeId, secondRouteId] }, status: 'Active' }), 1);
+
+  const routeOneAfterCancel = await TransportRouteModel.findOne({ route_id: routeId }).lean();
+  const routeTwoAfterCancel = await TransportRouteModel.findOne({ route_id: secondRouteId }).lean();
+  assert.equal(routeOneAfterCancel?.active_assignments_count, await TransportAssignmentModel.countDocuments({ route_id: routeId, status: 'Active' }));
+  assert.equal(routeTwoAfterCancel?.active_assignments_count, await TransportAssignmentModel.countDocuments({ route_id: secondRouteId, status: 'Active' }));
+
+  const afterCapacityRelease = await request('/transport/assignments', adminToken, {
+    method: 'POST', body: { student_id: fifthStudent.record_id, route_id: secondRouteId, pickup_point: 'Market' },
+  });
+  assert.equal(afterCapacityRelease.status, 201, 'Cancelling one assignment must release a shared vehicle seat.');
 
   const overview = await request('/transport/overview', adminToken);
   assert.equal(overview.status, 200);
-  assert.equal(overview.body.assignments.length, 1);
-  assert.equal(overview.body.assignments[0].assignment_id, secondAssignmentId);
+  assert.equal(overview.body.assignments.length, 2);
+  assert.ok(overview.body.vehicles.every((row: any) => !Object.prototype.hasOwnProperty.call(row, 'capacity_lock')), 'Internal vehicle lock counters must not be exposed.');
+  assert.ok(overview.body.assignments.some((row: any) => row.assignment_id === secondAssignmentId));
 
   const audits = await AuditLogModel.find({ target_type: 'TransportAssignment' }).lean();
   assert.ok(audits.some(row => row.action === 'TRANSPORT_STUDENT_ASSIGNED'));
