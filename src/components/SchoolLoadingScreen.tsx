@@ -1,4 +1,6 @@
 import React from 'react';
+import { BookOpen } from 'lucide-react';
+import { motion, useReducedMotion } from 'motion/react';
 
 interface SchoolLoadingScreenProps {
   message?: string;
@@ -6,31 +8,42 @@ interface SchoolLoadingScreenProps {
 
 export const SchoolLoadingScreen: React.FC<SchoolLoadingScreenProps> = ({
   message = 'Preparing your workspace',
-}) => (
-  <div className="ssc-loading-screen" role="status" aria-live="polite" aria-busy="true">
-    <div className="ssc-loading-content">
-      <div className="ssc-loading-mark" aria-hidden="true">
-        <span className="ssc-loading-ring" />
-        <span className="ssc-loading-ring ssc-loading-ring-secondary" />
-        <span className="ssc-loading-book">
-          <i className="ssc-loading-page ssc-loading-page-left" />
-          <i className="ssc-loading-page ssc-loading-page-right" />
-          <i className="ssc-loading-spine" />
-        </span>
-        <i className="ssc-loading-spark ssc-loading-spark-one" />
-        <i className="ssc-loading-spark ssc-loading-spark-two" />
-        <i className="ssc-loading-spark ssc-loading-spark-three" />
-      </div>
-      <h1 className="ssc-loading-title">School &amp; College Management</h1>
-      <p className="ssc-loading-message">{message}</p>
-      <div className="ssc-loading-dots" aria-hidden="true">
-        <i /><i /><i />
-      </div>
-      <div className="ssc-loading-progress" aria-hidden="true">
-        <span />
-      </div>
-      <p className="ssc-loading-tag">LEARN · MANAGE · GROW</p>
-    </div>
-    <span className="sr-only">Loading, please wait.</span>
-  </div>
-);
+}) => {
+  const shouldReduceMotion = useReducedMotion();
+
+  return (
+    <main className="ssc-loading-screen" role="status" aria-live="polite" aria-busy="true">
+      <section className="ssc-loading-content" aria-label="School system loading">
+        <div className="ssc-loading-mark" aria-hidden="true">
+          <motion.div
+            className="ssc-loading-orbit"
+            animate={shouldReduceMotion ? { rotate: 0 } : { rotate: 360 }}
+            transition={shouldReduceMotion ? { duration: 0 } : { duration: 3.2, ease: 'linear', repeat: Infinity }}
+          />
+          <motion.div
+            className="ssc-loading-core"
+            animate={shouldReduceMotion ? { scale: 1 } : { scale: [1, 1.045, 1], rotate: [0, -2, 0] }}
+            transition={shouldReduceMotion ? { duration: 0 } : { duration: 2.4, ease: 'easeInOut', repeat: Infinity }}
+          >
+            <BookOpen size={34} strokeWidth={1.7} />
+          </motion.div>
+        </div>
+
+        <div className="ssc-loading-copy">
+          <p className="ssc-loading-eyebrow">SHAWAN SCHOOL &amp; COLLEGE</p>
+          <h1 className="ssc-loading-title">Preparing your workspace</h1>
+          <p className="ssc-loading-message">{message}</p>
+        </div>
+
+        <div className="ssc-loading-progress" aria-hidden="true">
+          <motion.span
+            animate={shouldReduceMotion ? { scaleX: 0.45 } : { scaleX: [0.08, 0.92, 0.08] }}
+            transition={shouldReduceMotion ? { duration: 0 } : { duration: 2.5, ease: 'easeInOut', repeat: Infinity }}
+          />
+        </div>
+        <p className="ssc-loading-tag">LEARN <span>·</span> MANAGE <span>·</span> GROW</p>
+      </section>
+      <span className="sr-only">Loading, please wait.</span>
+    </main>
+  );
+};
