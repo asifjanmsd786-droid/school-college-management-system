@@ -808,3 +808,41 @@ export interface StaffWorkloadAnalytics {
   rows: Array<{ teacher_id: string; teacher_name: string; subject: string; classes: string[]; status: string; weekly_timetable_sessions: number; weekly_timetable_hours: number; approved_leave_days: number; pending_leave_requests: number; completed_training_hours: number; review_count: number; latest_performance_score: number | null; latest_review_period: string }>;
   data_notes: { teacher_daily_attendance: 'not_tracked' | string; workload_source: string; leave_source: string; training_source: string; performance_source: string };
 }
+
+export type TransferClearanceDepartment = 'Library' | 'Fees' | 'Transport' | 'Inventory' | 'Academic' | 'Documents';
+export type TransferClearanceItemStatus = 'Pending' | 'Cleared' | 'NotApplicable';
+export type TransferClearanceStatus = 'Pending' | 'InProgress' | 'Cleared' | 'Rejected' | 'Withdrawn';
+export type TransferClearanceRequestType = 'Transfer' | 'Withdrawal';
+
+export interface StudentTransferClearance {
+  request_id: string;
+  clearance_number?: string;
+  student_id: string;
+  student_name: string;
+  admission_no?: string;
+  class_name: string;
+  section?: string;
+  request_type: TransferClearanceRequestType;
+  reason: string;
+  destination_school?: string;
+  requested_by_user_id: string;
+  requested_by_name: string;
+  requested_by_role: 'student' | 'parent';
+  status: TransferClearanceStatus;
+  checklist: Array<{
+    department: TransferClearanceDepartment;
+    status: TransferClearanceItemStatus;
+    note?: string;
+    updated_by_user_id?: string;
+    updated_by_name?: string;
+    updated_at?: string;
+  }>;
+  admin_note?: string;
+  rejection_reason?: string;
+  withdrawn_at?: string;
+  cleared_at?: string;
+  cleared_by_user_id?: string;
+  cleared_by_name?: string;
+  created_at?: string;
+  updated_at?: string;
+}
