@@ -21,7 +21,8 @@ import { ExpenseModel } from './models/Expense.ts';
 import { PayrollModel } from './models/Payroll.ts';
 
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
-const TEST_DATABASE_NAME = `school_mgmt_it_parent_payment_${randomUUID()}`;
+const TEST_DATABASE_NAME = `school_mgmt_it_parent_payment_${TEST_RUN_ID}`;
+const TEST_RUN_ID = randomUUID();
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
