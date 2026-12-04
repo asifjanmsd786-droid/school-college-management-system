@@ -57,3 +57,5 @@ export * from './TeacherSubstitution.ts';
 export * from './StudentExitRequest.ts';
 
 export * from './StudentPickupContact.ts';
+
+export * from './AttendanceCorrectionRequest.ts';
