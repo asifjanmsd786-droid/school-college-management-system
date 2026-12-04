@@ -12067,7 +12067,7 @@ router.post('/teacher/attendance/qr-checkin', authenticateToken, requireExactRol
       const qrTokenDoc = await QrAttendanceTokenModel.findOne({
         token_hash: tokenHash,
         expires_at: { $gt: new Date() },
-        used_at: { $exists: false },
+        used_at: null,
       }).lean();
       if (!qrTokenDoc) return res.status(409).json({ error: 'Attendance QR token has expired or was already used. Ask the student to refresh their live QR.' });
       const studentId = String(qrTokenDoc.student_id || '');
@@ -12120,7 +12120,7 @@ router.post('/teacher/attendance/qr-checkin', authenticateToken, requireExactRol
           {
             token_hash: tokenHash,
             expires_at: { $gt: new Date() },
-            used_at: { $exists: false },
+            used_at: null,
           },
           { $set: { used_at: new Date(), used_by_teacher_user_id: req.user!.id } },
           { new: true, session },
