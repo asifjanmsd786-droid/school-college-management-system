@@ -360,6 +360,12 @@ studentExitRouter.patch('/admin/student-exit-requests/:id/decision', authenticat
     await session.withTransaction(async () => {
       const admin=await findLiveActor(req.user!.id,['admin','super_admin'],session);
       if(!admin)throw new StudentExitError(403,'An active administrator account is required.');
+      if(status==='Approved'){
+        const current=await StudentExitRequestModel.findOne({request_id:id}).session(session);
+        if(!current)throw new StudentExitError(404,'Exit request not found.');
+        const complete=departments.every(key=>['Cleared','Waived'].includes((current.clearances as any)?.[key]?.status));
+        if(!complete)throw new StudentExitError(409,'All six department clearances must be Cleared or Waived before final approval.');
+      }
       const allowedStatus = status === 'Approved' ? 'ReadyForApproval' : { $in: ['PendingClearance', 'ReadyForApproval'] };
       decided = await StudentExitRequestModel.findOneAndUpdate(
         { request_id: id, status: allowedStatus },
