@@ -41,6 +41,9 @@ test('teacher signup handles database-level duplicate phone conflicts as HTTP 40
 test('phone uniqueness rollout is an explicit dry-run-first migration and refuses existing duplicates', () => {
   assert.match(phoneIndexMigration, /UserModel\.aggregate/);
   assert.match(phoneIndexMigration, /\$trim/);
+  assert.match(phoneIndexMigration, /nonCanonicalPhones/);
+  assert.match(phoneIndexMigration, /leading\/trailing whitespace/);
+  assert.match(phoneIndexMigration, /never edits or deletes account records/);
   assert.match(phoneIndexMigration, /count: \{ \$gt: 1 \}/);
   assert.match(phoneIndexMigration, /if \(duplicateGroups\.length\)/);
   assert.match(phoneIndexMigration, /else if \(!apply\)/);
