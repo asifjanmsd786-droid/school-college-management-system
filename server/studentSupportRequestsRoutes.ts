@@ -183,7 +183,7 @@ studentSupportRequestsRouter.patch('/admin/support-requests/:id/review', authent
   if (!dbReady(res)) return;
   const id = clean(req.params.id, 120), status = clean(req.body?.status, 20), note = clean(req.body?.review_note, 1000);
   if (!id || !['Approved', 'Rejected'].includes(status)) return res.status(400).json({ error: 'Choose Approve or Reject.' });
-  if (status === 'Rejected' && note.length < 3) return res.status(400).json({ error: 'A reason is required when rejecting a request.' });
+  if (note.length < 3) return res.status(400).json({ error: status === 'Approved' ? 'Record the approved scholarship or concession terms before approving.' : 'A reason is required when rejecting a request.' });
   const session = await mongoose.startSession();
   try {
     let row: any = null;
