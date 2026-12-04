@@ -30,7 +30,7 @@ db.attendancecorrectionrequests.aggregate([
 - If duplicates are returned, an authorized school administrator must review those pending requests and decide which request remains active before the index is created.
 - Do not delete or auto-reject requests as part of a deployment migration.
 
-This repository change does not run the aggregation against production or modify any live records. CI verifies index creation and concurrent submission/review behavior only in its isolated MongoDB replica-set database.
+This repository change does not run the aggregation against production or modify any live records. CI verifies index creation and concurrent submission/review behavior only in its isolated MongoDB replica-set database. The route's collection/index preparation helper is guarded to disposable localhost databases whose names match the test-only `school_mgmt_it_attendance_corrections_<pid>` pattern; it does not run for production database names.
 
 
 ## Explicit production rollout steps
