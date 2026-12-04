@@ -1192,11 +1192,17 @@ export const api = {
   deleteStaffTraining: (id:string) => request<{success:boolean}>('/admin/staff-training/'+encodeURIComponent(id),{method:'DELETE'}),
 
                 // Teacher leave management
-  getMyTeacherLeaveRequests: () => request<{ requests: TeacherLeaveRequest[] }>('/teacher/my-leave-requests'),
+  getMyTeacherLeaveRequests: (params: { page?: number; limit?: number } = {}) => {
+    const query = new URLSearchParams(Object.entries(params).reduce((result, [key, value]) => { if (value !== undefined) result[key] = String(value); return result; }, {} as Record<string, string>)).toString();
+    return request<{ requests: TeacherLeaveRequest[]; page: number; limit: number; total: number; has_more: boolean }>('/teacher/my-leave-requests' + (query ? '?' + query : ''));
+  },
   createTeacherLeaveRequest: (data: { leave_type: TeacherLeaveRequest['leave_type']; from_date: string; to_date: string; reason: string }) =>
     request<{ success: boolean; request: TeacherLeaveRequest }>('/teacher/my-leave-requests', { method: 'POST', body: JSON.stringify(data) }),
   cancelTeacherLeaveRequest: (id: string) => request<{ success: boolean; request: TeacherLeaveRequest }>('/teacher/my-leave-requests/' + encodeURIComponent(id) + '/cancel', { method: 'PATCH' }),
-  getAdminTeacherLeaveRequests: () => request<{ requests: TeacherLeaveRequest[] }>('/admin/teacher-leave-requests'),
+  getAdminTeacherLeaveRequests: (params: { page?: number; limit?: number; status?: 'All' | TeacherLeaveRequest['status'] } = {}) => {
+    const query = new URLSearchParams(Object.entries(params).reduce((result, [key, value]) => { if (value !== undefined) result[key] = String(value); return result; }, {} as Record<string, string>)).toString();
+    return request<{ requests: TeacherLeaveRequest[]; page: number; limit: number; total: number; has_more: boolean; status_counts: Record<TeacherLeaveRequest['status'], number> }>('/admin/teacher-leave-requests' + (query ? '?' + query : ''));
+  },
   reviewTeacherLeaveRequest: (id: string, status: 'Approved' | 'Rejected', review_note?: string) =>
     request<{ success: boolean; request: TeacherLeaveRequest }>('/admin/teacher-leave-requests/' + encodeURIComponent(id) + '/review', { method: 'PATCH', body: JSON.stringify({ status, review_note }) }),
 
