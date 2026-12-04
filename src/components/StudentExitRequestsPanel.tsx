@@ -18,6 +18,7 @@ export const StudentExitRequestsPanel:React.FC<Props>=({students,currentUserId='
  const studentScopeKey=JSON.stringify(students.map(student=>student.id).sort());
  useEffect(()=>{setRows([]);setError('');if(!students.length){loadVersion.current+=1;setLoading(false);return;}void load(1);return()=>{loadVersion.current+=1;};},[load,studentScopeKey]);
  useEffect(()=>{if(students.some(student=>student.id===form.student_id))return;setForm(p=>({...p,student_id:students[0]?.id||''}));},[students,form.student_id]);
+ useEffect(()=>{if(form.effective_date<today)setForm(p=>({...p,effective_date:today}));},[today,form.effective_date]);
  const visibleRows=rows.filter(row=>students.some(student=>student.id===row.student_id));
  const submit=async(e:React.FormEvent)=>{e.preventDefault();setSaving(true);setError('');setNotice('');try{await api.createExitRequest(form);setForm(p=>({...p,reason:'',destination_school:''}));setNotice('Transfer/withdrawal request submitted. School clearance is now pending.');setPage(1);await load(1);}catch(e:any){setError(e.message||'Unable to submit request.');}finally{setSaving(false);}};
  const cancel=async(row:StudentExitRequest)=>{setActionId(row.request_id);setError('');setNotice('');try{await api.cancelExitRequest(row.request_id);setNotice('Request cancelled.');await load(page);}catch(e:any){setError(e.message||'Unable to cancel request.');}finally{setActionId(null);}};
