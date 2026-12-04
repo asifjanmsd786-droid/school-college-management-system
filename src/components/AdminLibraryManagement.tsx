@@ -38,6 +38,7 @@ export const AdminLibraryManagement: React.FC = () => {
     return books.filter(book => !q || [book.title, book.author, book.isbn, book.category, book.shelf_location].some(v => String(v || '').toLowerCase().includes(q)));
   }, [books, search]);
   const activeLoans = loans.filter(loan => loan.status === 'Issued');
+  const activeStudents = students.filter(student => student.academic_status === 'Active');
   const overdueCount = activeLoans.filter(loan => loan.due_date < today()).length;
 
   const submitBook = async (event: React.FormEvent) => {
@@ -55,7 +56,7 @@ export const AdminLibraryManagement: React.FC = () => {
     event.preventDefault(); setSaving(true); setError(''); setNotice('');
     try {
       await api.issueLibraryBook(issueForm);
-      setIssueForm({ book_id: '', student_id: '', due_date: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10) });
+      setIssueForm({ book_id: '', student_id: '', due_date: dateAfterDays(14) });
       setShowIssueForm(false); setNotice('Book issued successfully.'); await load();
     } catch (e: any) { setError(e?.message || 'Could not issue book.'); }
     finally { setSaving(false); }
@@ -107,7 +108,7 @@ export const AdminLibraryManagement: React.FC = () => {
         <button onClick={() => setTab('issues')} className={`rounded-lg px-4 py-2 text-sm font-semibold ${tab === 'issues' ? 'bg-emerald-950 text-white' : 'text-neutral-600'}`}>Issue register</button>
       </div>
       <div className="flex flex-wrap gap-2">
-        {tab === 'catalogue' ? <button onClick={() => setShowBookForm(v => !v)} className="inline-flex items-center gap-2 rounded-xl bg-emerald-950 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-900"><Plus className="h-4 w-4" /> Add book</button> : <button onClick={() => setShowIssueForm(v => !v)} disabled={!books.some(b => b.available_copies > 0) || !students.length} className="inline-flex items-center gap-2 rounded-xl bg-emerald-950 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"><Plus className="h-4 w-4" /> Issue book</button>}
+        {tab === 'catalogue' ? <button onClick={() => setShowBookForm(v => !v)} className="inline-flex items-center gap-2 rounded-xl bg-emerald-950 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-900"><Plus className="h-4 w-4" /> Add book</button> : <button onClick={() => setShowIssueForm(v => !v)} disabled={!books.some(b => b.available_copies > 0) || !activeStudents.length} className="inline-flex items-center gap-2 rounded-xl bg-emerald-950 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"><Plus className="h-4 w-4" /> Issue book</button>}
       </div>
     </div>
 
@@ -124,7 +125,7 @@ export const AdminLibraryManagement: React.FC = () => {
 
     {showIssueForm && tab === 'issues' && <form onSubmit={submitIssue} className="grid grid-cols-1 gap-3 rounded-2xl border border-neutral-200 bg-white p-4 sm:grid-cols-3">
       <div className="sm:col-span-1"><label className={labelClass}>Available book *</label><select className={fieldClass} required value={issueForm.book_id} onChange={e => setIssueForm(v => ({...v,book_id:e.target.value}))}><option value="">Select book</option>{books.filter(b => b.available_copies > 0).map(b => <option key={b.id} value={b.id}>{b.title} — {b.available_copies} available</option>)}</select></div>
-      <div><label className={labelClass}>Student *</label><select className={fieldClass} required value={issueForm.student_id} onChange={e => setIssueForm(v => ({...v,student_id:e.target.value}))}><option value="">Select enrolled student</option>{students.map(s => <option key={s.id} value={s.id}>{s.full_name} · {s.class_name} · {s.roll_no}</option>)}</select></div>
+      <div><label className={labelClass}>Student *</label><select className={fieldClass} required value={issueForm.student_id} onChange={e => setIssueForm(v => ({...v,student_id:e.target.value}))}><option value="">Select enrolled student</option>{activeStudents.map(s => <option key={s.id} value={s.id}>{s.full_name} · {s.class_name} · {s.roll_no}</option>)}</select></div>
       <div><label className={labelClass}>Due date *</label><input className={fieldClass} type="date" min={today()} required value={issueForm.due_date} onChange={e => setIssueForm(v => ({...v,due_date:e.target.value}))} /></div>
       <div className="flex items-end gap-2 sm:col-span-3"><button disabled={saving} className="rounded-xl bg-emerald-950 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{saving ? 'Processing...' : 'Confirm issue'}</button><button type="button" onClick={() => setShowIssueForm(false)} className="rounded-xl border border-neutral-200 px-4 py-2.5 text-sm font-semibold">Cancel</button></div>
     </form>}
