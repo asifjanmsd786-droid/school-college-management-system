@@ -12,27 +12,30 @@ const statusTone: Record<PermissionConsent['status'], string> = {
 export const PermissionConsentsPanel: React.FC<Props> = ({ students, role }) => {
   const [rows, setRows] = useState<PermissionConsent[]>([]);
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [page,setPage]=useState(1);
+  const [total,setTotal]=useState(0);
+  const [hasMore,setHasMore]=useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const loadVersion=useRef(0);
-  const load = useCallback(async () => {
+  const load = useCallback(async (targetPage:number=1) => {
     const version=++loadVersion.current;
     setLoading(true); setError('');
-    try { const result = await api.getMyPermissionConsents(); if(version===loadVersion.current)setRows(result.consents || []); }
+    try { const result = await api.getMyPermissionConsents({page:targetPage,limit:20}); if(version===loadVersion.current){setRows(result.consents || []);setPage(result.page||targetPage);setTotal(result.total||0);setHasMore(Boolean(result.has_more));} }
     catch (e: any) { if(version===loadVersion.current)setError(e.message || 'Unable to load permission requests.'); }
     finally { if(version===loadVersion.current)setLoading(false); }
   }, []);
   const studentScopeKey=JSON.stringify(students.map(student=>student.id).sort());
-  useEffect(() => { setRows([]);setError('');if(!students.length){loadVersion.current+=1;setLoading(false);return;}void load();return()=>{loadVersion.current+=1;}; }, [load,studentScopeKey]);
+  useEffect(() => { setRows([]);setError('');setPage(1);setTotal(0);setHasMore(false);if(!students.length){loadVersion.current+=1;setLoading(false);return;}void load(1);return()=>{loadVersion.current+=1;}; }, [load,studentScopeKey]);
   const visibleRows=rows.filter(row=>students.some(student=>student.id===row.student_id));
   const respond = async (row: PermissionConsent, response: 'Granted' | 'Declined') => {
     setSaving(row.consent_id); setError(''); setNotice('');
     try {
       await api.respondToPermissionConsent(row.consent_id, response, (notes[row.consent_id] || '').trim());
       setNotice('Your response has been recorded as ' + response + '.');
-      await load();
+      await load(page);
     } catch (e: any) { setError(e.message || 'Unable to save your response.'); }
     finally { setSaving(null); }
   };
@@ -40,7 +43,7 @@ export const PermissionConsentsPanel: React.FC<Props> = ({ students, role }) => 
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h2 className="flex items-center gap-2 text-xl font-bold text-neutral-900"><ShieldCheck className="h-5 w-5"/> Permission &amp; Consent</h2>
         <p className="mt-1 text-sm text-neutral-500">{role === 'parent' ? 'Review school permissions and respond for your verified linked children.' : 'View school permission requests and your parent or guardian response.'}</p></div>
-      <button type="button" onClick={() => void load()} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm font-semibold"><RefreshCw className={'h-4 w-4 '+(loading?'animate-spin':'')}/>Refresh</button>
+      <button type="button" onClick={() => void load(page)} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm font-semibold"><RefreshCw className={'h-4 w-4 '+(loading?'animate-spin':'')}/>Refresh</button>
     </div>
     {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
     {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
@@ -61,6 +64,7 @@ export const PermissionConsentsPanel: React.FC<Props> = ({ students, role }) => 
         </div>}
         {role === 'student' && row.status === 'Pending' && <p className="mt-3 text-xs text-amber-700">Awaiting parent or guardian response. Students cannot submit consent on behalf of a guardian.</p>}
       </article>)}</div>}
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-white p-3"><p className="text-xs text-neutral-500">Showing {total===0?0:(page-1)*20+1}–{Math.min(page*20,total)} of {total} requests</p><div className="flex gap-2"><button type="button" disabled={loading||page<=1} onClick={()=>void load(page-1)} className="rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-40">Previous</button><button type="button" disabled={loading||!hasMore} onClick={()=>void load(page+1)} className="rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-40">Next</button></div></div>
     {role === 'parent' && students.length === 0 && <p className="text-xs text-neutral-500">No linked children are currently available on this account.</p>}
   </section>;
 };
