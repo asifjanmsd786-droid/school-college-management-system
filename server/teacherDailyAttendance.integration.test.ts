@@ -10,6 +10,7 @@ import{TeacherModel}from'./models/Teacher.ts';
 import{TeacherDailyAttendanceModel}from'./models/TeacherDailyAttendance.ts';
 import{TeacherLeaveRequestModel}from'./models/TeacherLeaveRequest.ts';
 import{AuditLogModel}from'./models/AuditLog.ts';
+const TEST_RUN_ID = randomUUID();
 const DB='school_management_integration_test',NAME='school_mgmt_it_teacher_daily_'+TEST_RUN_ID,uri=process.env.MONGODB_TEST_URI||'';
 let server:any,base='';
 const token=(id:string,role:'teacher'|'super_admin')=>generateToken({id,email:id+'@test.local',role,name:'Test '+role,linked_student_ids:[]});
