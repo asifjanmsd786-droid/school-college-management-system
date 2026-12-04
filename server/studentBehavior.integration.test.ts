@@ -90,7 +90,7 @@ test('real MongoDB: teacher scope, pending privacy, admin review races and audit
 
   const adminA = token('BEHAV-ADMIN-A', 'behav-admin-a@example.test', 'admin', 'Behavior Admin A');
   const adminB = token('BEHAV-ADMIN-B', 'behav-admin-b@example.test', 'admin', 'Behavior Admin B');
-  const teacher = token('BEHAV-TEACHER-USER', 'behav-teacher@example.test', 'teacher', 'Behavior Teacher', [], 'BEHAV-TEACHER-OTHER');
+  const teacher = token('BEHAV-TEACHER-USER', 'behav-teacher@example.test', 'teacher', 'Behavior Teacher', [], 'BEHAV-TEACHER');
   const student = token('BEHAV-STUDENT-USER', 'behav-student@example.test', 'student', 'Behavior Student', [], 'BEHAV-STUDENT-A');
   const parent = token('BEHAV-PARENT', 'behav-parent@example.test', 'parent', 'Behavior Parent', ['BEHAV-STUDENT-A']);
   const staleParent = token('BEHAV-PARENT', 'behav-parent@example.test', 'parent', 'Behavior Parent', ['BEHAV-STUDENT-B'], 'BEHAV-STUDENT-B');
@@ -124,9 +124,29 @@ test('real MongoDB: teacher scope, pending privacy, admin review races and audit
   assert.equal(created.status, 201, JSON.stringify(created.body));
   const recordId = created.body.record.record_id;
   assert.equal(created.body.record.status, 'PendingReview');
+  const extraCreates = await Promise.all(['Leadership recognition','Teamwork contribution','Reading improvement'].map(title =>
+    request('/teacher/behavior-records', teacher, { method: 'POST', body: payload('BEHAV-STUDENT-A', title) })
+  ));
+  assert.ok(extraCreates.every(result => result.status === 201), JSON.stringify(extraCreates));
   assert.equal((await request('/admin/behavior-records', teacher)).status, 403);
   const adminQueue=await request('/admin/behavior-records',adminA);
   assert.match(adminQueue.cacheControl,/no-store/i);
+  assert.equal(adminQueue.body.total,4);
+  assert.equal(adminQueue.body.status_counts.PendingReview,4);
+  const teacherPageOne=await request('/teacher/behavior-records?page=1&limit=2',teacher);
+  const teacherPageTwo=await request('/teacher/behavior-records?page=2&limit=2',teacher);
+  assert.equal(teacherPageOne.body.records.length,2);
+  assert.equal(teacherPageTwo.body.records.length,2);
+  assert.ok(teacherPageOne.body.has_more);
+  assert.equal(new Set([...teacherPageOne.body.records,...teacherPageTwo.body.records].map((row:any)=>row.record_id)).size,4);
+  const adminPageOne=await request('/admin/behavior-records?status=All&page=1&limit=2',adminA);
+  const adminPageTwo=await request('/admin/behavior-records?status=All&page=2&limit=2',adminA);
+  assert.equal(adminPageOne.body.records.length,2);
+  assert.equal(adminPageTwo.body.records.length,2);
+  assert.ok(adminPageOne.body.has_more);
+  assert.equal(new Set([...adminPageOne.body.records,...adminPageTwo.body.records].map((row:any)=>row.record_id)).size,4);
+  assert.equal((await request('/admin/behavior-records?status=Invalid',adminA)).status,400);
+  assert.equal((await request('/teacher/behavior-records?page=0',teacher)).status,400);
 
   const studentBefore = await request('/student/behavior-records', student);
   const parentBefore = await request('/student/behavior-records', parent);
@@ -156,12 +176,17 @@ test('real MongoDB: teacher scope, pending privacy, admin review races and audit
   assert.equal(stillPending?.status, 'PendingReview', 'Failed review audit must roll back approval.');
 
   const reviewRace = await Promise.all([
-    request('/admin/behavior-records/' + recordId + '/review', adminA, { method: 'PATCH', body: { status: 'Approved' } }),
-    request('/admin/behavior-records/' + recordId + '/review', adminB, { method: 'PATCH', body: { status: 'Approved' } }),
+    request('/admin/behavior-records/' + recordId + '/review', adminA, { method: 'PATCH', body: { status: 'Approved', reviewer_note: 'Internal review note' } }),
+    request('/admin/behavior-records/' + recordId + '/review', adminB, { method: 'PATCH', body: { status: 'Approved', reviewer_note: 'Internal review note' } }),
   ]);
   assert.deepEqual(reviewRace.map(result => result.status).sort(), [200, 409], JSON.stringify(reviewRace));
   const approved = await StudentBehaviorRecordModel.findOne({ record_id: recordId }).lean();
   assert.equal(approved?.status, 'Approved');
+  for(const extra of extraCreates){
+    const extraId=extra.body.record.record_id;
+    const extraReview=await request('/admin/behavior-records/'+extraId+'/review',adminA,{method:'PATCH',body:{status:'Approved',reviewer_note:'Internal review note'}});
+    assert.equal(extraReview.status,200);
+  }
 
   const studentAfter = await request('/student/behavior-records', student);
   const parentAfter = await request('/student/behavior-records', parent);
@@ -174,6 +199,20 @@ test('real MongoDB: teacher scope, pending privacy, admin review races and audit
   assert.ok(parentAfter.body.records.some((row: any) => row.record_id === recordId));
   assert.equal(studentAfter.body.records[0].created_by_user_id, undefined);
   assert.equal(parentAfter.body.records[0].created_by_user_id, undefined);
+  assert.equal(studentAfter.body.records[0].reviewer_note, undefined, 'Internal reviewer notes must not be exposed to students.');
+  assert.equal(parentAfter.body.records[0].reviewer_note, undefined, 'Internal reviewer notes must not be exposed to parents.');
+  assert.equal(studentAfter.body.records.length,4);
+  const studentPageOne=await request('/student/behavior-records?page=1&limit=2',student);
+  const studentPageTwo=await request('/student/behavior-records?page=2&limit=2',student);
+  const parentPageOne=await request('/student/behavior-records?page=1&limit=2',parent);
+  const parentPageTwo=await request('/student/behavior-records?page=2&limit=2',parent);
+  assert.equal(studentPageOne.body.records.length,2);
+  assert.equal(studentPageTwo.body.records.length,2);
+  assert.equal(parentPageOne.body.records.length,2);
+  assert.equal(parentPageTwo.body.records.length,2);
+  assert.ok(studentPageOne.body.has_more);
+  assert.equal(new Set([...studentPageOne.body.records,...studentPageTwo.body.records].map((row:any)=>row.record_id)).size,4);
+  assert.equal((await request('/student/behavior-records?page=0',student)).status,400);
   assert.equal(otherParentAfter.body.records.some((row: any) => row.record_id === recordId), false);
   assert.equal(staleParentAfter.status, 200);
   assert.equal(staleStudentAfter.status, 200);
