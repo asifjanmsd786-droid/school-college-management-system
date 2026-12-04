@@ -40,6 +40,8 @@ before(async () => {
   }
   parsed.pathname = '/' + TEST_DATABASE_NAME;
   await mongoose.connect(parsed.toString());
+  // Reset only this process-scoped disposable test database; never target the shared or production database.
+  await mongoose.connection.db!.dropDatabase();
   await Promise.all([
     UserModel.init(), StudentModel.init(), LibraryBookModel.init(), LibraryLoanModel.init(), AuditLogModel.init(),
   ]);
@@ -95,6 +97,18 @@ test('real MongoDB: library authorization, catalogue, copy accounting, issue/ret
   });
   assert.equal(invalidBook.status, 400);
 
+  const originalAuditCreate = (AuditLogModel as any).create;
+  (AuditLogModel as any).create = async () => { throw new Error('simulated library audit failure'); };
+  try {
+    const failedBook = await request('/library/books', adminToken, {
+      method: 'POST', body: { title: 'Audit Rollback Book', author: 'Test', category: 'Testing', total_copies: 1 },
+    });
+    assert.equal(failedBook.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+  assert.equal(await LibraryBookModel.countDocuments({ title: 'Audit Rollback Book' }), 0, 'Book creation must roll back when its audit write fails.');
+
   const created = await request('/library/books', adminToken, {
     method: 'POST',
     body: { title: 'Science Fundamentals', author: 'A. Writer', category: 'Science', isbn: '978-TEST-001', publisher: 'School Press', shelf_location: 'A-02', total_copies: 2 },
@@ -119,6 +133,19 @@ test('real MongoDB: library authorization, catalogue, copy accounting, issue/ret
   assert.equal(inactiveIssue.status, 400);
   let storedBook = await LibraryBookModel.findOne({ book_id: bookId }).lean();
   assert.equal(storedBook?.available_copies, 2, 'A rejected issue must not reserve stock.');
+
+  (AuditLogModel as any).create = async () => { throw new Error('simulated library issue audit failure'); };
+  try {
+    const failedIssue = await request('/library/loans', adminToken, {
+      method: 'POST', body: { book_id: bookId, student_id: activeStudent.record_id, due_date: '2027-01-15' },
+    });
+    assert.equal(failedIssue.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+  storedBook = await LibraryBookModel.findOne({ book_id: bookId }).lean();
+  assert.equal(storedBook?.available_copies, 2, 'Failed issue audit must roll back the stock reservation.');
+  assert.equal(await LibraryLoanModel.countDocuments({ book_id: bookId }), 0, 'Failed issue audit must not leave a loan record.');
 
   const issue = await request('/library/loans', adminToken, {
     method: 'POST', body: { book_id: bookId, student_id: activeStudent.record_id, due_date: '2027-01-15' },
@@ -149,6 +176,18 @@ test('real MongoDB: library authorization, catalogue, copy accounting, issue/ret
 
   const prematureArchive = await request('/library/books/' + bookId, adminToken, { method: 'DELETE' });
   assert.equal(prematureArchive.status, 409);
+
+  (AuditLogModel as any).create = async () => { throw new Error('simulated library return audit failure'); };
+  try {
+    const failedReturn = await request('/library/loans/' + loanId + '/return', adminToken, { method: 'POST });
+    assert.equal(failedReturn.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+  const loanAfterFailedReturn = await LibraryLoanModel.findOne({ loan_id: loanId }).lean();
+  assert.equal(loanAfterFailedReturn?.status, 'Issued', 'Failed return audit must roll back the loan state.');
+  storedBook = await LibraryBookModel.findOne({ book_id: bookId }).lean();
+  assert.equal(storedBook?.available_copies, 2, 'Failed return audit must not increment available stock.');
 
   const returnBook = await request('/library/loans/' + loanId + '/return', adminToken, { method: 'POST' });
   assert.equal(returnBook.status, 200);
