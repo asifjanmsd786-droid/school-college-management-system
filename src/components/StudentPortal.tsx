@@ -49,6 +49,7 @@ import { DocumentRequestsPanel } from './DocumentRequestsPanel';
 import { PermissionConsentsPanel } from './PermissionConsentsPanel';
 import { StudentBehaviorPanel } from './StudentBehaviorPanel';
 import { SupportRequestsPanel } from './SupportRequestsPanel';
+import { StudentTransferClearancePanel } from './StudentTransferClearancePanel';
 import {
   Student,
   AttendanceRecord,
@@ -70,7 +71,7 @@ interface StudentPortalProps {
 export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite }) => {
   const { user, studentProfile, refreshUser, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'meetings' | 'documents' | 'consents' | 'behavior' | 'support-requests' | 'library' | 'transport' | 'idcard' | 'exampass' | 'homework' | 'ai'
+    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'meetings' | 'documents' | 'consents' | 'behavior' | 'support-requests' | 'transfer-clearance' | 'library' | 'transport' | 'idcard' | 'exampass' | 'homework' | 'ai'
   >('overview');
 
   const [student, setStudent] = useState<Student | null>(studentProfile);
@@ -1360,6 +1361,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
     { id: 'consents', label: 'Consent Forms', icon: ShieldCheck },
     { id: 'behavior', label: 'Merit & Conduct', icon: Award },
     { id: 'support-requests', label: 'Scholarship & Fee Support', icon: Award },
+    { id: 'transfer-clearance', label: 'Transfer / Withdrawal Clearance', icon: FileText },
     ...(user?.role === 'parent' ? [{ id: 'inquiries', label: 'My Inquiries', icon: MessageSquareText }] : []),
     ...(user?.role === 'parent' ? [{ id: 'meetings', label: 'Parent-Teacher Meetings', icon: Calendar }] : []),
     { id: 'ai', label: 'AI Assistant', icon: Sparkles },
@@ -1438,6 +1440,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
               {id:'consents',label:'Consent Forms',icon:ShieldCheck},
               {id:'behavior',label:'Merit & Conduct',icon:Award},
               {id:'support-requests',label:'Scholarship & Fee Support',icon:Award},
+              {id:'transfer-clearance',label:'Transfer / Withdrawal Clearance',icon:FileText},
               {id:'inquiries',label:'Help & Inquiries',icon:MessageSquareText},
               ...(user?.role === 'parent' ? [{id:'meetings',label:'Parent-Teacher Meetings',icon:Calendar}] : []),
               {id:'ai',label:'AI Study Assistant',icon:Sparkles},
@@ -3405,6 +3408,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
           <PermissionConsentsPanel students={user?.role === 'parent' ? linkedStudents : (student ? [student] : [])} role={user.role} />
         )}
         {activeTab === 'support-requests' && (user?.role === 'student' || user?.role === 'parent') && <SupportRequestsPanel students={user?.role === 'parent' ? linkedStudents : (student ? [student] : [])} />}
+        {activeTab === 'transfer-clearance' && (user?.role === 'student' || user?.role === 'parent') && <StudentTransferClearancePanel students={user?.role === 'parent' ? linkedStudents : (student ? [student] : [])} />}
 
         {activeTab === 'behavior' && (user?.role === 'parent' || user?.role === 'student') && <StudentBehaviorPanel />}
 
