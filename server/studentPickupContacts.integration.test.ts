@@ -76,10 +76,16 @@ test('authorized pickup contacts enforce live parent links, approval, revocation
  assert.equal(created.body.contact.phone,'03001234567');
  assert.equal(created.body.contact.status,'Pending');
  assert.equal((await request('/parent/pickup-contacts',parentAToken,{method:'POST',body:payload})).status,409,'An active duplicate phone number must be rejected.');
+ const concurrentBody={...payload,contact_name:'Concurrent Pickup Person',phone:'03005550123'};
+ const concurrentResults=await Promise.all([request('/parent/pickup-contacts',parentAToken,{method:'POST',body:concurrentBody}),request('/parent/pickup-contacts',parentAToken,{method:'POST',body:concurrentBody})]);
+ assert.deepEqual(concurrentResults.map(x=>x.status).sort(),[201,409],'The unique index must serialize concurrent duplicate submissions.');
+ const concurrentCreated=concurrentResults.find(x=>x.status===201)!;
+ const concurrentRevoked=await request('/parent/pickup-contacts/'+concurrentCreated.body.contact.contact_id+'/revoke',parentAToken,{method:'PATCH',body:{}});
+ assert.equal(concurrentRevoked.status,200);
  const parentLegacy=await request('/parent/pickup-contacts',parentAToken,{method:'POST',body:{...payload,student_id:'PICKUP-ADM-LEGACY',contact_name:'Legacy Child Pickup',phone:'+923001234568'}});
  assert.equal(parentLegacy.status,201,'Current parent links should resolve legacy children by admission number.');
  const parentHistory=await request('/student/pickup-contacts?page=1&limit=1',parentAToken);
- assert.equal(parentHistory.status,200);assert.equal(parentHistory.body.total,2);assert.equal(parentHistory.body.contacts.length,1);assert.ok(parentHistory.body.has_more);
+ assert.equal(parentHistory.status,200);assert.equal(parentHistory.body.total,3);assert.equal(parentHistory.body.contacts.length,1);assert.ok(parentHistory.body.has_more);
  assert.match(parentHistory.cacheControl,/no-store/i);
  const studentBeforeApproval=await request('/student/pickup-contacts',studentAToken);
  assert.equal(studentBeforeApproval.status,200);assert.equal(studentBeforeApproval.body.total,0,'Students must not see pending pickup contacts.');
@@ -126,12 +132,12 @@ test('authorized pickup contacts enforce live parent links, approval, revocation
 
  const finalAdmin=await request('/admin/pickup-contacts?status=All',adminToken);
  assert.equal(finalAdmin.body.status_counts.Approved,0);
- assert.equal(finalAdmin.body.status_counts.Revoked,1);
+ assert.equal(finalAdmin.body.status_counts.Revoked,2);
  assert.equal(finalAdmin.body.status_counts.Rejected,1);
  assert.equal(finalAdmin.body.status_counts.Pending,2);
  const parentBRevokesOther=await request('/parent/pickup-contacts/'+reusedPhone.body.contact.contact_id+'/revoke',parentBToken,{method:'PATCH',body:{}});
  assert.equal(parentBRevokesOther.status,404,'A different parent cannot revoke another parent’s contact.');
- assert.ok(await AuditLogModel.countDocuments({target_type:'StudentPickupContact'})>=6);
+ assert.ok(await AuditLogModel.countDocuments({target_type:'StudentPickupContact'})>=8);
 
  await UserModel.updateOne({record_id:parentA.record_id},{$set:{linked_id:'',linked_student_ids:[]}});
  await StudentModel.updateOne({record_id:'PICKUP-STUDENT-A'},{$unset:{parent_user_id:1}});
