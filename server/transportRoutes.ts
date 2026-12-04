@@ -142,7 +142,10 @@ transportRouter.patch('/routes/:id',async(req:AuthenticatedRequest,res)=>{
  const fee=req.body?.monthly_fee===undefined?undefined:Number(req.body.monthly_fee);
  let points:string[]|undefined;
  if(req.body?.pickup_points!==undefined){
-  points=Array.isArray(req.body.pickup_points)?Array.from(new Map(req.body.pickup_points.map((value:unknown)=>clean(value,100)).filter(Boolean).map((value:string)=>[value.toLowerCase(),value])).values()).slice(0,40):[];
+  if(Array.isArray(req.body.pickup_points)){
+   const cleaned=req.body.pickup_points.map((value:unknown)=>clean(value,100)).filter(Boolean);
+   points=cleaned.filter((value:string,index:number)=>cleaned.findIndex((other:string)=>other.toLowerCase()===value.toLowerCase())===index).slice(0,40);
+  }else points=[];
  }
  if(name!==undefined&&!name||fee!==undefined&&(!Number.isFinite(fee)||fee<0)||points!==undefined&&!points.length){
   return res.status(400).json({error:'Provide a valid route name, non-negative monthly fee and at least one pickup point.'});
@@ -153,6 +156,12 @@ transportRouter.patch('/routes/:id',async(req:AuthenticatedRequest,res)=>{
   await session.withTransaction(async()=>{
    route=await TransportRouteModel.findOne({route_id:clean(req.params.id,100),active:true}).session(session);
    if(!route)throw new TransportOperationError(404,'Active route not found.');
+   const vehicle=await TransportVehicleModel.findOneAndUpdate(
+    {vehicle_id:route.vehicle_id,active:true},
+    {$inc:{capacity_lock:1}},
+    {new:true,session}
+   ).lean();
+   if(!vehicle)throw new TransportOperationError(409,'Route vehicle is inactive.');
    if(points!==undefined){
     const activeAssignments=await TransportAssignmentModel.find({route_id:route.route_id,status:'Active'}).select('pickup_point').session(session).lean();
     const allowed=new Set(points.map(point=>point.toLowerCase()));
