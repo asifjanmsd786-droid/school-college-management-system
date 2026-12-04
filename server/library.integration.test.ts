@@ -179,7 +179,7 @@ test('real MongoDB: library authorization, catalogue, copy accounting, issue/ret
 
   (AuditLogModel as any).create = async () => { throw new Error('simulated library return audit failure'); };
   try {
-    const failedReturn = await request('/library/loans/' + loanId + '/return', adminToken, { method: 'POST });
+    const failedReturn = await request('/library/loans/' + loanId + '/return', adminToken, { method: 'POST' });
     assert.equal(failedReturn.status, 500);
   } finally {
     (AuditLogModel as any).create = originalAuditCreate;
