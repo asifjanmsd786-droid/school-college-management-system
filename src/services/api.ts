@@ -29,6 +29,9 @@ import {
   PermissionConsent,
   StudentBehaviorRecord,
   StudentSupportRequest,
+  StudentTransferClearance,
+  TransferClearanceDepartment,
+  TransferClearanceItemStatus,
   TeacherLeaveRequest,
   StaffTraining,
   StaffPerformanceReview,
@@ -1218,6 +1221,25 @@ export const api = {
     const query = new URLSearchParams(Object.entries(params).reduce((result, [key, value]) => { if (value !== undefined) result[key] = String(value); return result; }, {} as Record<string, string>)).toString();
     return request<{ requests: StudentSupportRequest[]; page: number; limit: number; total: number; has_more: boolean; status_counts: Record<StudentSupportRequest['status'], number> }>('/admin/support-requests' + (query ? '?' + query : ''));
   },
+  // Student transfer and withdrawal clearance
+  getMyTransferClearanceRequests: (params: { page?: number; limit?: number } = {}) => {
+    const query = new URLSearchParams(Object.entries(params).reduce((result,[key,value])=>{if(value!==undefined)result[key]=String(value);return result;},{} as Record<string,string>)).toString();
+    return request<{requests:StudentTransferClearance[];page:number;limit:number;total:number;has_more:boolean}>('/student/transfer-clearance'+(query?'?'+query:''));
+  },
+  createTransferClearanceRequest: (data:{student_id:string;request_type:StudentTransferClearance['request_type'];reason:string;destination_school?:string}) =>
+    request<{success:boolean;request:StudentTransferClearance}>('/student/transfer-clearance',{method:'POST',body:JSON.stringify(data)}),
+  withdrawTransferClearanceRequest: (id:string) =>
+    request<{success:boolean;request:StudentTransferClearance}>('/student/transfer-clearance/'+encodeURIComponent(id)+'/withdraw',{method:'POST'}),
+  getAdminTransferClearance: (params:{page?:number;limit?:number;status?:'All'|StudentTransferClearance['status']}={}) => {
+    const query=new URLSearchParams(Object.entries(params).reduce((result,[key,value])=>{if(value!==undefined)result[key]=String(value);return result;},{} as Record<string,string>)).toString();
+    return request<{requests:StudentTransferClearance[];page:number;limit:number;total:number;has_more:boolean;status_counts:Record<StudentTransferClearance['status'],number>}>('/admin/transfer-clearance'+(query?'?'+query:''));
+  },
+  updateTransferClearanceChecklist: (id:string,data:{department:TransferClearanceDepartment;status:TransferClearanceItemStatus;note?:string}) =>
+    request<{success:boolean;request:StudentTransferClearance}>('/admin/transfer-clearance/'+encodeURIComponent(id)+'/checklist',{method:'PATCH',body:JSON.stringify(data)}),
+  completeTransferClearance: (id:string) =>
+    request<{success:boolean;request:StudentTransferClearance}>('/admin/transfer-clearance/'+encodeURIComponent(id)+'/complete',{method:'PATCH',body:JSON.stringify({})}),
+  rejectTransferClearance: (id:string,reason:string) =>
+    request<{success:boolean;request:StudentTransferClearance}>('/admin/transfer-clearance/'+encodeURIComponent(id)+'/reject',{method:'PATCH',body:JSON.stringify({reason})}),
   getAdminRefundRequests: (status: 'all' | 'Pending' | 'Approved' | 'Rejected' = 'all') =>
     request<AdminRefundRequest[]>('/admin/refunds?status=' + encodeURIComponent(status)),
   approveAdminRefund: (id: string) =>
