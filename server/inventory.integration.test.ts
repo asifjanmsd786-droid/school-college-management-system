@@ -173,10 +173,18 @@ test('real MongoDB: admin access, opening stock ledger, atomic stock-out guard, 
   assert.equal(updated.status, 200, JSON.stringify(updated.body));
   assert.equal(updated.body.low_stock, true);
 
+  const archiveWithStock = await request('/inventory/items/' + itemId, adminToken, { method: 'DELETE' });
+  assert.equal(archiveWithStock.status, 409, 'Items with remaining stock cannot be hidden from active inventory.');
+  const reconcileStock = await request('/inventory/items/' + itemId + '/movements', adminToken, {
+    method: 'POST', body: { movement_type: 'Stock Out', quantity: 8, reason: 'Final stock reconciliation before archive' },
+  });
+  assert.equal(reconcileStock.status, 201);
+  assert.equal(reconcileStock.body.item.quantity_on_hand, 0);
+
   const history = await request('/inventory/movements?item_id=' + encodeURIComponent(itemId), adminToken);
   assert.equal(history.status, 200);
   assert.match(history.cacheControl,/no-store/i);
-  assert.equal(history.body.length, 3);
+  assert.equal(history.body.length, 4);
   assert.ok(history.body.every((movement: any) => movement.item_id === itemId));
 
   const archived = await request('/inventory/items/' + itemId, adminToken, { method: 'DELETE' });
@@ -186,7 +194,7 @@ test('real MongoDB: admin access, opening stock ledger, atomic stock-out guard, 
   assert.match(activeItems.cacheControl,/no-store/i);
   assert.equal(activeItems.body.some((item: any) => item.item_id === itemId), false);
   const historyAfterArchive = await request('/inventory/movements?item_id=' + encodeURIComponent(itemId), adminToken);
-  assert.equal(historyAfterArchive.body.length, 3, 'Archiving must preserve movement history.');
+  assert.equal(historyAfterArchive.body.length, 4, 'Archiving must preserve movement history.');
 
   const movementAfterArchive = await request('/inventory/items/' + itemId + '/movements', adminToken, {
     method: 'POST', body: { movement_type: 'Stock In', quantity: 1, reason: 'Must not change archived item' },
