@@ -1228,10 +1228,22 @@ export const api = {
   getMyBehaviorRecords: () => request<{ records: StudentBehaviorRecord[] }>('/student/behavior-records'),
 
 // Parent permission consent workflow
-  getMyPermissionConsents: () => request<{ consents: PermissionConsent[] }>('/student/permission-consents'),
+  getMyPermissionConsents: (params: { page?: number; limit?: number } = {}) => {
+    const query = new URLSearchParams(Object.entries(params).reduce((result, [key, value]) => {
+      if (value !== undefined) result[key] = String(value);
+      return result;
+    }, {} as Record<string, string>)).toString();
+    return request<{ consents: PermissionConsent[]; page: number; limit: number; total: number; has_more: boolean }>('/student/permission-consents' + (query ? '?' + query : ''));
+  },
   createPermissionConsent: (data: { student_id: string; consent_type: PermissionConsent['consent_type']; title: string; description: string; event_date: string; due_date: string }) =>
     request<{ success: boolean; consent: PermissionConsent }>('/admin/permission-consents', { method: 'POST', body: JSON.stringify(data) }),
-  getAdminPermissionConsents: () => request<{ consents: PermissionConsent[] }>('/admin/permission-consents'),
+  getAdminPermissionConsents: (params: { page?: number; limit?: number; status?: 'All' | PermissionConsent['status'] } = {}) => {
+    const query = new URLSearchParams(Object.entries(params).reduce((result, [key, value]) => {
+      if (value !== undefined) result[key] = String(value);
+      return result;
+    }, {} as Record<string, string>)).toString();
+    return request<{ consents: PermissionConsent[]; page: number; limit: number; total: number; has_more: boolean; status_counts: Record<PermissionConsent['status'], number> }>('/admin/permission-consents' + (query ? '?' + query : ''));
+  },
   cancelPermissionConsent: (id: string) =>
     request<{ success: boolean; consent: PermissionConsent }>('/admin/permission-consents/' + encodeURIComponent(id) + '/cancel', { method: 'PATCH' }),
   respondToPermissionConsent: (id: string, response: 'Granted' | 'Declined', note: string) =>
