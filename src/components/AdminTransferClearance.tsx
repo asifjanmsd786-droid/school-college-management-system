@@ -18,7 +18,7 @@ export const AdminTransferClearance:React.FC=()=>{
  const version=useRef(0);
  const load=useCallback(async(targetPage:number=page)=>{
   const current=++version.current;setLoading(true);setError('');
-  try{const result=await api.getAdminTransferClearance({page:targetPage,limit:20,status:filter});if(current===version.current){setRows(result.requests||[]);setPage(result.page||targetPage);setTotal(result.total||0);setHasMore(Boolean(result.has_more));setCounts(result.status_counts||{});}}
+  try{const result=await api.getAdminTransferClearance({page:targetPage,limit:20,status:filter});if(current===version.current){setRows(result.requests||[]);setDrafts(Object.fromEntries((result.requests||[]).flatMap(row=>row.checklist.map(item=>[row.request_id+':'+item.department,{status:item.status,note:item.note||''}]))));setPage(result.page||targetPage);setTotal(result.total||0);setHasMore(Boolean(result.has_more));setCounts(result.status_counts||{});}}
   catch(e:any){if(current===version.current)setError(e?.message||'Unable to load clearance requests.');}
   finally{if(current===version.current)setLoading(false);}
  },[page,filter]);
