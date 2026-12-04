@@ -1238,10 +1238,22 @@ export const api = {
     request<{ success: boolean; consent: PermissionConsent }>('/parent/permission-consents/' + encodeURIComponent(id) + '/respond', { method: 'POST', body: JSON.stringify({ response, note }) }),
 
 // Student Document Requests
-  getMyDocumentRequests: () => request<{ requests: StudentDocumentRequest[] }>('/student/document-requests'),
+  getMyDocumentRequests: (params: { page?: number; limit?: number } = {}) => {
+    const query = new URLSearchParams(Object.entries(params).reduce((result, [key, value]) => {
+      if (value !== undefined) result[key] = String(value);
+      return result;
+    }, {} as Record<string, string>)).toString();
+    return request<{ requests: StudentDocumentRequest[]; page: number; limit: number; total: number; has_more: boolean }>('/student/document-requests' + (query ? '?' + query : ''));
+  },
   createDocumentRequest: (data: { student_id: string; document_type: StudentDocumentRequest['document_type']; purpose: string; copies: number }) =>
     request<{ success: boolean; request: StudentDocumentRequest }>('/student/document-requests', { method: 'POST', body: JSON.stringify(data) }),
-  getAdminDocumentRequests: () => request<{ requests: StudentDocumentRequest[] }>('/admin/document-requests'),
+  getAdminDocumentRequests: (params: { page?: number; limit?: number; status?: 'All' | StudentDocumentRequest['status'] } = {}) => {
+    const query = new URLSearchParams(Object.entries(params).reduce((result, [key, value]) => {
+      if (value !== undefined) result[key] = String(value);
+      return result;
+    }, {} as Record<string, string>)).toString();
+    return request<{ requests: StudentDocumentRequest[]; page: number; limit: number; total: number; has_more: boolean; status_counts: Record<StudentDocumentRequest['status'], number> }>('/admin/document-requests' + (query ? '?' + query : ''));
+  },
   updateAdminDocumentRequest: (id: string, status: StudentDocumentRequest['status'], admin_note?: string) =>
     request<{ success: boolean; request: StudentDocumentRequest }>('/admin/document-requests/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify({ status, admin_note }) }),
 
