@@ -31,6 +31,7 @@ import {
   StudentSupportRequest,
   StudentExitRequest,
   StudentPickupContact,
+  AttendanceCorrectionRequest,
   TeacherLeaveRequest,
   StaffTraining,
   StaffPerformanceReview,
@@ -1234,6 +1235,23 @@ export const api = {
     request<{success:boolean;contact:StudentPickupContact}>('/parent/pickup-contacts',{method:'POST',body:JSON.stringify(data)}),
   revokePickupContact: (id:string) =>
     request<{success:boolean;contact:StudentPickupContact}>('/parent/pickup-contacts/'+encodeURIComponent(id)+'/revoke',{method:'PATCH',body:JSON.stringify({})}),
+  // Student/parent attendance correction requests
+  getMyAttendanceCorrections: (params:{page?:number;page_size?:number}={}) => {
+    const query=new URLSearchParams(Object.entries(params).reduce((result,[key,value])=>{if(value!==undefined)result[key]=String(value);return result;},{} as Record<string,string>)).toString();
+    return request<{requests:AttendanceCorrectionRequest[];pagination:{page:number;page_size:number;total:number;total_pages:number}}>('/student/attendance-corrections'+(query?'?'+query:''));
+  },
+  createAttendanceCorrection: (data:{student_id:string;date:string;requested_status:AttendanceCorrectionRequest['requested_status'];reason:string}) =>
+    request<{success:boolean;request:AttendanceCorrectionRequest}>('/student/attendance-corrections',{method:'POST',body:JSON.stringify(data)}),
+  cancelAttendanceCorrection: (id:string) =>
+    request<{success:boolean;request:AttendanceCorrectionRequest}>('/student/attendance-corrections/'+encodeURIComponent(id)+'/cancel',{method:'PATCH',body:JSON.stringify({})}),
+  getAdminAttendanceCorrections: (params:{page?:number;page_size?:number;status?:'All'|AttendanceCorrectionRequest['status']}={}) => {
+    const query=new URLSearchParams(Object.entries(params).reduce((result,[key,value])=>{if(value!==undefined)result[key]=String(value);return result;},{} as Record<string,string>)).toString();
+    return request<{requests:AttendanceCorrectionRequest[];pagination:{page:number;page_size:number;total:number;total_pages:number};counts:Record<AttendanceCorrectionRequest['status'],number>}>('/admin/attendance-corrections'+(query?'?'+query:''));
+  },
+  getAttendanceCorrectionAudit: (id:string) =>
+    request<{entries:Array<{user_name:string;user_role:string;action:string;details:string;timestamp:string}>}>('/admin/attendance-corrections/'+encodeURIComponent(id)+'/audit'),
+  reviewAttendanceCorrection: (id:string,status:'Approved'|'Rejected',review_note:string='') =>
+    request<{success:boolean;request:AttendanceCorrectionRequest}>('/admin/attendance-corrections/'+encodeURIComponent(id)+'/review',{method:'PATCH',body:JSON.stringify({status,review_note})}),
   getAdminPickupContacts: (params:{page?:number;limit?:number;status?:'All'|StudentPickupContact['status']}={}) => {
     const query=new URLSearchParams(Object.entries(params).reduce((result,[key,value])=>{if(value!==undefined)result[key]=String(value);return result;},{} as Record<string,string>)).toString();
     return request<{contacts:StudentPickupContact[];page:number;limit:number;total:number;has_more:boolean;status_counts:Record<StudentPickupContact['status'],number>}>('/admin/pickup-contacts'+(query?'?'+query:''));
