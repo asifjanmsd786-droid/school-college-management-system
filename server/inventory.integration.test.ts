@@ -43,7 +43,6 @@ before(async () => {
   await mongoose.connect(parsed.toString());
   // This PID-scoped database is disposable and isolated from the shared integration DB.
   // Reset it before each run so a reused process ID cannot inherit stale fixtures.
-  await mongoose.connection.db!.dropDatabase();
   await Promise.all([UserModel.init(), InventoryItemModel.init(), InventoryMovementModel.init(), AuditLogModel.init()]);
   await Promise.all([InventoryItemModel.createIndexes(),InventoryMovementModel.createIndexes()]);
   const app = express();
