@@ -3407,7 +3407,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
           <PermissionConsentsPanel students={user?.role === 'parent' ? linkedStudents : (student ? [student] : [])} role={user.role} />
         )}
         {activeTab === 'support-requests' && (user?.role === 'student' || user?.role === 'parent') && <SupportRequestsPanel students={user?.role === 'parent' ? linkedStudents : (student ? [student] : [])} />}
-        {activeTab === 'exit-requests' && (user?.role === 'student' || user?.role === 'parent') && <StudentExitRequestsPanel students={user?.role === 'parent' ? linkedStudents : (student ? [student] : [])} />}
+        {activeTab === 'exit-requests' && (user?.role === 'student' || user?.role === 'parent') && <StudentExitRequestsPanel students={user?.role === 'parent' ? linkedStudents : (student ? [student] : [])} currentUserId={user?.id||''} />}
 
         {activeTab === 'behavior' && (user?.role === 'parent' || user?.role === 'student') && <StudentBehaviorPanel />}
 
