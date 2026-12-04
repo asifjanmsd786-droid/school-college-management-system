@@ -410,8 +410,10 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     setError(null);
   };
 
-  if (loading && !(activeTab === 'signin' && signinMode === 'login')) {
-    const loadingMessage = activeTab === 'student-signup'
+  if (loading) {
+    const loadingMessage = activeTab === 'signin' && signinMode === 'login'
+      ? 'Signing in and securely opening your portal'
+      : activeTab === 'student-signup'
       ? 'Creating your student account'
       : activeTab === 'parent-signup'
       ? 'Creating your parent account'
