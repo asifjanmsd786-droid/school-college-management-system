@@ -356,22 +356,28 @@ export const AdminStudentCertificates: React.FC<AdminStudentCertificatesProps> =
         .certificate-copy, .certificate-print { overflow-wrap: anywhere; word-break: normal; }
         .certificate-copy p { break-inside: avoid; }
         @media print {
-          @page { size: A4 portrait; margin: 10mm; }
-          html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
+          @page { size: A4 portrait; margin: 7mm; }
+          html, body { width: 100% !important; height: auto !important; margin: 0 !important; padding: 0 !important; background: #fff !important; }
           body * { visibility: hidden !important; }
           .certificate-print, .certificate-print * { visibility: visible !important; }
           .certificate-print {
             position: absolute !important; left: 0 !important; top: 0 !important;
-            width: 190mm !important; max-width: none !important; min-height: 0 !important;
-            margin: 0 !important; padding: 8mm !important; border: 2px double #555 !important;
-            box-shadow: none !important; font-size: 10pt !important; line-height: 1.3 !important;
-            break-inside: auto; page-break-inside: auto;
+            /* Zoom scales the complete certificate as a layout unit so it fits one A4 page. */
+            zoom: 0.88 !important; width: 222.7mm !important; max-width: none !important;
+            min-height: 0 !important; height: auto !important; box-sizing: border-box !important;
+            margin: 0 !important; padding: 5mm !important; border: 1.5px double #555 !important;
+            box-shadow: none !important; font-size: 9.5pt !important; line-height: 1.2 !important;
+            break-inside: avoid !important; page-break-inside: avoid !important;
           }
-          .certificate-print h1 { font-size: 17pt !important; }
-          .certificate-print .certificate-copy { font-size: 9.5pt !important; line-height: 1.35 !important; }
-          .certificate-print .certificate-copy p { margin: 0 0 3mm !important; }
-          .certificate-print .mt-16 { margin-top: 10mm !important; }
-          .certificate-print .mt-10 { margin-top: 5mm !important; }
+          .certificate-print h1 { font-size: 15pt !important; }
+          .certificate-print .certificate-inner { line-height: 1.2 !important; }
+          .certificate-print .certificate-copy { margin-top: 4mm !important; font-size: 9pt !important; line-height: 1.2 !important; }
+          .certificate-print .certificate-copy p { margin: 0 0 2mm !important; }
+          .certificate-print .mt-8 { margin-top: 4mm !important; }
+          .certificate-print .my-4 { margin-top: 2mm !important; margin-bottom: 2mm !important; }
+          .certificate-print .mt-16 { margin-top: 7mm !important; }
+          .certificate-print .mt-10 { margin-top: 3mm !important; }
+          .certificate-print .py-3 { padding-top: 2mm !important; padding-bottom: 2mm !important; }
           .no-print { display: none !important; }
         }
       `}</style>
