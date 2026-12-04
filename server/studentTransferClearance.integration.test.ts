@@ -45,13 +45,14 @@ after(async()=>{
 test('transfer and withdrawal clearance enforces live ownership, checklist completion and audit lifecycle',async()=>{
  const studentUser=await UserModel.create({record_id:'CLR-STUDENT-USER',email:'clr-student@example.test',password_hash:'integration-only',name:'Clearance Student',role:'student',status:'active',linked_id:'CLR-STUDENT-A'});
  const otherStudentUser=await UserModel.create({record_id:'CLR-OTHER-STUDENT-USER',email:'clr-other@example.test',password_hash:'integration-only',name:'Other Clearance Student',role:'student',status:'active',linked_id:'CLR-STUDENT-B'});
- const parentUser=await UserModel.create({record_id:'CLR-PARENT-USER',email:'clr-parent@example.test',password_hash:'integration-only',name:'Clearance Parent',role:'parent',status:'active',linked_id:'CLR-STUDENT-A',linked_student_ids:['CLR-STUDENT-A']});
+ const parentUser=await UserModel.create({record_id:'CLR-PARENT-USER',email:'clr-parent@example.test',password_hash:'integration-only',name:'Clearance Parent',role:'parent',status:'active',linked_id:'CLR-STUDENT-A',linked_student_ids:['CLR-STUDENT-A','CLR-ADM-LEGACY']});
  const outsiderParent=await UserModel.create({record_id:'CLR-OUTSIDER-PARENT',email:'clr-outsider@example.test',password_hash:'integration-only',name:'Outsider Parent',role:'parent',status:'active',linked_id:'CLR-STUDENT-B',linked_student_ids:['CLR-STUDENT-B']});
  const admin=await UserModel.create({record_id:'CLR-ADMIN',email:'clr-admin@example.test',password_hash:'integration-only',name:'Clearance Admin',role:'admin',status:'active'});
  const inactiveAdmin=await UserModel.create({record_id:'CLR-INACTIVE-ADMIN',email:'clr-inactive-admin@example.test',password_hash:'integration-only',name:'Inactive Admin',role:'admin',status:'inactive'});
  await StudentModel.create([
   {record_id:'CLR-STUDENT-A',user_id:studentUser.record_id,admission_no:'CLR-ADM-A',roll_no:'C-01',full_name:'Clearance Student A',father_name:'Parent A',gender:'Male',class_name:'Class 8',section:'A',parent_user_id:parentUser.record_id,academic_status:'Active'},
   {record_id:'CLR-STUDENT-B',user_id:otherStudentUser.record_id,admission_no:'CLR-ADM-B',roll_no:'C-02',full_name:'Clearance Student B',father_name:'Parent B',gender:'Female',class_name:'Class 7',section:'B',academic_status:'Active'},
+  {record_id:'CLR-STUDENT-LEGACY',admission_no:'CLR-ADM-LEGACY',roll_no:'C-03',full_name:'Legacy Clearance Student',father_name:'Parent A',gender:'Male',class_name:'Class 6',section:'A',parent_user_id:parentUser.record_id,academic_status:'Active'},
  ]);
  const studentToken=token(studentUser.record_id!,studentUser.email,'student',studentUser.name,'CLR-STUDENT-A');
  const otherStudentToken=token(otherStudentUser.record_id!,otherStudentUser.email,'student',otherStudentUser.name,'CLR-STUDENT-B');
@@ -76,7 +77,11 @@ test('transfer and withdrawal clearance enforces live ownership, checklist compl
  const studentHistory=await request('/student/transfer-clearance',studentToken);
  const parentHistory=await request('/student/transfer-clearance',parentToken);
  assert.equal(studentHistory.status,200);assert.equal(studentHistory.body.requests.length,1);
- assert.equal(parentHistory.status,200);assert.equal(parentHistory.body.requests[0].request_id,requestId);
+ assert.equal(parentHistory.status,200);assert.ok(parentHistory.body.requests.some((row:any)=>row.request_id===requestId));
+ const legacyParentRequest=await request('/student/transfer-clearance',parentToken,{method:'POST',body:{student_id:'CLR-ADM-LEGACY',request_type:'Transfer',reason:'Family is relocating to another city for employment.',destination_school:'New City Public School'}});
+ assert.equal(legacyParentRequest.status,201,'Live parent links may resolve a legacy child by admission number.');
+ const legacyParentWithdraw=await request('/student/transfer-clearance/'+legacyParentRequest.body.request.request_id+'/withdraw',parentToken,{method:'POST'});
+ assert.equal(legacyParentWithdraw.status,200);assert.equal(legacyParentWithdraw.body.request.status,'Withdrawn');
  assert.match(studentHistory.cacheControl,/no-store/i);
  const invalidRequest=await request('/student/transfer-clearance',studentToken,{method:'POST',body:{...payload,reason:'short'}});
  assert.equal(invalidRequest.status,400);
@@ -84,10 +89,11 @@ test('transfer and withdrawal clearance enforces live ownership, checklist compl
  const second=await request('/student/transfer-clearance',otherStudentToken,{method:'POST',body:{student_id:'CLR-STUDENT-B',request_type:'Withdrawal',reason:'Student will continue studies at another institution.'}});
  assert.equal(second.status,201);
  const adminQueue=await request('/admin/transfer-clearance?status=All&page=1&limit=1',adminToken);
- assert.equal(adminQueue.status,200);assert.equal(adminQueue.body.total,2);assert.equal(adminQueue.body.requests.length,1);assert.ok(adminQueue.body.has_more);
- assert.equal(adminQueue.body.status_counts.Pending,2);
+ assert.equal(adminQueue.status,200);assert.equal(adminQueue.body.total,3);assert.equal(adminQueue.body.requests.length,1);assert.ok(adminQueue.body.has_more);
+ assert.equal(adminQueue.body.status_counts.Pending,2);assert.equal(adminQueue.body.status_counts.Withdrawn,1);
  const adminPageTwo=await request('/admin/transfer-clearance?status=All&page=2&limit=1',adminToken);
- assert.equal(adminPageTwo.body.requests.length,1);assert.equal(adminPageTwo.body.has_more,false);
+ const adminPageThree=await request('/admin/transfer-clearance?status=All&page=3&limit=1',adminToken);
+ assert.equal(adminPageTwo.body.requests.length,1);assert.ok(adminPageTwo.body.has_more);assert.equal(adminPageThree.body.requests.length,1);assert.equal(adminPageThree.body.has_more,false);
  assert.equal((await request('/admin/transfer-clearance?status=Unknown',adminToken)).status,400);
  assert.equal((await request('/admin/transfer-clearance?page=0',adminToken)).status,400);
  assert.equal((await request('/student/transfer-clearance?page=0',studentToken)).status,400);
@@ -141,7 +147,7 @@ test('transfer and withdrawal clearance enforces live ownership, checklist compl
  const finalAdmin=await request('/admin/transfer-clearance?status=All',adminToken);
  assert.equal(finalAdmin.body.status_counts.Cleared,1);
  assert.equal(finalAdmin.body.status_counts.Rejected,1);
- assert.equal(finalAdmin.body.status_counts.Withdrawn,1);
+ assert.equal(finalAdmin.body.status_counts.Withdrawn,2);
  assert.equal(finalAdmin.body.status_counts.Pending,1);
  const finalStudent=await request('/student/transfer-clearance',studentToken);
  assert.ok(finalStudent.body.requests.some((row:any)=>row.clearance_number===completed.body.request.clearance_number));
