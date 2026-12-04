@@ -93,26 +93,34 @@ async function resolveStudentOwnProfile(req: AuthenticatedRequest, session?: Cli
 permissionConsentsRouter.get('/student/permission-consents', authenticateToken, requireExactRole(['student', 'parent']), async (req: AuthenticatedRequest, res: Response) => {
   if (!ready(res)) return;
   try {
+    let studentIds:string[]=[];
+    let projection='consent_id student_id student_name class_name section consent_type title description event_date due_date status responded_at created_at';
     if (req.user!.role === 'parent') {
       const liveFilters=await getLiveParentStudentFilters(req.user!.id);
       if(liveFilters===null)return res.status(403).json({error:'An active parent account is required.'});
-      let studentIds:string[]=[];
       if(liveFilters.length){
         const children=await StudentModel.find({$and:[{$or:liveFilters},{academic_status:'Active'}]}).select('record_id').lean();
         studentIds=children.map(s=>String(s.record_id||(s as any)._id));
       }
-      const rows=await PermissionConsentModel.find({student_id:{$in:studentIds}})
-        .select('consent_id student_id student_name class_name section consent_type title description event_date due_date status parent_user_id parent_name parent_response_note responded_at created_at')
-        .sort({event_date:1,created_at:-1}).limit(300).lean();
-      return res.json({consents:rows});
+      projection='consent_id student_id student_name class_name section consent_type title description event_date due_date status parent_user_id parent_name parent_response_note responded_at created_at';
+    }else{
+      const student = await resolveStudentOwnProfile(req);
+      if (!student) return res.status(403).json({ error: 'An active linked student profile is required.' });
+      studentIds=[String(student.record_id || (student as any)._id)];
     }
-    const student = await resolveStudentOwnProfile(req);
-    if (!student) return res.status(403).json({ error: 'An active linked student profile is required.' });
-    const studentId = String(student.record_id || (student as any)._id);
-    const rows = await PermissionConsentModel.find({ student_id: studentId })
-      .select('consent_id student_id student_name class_name section consent_type title description event_date due_date status responded_at created_at')
-      .sort({ event_date: 1, created_at: -1 }).limit(200).lean();
-    return res.json({ consents: rows });
+    const page=req.query.page===undefined?1:Number(req.query.page);
+    const limit=req.query.limit===undefined?20:Number(req.query.limit);
+    const offset=(page-1)*limit;
+    if(!Number.isSafeInteger(page)||page<1||!Number.isSafeInteger(limit)||limit<1||limit>100||
+       !Number.isSafeInteger(offset)||offset>Number.MAX_SAFE_INTEGER-limit){
+      return res.status(400).json({error:'Page must be a positive whole number and limit must be between 1 and 100.'});
+    }
+    const filter={student_id:{$in:studentIds}};
+    const [total,rows]=await Promise.all([
+      PermissionConsentModel.countDocuments(filter),
+      PermissionConsentModel.find(filter).select(projection).sort({event_date:1,created_at:-1,consent_id:1}).skip(offset).limit(limit).lean(),
+    ]);
+    return res.json({consents:rows,page,limit,total,has_more:offset+rows.length<total});
   } catch { return res.status(500).json({ error: 'Unable to load permission requests.' }); }
 });
 
@@ -136,7 +144,7 @@ permissionConsentsRouter.post('/admin/permission-consents', authenticateToken, r
       const admin = await findLiveUserById(req.user!.id, ['admin', 'super_admin'], session);
       if (!admin) throw new ConsentOperationError(403, 'An active school administrator account is required.');
       const identity: Record<string, unknown>[] = [{ record_id: studentId }, { admission_no: studentId }];
-      if (mongoose.Types.ObjectId.isValid(studentId)) identity.push({ _id: studentId });
+      if (mongoose.Types.ObjectId.isValid(studentId) && /^[a-fA-F0-9]{24}$/.test(studentId)) identity.push({ _id: new mongoose.Types.ObjectId(studentId) });
       const student = await StudentModel.findOne({ $and: [{ $or: identity }, { academic_status: 'Active' }] }).select('record_id full_name class_name section parent_user_id').session(session).lean();
       if (!student) throw new ConsentOperationError(404, 'Student record not found.');
       const canonicalId = String(student.record_id || (student as any)._id);
@@ -236,7 +244,25 @@ permissionConsentsRouter.get('/admin/permission-consents', authenticateToken, re
   try {
     const admin = await findLiveUserById(req.user!.id, ['admin', 'super_admin']);
     if (!admin) return res.status(403).json({ error: 'An active school administrator account is required.' });
-    const rows = await PermissionConsentModel.find({}).sort({ event_date: 1, created_at: -1 }).limit(1000).lean();
-    return res.json({ consents: rows });
+    const requestedStatus=String(req.query.status??'All');
+    if(!['All','Pending','Granted','Declined','Cancelled'].includes(requestedStatus)){
+      return res.status(400).json({error:'Choose a valid consent status filter.'});
+    }
+    const page=req.query.page===undefined?1:Number(req.query.page);
+    const limit=req.query.limit===undefined?20:Number(req.query.limit);
+    const offset=(page-1)*limit;
+    if(!Number.isSafeInteger(page)||page<1||!Number.isSafeInteger(limit)||limit<1||limit>100||
+       !Number.isSafeInteger(offset)||offset>Number.MAX_SAFE_INTEGER-limit){
+      return res.status(400).json({error:'Page must be a positive whole number and limit must be between 1 and 100.'});
+    }
+    const filter:Record<string,unknown>=requestedStatus==='All'?{}:{status:requestedStatus};
+    const [total,rows,statusRows]=await Promise.all([
+      PermissionConsentModel.countDocuments(filter),
+      PermissionConsentModel.find(filter).sort({event_date:1,created_at:-1,consent_id:1}).skip(offset).limit(limit).lean(),
+      PermissionConsentModel.aggregate([{ $group:{_id:'$status',count:{$sum:1}} }]),
+    ]);
+    const statusCounts:Record<string,number>={Pending:0,Granted:0,Declined:0,Cancelled:0};
+    for(const item of statusRows)if(item._id in statusCounts)statusCounts[item._id]=item.count;
+    return res.json({consents:rows,page,limit,total,has_more:offset+rows.length<total,status_counts:statusCounts});
   } catch { return res.status(500).json({ error: 'Unable to load consent requests.' }); }
 });
