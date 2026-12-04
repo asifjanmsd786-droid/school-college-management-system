@@ -184,6 +184,8 @@ test('real MongoDB: live student/parent ownership, active account checks, duplic
   assert.equal((await request('/admin/support-requests?page=0',adminToken)).status,400);
   const rejectWithoutReason = await request('/admin/support-requests/' + created.body.request.request_id + '/review', adminToken, { method: 'PATCH', body: { status: 'Rejected', review_note: '  ' } });
   assert.equal(rejectWithoutReason.status, 400);
+  const approveWithoutTerms = await request('/admin/support-requests/' + created.body.request.request_id + '/review', adminToken, { method: 'PATCH', body: { status: 'Approved', review_note: '  ' } });
+  assert.equal(approveWithoutTerms.status, 400);
 
   (AuditLogModel as any).create = async () => { throw new Error('simulated support review audit failure'); };
   try {
