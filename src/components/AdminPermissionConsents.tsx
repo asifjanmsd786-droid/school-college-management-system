@@ -4,10 +4,11 @@ import { api } from '../services/api';
 import type { Student, PermissionConsent } from '../types';
 
 type Props = { students: Student[] };
-const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const getPakistanToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const initialForm = { student_id: '', consent_type: 'Trip' as PermissionConsent['consent_type'], title: '', description: '', event_date: '', due_date: '' };
 
 export const AdminPermissionConsents: React.FC<Props> = ({ students }) => {
+  const today=getPakistanToday();
   const [rows, setRows] = useState<PermissionConsent[]>([]);
   const [form, setForm] = useState(initialForm);
   const [filter, setFilter] = useState<'All' | PermissionConsent['status']>('Pending');
@@ -51,7 +52,7 @@ export const AdminPermissionConsents: React.FC<Props> = ({ students }) => {
       <label className="text-sm font-medium">Student<select required value={form.student_id} onChange={e=>setForm(p=>({...p,student_id:e.target.value}))} className="mt-1 w-full rounded-lg border p-2.5"><option value="">Select student</option>{students.map(s=><option key={s.id} value={s.id}>{s.full_name} · {s.class_name} {s.section}</option>)}</select></label>
       <label className="text-sm font-medium">Consent category<select value={form.consent_type} onChange={e=>setForm(p=>({...p,consent_type:e.target.value as PermissionConsent['consent_type']}))} className="mt-1 w-full rounded-lg border p-2.5">{(['Trip','Activity','Media','Medical','Other'] as const).map(t=><option key={t}>{t}</option>)}</select></label>
       <label className="text-sm font-medium sm:col-span-2">Title<input required minLength={3} maxLength={160} value={form.title} onChange={e=>setForm(p=>({...p,title:e.target.value}))} className="mt-1 w-full rounded-lg border p-2.5" placeholder="e.g. Science museum educational visit"/></label>
-      <label className="text-sm font-medium">Event date<input required type="date" min={today} value={form.event_date} onChange={e=>setForm(p=>({...p,event_date:e.target.value,due_date:p.due_date&&p.due_date<=e.target.value?p.due_date:p.due_date}))} className="mt-1 w-full rounded-lg border p-2.5"/></label>
+      <label className="text-sm font-medium">Event date<input required type="date" min={today} value={form.event_date} onChange={e=>setForm(p=>({...p,event_date:e.target.value,due_date:p.due_date&&p.due_date<=e.target.value?p.due_date:''}))} className="mt-1 w-full rounded-lg border p-2.5"/></label>
       <label className="text-sm font-medium">Response deadline<input required type="date" min={today} max={form.event_date || undefined} value={form.due_date} onChange={e=>setForm(p=>({...p,due_date:e.target.value}))} className="mt-1 w-full rounded-lg border p-2.5"/></label>
       <label className="text-sm font-medium sm:col-span-2">Details<textarea rows={3} maxLength={1200} value={form.description} onChange={e=>setForm(p=>({...p,description:e.target.value}))} className="mt-1 w-full rounded-lg border p-2.5" placeholder="Explain the activity, arrangements, or permission being requested"/></label>
       <div className="sm:col-span-2 flex justify-end"><button disabled={saving||!form.student_id||form.title.trim().length<3||!form.event_date||!form.due_date||form.due_date>form.event_date} className="inline-flex items-center gap-2 rounded-lg bg-emerald-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"><Plus className="h-4 w-4"/>{saving?'Creating...':'Issue consent request'}</button></div>
