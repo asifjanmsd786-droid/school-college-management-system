@@ -13,13 +13,13 @@ export const AdminAttendanceCorrections:React.FC=()=>{
  const loadVersion=useRef(0);
  const[page,setPage]=useState(1),[pagination,setPagination]=useState({page:1,page_size:20,total:0,total_pages:0});
  const[counts,setCounts]=useState<Record<'Pending'|'Approved'|'Rejected'|'Withdrawn',number>>({Pending:0,Approved:0,Rejected:0,Withdrawn:0});
- const load=useCallback(async()=>{
+ const load=useCallback(async(targetPage:number=page)=>{
   const version=++loadVersion.current;
   setLoading(true);setError('');
   try{
-   const r=await api.getAdminAttendanceCorrections({page,page_size:20,status:filter});
+   const r=await api.getAdminAttendanceCorrections({page:targetPage,page_size:20,status:filter});
    if(version===loadVersion.current){
-    setRows(r.requests||[]);setPagination(r.pagination||{page,page_size:20,total:0,total_pages:0});
+    setRows(r.requests||[]);setPage(r.pagination?.page||targetPage);setPagination(r.pagination||{page:targetPage,page_size:20,total:0,total_pages:0});
     setCounts(r.counts||{Pending:0,Approved:0,Rejected:0,Withdrawn:0});
    }
   }catch(e:any){
@@ -28,13 +28,13 @@ export const AdminAttendanceCorrections:React.FC=()=>{
    if(version===loadVersion.current)setLoading(false);
   }
  },[page,filter]);
- useEffect(()=>{void load();return()=>{loadVersion.current+=1;};},[load]);
+ useEffect(()=>{void load(page);return()=>{loadVersion.current+=1;};},[load,page]);
  const changeFilter=(next:Filter)=>{setFilter(next);setPage(1);};
- const review=async(row:AttendanceCorrectionRequest,status:'Approved'|'Rejected')=>{const note=(notes[row.request_id]||'').trim();if(status==='Rejected'&&note.length<3){setError('A reason of at least 3 characters is required when rejecting.');return;}setActionId(row.request_id);setError('');setNotice('');try{await api.reviewAttendanceCorrection(row.request_id,status,note);setAuditRows(p=>{const next={...p};delete next[row.request_id];return next;});setAuditOpen(p=>({...p,[row.request_id]:false}));setNotice(status==='Approved'?'Attendance record corrected successfully.':'Correction request rejected.');await load();}catch(e:any){setError(e.message||'Unable to review correction request.');}finally{setActionId(null);}};
+ const review=async(row:AttendanceCorrectionRequest,status:'Approved'|'Rejected')=>{const note=(notes[row.request_id]||'').trim();if(status==='Rejected'&&note.length<3){setError('A reason of at least 3 characters is required when rejecting.');return;}setActionId(row.request_id);setError('');setNotice('');try{await api.reviewAttendanceCorrection(row.request_id,status,note);setAuditRows(p=>{const next={...p};delete next[row.request_id];return next;});setAuditOpen(p=>({...p,[row.request_id]:false}));setNotice(status==='Approved'?'Attendance record corrected successfully.':'Correction request rejected.');setPage(1);await load(1);}catch(e:any){setError(e.message||'Unable to review correction request.');}finally{setActionId(null);}};
  const toggleAudit=async(id:string)=>{const opening=!auditOpen[id];if(opening&&auditLoading[id])return;setAuditOpen(p=>({...p,[id]:opening}));if(opening&&!auditRows[id]){setAuditLoading(p=>({...p,[id]:true}));try{const result=await api.getAttendanceCorrectionAudit(id);setAuditRows(p=>({...p,[id]:result.entries||[]}));}catch(e:any){setError(e.message||'Unable to load audit history.');setAuditOpen(p=>({...p,[id]:false}));}finally{setAuditLoading(p=>({...p,[id]:false}));}}};
  const filters:Filter[]=['Pending','Approved','Rejected','Withdrawn','All'];
  return <section className="space-y-5">
-  <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-bold text-neutral-900">Attendance Correction Review</h2><p className="mt-1 text-sm text-neutral-500">Verify parent/student requests. Approval updates the actual attendance record and creates an audit entry.</p></div><button type="button" onClick={()=>void load()} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm font-semibold"><RefreshCw className={'h-4 w-4 '+(loading?'animate-spin':'')}/>Refresh</button></div>
+  <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-bold text-neutral-900">Attendance Correction Review</h2><p className="mt-1 text-sm text-neutral-500">Verify parent/student requests. Approval updates the actual attendance record and creates an audit entry.</p></div><button type="button" onClick={()=>void load(page)} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm font-semibold"><RefreshCw className={'h-4 w-4 '+(loading?'animate-spin':'')}/>Refresh</button></div>
   {error&&<p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}{notice&&<p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{(['Pending','Approved','Rejected','Withdrawn'] as const).map(s=><div key={s} className="rounded-xl border bg-white p-3"><p className="text-xs text-neutral-500">{s}</p><p className="text-2xl font-bold">{counts[s]||0}</p></div>)}</div>
   <div className="flex flex-wrap gap-2">{filters.map(s=><button type="button" key={s} onClick={()=>changeFilter(s)} className={'rounded-full px-3 py-1.5 text-sm font-semibold '+(filter===s?'bg-neutral-900 text-white':'border bg-white text-neutral-600')}>{s}</button>)}</div>
