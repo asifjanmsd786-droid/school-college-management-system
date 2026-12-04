@@ -114,9 +114,19 @@ studentDocumentRequestsRouter.get('/student/document-requests', authenticateToke
       if(!student)return res.status(403).json({error:'An active linked student profile is required.'});
       studentIds=[String(student.record_id||(student as any)._id)];
     }
-    const rows=await StudentDocumentRequestModel.find({student_id:{$in:studentIds}})
-      .sort({created_at:-1}).limit(100).lean();
-    return res.json({requests:rows});
+    const page=req.query.page===undefined?1:Number(req.query.page);
+    const limit=req.query.limit===undefined?20:Number(req.query.limit);
+    const offset=(page-1)*limit;
+    if(!Number.isSafeInteger(page)||page<1||!Number.isSafeInteger(limit)||limit<1||limit>100||
+       !Number.isSafeInteger(offset)||offset>Number.MAX_SAFE_INTEGER-limit){
+      return res.status(400).json({error:'Page must be a positive whole number and limit must be between 1 and 100.'});
+    }
+    const filter={student_id:{$in:studentIds}};
+    const [total,rows]=await Promise.all([
+      StudentDocumentRequestModel.countDocuments(filter),
+      StudentDocumentRequestModel.find(filter).sort({created_at:-1,request_id:-1}).skip(offset).limit(limit).lean(),
+    ]);
+    return res.json({requests:rows,page,limit,total,has_more:offset+rows.length<total});
   } catch { return res.status(500).json({ error: 'Unable to load your document requests.' }); }
 });
 
@@ -165,8 +175,26 @@ studentDocumentRequestsRouter.get('/admin/document-requests', authenticateToken,
   try {
     const admin = await findLiveUserById(req.user!.id, ['admin', 'super_admin']);
     if (!admin) return res.status(403).json({ error: 'An active school administrator account is required.' });
-    const rows = await StudentDocumentRequestModel.find({}).sort({ created_at: -1 }).limit(500).lean();
-    return res.json({ requests: rows });
+    const requestedStatus=String(req.query.status??'All');
+    if(!['All','Pending','Approved','Rejected','Ready','Issued'].includes(requestedStatus)){
+      return res.status(400).json({error:'Choose a valid document request status filter.'});
+    }
+    const page=req.query.page===undefined?1:Number(req.query.page);
+    const limit=req.query.limit===undefined?20:Number(req.query.limit);
+    const offset=(page-1)*limit;
+    if(!Number.isSafeInteger(page)||page<1||!Number.isSafeInteger(limit)||limit<1||limit>100||
+       !Number.isSafeInteger(offset)||offset>Number.MAX_SAFE_INTEGER-limit){
+      return res.status(400).json({error:'Page must be a positive whole number and limit must be between 1 and 100.'});
+    }
+    const filter:Record<string,unknown>=requestedStatus==='All'?{}:{status:requestedStatus};
+    const [total,rows,statusRows]=await Promise.all([
+      StudentDocumentRequestModel.countDocuments(filter),
+      StudentDocumentRequestModel.find(filter).sort({created_at:-1,request_id:-1}).skip(offset).limit(limit).lean(),
+      StudentDocumentRequestModel.aggregate([{ $group:{_id:'$status',count:{$sum:1}} }]),
+    ]);
+    const statusCounts:Record<string,number>={Pending:0,Approved:0,Rejected:0,Ready:0,Issued:0};
+    for(const item of statusRows)if(item._id in statusCounts)statusCounts[item._id]=item.count;
+    return res.json({requests:rows,page,limit,total,has_more:offset+rows.length<total,status_counts:statusCounts});
   } catch { return res.status(500).json({ error: 'Unable to load document requests.' }); }
 });
 
