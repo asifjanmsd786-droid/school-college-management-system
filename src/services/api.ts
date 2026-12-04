@@ -29,6 +29,7 @@ import {
   PermissionConsent,
   StudentBehaviorRecord,
   StudentSupportRequest,
+  StudentExitRequest,
   TeacherLeaveRequest,
   StaffTraining,
   StaffPerformanceReview,
@@ -1214,6 +1215,23 @@ export const api = {
   createSupportRequest: (data: { student_id: string; request_type: StudentSupportRequest['request_type']; academic_year: string; reason: string; requested_support?: string }) =>
     request<{ success: boolean; request: StudentSupportRequest }>('/student/support-requests', { method: 'POST', body: JSON.stringify(data) }),
   withdrawSupportRequest: (id: string) => request<{ success: boolean; request: StudentSupportRequest }>('/student/support-requests/' + encodeURIComponent(id) + '/withdraw', { method: 'PATCH' }),
+  // Student transfer / withdrawal clearance
+  getMyExitRequests: (params:{page?:number;limit?:number}={}) => {
+    const query=new URLSearchParams(Object.entries(params).reduce((result,[key,value])=>{if(value!==undefined)result[key]=String(value);return result;},{} as Record<string,string>)).toString();
+    return request<{requests:StudentExitRequest[];page:number;limit:number;total:number;has_more:boolean}>('/student/exit-requests'+(query?'?'+query:''));
+  },
+  createExitRequest: (data:{student_id:string;exit_type:StudentExitRequest['exit_type'];effective_date:string;destination_school?:string;reason:string}) =>
+    request<{success:boolean;request:StudentExitRequest}>('/student/exit-requests',{method:'POST',body:JSON.stringify(data)}),
+  cancelExitRequest: (id:string) =>
+    request<{success:boolean;request:StudentExitRequest}>('/student/exit-requests/'+encodeURIComponent(id)+'/cancel',{method:'PATCH'}),
+  getAdminExitRequests: (params:{page?:number;limit?:number;status?:'All'|StudentExitRequest['status']}={}) => {
+    const query=new URLSearchParams(Object.entries(params).reduce((result,[key,value])=>{if(value!==undefined)result[key]=String(value);return result;},{} as Record<string,string>)).toString();
+    return request<{requests:StudentExitRequest[];page:number;limit:number;total:number;has_more:boolean;status_counts:Record<StudentExitRequest['status'],number>}>('/admin/student-exit-requests'+(query?'?'+query:''));
+  },
+  updateExitClearance: (id:string,department:'finance'|'library'|'transport'|'inventory'|'academic'|'documents',status:'Cleared'|'Waived',note?:string) =>
+    request<{success:boolean;request:StudentExitRequest}>('/admin/student-exit-requests/'+encodeURIComponent(id)+'/clearance',{method:'PATCH',body:JSON.stringify({department,status,note})}),
+  decideExitRequest: (id:string,status:'Approved'|'Rejected',decision_note?:string) =>
+    request<{success:boolean;request:StudentExitRequest}>('/admin/student-exit-requests/'+encodeURIComponent(id)+'/decision',{method:'PATCH',body:JSON.stringify({status,decision_note})}),
   getAdminSupportRequests: (params: { page?: number; limit?: number; status?: 'All' | StudentSupportRequest['status'] } = {}) => {
     const query = new URLSearchParams(Object.entries(params).reduce((result, [key, value]) => { if (value !== undefined) result[key] = String(value); return result; }, {} as Record<string, string>)).toString();
     return request<{ requests: StudentSupportRequest[]; page: number; limit: number; total: number; has_more: boolean; status_counts: Record<StudentSupportRequest['status'], number> }>('/admin/support-requests' + (query ? '?' + query : ''));
