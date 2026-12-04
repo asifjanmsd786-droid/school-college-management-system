@@ -50,6 +50,7 @@ import { PermissionConsentsPanel } from './PermissionConsentsPanel';
 import { StudentBehaviorPanel } from './StudentBehaviorPanel';
 import { SupportRequestsPanel } from './SupportRequestsPanel';
 import { StudentExitRequestsPanel } from './StudentExitRequestsPanel';
+import { PickupContactsPanel } from './PickupContactsPanel';
 import {
   Student,
   AttendanceRecord,
@@ -71,7 +72,7 @@ interface StudentPortalProps {
 export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite }) => {
   const { user, studentProfile, refreshUser, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'meetings' | 'documents' | 'consents' | 'behavior' | 'support-requests' | 'exit-requests' | 'library' | 'transport' | 'idcard' | 'exampass' | 'homework' | 'ai'
+    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'meetings' | 'documents' | 'consents' | 'behavior' | 'support-requests' | 'exit-requests' | 'pickup-contacts' | 'library' | 'transport' | 'idcard' | 'exampass' | 'homework' | 'ai'
   >('overview');
 
   const [student, setStudent] = useState<Student | null>(studentProfile);
@@ -1362,6 +1363,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
     { id: 'behavior', label: 'Merit & Conduct', icon: Award },
     { id: 'support-requests', label: 'Scholarship & Fee Support', icon: Award },
     { id: 'exit-requests', label: 'Transfer / Withdrawal Clearance', icon: FileText },
+    { id: 'pickup-contacts', label: 'Authorized Pickup Contacts', icon: Phone },
     ...(user?.role === 'parent' ? [{ id: 'inquiries', label: 'My Inquiries', icon: MessageSquareText }] : []),
     ...(user?.role === 'parent' ? [{ id: 'meetings', label: 'Parent-Teacher Meetings', icon: Calendar }] : []),
     { id: 'ai', label: 'AI Assistant', icon: Sparkles },
@@ -3408,6 +3410,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
         )}
         {activeTab === 'support-requests' && (user?.role === 'student' || user?.role === 'parent') && <SupportRequestsPanel students={user?.role === 'parent' ? linkedStudents : (student ? [student] : [])} />}
         {activeTab === 'exit-requests' && (user?.role === 'student' || user?.role === 'parent') && <StudentExitRequestsPanel students={user?.role === 'parent' ? linkedStudents : (student ? [student] : [])} currentUserId={user?.id||''} />}
+        {activeTab === 'pickup-contacts' && (user?.role === 'student' || user?.role === 'parent') && <PickupContactsPanel students={user?.role === 'parent' ? linkedStudents : (student ? [student] : [])} role={user.role} />}
 
         {activeTab === 'behavior' && (user?.role === 'parent' || user?.role === 'student') && <StudentBehaviorPanel />}
 
