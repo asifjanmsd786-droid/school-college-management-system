@@ -1844,6 +1844,18 @@ router.post('/auth/register-parent', authRateLimiter, async (req: Request, res: 
           error: 'Child date of birth is required when linking a student by admission number during registration',
         });
       }
+      const parsedChildDob = /^\\d{4}-\\d{2}-\\d{2}$/.test(signupChildDob)
+        ? new Date(`${signupChildDob}T00:00:00.000Z`)
+        : new Date(Number.NaN);
+      if (
+        Number.isNaN(parsedChildDob.getTime()) ||
+        parsedChildDob.toISOString().slice(0, 10) !== signupChildDob ||
+        parsedChildDob.getTime() > Date.now()
+      ) {
+        return res.status(400).json({
+          error: 'Please provide a valid child date of birth that is not in the future.',
+        });
+      }
       const studentDoc = await StudentModel.findOne({
         admission_no: { $regex: new RegExp(`^${escapeRegexLiteral(signupChildAdmissionNo)}$`, 'i') },
       });
