@@ -5,7 +5,7 @@ export interface IQrAttendanceToken extends Document {
   student_id: string;
   issued_by_user_id: string;
   expires_at: Date;
-  used_at?: Date;
+  used_at?: Date | null;
   used_by_teacher_user_id?: string;
   created_at: Date;
 }
@@ -15,7 +15,7 @@ const QrAttendanceTokenSchema = new Schema<IQrAttendanceToken>({
   student_id: { type: String, required: true, index: true },
   issued_by_user_id: { type: String, required: true },
   expires_at: { type: Date, required: true },
-  used_at: { type: Date },
+  used_at: { type: Date, default: null },
   used_by_teacher_user_id: { type: String, default: '' },
   created_at: { type: Date, default: Date.now },
 }, { autoIndex: false });
@@ -25,7 +25,7 @@ QrAttendanceTokenSchema.index({ student_id: 1, used_at: 1, expires_at: 1 });
 // Only one unused QR token may exist per student; concurrent issuance is serialized by MongoDB.
 QrAttendanceTokenSchema.index(
   { student_id: 1 },
-  { unique: true, partialFilterExpression: { used_at: { $exists: false } }, name: 'student_id_1_unused_qr_unique' },
+  { unique: true, partialFilterExpression: { used_at: null }, name: 'student_id_1_unused_qr_unique' },
 );
 
 export const QrAttendanceTokenModel =
