@@ -7,7 +7,7 @@ const componentUrl = new URL('../src/components/AdminStudentCertificates.tsx', i
 testCase('certificate templates retain all three supported document types', async () => {
   const source = await readFile(componentUrl, 'utf8');
   for (const template of ['Bonafide Certificate', 'Character Certificate', 'School Leaving Certificate']) {
-    assert.ok(source.includes(template), \`Missing template: \${template}\`);
+    assert.ok(source.includes(template), 'Missing template: ' + template);
   }
 });
 
