@@ -31,7 +31,7 @@ function failure(res: Response, error: any, fallback: string) {
 }
 async function findStudent(rawId: string, session?: ClientSession) {
   const clauses: Record<string, unknown>[] = [{ record_id: rawId }, { admission_no: rawId }];
-  if (mongoose.Types.ObjectId.isValid(rawId)) clauses.push({ _id: rawId });
+  if (mongoose.Types.ObjectId.isValid(rawId) && /^[a-fA-F0-9]{24}$/.test(rawId)) clauses.push({ _id: new mongoose.Types.ObjectId(rawId) });
   let query = StudentModel.findOne({ $and: [{ $or: clauses }, { academic_status: 'Active' }] }).select('record_id full_name class_name section user_id parent_user_id');
   if (session) query = query.session(session);
   return query.lean();
@@ -140,8 +140,19 @@ studentBehaviorRouter.get('/teacher/behavior-records', authenticateToken, requir
   try {
     const teacher = await resolveTeacher(req);
     if (!teacher) return res.status(403).json({ error: 'An active linked teacher profile is required.' });
-    const rows = await StudentBehaviorRecordModel.find({ teacher_id: teacher.id }).sort({ created_at: -1 }).limit(500).lean();
-    return res.json({ records: rows });
+    const page=req.query.page===undefined?1:Number(req.query.page);
+    const limit=req.query.limit===undefined?20:Number(req.query.limit);
+    const offset=(page-1)*limit;
+    if(!Number.isSafeInteger(page)||page<1||!Number.isSafeInteger(limit)||limit<1||limit>100||
+       !Number.isSafeInteger(offset)||offset>Number.MAX_SAFE_INTEGER-limit){
+      return res.status(400).json({error:'Page must be a positive whole number and limit must be between 1 and 100.'});
+    }
+    const filter={teacher_id:teacher.id};
+    const [total,rows]=await Promise.all([
+      StudentBehaviorRecordModel.countDocuments(filter),
+      StudentBehaviorRecordModel.find(filter).sort({created_at:-1,record_id:1}).skip(offset).limit(limit).lean(),
+    ]);
+    return res.json({records:rows,page,limit,total,has_more:offset+rows.length<total});
   } catch { return res.status(500).json({ error: 'Unable to load your behavior records.' }); }
 });
 
@@ -150,8 +161,26 @@ studentBehaviorRouter.get('/admin/behavior-records', authenticateToken, requireE
   try {
     const admin = await findLiveUserById(req.user!.id, ['admin', 'super_admin']);
     if (!admin) return res.status(403).json({ error: 'An active school administrator account is required.' });
-    const rows = await StudentBehaviorRecordModel.find({}).sort({ created_at: -1 }).limit(1000).lean();
-    return res.json({ records: rows });
+    const requestedStatus=String(req.query.status??'All');
+    if(!['All','PendingReview','Approved','Dismissed'].includes(requestedStatus)){
+      return res.status(400).json({error:'Choose a valid behavior record status filter.'});
+    }
+    const page=req.query.page===undefined?1:Number(req.query.page);
+    const limit=req.query.limit===undefined?20:Number(req.query.limit);
+    const offset=(page-1)*limit;
+    if(!Number.isSafeInteger(page)||page<1||!Number.isSafeInteger(limit)||limit<1||limit>100||
+       !Number.isSafeInteger(offset)||offset>Number.MAX_SAFE_INTEGER-limit){
+      return res.status(400).json({error:'Page must be a positive whole number and limit must be between 1 and 100.'});
+    }
+    const filter:Record<string,unknown>=requestedStatus==='All'?{}:{status:requestedStatus};
+    const [total,rows,statusRows]=await Promise.all([
+      StudentBehaviorRecordModel.countDocuments(filter),
+      StudentBehaviorRecordModel.find(filter).sort({created_at:-1,record_id:1}).skip(offset).limit(limit).lean(),
+      StudentBehaviorRecordModel.aggregate([{ $group:{_id:'$status',count:{$sum:1}} }]),
+    ]);
+    const statusCounts:Record<string,number>={PendingReview:0,Approved:0,Dismissed:0};
+    for(const item of statusRows)if(item._id in statusCounts)statusCounts[item._id]=item.count;
+    return res.json({records:rows,page,limit,total,has_more:offset+rows.length<total,status_counts:statusCounts});
   } catch { return res.status(500).json({ error: 'Unable to load behavior records.' }); }
 });
 
@@ -189,25 +218,32 @@ studentBehaviorRouter.patch('/admin/behavior-records/:id/review', authenticateTo
 studentBehaviorRouter.get('/student/behavior-records', authenticateToken, requireExactRole(['student','parent']), async (req: AuthenticatedRequest, res: Response) => {
   if (!dbReady(res)) return;
   try {
+    let studentIds:string[]=[];
     if (req.user!.role === 'parent') {
       const liveFilters=await getLiveParentStudentFilters(req.user!.id);
       if(liveFilters===null)return res.status(403).json({error:'An active parent account is required.'});
-      let ids:string[]=[];
       if(liveFilters.length){
         const childRows=await StudentModel.find({$and:[{$or:liveFilters},{academic_status:'Active'}]}).select('record_id').lean();
-        ids=childRows.map(s=>String(s.record_id||(s as any)._id));
+        studentIds=childRows.map(s=>String(s.record_id||(s as any)._id));
       }
-      const rows=ids.length?await StudentBehaviorRecordModel.find({student_id:{$in:ids},status:'Approved'})
-        .select('record_id student_id student_name class_name section category record_type severity title description record_date teacher_name status reviewer_note reviewed_at created_at')
-        .sort({record_date:-1,created_at:-1}).limit(300).lean():[];
-      return res.json({records:rows});
+    }else{
+      const student = await resolveStudentOwnProfile(req);
+      if (!student) return res.status(403).json({ error: 'An active linked student profile is required.' });
+      studentIds=[String(student.record_id || (student as any)._id)];
     }
-    const student = await resolveStudentOwnProfile(req);
-    if (!student) return res.status(403).json({ error: 'An active linked student profile is required.' });
-    const studentId = String(student.record_id || (student as any)._id);
-    const rows = await StudentBehaviorRecordModel.find({ student_id: studentId, status: 'Approved' })
-      .select('record_id student_id student_name class_name section category record_type severity title description record_date teacher_name status reviewer_note reviewed_at created_at')
-      .sort({ record_date: -1, created_at: -1 }).limit(200).lean();
-    return res.json({ records: rows });
+    const page=req.query.page===undefined?1:Number(req.query.page);
+    const limit=req.query.limit===undefined?20:Number(req.query.limit);
+    const offset=(page-1)*limit;
+    if(!Number.isSafeInteger(page)||page<1||!Number.isSafeInteger(limit)||limit<1||limit>100||
+       !Number.isSafeInteger(offset)||offset>Number.MAX_SAFE_INTEGER-limit){
+      return res.status(400).json({error:'Page must be a positive whole number and limit must be between 1 and 100.'});
+    }
+    const filter={student_id:{$in:studentIds},status:'Approved'};
+    const projection='record_id student_id student_name class_name section category record_type severity title description record_date teacher_name status reviewed_at created_at';
+    const [total,rows]=await Promise.all([
+      StudentBehaviorRecordModel.countDocuments(filter),
+      StudentBehaviorRecordModel.find(filter).select(projection).sort({record_date:-1,created_at:-1,record_id:1}).skip(offset).limit(limit).lean(),
+    ]);
+    return res.json({records:rows,page,limit,total,has_more:offset+rows.length<total});
   } catch { return res.status(500).json({ error: 'Unable to load approved behavior records.' }); }
 });
