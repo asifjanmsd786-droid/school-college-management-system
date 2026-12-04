@@ -23,7 +23,6 @@ before(async()=>{
  if(!mongoUri)throw new Error('MONGODB_TEST_URI is required for the real MongoDB integration suite.');
  const parsed=new URL(mongoUri);if(!['127.0.0.1','localhost'].includes(parsed.hostname)||parsed.pathname.substring(1)!==BASE_TEST_DATABASE_NAME)throw new Error('Refusing to run staff workload tests outside the isolated local integration database.');
  if(!process.env.JWT_SECRET||process.env.JWT_SECRET.length<32)throw new Error('A dedicated test JWT_SECRET is required.');
- parsed.pathname='/'+TEST_DATABASE_NAME;await mongoose.connect(parsed.toString());await mongoose.connection.db!.dropDatabase();
  for(const model of [TeacherModel,TimetableModel,TeacherLeaveRequestModel,StaffTrainingModel,StaffPerformanceReviewModel]){await model.createCollection();await model.createIndexes();}
  await UserModel.createCollection();
  const app=express();app.use(express.json());app.use(staffWorkloadRouter);server=app.listen(0,'127.0.0.1');await new Promise<void>((resolve,reject)=>{server.once('listening',resolve);server.once('error',reject);});baseUrl='http://127.0.0.1:'+server.address().port;
