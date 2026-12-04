@@ -159,12 +159,22 @@ inventoryRouter.delete('/items/:id', async (req: AuthenticatedRequest, res: Resp
   const session = await mongoose.startSession();
   try {
     let item: any = null;
+    let missing = false;
+    let stockRemaining = false;
     await session.withTransaction(async () => {
       item = await InventoryItemModel.findOneAndUpdate(
-        { item_id: id, active: true }, { $set: { active: false } }, { new: true, session },
+        { item_id: id, active: true, quantity_on_hand: 0 }, { $set: { active: false } }, { new: true, session },
       );
-      if (item) await audit(session, req, 'Archived inventory item', id, item.name);
+      if (item) {
+        await audit(session, req, 'Archived inventory item', id, item.name);
+      } else {
+        const existing = await InventoryItemModel.findOne({ item_id: id, active: true }).session(session).select('quantity_on_hand').lean();
+        missing = !existing;
+        stockRemaining = Boolean(existing && existing.quantity_on_hand > 0);
+      }
     });
+    if (missing) return res.status(404).json({ error: 'Inventory item not found.' });
+    if (stockRemaining) return res.status(409).json({ error: 'Reconcile the remaining stock to zero with a recorded stock movement before archiving this item.' });
     if (!item) return res.status(404).json({ error: 'Inventory item not found.' });
     return res.json({ success: true });
   } catch { return res.status(500).json({ error: 'Unable to archive inventory item. No changes were committed.' }); }
