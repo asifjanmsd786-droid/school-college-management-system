@@ -57,7 +57,7 @@ export const AdminLibraryManagement: React.FC = () => {
       else { await api.createLibraryBook(bookForm); setNotice('Book added to the library catalogue.'); }
       setBookForm({ title: '', author: '', category: 'General', isbn: '', publisher: '', shelf_location: '', total_copies: 1 });
       setEditingBookId(null); setShowBookForm(false); await load();
-    } catch (e: any) { setError(e?.message || 'Could not add book.'); }
+    } catch (e: any) { setError(e?.message || 'Could not save book changes.'); }
     finally { setSaving(false); }
   };
 
@@ -117,7 +117,7 @@ export const AdminLibraryManagement: React.FC = () => {
         <button onClick={() => setTab('issues')} className={`rounded-lg px-4 py-2 text-sm font-semibold ${tab === 'issues' ? 'bg-emerald-950 text-white' : 'text-neutral-600'}`}>Issue register</button>
       </div>
       <div className="flex flex-wrap gap-2">
-        {tab === 'catalogue' ? <button onClick={() => setShowBookForm(v => !v)} className="inline-flex items-center gap-2 rounded-xl bg-emerald-950 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-900"><Plus className="h-4 w-4" /> Add book</button> : <button onClick={() => setShowIssueForm(v => !v)} disabled={!books.some(b => b.available_copies > 0) || !activeStudents.length} className="inline-flex items-center gap-2 rounded-xl bg-emerald-950 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"><Plus className="h-4 w-4" /> Issue book</button>}
+        {tab === 'catalogue' ? <button onClick={() => { if (showBookForm) { setShowBookForm(false); setEditingBookId(null); } else { setEditingBookId(null); setBookForm({ title: '', author: '', category: 'General', isbn: '', publisher: '', shelf_location: '', total_copies: 1 }); setShowBookForm(true); } }} className="inline-flex items-center gap-2 rounded-xl bg-emerald-950 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-900"><Plus className="h-4 w-4" /> {editingBookId ? 'Cancel edit' : showBookForm ? 'Close form' : 'Add book'}</button> : <button onClick={() => setShowIssueForm(v => !v)} disabled={!books.some(b => b.available_copies > 0) || !activeStudents.length} className="inline-flex items-center gap-2 rounded-xl bg-emerald-950 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"><Plus className="h-4 w-4" /> Issue book</button>}
       </div>
     </div>
 
@@ -125,9 +125,9 @@ export const AdminLibraryManagement: React.FC = () => {
       <div><label className={labelClass}>Book title *</label><input className={fieldClass} required maxLength={180} value={bookForm.title} onChange={e => setBookForm(v => ({...v,title:e.target.value}))} /></div>
       <div><label className={labelClass}>Author *</label><input className={fieldClass} required maxLength={120} value={bookForm.author} onChange={e => setBookForm(v => ({...v,author:e.target.value}))} /></div>
       <div><label className={labelClass}>Category *</label><input className={fieldClass} required maxLength={80} value={bookForm.category} onChange={e => setBookForm(v => ({...v,category:e.target.value}))} /></div>
-      <div><label className={labelClass}>ISBN</label><input className={fieldClass} value={bookForm.isbn} onChange={e => setBookForm(v => ({...v,isbn:e.target.value}))} /></div>
-      <div><label className={labelClass}>Publisher</label><input className={fieldClass} value={bookForm.publisher} onChange={e => setBookForm(v => ({...v,publisher:e.target.value}))} /></div>
-      <div><label className={labelClass}>Shelf / Rack</label><input className={fieldClass} value={bookForm.shelf_location} onChange={e => setBookForm(v => ({...v,shelf_location:e.target.value}))} /></div>
+      <div><label className={labelClass}>ISBN</label><input className={fieldClass} maxLength={40} value={bookForm.isbn} onChange={e => setBookForm(v => ({...v,isbn:e.target.value}))} /></div>
+      <div><label className={labelClass}>Publisher</label><input className={fieldClass} maxLength={120} value={bookForm.publisher} onChange={e => setBookForm(v => ({...v,publisher:e.target.value}))} /></div>
+      <div><label className={labelClass}>Shelf / Rack</label><input className={fieldClass} maxLength={60} value={bookForm.shelf_location} onChange={e => setBookForm(v => ({...v,shelf_location:e.target.value}))} /></div>
       <div><label className={labelClass}>Total copies *</label><input className={fieldClass} type="number" min="1" max="100000" required value={bookForm.total_copies} onChange={e => setBookForm(v => ({...v,total_copies:Number(e.target.value)}))} /></div>
       <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-3"><button disabled={saving} className="rounded-xl bg-emerald-950 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{saving ? 'Saving...' : editingBookId ? 'Update book' : 'Save book'}</button><button type="button" onClick={() => { setShowBookForm(false); setEditingBookId(null); }} className="rounded-xl border border-neutral-200 px-4 py-2.5 text-sm font-semibold">Cancel</button></div>
     </form>}
