@@ -1247,6 +1247,8 @@ export const api = {
   },
   createDocumentRequest: (data: { student_id: string; document_type: StudentDocumentRequest['document_type']; purpose: string; copies: number }) =>
     request<{ success: boolean; request: StudentDocumentRequest }>('/student/document-requests', { method: 'POST', body: JSON.stringify(data) }),
+  cancelMyDocumentRequest: (id: string) =>
+    request<{ success: boolean; request: StudentDocumentRequest }>('/student/document-requests/' + encodeURIComponent(id) + '/cancel', { method: 'POST' }),
   getAdminDocumentRequests: (params: { page?: number; limit?: number; status?: 'All' | StudentDocumentRequest['status'] } = {}) => {
     const query = new URLSearchParams(Object.entries(params).reduce((result, [key, value]) => {
       if (value !== undefined) result[key] = String(value);
