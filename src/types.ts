@@ -703,6 +703,9 @@ export interface StudentDocumentRequest {
   reviewed_by_name: string;
   reviewed_at?: string;
   issued_at?: string;
+  cancelled_at?: string;
+  cancelled_by_user_id?: string;
+  cancelled_by_name?: string;
   created_at?: string;
   updated_at?: string;
 }
