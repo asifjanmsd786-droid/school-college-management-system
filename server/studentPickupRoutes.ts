@@ -5,7 +5,7 @@ import { authenticateToken, requireExactRole, type AuthenticatedRequest } from '
 import { UserModel, StudentModel, StudentPickupContactModel, AuditLogModel } from './models/index.ts';
 
 export const studentPickupRouter = express.Router();
-studentPickupRouter.use((_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); });
+studentPickupRouter.use((_req, res, next) => { res.set('Cache-Control', 'private, no-store'); res.set('Vary','Cookie, Authorization'); next(); });
 
 const clean = (value: unknown, max: number) =>
   typeof value === 'string' ? value.replace(/\0/g, '').trim().slice(0, max) : '';
@@ -20,10 +20,10 @@ const ready = (res: Response) => {
   return false;
 };
 
-async function audit(session: ClientSession, req: AuthenticatedRequest, action: string, id: string, details: string) {
+async function audit(session: ClientSession, req: AuthenticatedRequest, action: string, id: string, details: string, actor?: any) {
   await AuditLogModel.create([{
-    user_id: req.user!.id,
-    user_name: req.user!.name || 'User',
+    user_id: String(actor?.record_id || actor?._id || req.user!.id),
+    user_name: actor?.name || req.user!.name || 'User',
     user_role: req.user!.role,
     action,
     target_type: 'StudentPickupContact',
@@ -32,6 +32,18 @@ async function audit(session: ClientSession, req: AuthenticatedRequest, action: 
     timestamp: new Date().toISOString(),
   }], { session });
 }
+async function findLiveActor(userId:string,roles:string[],session?:ClientSession){
+ const identity:Record<string,unknown>[]=[{record_id:userId}];
+ if(mongoose.Types.ObjectId.isValid(userId)&&/^[a-fA-F0-9]{24}$/.test(userId))identity.push({_id:new mongoose.Types.ObjectId(userId)});
+ let query=UserModel.findOne({$and:[{$or:identity},{role:{$in:roles}},{status:'active'}]});
+ if(session)query=query.session(session);
+ return query.lean();
+}
+const pagination=(req:AuthenticatedRequest,res:Response)=>{
+ const page=req.query.page===undefined?1:Number(req.query.page),limit=req.query.limit===undefined?20:Number(req.query.limit),offset=(page-1)*limit;
+ if(!Number.isSafeInteger(page)||page<1||!Number.isSafeInteger(limit)||limit<1||limit>100||!Number.isSafeInteger(offset)||offset>Number.MAX_SAFE_INTEGER-limit){res.status(400).json({error:'Page must be a positive whole number and limit must be between 1 and 100.'});return null;}
+ return{page,limit,offset};
+};
 
 async function getLiveParentStudentFilters(userId: string, session?: ClientSession) {
   const parentIdentity: Record<string, unknown>[] = [{ record_id: userId }];
@@ -52,7 +64,7 @@ async function getLiveParentStudentFilters(userId: string, session?: ClientSessi
   ].map(value => value.trim()).filter(Boolean)));
   if (!linkedIds.length) return [];
 
-  const studentIdentity: Record<string, unknown>[] = [{ record_id: { $in: linkedIds } }];
+  const studentIdentity: Record<string, unknown>[] = [{ record_id: { $in: linkedIds } }, { admission_no: { $in: linkedIds } }];
   const objectIds = linkedIds.filter(id => mongoose.Types.ObjectId.isValid(id) && /^[a-fA-F0-9]{24}$/.test(id))
     .map(id => new mongoose.Types.ObjectId(id));
   if (objectIds.length) studentIdentity.push({ _id: { $in: objectIds } });
@@ -131,20 +143,27 @@ studentPickupRouter.get('/student/pickup-contacts', authenticateToken, requireEx
         ? await StudentModel.find({ $and: [{ $or: filters }, { academic_status: 'Active' }] }).select('record_id').lean()
         : [];
       const ids = children.map(student => String(student.record_id || (student as any)._id));
-      const rows = await StudentPickupContactModel.find({
-        student_id: { $in: ids }, created_by_user_id: req.user!.id,
-      }).select('contact_id student_id student_name class_name section contact_name relationship phone note status review_note created_at')
-        .sort({ created_at: -1 }).limit(100).lean();
-      return res.json({ contacts: rows });
+      const paging=pagination(req,res);if(!paging)return;
+      const filter={student_id:{$in:ids},created_by_user_id:req.user!.id};
+      const[total,rows]=await Promise.all([
+        StudentPickupContactModel.countDocuments(filter),
+        StudentPickupContactModel.find(filter).select('contact_id student_id student_name class_name section contact_name relationship phone note status review_note created_at')
+          .sort({created_at:-1,contact_id:1}).skip(paging.offset).limit(paging.limit).lean(),
+      ]);
+      return res.json({contacts:rows,page:paging.page,limit:paging.limit,total,has_more:paging.offset+rows.length<total});
     }
 
     const own = await findOwnedStudent(req);
     if (!own || own.academic_status !== 'Active') return res.status(403).json({ error: 'An active linked student profile is required.' });
     const studentId = String(own.record_id || (own as any)._id);
-    const rows = await StudentPickupContactModel.find({ student_id: studentId, status: 'Approved' })
-      .select('contact_id student_id student_name class_name section contact_name relationship phone status created_at')
-      .sort({ created_at: -1 }).limit(100).lean();
-    return res.json({ contacts: rows });
+    const paging=pagination(req,res);if(!paging)return;
+    const filter={student_id:studentId,status:'Approved'};
+    const[total,rows]=await Promise.all([
+      StudentPickupContactModel.countDocuments(filter),
+      StudentPickupContactModel.find(filter).select('contact_id student_id student_name class_name section contact_name relationship phone status created_at')
+        .sort({created_at:-1,contact_id:1}).skip(paging.offset).limit(paging.limit).lean(),
+    ]);
+    return res.json({contacts:rows,page:paging.page,limit:paging.limit,total,has_more:paging.offset+rows.length<total});
   } catch {
     return res.status(500).json({ error: 'Unable to load pickup contacts.' });
   }
@@ -233,11 +252,23 @@ studentPickupRouter.patch('/parent/pickup-contacts/:id/revoke', authenticateToke
   }
 });
 
-studentPickupRouter.get('/admin/pickup-contacts', authenticateToken, requireExactRole(['admin', 'super_admin']), async (_req: AuthenticatedRequest, res: Response) => {
+studentPickupRouter.get('/admin/pickup-contacts', authenticateToken, requireExactRole(['admin', 'super_admin']), async (req: AuthenticatedRequest, res: Response) => {
   if (!ready(res)) return;
   try {
-    const rows = await StudentPickupContactModel.find({}).sort({ created_at: -1 }).limit(1000).lean();
-    return res.json({ contacts: rows });
+    const admin=await findLiveActor(req.user!.id,['admin','super_admin']);
+    if(!admin)return res.status(403).json({error:'An active administrator account is required.'});
+    const status=String(req.query.status??'All'),allowed:string[]=['All','Pending','Approved','Rejected','Revoked'];
+    if(!allowed.includes(status))return res.status(400).json({error:'Choose a valid pickup contact status.'});
+    const paging=pagination(req,res);if(!paging)return;
+    const filter:Record<string,unknown>=status==='All'?{}:{status};
+    const[total,rows,statusRows]=await Promise.all([
+      StudentPickupContactModel.countDocuments(filter),
+      StudentPickupContactModel.find(filter).sort({created_at:-1,contact_id:1}).skip(paging.offset).limit(paging.limit).lean(),
+      StudentPickupContactModel.aggregate([{$group:{_id:'$status',count:{$sum:1}}}]),
+    ]);
+    const statusCounts:Record<string,number>={Pending:0,Approved:0,Rejected:0,Revoked:0};
+    for(const item of statusRows)if(item._id in statusCounts)statusCounts[item._id]=item.count;
+    return res.json({contacts:rows,page:paging.page,limit:paging.limit,total,has_more:paging.offset+rows.length<total,status_counts:statusCounts});
   } catch {
     return res.status(500).json({ error: 'Unable to load pickup contact queue.' });
   }
@@ -255,6 +286,8 @@ studentPickupRouter.patch('/admin/pickup-contacts/:id/review', authenticateToken
   try {
     let reviewed: any = null;
     await session.withTransaction(async () => {
+      const admin=await findLiveActor(req.user!.id,['admin','super_admin'],session);
+      if(!admin)throw new PickupRouteError(403,'An active administrator account is required.');
       const row = await StudentPickupContactModel.findOne({ contact_id: id, status: 'Pending' }).session(session);
       if (!row) throw new PickupRouteError(404, 'Pending pickup contact not found.');
       if (status === 'Approved') {
@@ -268,14 +301,14 @@ studentPickupRouter.patch('/admin/pickup-contacts/:id/review', authenticateToken
         { $set: {
           status,
           review_note: note,
-          reviewed_by_user_id: req.user!.id,
-          reviewed_by_name: req.user!.name || 'School Admin',
+          reviewed_by_user_id: String(admin.record_id||admin._id),
+          reviewed_by_name: admin.name || 'School Admin',
           reviewed_at: new Date(),
         } },
         { new: true, runValidators: true, session },
       );
       if (!reviewed) throw new PickupRouteError(409, 'This pickup contact has already been reviewed.');
-      await audit(session, req, 'Reviewed authorized pickup contact', id, status + ' · ' + reviewed.student_name);
+      await audit(session, req, 'Reviewed authorized pickup contact', id, status + ' · ' + reviewed.student_name, admin);
     });
     return res.json({ success: true, contact: reviewed });
   } catch (error: any) {
