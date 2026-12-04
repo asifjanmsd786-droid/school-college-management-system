@@ -16,10 +16,12 @@ try {
   // The unique index is on the stored phone string. Refuse rollout when legacy
   // values contain surrounding whitespace so the preflight and index compare
   // the same canonical value. Never rewrite user records automatically.
-  const nonCanonicalPhones = await UserModel.find({
-    phone: { $type: 'string', $ne: '' },
-    $expr: { $ne: ['$phone', { $trim: { input: '$phone' } }] },
-  }).select('record_id role phone').lean();
+  const nonCanonicalPhones = await UserModel.aggregate([
+    { $match: { phone: { $type: 'string', $ne: '' } } },
+    { $set: { trimmedPhone: { $trim: { input: '$phone' } } } },
+    { $match: { $expr: { $ne: ['$phone', '$trimmedPhone'] } } },
+    { $project: { record_id: 1, role: 1, phone: 1 } },
+  ]);
 
   const duplicateGroups = await UserModel.aggregate([
     { $set: { normalizedPhone: { $trim: { input: { $ifNull: ['$phone', ''] } } } } },
