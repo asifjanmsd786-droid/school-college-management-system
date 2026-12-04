@@ -201,6 +201,15 @@ test('real MongoDB: consent ownership, unique requests, concurrent responses, au
   const cancelFinal = await PermissionConsentModel.findOne({ consent_id: cancelRaceId }).lean();
   assert.ok(['Cancelled', 'Granted'].includes(cancelFinal?.status || ''));
 
+  const explicitCancelCreate = await request('/admin/permission-consents', adminToken, { method: 'POST', body: payload('Explicit admin cancellation') });
+  assert.equal(explicitCancelCreate.status, 201);
+  const explicitCancelId = explicitCancelCreate.body.consent.consent_id;
+  const explicitCancel = await request('/admin/permission-consents/' + explicitCancelId + '/cancel', adminToken, { method: 'PATCH' });
+  assert.equal(explicitCancel.status, 200);
+  assert.equal(explicitCancel.body.consent.status, 'Cancelled');
+  const resubmitAfterCancel = await request('/admin/permission-consents', adminToken, { method: 'POST', body: payload('Explicit admin cancellation') });
+  assert.equal(resubmitAfterCancel.status, 201, 'A cancelled consent request must not block a new active request.');
+
   const audits = await AuditLogModel.find({ target_type: 'PermissionConsent' }).lean();
   assert.ok(audits.some(row => row.action === 'Created student permission consent'));
   assert.ok(audits.some(row => row.action === 'Parent responded to permission consent'));
