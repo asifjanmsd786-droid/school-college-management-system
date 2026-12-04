@@ -10,6 +10,10 @@ test('optional signup profile photos are validated and persisted for student, pa
   assert.ok(routes.includes('function persistOptionalProfileImage('));
   assert.ok(routes.includes('data:(image\\/(?:jpeg|png|webp))'));
   assert.ok(routes.includes('buffer.length > 2 * 1024 * 1024'));
+  assert.ok(routes.includes('const isJpeg ='));
+  assert.ok(routes.includes("buffer.toString('ascii', 0, 4) === 'RIFF'"));
+  assert.ok(routes.includes("buffer.toString('ascii', 8, 12) === 'WEBP'"));
+  assert.ok(routes.includes('content does not match its declared image type'));
   assert.ok(routes.includes('profile_image: savedProfileImage'));
   assert.ok(routes.includes('avatar: savedProfileImage'));
   assert.ok(routes.includes('profile_photo: savedProfileImage'));
