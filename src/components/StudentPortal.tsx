@@ -249,7 +249,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
 
   const loadPortalData = async (targetStudentId: string, silentRefresh = false) => {
     if (!targetStudentId) {
-      setLoading(false);
+      if (!silentRefresh) setLoading(false);
       return;
     }
 
@@ -286,7 +286,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
       console.warn('Student portal details notice:', err);
       setPortalError(err?.message || 'Unable to load student academic records at this time.');
     } finally {
-      setLoading(false);
+      if (!silentRefresh) setLoading(false);
     }
   };
 
@@ -308,12 +308,12 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
           setFees([]);
           setResults([]);
           setTimetable([]);
-          setLoading(false);
+          if (!silentRefresh) setLoading(false);
         }
       } catch (e: any) {
         console.warn('Could not load parent children:', e);
         setPortalError(e?.message || 'Unable to load linked children records.');
-        setLoading(false);
+        if (!silentRefresh) setLoading(false);
       }
     }
   };
