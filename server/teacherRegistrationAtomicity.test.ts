@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const routes = readFileSync(new URL('./routes.ts', import.meta.url), 'utf8');
+const userModel = readFileSync(new URL('./models/User.ts', import.meta.url), 'utf8');
+const phoneIndexMigration = readFileSync(new URL('../scripts/ensure-user-phone-unique-index.ts', import.meta.url), 'utf8');
 
 test('public teacher signup creates teacher profile, pending user, and audit atomically', () => {
   const start = routes.indexOf("router.post('/auth/register-teacher'");
@@ -23,4 +25,26 @@ test('public teacher signup creates teacher profile, pending user, and audit ato
   const transactionEnd = route.indexOf('await session.endSession()');
   const notification = route.indexOf('await NotificationModel.create(');
   assert.ok(notification > transactionEnd, 'admin notification must happen after the account transaction');
+});
+
+
+test('teacher signup handles database-level duplicate phone conflicts as HTTP 409', () => {
+  const start = routes.indexOf("router.post('/auth/register-teacher'");
+  const end = routes.indexOf('// Helper matching functions for parent-child verification', start);
+  const route = routes.slice(start, end);
+  assert.match(route, /if \(err\?\.code === 11000\)/);
+  assert.match(route, /status\(409\)/);
+  assert.match(route, /existingPhone = await UserModel\.findOne\(\{ phone: cleanPhone \}\)/);
+  assert.match(userModel, /phone:\s*\{[\s\S]*default: ''/);
+});
+
+test('phone uniqueness rollout is an explicit dry-run-first migration and refuses existing duplicates', () => {
+  assert.match(phoneIndexMigration, /UserModel\.aggregate/);
+  assert.match(phoneIndexMigration, /\$trim/);
+  assert.match(phoneIndexMigration, /count: \{ \$gt: 1 \}/);
+  assert.match(phoneIndexMigration, /if \(duplicateGroups\.length\)/);
+  assert.match(phoneIndexMigration, /else if \(!apply\)/);
+  assert.match(phoneIndexMigration, /process\.argv\.includes\('--apply'\)/);
+  assert.match(phoneIndexMigration, /unique: true/);
+  assert.match(phoneIndexMigration, /partialFilterExpression/);
 });
