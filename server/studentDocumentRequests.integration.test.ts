@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import express from 'express';
 import mongoose from 'mongoose';
+import { randomUUID } from 'node:crypto';
 import { router } from './routes.ts';
 import { generateToken } from './auth.ts';
 import { UserModel } from './models/User.ts';
@@ -210,7 +211,7 @@ test('real MongoDB: document requests enforce ownership, role access, concurrenc
   const parentCanSeeChildRequest = await request('/student/document-requests', parentToken);
   assert.ok(parentCanSeeChildRequest.body.requests.some((r: any) => r.request_id === studentId));
   assert.equal(parentCanSeeChildRequest.body.requests.some((r: any) => r.student_id === 'DOC-STUDENT-B'), false);
-  const parentCreatedAnother=await request('/student/document-requests',parentToken,{method:'POST',body:{...payload,document_type:'Other'}});
+  const parentCreatedAnother=await request('/student/document-requests',parentToken,{method:'POST',body:{...payload,document_type:'Bonafide Certificate'}});
   assert.equal(parentCreatedAnother.status,201);
   await UserModel.updateOne({record_id:'DOC-PARENT-USER'},{$set:{linked_student_ids:[],linked_id:''}});
   await StudentModel.updateOne({record_id:'DOC-STUDENT-A'},{$set:{parent_user_id:''}});
