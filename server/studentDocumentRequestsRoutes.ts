@@ -170,13 +170,50 @@ studentDocumentRequestsRouter.post('/student/document-requests', authenticateTok
   } finally { await session.endSession(); }
 });
 
+studentDocumentRequestsRouter.post('/student/document-requests/:id/cancel', authenticateToken, requireExactRole(['student', 'parent']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!dbReady(res)) return;
+  const requestId=clean(req.params.id,100);
+  if(!requestId)return res.status(400).json({error:'A valid document request ID is required.'});
+  const session=await mongoose.startSession();
+  try{
+    let row:any=null;
+    await session.withTransaction(async()=>{
+      const current=await StudentDocumentRequestModel.findOne({request_id:requestId}).session(session);
+      if(!current)throw new DocumentRequestError(404,'Document request not found.');
+      const ownedStudent=await resolveOwnedStudent(req,current.student_id,session);
+      if(!ownedStudent||String(ownedStudent.record_id||ownedStudent._id)!==current.student_id){
+        throw new DocumentRequestError(403,'You may only cancel a request for your own profile or a currently linked child.');
+      }
+      const requester=await findLiveUserById(req.user!.id,[req.user!.role],session);
+      if(!requester)throw new DocumentRequestError(403,'An active student or parent account is required.');
+      if(current.status!=='Pending')throw new DocumentRequestError(409,'Only pending document requests can be cancelled.');
+      const now=new Date();
+      row=await StudentDocumentRequestModel.findOneAndUpdate(
+        {request_id:requestId,status:'Pending'},
+        {$set:{
+          status:'Cancelled',
+          cancelled_at:now,
+          cancelled_by_user_id:String(requester.record_id||requester._id),
+          cancelled_by_name:requester.name||'Student/Parent',
+        }},
+        {new:true,runValidators:true,session}
+      );
+      if(!row)throw new DocumentRequestError(409,'This request has already changed. Refresh and try again.');
+      await audit(session,req,'Cancelled student document request',requestId,'Cancelled pending '+current.document_type+' request.');
+    });
+    return res.json({success:true,request:row});
+  }catch(error:any){
+    return failure(res,error,'Unable to cancel the document request. No changes were committed.');
+  }finally{await session.endSession();}
+});
+
 studentDocumentRequestsRouter.get('/admin/document-requests', authenticateToken, requireExactRole(['admin', 'super_admin']), async (req: AuthenticatedRequest, res: Response) => {
   if (!dbReady(res)) return;
   try {
     const admin = await findLiveUserById(req.user!.id, ['admin', 'super_admin']);
     if (!admin) return res.status(403).json({ error: 'An active school administrator account is required.' });
     const requestedStatus=String(req.query.status??'All');
-    if(!['All','Pending','Approved','Rejected','Ready','Issued'].includes(requestedStatus)){
+    if(!['All','Pending','Approved','Rejected','Ready','Issued','Cancelled'].includes(requestedStatus)){
       return res.status(400).json({error:'Choose a valid document request status filter.'});
     }
     const page=req.query.page===undefined?1:Number(req.query.page);
@@ -192,7 +229,7 @@ studentDocumentRequestsRouter.get('/admin/document-requests', authenticateToken,
       StudentDocumentRequestModel.find(filter).sort({created_at:-1,request_id:-1}).skip(offset).limit(limit).lean(),
       StudentDocumentRequestModel.aggregate([{ $group:{_id:'$status',count:{$sum:1}} }]),
     ]);
-    const statusCounts:Record<string,number>={Pending:0,Approved:0,Rejected:0,Ready:0,Issued:0};
+    const statusCounts:Record<string,number>={Pending:0,Approved:0,Rejected:0,Ready:0,Issued:0,Cancelled:0};
     for(const item of statusRows)if(item._id in statusCounts)statusCounts[item._id]=item.count;
     return res.json({requests:rows,page,limit,total,has_more:offset+rows.length<total,status_counts:statusCounts});
   } catch { return res.status(500).json({ error: 'Unable to load document requests.' }); }
