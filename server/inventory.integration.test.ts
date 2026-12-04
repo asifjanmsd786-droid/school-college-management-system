@@ -184,8 +184,18 @@ test('real MongoDB: admin access, opening stock ledger, atomic stock-out guard, 
   const history = await request('/inventory/movements?item_id=' + encodeURIComponent(itemId), adminToken);
   assert.equal(history.status, 200);
   assert.match(history.cacheControl,/no-store/i);
-  assert.equal(history.body.length, 4);
-  assert.ok(history.body.every((movement: any) => movement.item_id === itemId));
+  assert.equal(history.body.items.length, 4);
+  assert.equal(history.body.total, 4);
+  assert.ok(history.body.items.every((movement: any) => movement.item_id === itemId));
+  const pageOne = await request('/inventory/movements?item_id=' + encodeURIComponent(itemId) + '&page=1&limit=2', adminToken);
+  const pageTwo = await request('/inventory/movements?item_id=' + encodeURIComponent(itemId) + '&page=2&limit=2', adminToken);
+  assert.equal(pageOne.body.items.length, 2);
+  assert.equal(pageTwo.body.items.length, 2);
+  assert.equal(pageOne.body.has_more, true);
+  assert.equal(pageTwo.body.has_more, false);
+  assert.equal(new Set([...pageOne.body.items, ...pageTwo.body.items].map((row: any) => row.movement_id)).size, 4);
+  const invalidPage = await request('/inventory/movements?page=0', adminToken);
+  assert.equal(invalidPage.status, 400);
 
   const archived = await request('/inventory/items/' + itemId, adminToken, { method: 'DELETE' });
   assert.equal(archived.status, 200);
@@ -194,7 +204,7 @@ test('real MongoDB: admin access, opening stock ledger, atomic stock-out guard, 
   assert.match(activeItems.cacheControl,/no-store/i);
   assert.equal(activeItems.body.some((item: any) => item.item_id === itemId), false);
   const historyAfterArchive = await request('/inventory/movements?item_id=' + encodeURIComponent(itemId), adminToken);
-  assert.equal(historyAfterArchive.body.length, 4, 'Archiving must preserve movement history.');
+  assert.equal(historyAfterArchive.body.items.length, 4, 'Archiving must preserve movement history.');
 
   const movementAfterArchive = await request('/inventory/items/' + itemId + '/movements', adminToken, {
     method: 'POST', body: { movement_type: 'Stock In', quantity: 1, reason: 'Must not change archived item' },
