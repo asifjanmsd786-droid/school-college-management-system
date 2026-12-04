@@ -1201,11 +1201,17 @@ export const api = {
     request<{ success: boolean; request: TeacherLeaveRequest }>('/admin/teacher-leave-requests/' + encodeURIComponent(id) + '/review', { method: 'PATCH', body: JSON.stringify({ status, review_note }) }),
 
 // Student scholarship and fee concession requests
-  getMySupportRequests: () => request<{ requests: StudentSupportRequest[] }>('/student/support-requests'),
+  getMySupportRequests: (params: { page?: number; limit?: number } = {}) => {
+    const query = new URLSearchParams(Object.entries(params).reduce((result, [key, value]) => { if (value !== undefined) result[key] = String(value); return result; }, {} as Record<string, string>)).toString();
+    return request<{ requests: StudentSupportRequest[]; page: number; limit: number; total: number; has_more: boolean }>('/student/support-requests' + (query ? '?' + query : ''));
+  },
   createSupportRequest: (data: { student_id: string; request_type: StudentSupportRequest['request_type']; academic_year: string; reason: string; requested_support?: string }) =>
     request<{ success: boolean; request: StudentSupportRequest }>('/student/support-requests', { method: 'POST', body: JSON.stringify(data) }),
   withdrawSupportRequest: (id: string) => request<{ success: boolean; request: StudentSupportRequest }>('/student/support-requests/' + encodeURIComponent(id) + '/withdraw', { method: 'PATCH' }),
-  getAdminSupportRequests: () => request<{ requests: StudentSupportRequest[] }>('/admin/support-requests'),
+  getAdminSupportRequests: (params: { page?: number; limit?: number; status?: 'All' | StudentSupportRequest['status'] } = {}) => {
+    const query = new URLSearchParams(Object.entries(params).reduce((result, [key, value]) => { if (value !== undefined) result[key] = String(value); return result; }, {} as Record<string, string>)).toString();
+    return request<{ requests: StudentSupportRequest[]; page: number; limit: number; total: number; has_more: boolean; status_counts: Record<StudentSupportRequest['status'], number> }>('/admin/support-requests' + (query ? '?' + query : ''));
+  },
   getAdminRefundRequests: (status: 'all' | 'Pending' | 'Approved' | 'Rejected' = 'all') =>
     request<AdminRefundRequest[]>('/admin/refunds?status=' + encodeURIComponent(status)),
   approveAdminRefund: (id: string) =>
