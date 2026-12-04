@@ -1,4 +1,4 @@
-import React,{useCallback,useEffect,useState}from'react';
+import React,{useCallback,useEffect,useRef,useState}from'react';
 import{Check,Phone,RefreshCw,X}from'lucide-react';
 import{api}from'../services/api';
 import type{StudentPickupContact}from'../types';
@@ -9,8 +9,9 @@ export const AdminPickupContacts:React.FC=()=>{
  const[notes,setNotes]=useState<Record<string,string>>({}),[loading,setLoading]=useState(true),[actionId,setActionId]=useState<string|null>(null);
  const[page,setPage]=useState(1),[total,setTotal]=useState(0),[hasMore,setHasMore]=useState(false),[statusCounts,setStatusCounts]=useState<Record<string,number>>({});
  const[error,setError]=useState(''),[notice,setNotice]=useState('');
- const load=useCallback(async(targetPage:number=page)=>{setLoading(true);setError('');try{const r=await api.getAdminPickupContacts({page:targetPage,limit:20,status:filter});setRows(r.contacts||[]);setPage(r.page||targetPage);setTotal(r.total||0);setHasMore(Boolean(r.has_more));setStatusCounts(r.status_counts||{});}catch(e:any){setError(e.message||'Unable to load pickup contacts.');}finally{setLoading(false);}},[page,filter]);
- useEffect(()=>{void load(page);},[load,page]);
+ const requestVersion=useRef(0);
+ const load=useCallback(async(targetPage:number=page)=>{const version=++requestVersion.current;setLoading(true);setError('');try{const r=await api.getAdminPickupContacts({page:targetPage,limit:20,status:filter});if(version===requestVersion.current){setRows(r.contacts||[]);setPage(r.page||targetPage);setTotal(r.total||0);setHasMore(Boolean(r.has_more));setStatusCounts(r.status_counts||{});}}catch(e:any){if(version===requestVersion.current)setError(e.message||'Unable to load pickup contacts.');}finally{if(version===requestVersion.current)setLoading(false);}},[page,filter]);
+ useEffect(()=>{void load(page);return()=>{requestVersion.current+=1;};},[load,page]);
  const review=async(row:StudentPickupContact,status:'Approved'|'Rejected')=>{const note=(notes[row.contact_id]||'').trim();if(status==='Rejected'&&note.length<3){setError('A reason of at least 3 characters is required when rejecting.');return;}setActionId(row.contact_id);setError('');setNotice('');try{await api.reviewPickupContact(row.contact_id,status,note);setNotice('Pickup contact '+status.toLowerCase()+'.');await load(page);}catch(e:any){setError(e.message||'Unable to review contact.');}finally{setActionId(null);}};
  const visible=rows,counts=statusCounts;
  return <section className="space-y-5">
