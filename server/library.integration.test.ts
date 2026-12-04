@@ -208,6 +208,23 @@ test('real MongoDB: library authorization, catalogue, copy accounting, issue/ret
   assert.equal(history.status, 200);
   assert.ok(history.body.some((loan: any) => loan.loan_id === loanId && loan.status === 'Returned'));
 
+  const secondActiveStudent = await StudentModel.create({
+    record_id: 'LIB-STU-003', admission_no: 'LIB-ADM-003', roll_no: '03', full_name: 'Second Active Student',
+    father_name: 'Parent Three', gender: 'Male', class_name: 'Class 8', section: 'A', academic_status: 'Active',
+  });
+  const oneCopyBook = await request('/library/books', adminToken, {
+    method: 'POST', body: { title: 'Single Copy Reference', author: 'Test Author', category: 'Reference', total_copies: 1 },
+  });
+  assert.equal(oneCopyBook.status, 201);
+  const simultaneousIssues = await Promise.all([
+    request('/library/loans', adminToken, { method: 'POST', body: { book_id: oneCopyBook.body.book_id, student_id: activeStudent.record_id, due_date: '2027-01-15' } }),
+    request('/library/loans', adminToken, { method: 'POST', body: { book_id: oneCopyBook.body.book_id, student_id: secondActiveStudent.record_id, due_date: '2027-01-15' } }),
+  ]);
+  assert.deepEqual(simultaneousIssues.map(result => result.status).sort(), [201, 409], 'Concurrent issues must not oversubscribe the final available copy.');
+  const oneCopyStored = await LibraryBookModel.findOne({ book_id: oneCopyBook.body.book_id }).lean();
+  assert.equal(oneCopyStored?.available_copies, 0);
+  assert.equal(await LibraryLoanModel.countDocuments({ book_id: oneCopyBook.body.book_id, status: 'Issued' }), 1);
+
   const audits = await AuditLogModel.find({ target_type: { $in: ['LibraryBook', 'LibraryLoan'] } }).lean();
   assert.ok(audits.some(row => row.action === 'LIBRARY_BOOK_CREATED'));
   assert.ok(audits.some(row => row.action === 'LIBRARY_BOOK_ISSUED'));
