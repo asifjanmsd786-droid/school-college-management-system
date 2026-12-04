@@ -129,9 +129,11 @@ studentTransferClearanceRouter.post('/student/transfer-clearance/:id/withdraw',a
   await session.withTransaction(async()=>{
    const current=await StudentTransferClearanceModel.findOne({request_id:requestId}).session(session);
    if(!current)throw new ClearanceError(404,'Clearance request not found.');
+   const requester=await findLiveUser(req.user!.id,[req.user!.role],session);if(!requester)throw new ClearanceError(403,'An active student or parent account is required.');
+   const requesterIds=[String(req.user!.id||''),String(requester.record_id||''),String(requester._id||'')];
+   if(!requesterIds.includes(current.requested_by_user_id))throw new ClearanceError(403,'Only the original requester may withdraw this pending request.');
    const student=await findOwnedStudent(req,current.student_id,session);
    if(!student||String(student.record_id||(student as any)._id)!==current.student_id)throw new ClearanceError(403,'You may only withdraw a request for your own profile or a currently linked child.');
-   const requester=await findLiveUser(req.user!.id,[req.user!.role],session);if(!requester)throw new ClearanceError(403,'An active student or parent account is required.');
    if(current.status!=='Pending')throw new ClearanceError(409,'Only pending clearance requests can be withdrawn after submission.');
    updated=await StudentTransferClearanceModel.findOneAndUpdate({request_id:requestId,status:'Pending'},{$set:{status:'Withdrawn',withdrawn_at:new Date(),updated_at:new Date()}},{new:true,runValidators:true,session});
    if(!updated)throw new ClearanceError(409,'The request changed. Refresh and try again.');
