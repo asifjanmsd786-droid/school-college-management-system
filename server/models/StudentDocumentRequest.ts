@@ -40,7 +40,7 @@ const StudentDocumentRequestSchema = new Schema<IStudentDocumentRequest>({
   document_type: { type: String, enum: ['Bonafide Certificate','Character Certificate','Fee Certificate','Academic Transcript','Transfer Certificate','Other'], required: true },
   purpose: { type: String, required: true, maxlength: 800 },
   copies: { type: Number, required: true, min: 1, max: 5, default: 1 },
-  status: { type: String, enum: ['Pending','Approved','Rejected','Ready','Issued'], default: 'Pending', index: true },
+  status: { type: String, enum: ['Pending','Approved','Rejected','Ready','Issued','Cancelled'], default: 'Pending', index: true },
   admin_note: { type: String, default: '', maxlength: 1000 },
   reviewed_by_user_id: { type: String, default: '' },
   reviewed_by_name: { type: String, default: '' },
