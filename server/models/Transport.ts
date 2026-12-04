@@ -2,7 +2,7 @@ import mongoose, { Schema, type Document } from 'mongoose';
 
 export interface ITransportVehicle extends Document {
   vehicle_id: string; registration_no: string; vehicle_type: string; capacity: number;
-  driver_name: string; driver_phone: string; active: boolean; created_at: Date; updated_at: Date;
+  driver_name: string; driver_phone: string; active: boolean; capacity_lock: number; created_at: Date; updated_at: Date;
 }
 export interface ITransportRoute extends Document {
   route_id: string; name: string; area: string; pickup_points: string[]; monthly_fee: number;
@@ -16,7 +16,7 @@ export interface ITransportAssignment extends Document {
 const VehicleSchema = new Schema<ITransportVehicle>({
   vehicle_id:{type:String,required:true,unique:true,index:true}, registration_no:{type:String,required:true,trim:true,uppercase:true},
   vehicle_type:{type:String,required:true,trim:true}, capacity:{type:Number,required:true,min:1,max:200},
-  driver_name:{type:String,required:true,trim:true}, driver_phone:{type:String,default:''}, active:{type:Boolean,default:true,index:true}
+  driver_name:{type:String,required:true,trim:true}, driver_phone:{type:String,default:''}, active:{type:Boolean,default:true,index:true}, capacity_lock:{type:Number,min:0,default:0}
 },{timestamps:{createdAt:'created_at',updatedAt:'updated_at'},autoIndex:false});
 VehicleSchema.index({registration_no:1},{unique:true});
 const RouteSchema = new Schema<ITransportRoute>({
@@ -26,7 +26,7 @@ const RouteSchema = new Schema<ITransportRoute>({
   active:{type:Boolean,default:true,index:true}, active_assignments_count:{type:Number,required:true,min:0,default:0}
 },{timestamps:{createdAt:'created_at',updatedAt:'updated_at'},autoIndex:false});
 // A vehicle serves one active route so route-scoped capacity counters cannot oversubscribe it.
-RouteSchema.index({vehicle_id:1},{unique:true,partialFilterExpression:{active:true},name:'uniq_active_vehicle_route'});
+// Multiple active routes may share a vehicle; assignments serialize through the vehicle capacity lock.
 const AssignmentSchema = new Schema<ITransportAssignment>({
   assignment_id:{type:String,required:true,unique:true,index:true}, student_id:{type:String,required:true,index:true},
   student_name:{type:String,required:true}, admission_no:{type:String,default:''}, class_name:{type:String,default:''},
