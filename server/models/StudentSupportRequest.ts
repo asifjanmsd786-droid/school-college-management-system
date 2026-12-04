@@ -49,6 +49,6 @@ StudentSupportRequestSchema.index({ student_id: 1, academic_year: 1, request_typ
 StudentSupportRequestSchema.index({ requested_by_user_id: 1, created_at: -1 });
 StudentSupportRequestSchema.index(
   { student_id: 1, academic_year: 1, request_type: 1 },
-  { unique: true, partialFilterExpression: { status: { $in: ['Pending', 'Approved'] } } }
+  { unique: true, partialFilterExpression: { status: { $in: ['Pending', 'Approved'] } }, name: 'student_id_1_academic_year_1_request_type_1_active_unique' }
 );
 export const StudentSupportRequestModel = mongoose.models.StudentSupportRequest || mongoose.model<IStudentSupportRequest>('StudentSupportRequest', StudentSupportRequestSchema);
