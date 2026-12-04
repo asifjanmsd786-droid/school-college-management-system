@@ -280,14 +280,16 @@ export const AdminTransportManagement: React.FC = () => {
               <tbody>
                 {data.routes.map(item => {
                   const vehicleItem = data.vehicles.find(value => value.vehicle_id === item.vehicle_id);
-                  const occupied = data.assignments.filter(row => row.route_id === item.route_id).length;
+                  const vehicleRouteIds = data.routes.filter(routeItem => routeItem.vehicle_id === item.vehicle_id).map(routeItem => routeItem.route_id);
+                  const sharedOccupied = data.assignments.filter(row => vehicleRouteIds.includes(row.route_id)).length;
+                  const routeOccupied = data.assignments.filter(row => row.route_id === item.route_id).length;
                   return <tr key={item.route_id} className="border-t">
                     <td className="p-3"><div className="font-semibold">{item.name}</div><div className="text-xs text-slate-500">{vehicleItem?.registration_no || item.vehicle_label} · {vehicleItem?.capacity ?? '—'} seats</div><div className="text-xs text-slate-500">{item.area}</div></td>
                     <td className="p-3">{vehicleItem?.driver_name || '—'}<div className="text-xs text-slate-500">{vehicleItem?.driver_phone}</div></td>
                     <td className="p-3">{item.pickup_points.join(', ')}</td>
-                    <td className="p-3"><span className="font-semibold">{occupied}</span> / {vehicleItem?.capacity ?? '—'} shared seats</td>
+                    <td className="p-3"><span className="font-semibold">{sharedOccupied}</span> / {vehicleItem?.capacity ?? '—'} shared vehicle seats<div className="text-xs text-slate-500">{routeOccupied} assigned on this route</div></td>
                     <td className="p-3">PKR {item.monthly_fee.toLocaleString()}</td>
-                    <td className="p-3"><div className="flex gap-2"><button type="button" disabled={saving} onClick={() => startEditRoute(item)} className="rounded-lg border px-2.5 py-1.5 text-xs font-semibold">Edit</button><button type="button" disabled={saving || occupied > 0} title={occupied ? 'Cancel active student assignments first' : 'Archive route'} onClick={() => archiveRoute(item)} className="rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-700 disabled:opacity-40">Archive</button></div></td>
+                    <td className="p-3"><div className="flex gap-2"><button type="button" disabled={saving} onClick={() => startEditRoute(item)} className="rounded-lg border px-2.5 py-1.5 text-xs font-semibold">Edit</button><button type="button" disabled={saving || routeOccupied > 0} title={routeOccupied ? 'Cancel active student assignments first' : 'Archive route'} onClick={() => archiveRoute(item)} className="rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-700 disabled:opacity-40">Archive</button></div></td>
                   </tr>;
                 })}
                 {!data.routes.length && <tr><td colSpan={6} className="p-5 text-center text-slate-500">No active routes have been created.</td></tr>}
