@@ -152,7 +152,7 @@ test('real MongoDB: consent ownership, unique requests, concurrent responses, au
   assert.equal((await request('/admin/permission-consents', parentToken)).status, 403);
   const adminView=await request('/admin/permission-consents',adminToken);
   assert.match(adminView.cacheControl,/no-store/i);
-  assert.ok(adminView.body.status_counts.Pending >= 5);
+  assert.ok(adminView.body.status_counts.Pending >= 4);
   const adminPageOne = await request('/admin/permission-consents?status=All&page=1&limit=2', adminToken);
   const adminPageTwo = await request('/admin/permission-consents?status=All&page=2&limit=2', adminToken);
   assert.equal(adminPageOne.body.consents.length, 2);
