@@ -51,6 +51,7 @@ export const AttendanceCorrectionsPanel:React.FC<Props>=({students})=>{
   if(stillLinked)return;
   setForm(p=>({...p,student_id:students[0]?.id||''}));
  },[students,form.student_id]);
+ useEffect(()=>{if(form.date<minDate||form.date>today)setForm(p=>({...p,date:today}));},[form.date,minDate,today]);
  const visibleRows=rows.filter(row=>students.some(student=>student.id===row.student_id));
  const submit=async(e:React.FormEvent)=>{e.preventDefault();setSaving(true);setError('');setNotice('');try{await api.createAttendanceCorrection(form);setForm(p=>({...p,reason:''}));setNotice('Attendance correction request submitted for admin review.');setPage(1);await load(1);}catch(e:any){setError(e.message||'Unable to submit correction request.');}finally{setSaving(false);}};
  const cancel=async(row:AttendanceCorrectionRequest)=>{setActionId(row.request_id);setError('');setNotice('');try{await api.cancelAttendanceCorrection(row.request_id);setNotice('Pending correction request withdrawn.');await load(page);}catch(e:any){setError(e.message||'Unable to withdraw request.');}finally{setActionId(null);}};
