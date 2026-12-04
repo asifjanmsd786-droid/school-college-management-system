@@ -9,7 +9,7 @@ studentExitRouter.use((_req, res, next) => { res.set('Cache-Control', 'private, 
 
 const clean = (value: unknown, max: number) => typeof value === 'string' ? value.replace(/\0/g, '').trim().slice(0, max) : '';
 const types = ['Transfer', 'Withdrawal'] as const;
-const departments = ['finance', 'library', 'transport', 'academic'] as const;
+const departments = ['finance', 'library', 'transport', 'inventory', 'academic', 'documents'] as const;
 const schoolToday = () => {
   const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
   const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
@@ -30,10 +30,10 @@ class StudentExitError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
-async function audit(session: ClientSession, req: AuthenticatedRequest, action: string, id: string, details: string) {
+async function audit(session: ClientSession, req: AuthenticatedRequest, action: string, id: string, details: string, actor?: any) {
   await AuditLogModel.create([{
-    user_id: req.user!.id,
-    user_name: req.user!.name || 'User',
+    user_id: String(actor?.record_id || actor?._id || req.user!.id),
+    user_name: actor?.name || req.user!.name || 'User',
     user_role: req.user!.role,
     action,
     target_type: 'StudentExitRequest',
@@ -42,6 +42,18 @@ async function audit(session: ClientSession, req: AuthenticatedRequest, action: 
     timestamp: new Date().toISOString(),
   }], { session });
 }
+async function findLiveActor(userId:string,roles:string[],session?:ClientSession){
+ const identity:Record<string,unknown>[]=[{record_id:userId}];
+ if(mongoose.Types.ObjectId.isValid(userId)&&/^[a-fA-F0-9]{24}$/.test(userId))identity.push({_id:new mongoose.Types.ObjectId(userId)});
+ let query=UserModel.findOne({$and:[{$or:identity},{role:{$in:roles}},{status:'active'}]});
+ if(session)query=query.session(session);
+ return query.lean();
+}
+const pagination=(req:AuthenticatedRequest,res:Response)=>{
+ const page=req.query.page===undefined?1:Number(req.query.page),limit=req.query.limit===undefined?20:Number(req.query.limit),offset=(page-1)*limit;
+ if(!Number.isSafeInteger(page)||page<1||!Number.isSafeInteger(limit)||limit<1||limit>100||!Number.isSafeInteger(offset)||offset>Number.MAX_SAFE_INTEGER-limit){res.status(400).json({error:'Page must be a positive whole number and limit must be between 1 and 100.'});return null;}
+ return{page,limit,offset};
+};
 
 async function getLiveParentStudentFilters(userId: string, session?: ClientSession) {
   const parentIdentity: Record<string, unknown>[] = [{ record_id: userId }];
@@ -62,7 +74,7 @@ async function getLiveParentStudentFilters(userId: string, session?: ClientSessi
   ].map(value => value.trim()).filter(Boolean)));
   if (!linkedIds.length) return [];
 
-  const studentIdentity: Record<string, unknown>[] = [{ record_id: { $in: linkedIds } }];
+  const studentIdentity: Record<string, unknown>[] = [{ record_id: { $in: linkedIds } }, { admission_no: { $in: linkedIds } }];
   const objectIds = linkedIds.filter(id => mongoose.Types.ObjectId.isValid(id) && /^[a-fA-F0-9]{24}$/.test(id))
     .map(id => new mongoose.Types.ObjectId(id));
   if (objectIds.length) studentIdentity.push({ _id: { $in: objectIds } });
@@ -149,8 +161,13 @@ studentExitRouter.get('/student/exit-requests', authenticateToken, requireExactR
       if (!own) return res.status(403).json({ error: 'An active linked student profile is required.' });
       ids = [String(own.record_id || (own as any)._id)];
     }
-    const rows = await StudentExitRequestModel.find({ student_id: { $in: ids } }).sort({ created_at: -1 }).limit(100).lean();
-    return res.json({ requests: rows });
+    const paging=pagination(req,res);if(!paging)return;
+    const filter={student_id:{$in:ids}};
+    const[total,rows]=await Promise.all([
+      StudentExitRequestModel.countDocuments(filter),
+      StudentExitRequestModel.find(filter).sort({created_at:-1,request_id:1}).skip(paging.offset).limit(paging.limit).lean(),
+    ]);
+    return res.json({requests:rows,page:paging.page,limit:paging.limit,total,has_more:paging.offset+rows.length<total});
   } catch {
     return res.status(500).json({ error: 'Unable to load exit requests.' });
   }
@@ -197,7 +214,9 @@ studentExitRouter.post('/student/exit-requests', authenticateToken, requireExact
           finance: { status: 'Pending' },
           library: { status: 'Pending' },
           transport: { status: 'Pending' },
+          inventory: { status: 'Pending' },
           academic: { status: 'Pending' },
+          documents: { status: 'Pending' },
         },
       }], { session });
       created = rows[0];
@@ -223,6 +242,10 @@ studentExitRouter.patch('/student/exit-requests/:id/cancel', authenticateToken, 
         request_id: clean(req.params.id, 120), status: { $in: ['PendingClearance', 'ReadyForApproval'] },
       }).session(session);
       if (!row) throw new StudentExitError(404, 'Active exit request not found.');
+      const requester=await findLiveActor(req.user!.id,[req.user!.role],session);
+      if(!requester)throw new StudentExitError(403,'An active student or parent account is required.');
+      const requesterIds=[String(req.user!.id||''),String(requester.record_id||''),String(requester._id||'')];
+      if(!requesterIds.includes(row.requested_by_user_id))throw new StudentExitError(403,'Only the original requester may cancel this exit request.');
       const student = await findOwnedStudent(req, row.student_id, session);
       if (!student) throw new StudentExitError(403, 'You no longer have access to this active student record.');
       cancelled = await StudentExitRequestModel.findOneAndUpdate(
@@ -231,7 +254,7 @@ studentExitRouter.patch('/student/exit-requests/:id/cancel', authenticateToken, 
         { new: true, session, runValidators: true },
       );
       if (!cancelled) throw new StudentExitError(409, 'This exit request has already been finalized or cancelled.');
-      await audit(session, req, 'Cancelled student exit request', cancelled.request_id, cancelled.exit_type);
+      await audit(session, req, 'Cancelled student exit request', cancelled.request_id, cancelled.exit_type, requester);
     });
     return res.json({ success: true, request: cancelled });
   } catch (error: any) {
@@ -242,11 +265,24 @@ studentExitRouter.patch('/student/exit-requests/:id/cancel', authenticateToken, 
   }
 });
 
-studentExitRouter.get('/admin/student-exit-requests', authenticateToken, requireExactRole(['admin', 'super_admin']), async (_req: AuthenticatedRequest, res: Response) => {
+studentExitRouter.get('/admin/student-exit-requests', authenticateToken, requireExactRole(['admin', 'super_admin']), async (req: AuthenticatedRequest, res: Response) => {
   if (!ready(res)) return;
   try {
-    const rows = await StudentExitRequestModel.find({}).sort({ created_at: -1 }).limit(1000).lean();
-    return res.json({ requests: rows });
+    const admin=await findLiveActor(req.user!.id,['admin','super_admin']);
+    if(!admin)return res.status(403).json({error:'An active administrator account is required.'});
+    const status=String(req.query.status??'All');
+    const allowed:string[]=['All','PendingClearance','ReadyForApproval','Approved','Rejected','Cancelled'];
+    if(!allowed.includes(status))return res.status(400).json({error:'Choose a valid exit request status.'});
+    const paging=pagination(req,res);if(!paging)return;
+    const filter:Record<string,unknown>=status==='All'?{}:{status};
+    const[total,rows,statusRows]=await Promise.all([
+      StudentExitRequestModel.countDocuments(filter),
+      StudentExitRequestModel.find(filter).sort({created_at:-1,request_id:1}).skip(paging.offset).limit(paging.limit).lean(),
+      StudentExitRequestModel.aggregate([{$group:{_id:'$status',count:{$sum:1}}}]),
+    ]);
+    const statusCounts:Record<string,number>={PendingClearance:0,ReadyForApproval:0,Approved:0,Rejected:0,Cancelled:0};
+    for(const item of statusRows)if(item._id in statusCounts)statusCounts[item._id]=item.count;
+    return res.json({requests:rows,page:paging.page,limit:paging.limit,total,has_more:paging.offset+rows.length<total,status_counts:statusCounts});
   } catch {
     return res.status(500).json({ error: 'Unable to load student exit requests.' });
   }
@@ -267,10 +303,12 @@ studentExitRouter.patch('/admin/student-exit-requests/:id/clearance', authentica
   try {
     let finalRow: any = null;
     await session.withTransaction(async () => {
+      const admin=await findLiveActor(req.user!.id,['admin','super_admin'],session);
+      if(!admin)throw new StudentExitError(403,'An active administrator account is required.');
       const clearancePath = 'clearances.' + department;
       const updated = await StudentExitRequestModel.findOneAndUpdate(
         { request_id: id, status: { $in: ['PendingClearance', 'ReadyForApproval'] }, [clearancePath + '.status']: 'Pending' },
-        { $set: { [clearancePath]: { status, note, updated_by_user_id: req.user!.id, updated_by_name: req.user!.name || 'School Admin', updated_at: new Date() } } },
+        { $set: { [clearancePath]: { status, note, updated_by_user_id: String(admin.record_id||admin._id), updated_by_name: admin.name || 'School Admin', updated_at: new Date() } } },
         { new: true, session, runValidators: true },
       );
       if (!updated) {
@@ -292,7 +330,7 @@ studentExitRouter.patch('/admin/student-exit-requests/:id/clearance', authentica
         current = promoted;
       }
       finalRow = current;
-      await audit(session, req, 'Updated student exit clearance', id, department + ' · ' + status);
+      await audit(session, req, 'Updated student exit clearance', id, department + ' · ' + status, admin);
     });
     return res.json({ success: true, request: finalRow });
   } catch (error: any) {
@@ -315,21 +353,23 @@ studentExitRouter.patch('/admin/student-exit-requests/:id/decision', authenticat
   try {
     let decided: any = null;
     await session.withTransaction(async () => {
+      const admin=await findLiveActor(req.user!.id,['admin','super_admin'],session);
+      if(!admin)throw new StudentExitError(403,'An active administrator account is required.');
       const allowedStatus = status === 'Approved' ? 'ReadyForApproval' : { $in: ['PendingClearance', 'ReadyForApproval'] };
       decided = await StudentExitRequestModel.findOneAndUpdate(
         { request_id: id, status: allowedStatus },
-        { $set: { status, decision_note: note, decided_by_user_id: req.user!.id, decided_by_name: req.user!.name || 'School Admin', decided_at: new Date() } },
+        { $set: { status, decision_note: note, decided_by_user_id: String(admin.record_id||admin._id), decided_by_name: admin.name || 'School Admin', decided_at: new Date() } },
         { new: true, session, runValidators: true },
       );
       if (!decided) {
         const existing = await StudentExitRequestModel.findOne({ request_id: id }).session(session).select('status').lean();
         if (!existing) throw new StudentExitError(404, 'Exit request not found.');
         if (status === 'Approved' && existing.status !== 'ReadyForApproval') {
-          throw new StudentExitError(409, 'All four department clearances must be completed before final approval.');
+          throw new StudentExitError(409, 'All six department clearances must be completed before final approval.');
         }
         throw new StudentExitError(409, 'This request has already received a final decision.');
       }
-      await audit(session, req, 'Finalized student exit request', id, status + ' · ' + decided.student_name);
+      await audit(session, req, 'Finalized student exit request', id, status + ' · ' + decided.student_name, admin);
     });
     return res.json({ success: true, request: decided });
   } catch (error: any) {
