@@ -48,7 +48,7 @@ Verify with `db.studentexitrequests.getIndexes()`. Integration tests use only a 
 
 ## Clearance workflow
 
-The six departments are Finance, Library, Transport, Inventory, Academic and Documents. Each must be marked Cleared or Waived before the request can move to ReadyForApproval. An active administrator must then approve or reject the request; rejection requires a reason.
+The six departments are Finance, Library, Transport, Inventory, Academic and Documents. Each must be marked Cleared or Waived before the request can move to ReadyForApproval. Existing requests created before Inventory and Documents were added are treated as Pending for those two departments; an administrator must review and update both before final approval. An active administrator must then approve or reject the request; rejection requires a reason.
 
 Students and currently linked parents can submit and view requests. Only the original requester can cancel a request while it remains PendingClearance or ReadyForApproval. Parent ownership is resolved against live parent-child links, including legacy admission-number links, rather than trusting stale JWT child claims.
 
