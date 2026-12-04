@@ -1,6 +1,6 @@
 import mongoose, { Schema, type Document } from 'mongoose';
 
-export type StudentDocumentRequestStatus = 'Pending' | 'Approved' | 'Rejected' | 'Ready' | 'Issued';
+export type StudentDocumentRequestStatus = 'Pending' | 'Approved' | 'Rejected' | 'Ready' | 'Issued' | 'Cancelled';
 export type StudentDocumentType = 'Bonafide Certificate' | 'Character Certificate' | 'Fee Certificate' | 'Academic Transcript' | 'Transfer Certificate' | 'Other';
 
 export interface IStudentDocumentRequest extends Document {
@@ -21,6 +21,9 @@ export interface IStudentDocumentRequest extends Document {
   reviewed_by_name: string;
   reviewed_at?: Date;
   issued_at?: Date;
+  cancelled_at?: Date;
+  cancelled_by_user_id: string;
+  cancelled_by_name: string;
   created_at: Date;
   updated_at: Date;
 }
@@ -43,6 +46,9 @@ const StudentDocumentRequestSchema = new Schema<IStudentDocumentRequest>({
   reviewed_by_name: { type: String, default: '' },
   reviewed_at: { type: Date },
   issued_at: { type: Date },
+  cancelled_at: { type: Date },
+  cancelled_by_user_id: { type: String, default: '' },
+  cancelled_by_name: { type: String, default: '' },
 }, {
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
   // Existing production records require a read-only duplicate preflight before this unique index is created.
