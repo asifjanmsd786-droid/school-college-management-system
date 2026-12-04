@@ -148,10 +148,22 @@ libraryRouter.delete('/books/:id', async (req: AuthenticatedRequest, res: Respon
 libraryRouter.get('/loans', async (req: AuthenticatedRequest, res: Response) => {
   if (!dbReady(res)) return;
   try {
-    const filter: Record<string, any> = {};
-    if (req.query.status === 'Issued' || req.query.status === 'Returned') filter.status = req.query.status;
-    const rows = await LibraryLoanModel.find(filter).sort({ created_at: -1 }).limit(3000).lean();
+    const requestedStatus = req.query.status === undefined ? 'All' : String(req.query.status);
+    if (!['All', 'Issued', 'Returned', 'Overdue'].includes(requestedStatus)) {
+      return res.status(400).json({ error: 'Status must be All, Issued, Overdue or Returned.' });
+    }
     const today = schoolToday();
+    const filter: Record<string, any> = {};
+    if (requestedStatus === 'Returned') filter.status = 'Returned';
+    if (requestedStatus === 'Issued') {
+      filter.status = 'Issued';
+      filter.due_date = { $gte: today };
+    }
+    if (requestedStatus === 'Overdue') {
+      filter.status = 'Issued';
+      filter.due_date = { $lt: today };
+    }
+    const rows = await LibraryLoanModel.find(filter).sort({ created_at: -1 }).limit(3000).lean();
     return res.json(rows.map(row => ({
       ...row, id: row.loan_id,
       display_status: row.status === 'Returned' ? 'Returned' : row.due_date < today ? 'Overdue' : 'Issued',
