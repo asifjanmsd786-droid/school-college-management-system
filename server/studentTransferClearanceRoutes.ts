@@ -197,7 +197,7 @@ studentTransferClearanceRouter.patch('/admin/transfer-clearance/:id/complete',au
    if(!current)throw new ClearanceError(404,'Clearance request not found.');
    if(!activeStatuses.includes(current.status as any))throw new ClearanceError(409,'Only pending or in-progress requests can be completed.');
    const pending=(current.checklist||[]).filter(item=>!['Cleared','NotApplicable'].includes(item.status)).map(item=>item.department);
-   if(current.checklist.length!==TRANSFER_CLEARANCE_DEPARTMENTS.length||pending.length)return res.status(409).json({error:'All six departments must be Cleared or Not Applicable before final clearance.',pending_departments:pending});
+   if(current.checklist.length!==TRANSFER_CLEARANCE_DEPARTMENTS.length||pending.length)throw new ClearanceError(409,'All six departments must be Cleared or Not Applicable before final clearance. Pending: '+(pending.join(', ')||'checklist configuration'));
    const now=new Date(),dateKey=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(now).replace(/-/g,'');
    const clearanceNumber='CLR-'+dateKey+'-'+crypto.randomUUID().slice(0,8).toUpperCase();
    updated=await StudentTransferClearanceModel.findOneAndUpdate({request_id:requestId,status:{$in:activeStatuses}},{$set:{status:'Cleared',clearance_number:clearanceNumber,cleared_at:now,cleared_by_user_id:String(admin.record_id||admin._id),cleared_by_name:admin.name||'Administrator',updated_at:now}},{new:true,runValidators:true,session});
