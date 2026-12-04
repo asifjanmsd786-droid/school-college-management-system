@@ -306,7 +306,7 @@ studentExitRouter.patch('/admin/student-exit-requests/:id/clearance', authentica
       const admin=await findLiveActor(req.user!.id,['admin','super_admin'],session);
       if(!admin)throw new StudentExitError(403,'An active administrator account is required.');
       const clearancePath = 'clearances.' + department;
-      const clearanceFilter:Record<string,unknown>={request_id:id,status:{$in:['PendingClearance','ReadyForApproval']},$or:[
+      const clearanceFilter:any={request_id:id,status:{$in:['PendingClearance','ReadyForApproval']},$or:[
         {[clearancePath+'.status']:'Pending'},
         {[clearancePath]:{$exists:false}},
         {[clearancePath+'.status']:{$exists:false}},
