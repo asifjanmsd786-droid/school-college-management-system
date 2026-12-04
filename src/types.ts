@@ -697,7 +697,7 @@ export interface StudentDocumentRequest {
   document_type: 'Bonafide Certificate' | 'Character Certificate' | 'Fee Certificate' | 'Academic Transcript' | 'Transfer Certificate' | 'Other';
   purpose: string;
   copies: number;
-  status: 'Pending' | 'Approved' | 'Rejected' | 'Ready' | 'Issued';
+  status: 'Pending' | 'Approved' | 'Rejected' | 'Ready' | 'Issued' | 'Cancelled';
   admin_note: string;
   reviewed_by_user_id: string;
   reviewed_by_name: string;
