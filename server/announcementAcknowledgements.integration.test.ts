@@ -43,7 +43,6 @@ before(async () => {
   parsed.pathname = '/' + TEST_DATABASE_NAME;
   await mongoose.connect(parsed.toString());
   // Reset only this process-scoped disposable database before creating fixtures.
-  await mongoose.connection.db!.dropDatabase();
   await Promise.all([
     UserModel.init(), AnnouncementModel.init(), AnnouncementAcknowledgementModel.init(), AuditLogModel.init(),
   ]);
