@@ -76,7 +76,17 @@ transportRouter.put('/vehicles/:id',async(req:AuthenticatedRequest,res)=>{
    const current=await TransportVehicleModel.findOne({vehicle_id:vehicleId,active:true}).session(session).lean();
    if(!current)throw new TransportOperationError(404,'Active vehicle not found.');
    const route=await TransportRouteModel.findOne({vehicle_id:vehicleId,active:true}).session(session).lean();
-   if(route&&(route.active_assignments_count||0)>capacity)throw new TransportOperationError(409,'Capacity cannot be lower than the number of active student assignments.');
+   if(route){
+    const occupied=Number(route.active_assignments_count||0);
+    if(occupied>capacity)throw new TransportOperationError(409,'Capacity cannot be lower than the number of active student assignments.');
+    // Serialize capacity edits with assignment reservations, which also update this route document.
+    const capacityGuard=await TransportRouteModel.findOneAndUpdate(
+     {route_id:route.route_id,active:true,active_assignments_count:occupied},
+     {$inc:{active_assignments_count:0}},
+     {new:true,session},
+    ).lean();
+    if(!capacityGuard)throw new TransportOperationError(409,'Student assignments changed during this update. Refresh and try again.');
+   }
    row=await TransportVehicleModel.findOneAndUpdate(
     {vehicle_id:vehicleId,active:true},
     {$set:{registration_no:registration,vehicle_type:type,driver_name:driver,driver_phone:phone,capacity}},
@@ -99,12 +109,23 @@ transportRouter.put('/routes/:id',async(req:AuthenticatedRequest,res)=>{
  try{
   let row:any=null;
   await session.withTransaction(async()=>{
+   const current=await TransportRouteModel.findOne({route_id:routeId,active:true}).session(session).lean();
+   if(!current)throw new TransportOperationError(404,'Active route not found.');
+   const activeAssignments=await TransportAssignmentModel.find({route_id:routeId,status:'Active'}).select('pickup_point').session(session).lean();
+   const usedPoints=new Set(activeAssignments.map((assignment:any)=>String(assignment.pickup_point||'')));
+   const removedPoints=[...usedPoints].filter(point=>point&&!points.includes(point));
+   if(removedPoints.length)throw new TransportOperationError(409,'Pickup points cannot be removed while active students are assigned to them: '+removedPoints.join(', ')+'.');
    row=await TransportRouteModel.findOneAndUpdate(
     {route_id:routeId,active:true},
     {$set:{name,area,pickup_points:points,monthly_fee:fee}},
     {new:true,runValidators:true,session},
    );
    if(!row)throw new TransportOperationError(404,'Active route not found.');
+   await TransportAssignmentModel.updateMany(
+    {route_id:routeId,status:'Active'},
+    {$set:{route_name:name}},
+    {session},
+   );
    await audit(session,req,'TRANSPORT_ROUTE_UPDATED','TransportRoute','Updated route '+name+'.');
   });
   return res.json(row);
