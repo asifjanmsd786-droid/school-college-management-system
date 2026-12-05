@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { MAX_STUDENT_PROFILE_IMAGE_BYTES, StudentProfileImageError, validateStudentProfileImage } from './studentProfileImage.ts';
 
 const dataUrl = (mime: string, bytes: Buffer) => `data:image/${mime};base64,${bytes.toString('base64')}`;
@@ -23,4 +24,29 @@ test('student profile photo enforces the 2 MB decoded-image limit and allows rem
     () => validateStudentProfileImage(dataUrl('jpeg', Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(MAX_STUDENT_PROFILE_IMAGE_BYTES)]))),
     StudentProfileImageError,
   );
+});
+
+test('student profile update route persists only validated image data', () => {
+  const routes = readFileSync(new URL('./routes.ts', import.meta.url), 'utf8');
+  const start = routes.indexOf("router.put('/students/:id'");
+  const end = routes.indexOf("router.delete('/students/:id'", start);
+  assert.ok(start >= 0 && end > start, 'student update route must exist');
+  const updateRoute = routes.slice(start, end);
+  assert.match(updateRoute, /validateStudentProfileImage\(body\.profile_image\)/);
+  assert.match(updateRoute, /existing\.profile_image\s*=\s*validateStudentProfileImage/);
+});
+
+test('admin and student/parent ID cards render the saved photo with initials fallback', () => {
+  const admin = readFileSync(new URL('../src/components/AdminDashboard.tsx', import.meta.url), 'utf8');
+  const portal = readFileSync(new URL('../src/components/StudentPortal.tsx', import.meta.url), 'utf8');
+  assert.match(admin, /accept="image\/jpeg,image\/png,image\/webp"/);
+  assert.match(admin, /selectedStudentForModal\.profile_image\s*\?/);
+  assert.match(portal, /student\.profile_image\s*\?/);
+});
+
+test('DMC print stylesheet isolates the certificate and requests one A4 portrait page', () => {
+  const admin = readFileSync(new URL('../src/components/AdminDashboard.tsx', import.meta.url), 'utf8');
+  assert.match(admin, /@page\s*\{\s*size:\s*A4 portrait;/);
+  assert.match(admin, /#dmc-certificate-print, #dmc-certificate-print \*\s*\{\s*visibility:\s*visible/);
+  assert.match(admin, /dmc-print-overlay/);
 });
