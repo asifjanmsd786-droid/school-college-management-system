@@ -9756,7 +9756,7 @@ router.get('/results', authenticateToken, requireRole(['super_admin', 'admin', '
     if (req.user?.role === 'student') {
       const ownDoc = await getAuthenticatedStudentMongo(req.user);
       const ownIds = new Set<string>(
-        [ownDoc?.record_id, ownDoc?._id ? ownDoc._id.toString() : ''].filter(Boolean) as string[]
+        [ownDoc?.record_id, ownDoc?._id ? ownDoc._id.toString() : '', ownDoc?.admission_no].filter(Boolean) as string[]
       );
       if (student_id && !ownIds.has(String(student_id))) {
         return res.status(403).json({ error: 'Access denied: You may only view your own results.' });
