@@ -13164,6 +13164,9 @@ router.post('/teacher/attendance', authenticateToken, requireExactRole(['teacher
       if (!studentDoc) {
         return res.status(403).json({ error: 'Access denied: Student is not in your assigned class.' });
       }
+      if (studentDoc.academic_status !== 'Active') {
+        return res.status(403).json({ error: 'Access denied: Teachers may only mark attendance for active students.' });
+      }
       const canonicalStudentId = String(studentDoc.record_id || studentDoc._id);
       if (seenStudentIds.has(canonicalStudentId)) {
         return res.status(400).json({ error: 'Duplicate student entries are not allowed in one attendance submission.' });
@@ -13177,7 +13180,7 @@ router.post('/teacher/attendance', authenticateToken, requireExactRole(['teacher
       );
       const requestedSectionMatches = isTeacherAssignedToClassSection(
         [studentDoc.class_name],
-        [{ class_name: studentDoc.class_name, section: studentSection, subject: '' }],
+        [{ class_name: currentStudent.class_name, section: studentSection, subject: '' }],
         studentDoc.class_name,
         requestedSection
       );
@@ -13198,7 +13201,21 @@ router.post('/teacher/attendance', authenticateToken, requireExactRole(['teacher
     const session = await mongoose.startSession();
     try {
       await session.withTransaction(async () => {
+        const liveTeacher = await getAuthenticatedTeacherMongo(req, session);
+        if (!liveTeacher) throw Object.assign(new Error('Teacher profile is no longer active.'), { status: 403 });
+        const liveTeacherIds = Array.from(new Set([liveTeacher.id, req.user!.id]));
+        const liveAssignmentScopes = await getTeacherAssignmentScopes(liveTeacherIds, session);
         for (const { studentDoc, canonicalStudentId, rec } of resolvedEntries) {
+          const currentStudent = await StudentModel.findOne({
+            _id: studentDoc._id,
+            academic_status: 'Active',
+          }).session(session).lean();
+          if (!currentStudent ||
+              String(currentStudent.class_name || '').toLowerCase() !== String(studentDoc.class_name || '').toLowerCase() ||
+              String(currentStudent.section || 'A').toLowerCase() !== String(studentDoc.section || 'A').toLowerCase() ||
+              !isTeacherAssignedToClassSection(liveTeacher.classes || [], liveAssignmentScopes, currentStudent.class_name, currentStudent.section || 'A')) {
+            throw Object.assign(new Error('Student is no longer active in your assigned class section. Refresh the register and try again.'), { status: 403 });
+          }
           const idAliases = Array.from(
             new Set([canonicalStudentId, studentDoc._id.toString(), String(rec.student_id || '').trim()].filter(Boolean))
           );
@@ -13207,7 +13224,7 @@ router.post('/teacher/attendance', authenticateToken, requireExactRole(['teacher
             date: cleanDate,
           }).session(session);
 
-          const resolvedSection = sanitizePlainText(section || rec.section || studentDoc.section || 'A', 60) || 'A';
+          const resolvedSection = sanitizePlainText(section || rec.section || currentStudent.section || 'A', 60) || 'A';
           const resolvedRemarks =
             rec.remarks !== undefined
               ? sanitizePlainText(rec.remarks, 500)
@@ -13218,8 +13235,8 @@ router.post('/teacher/attendance', authenticateToken, requireExactRole(['teacher
               existingAtt.record_id = `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
             }
             existingAtt.student_id = canonicalStudentId;
-            existingAtt.student_name = studentDoc.full_name;
-            existingAtt.class_name = studentDoc.class_name;
+            existingAtt.student_name = currentStudent.full_name;
+            existingAtt.class_name = currentStudent.class_name;
             existingAtt.section = resolvedSection;
             existingAtt.status = rec.status;
             existingAtt.remarks = resolvedRemarks;
@@ -13229,7 +13246,7 @@ router.post('/teacher/attendance', authenticateToken, requireExactRole(['teacher
             await AttendanceModel.create([{
               record_id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
               student_id: canonicalStudentId,
-              student_name: studentDoc.full_name,
+              student_name: currentStudent.full_name,
               class_name: studentDoc.class_name,
               section: resolvedSection,
               date: cleanDate,
