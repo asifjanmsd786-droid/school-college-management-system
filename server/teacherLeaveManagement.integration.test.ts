@@ -144,6 +144,8 @@ test('real MongoDB: live teacher ownership, overlapping dates, cancellation, act
   assert.equal(teacherPageTwo.body.requests.length,2);
   assert.ok(teacherPageOne.body.has_more);
   assert.equal(new Set([...teacherPageOne.body.requests,...teacherPageTwo.body.requests].map((row:any)=>row.request_id)).size,4);
+  assert.equal(teacherPageOne.body.status_counts.Pending,5, 'Teacher status counts must include records beyond the current page.');
+  assert.equal(teacherPageOne.body.status_counts.Cancelled,1);
   assert.equal((await request('/teacher/my-leave-requests?page=0',teacherToken)).status,400);
 
   const adminQueue = await request('/admin/teacher-leave-requests', adminToken);
