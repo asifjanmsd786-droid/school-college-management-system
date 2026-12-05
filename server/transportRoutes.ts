@@ -93,6 +93,13 @@ transportRouter.put('/vehicles/:id',async(req:AuthenticatedRequest,res)=>{
     {new:true,runValidators:true,session},
    );
    if(!row)throw new TransportOperationError(404,'Active vehicle not found.');
+   if(route){
+    await TransportRouteModel.updateOne(
+     {route_id:route.route_id,active:true},
+     {$set:{vehicle_label:registration}},
+     {session},
+    );
+   }
    await audit(session,req,'TRANSPORT_VEHICLE_UPDATED','TransportVehicle','Updated vehicle '+registration+'.');
   });
   return res.json(row);
