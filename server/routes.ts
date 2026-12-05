@@ -13219,6 +13219,8 @@ router.get('/teacher/exams', authenticateToken, requireExactRole(['teacher']), a
 });
 
 router.get('/teacher/results', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
+  res.set('Cache-Control', 'private, no-store, max-age=0');
+  res.set('Vary', 'Cookie, Authorization');
   if (!ensureMongoReady(res)) return;
   try {
     const teacher = await getAuthenticatedTeacherMongo(req);
@@ -13241,7 +13243,8 @@ router.get('/teacher/results', authenticateToken, requireExactRole(['teacher']),
     const allResDocs = await ResultModel.find().sort({ created_at: -1, _id: -1 }).lean();
     let results = allResDocs
       .map(toResultDto)
-      .filter(r => isTeacherAssignedToClassSection(assignedClasses, assignmentScopes, r.class_name, r.section));
+      .map(row => toTeacherScopedResultDto(row, teacher, assignmentScopes))
+      .filter((row): row is ReturnType<typeof toResultDto> => row !== null);
 
     if (exam_id) results = results.filter(r => r.exam_id === String(exam_id));
     if (class_name) results = results.filter(r => r.class_name.toLowerCase() === String(class_name).toLowerCase());
