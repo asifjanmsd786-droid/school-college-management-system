@@ -99,6 +99,10 @@ test('real MongoDB: student ownership, unique submissions, teacher scope, atomic
     record_id: 'HW-OTHER-TEACHER-USER', email: 'hw-other-teacher@example.test', password_hash: 'integration-only',
     name: 'Other Homework Teacher', role: 'teacher', status: 'active', linked_id: 'HW-OTHER-TEACHER',
   });
+  const scienceOnlyTeacherUser = await UserModel.create({
+    record_id: 'HW-SCIENCE-ONLY-USER', email: 'hw-science-only@example.test', password_hash: 'integration-only',
+    name: 'Science Only Teacher', role: 'teacher', status: 'active', linked_id: 'HW-SCIENCE-ONLY',
+  });
   const parentUser = await UserModel.create({
     record_id: 'HW-PARENT-USER', email: 'hw-parent@example.test', password_hash: 'integration-only',
     name: 'Homework Parent', role: 'parent', status: 'active',
@@ -117,16 +121,19 @@ test('real MongoDB: student ownership, unique submissions, teacher scope, atomic
   await TeacherModel.create([
     { record_id: 'HW-TEACHER', user_id: teacherUser.record_id, name: 'Homework Teacher', subject: 'Math', classes: ['Class 5'], status: 'Active' },
     { record_id: 'HW-OTHER-TEACHER', user_id: otherTeacherUser.record_id, name: 'Other Homework Teacher', subject: 'Science', classes: ['Class 9'], status: 'Active' },
+    { record_id: 'HW-SCIENCE-ONLY', user_id: scienceOnlyTeacherUser.record_id, name: 'Science Only Teacher', subject: 'Science', classes: ['Class 5'], status: 'Active' },
   ]);
   await TeacherAssignmentModel.create([
     { teacher_id: 'HW-TEACHER', teacher_name: 'Homework Teacher', class_name: 'Class 5', section: 'A', subject: 'Math', academic_session: '2026-2027', assigned_date: '2026-11-01' },
     { teacher_id: 'HW-OTHER-TEACHER', teacher_name: 'Other Homework Teacher', class_name: 'Class 9', section: 'B', subject: 'Science', academic_session: '2026-2027', assigned_date: '2026-11-01' },
+    { teacher_id: 'HW-SCIENCE-ONLY', teacher_name: 'Science Only Teacher', class_name: 'Class 5', section: 'A', subject: 'Science', academic_session: '2026-2027', assigned_date: '2026-11-01' },
   ]);
 
   const studentToken = token({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'HW-STUDENT' });
   const otherStudentToken = token({ id: otherStudentUser.record_id!, email: otherStudentUser.email, role: 'student', name: otherStudentUser.name, linked_id: 'HW-OTHER-STUDENT' });
   const teacherToken = token({ id: teacherUser.record_id!, email: teacherUser.email, role: 'teacher', name: teacherUser.name, linked_id: 'HW-TEACHER' });
   const otherTeacherToken = token({ id: otherTeacherUser.record_id!, email: otherTeacherUser.email, role: 'teacher', name: otherTeacherUser.name, linked_id: 'HW-OTHER-TEACHER' });
+  const scienceOnlyTeacherToken = token({ id: scienceOnlyTeacherUser.record_id!, email: scienceOnlyTeacherUser.email, role: 'teacher', name: scienceOnlyTeacherUser.name, linked_id: 'HW-SCIENCE-ONLY' });
   const parentToken = token({ id: parentUser.record_id!, email: parentUser.email, role: 'parent', name: parentUser.name });
   const legacyStudentToken = token({ id: legacyStudentUser.record_id!, email: legacyStudentUser.email, role: 'student', name: legacyStudentUser.name, linked_id: 'HW-LEGACY-B' });
   const staleTeacherToken = token({ id: teacherUser.record_id!, email: teacherUser.email, role: 'teacher', name: teacherUser.name, linked_id: 'HW-OTHER-TEACHER' });
@@ -143,9 +150,24 @@ test('real MongoDB: student ownership, unique submissions, teacher scope, atomic
     { homework_id: 'HW-SCIENCE-1', title: 'Science', description: 'Science work', class_name: 'Class 9', section: 'B', subject: 'Science', teacher_id: 'HW-OTHER-TEACHER', teacher_name: 'Other Homework Teacher', assigned_date: pastDate, due_date: futureDate, total_marks: 20 },
     { homework_id: 'HW-MATH-RACE', title: 'Concurrency', description: 'Concurrent submissions', class_name: 'Class 5', section: 'A', subject: 'Math', teacher_id: 'HW-TEACHER', teacher_name: 'Homework Teacher', assigned_date: pastDate, due_date: futureDate, total_marks: 10 },
     { homework_id: 'HW-MATH-AUDIT', title: 'Audit rollback', description: 'Audit failure test', class_name: 'Class 5', section: 'A', subject: 'Math', teacher_id: 'HW-TEACHER', teacher_name: 'Homework Teacher', assigned_date: pastDate, due_date: futureDate, total_marks: 10 },
+    { homework_id: 'HW-SUBJECT-MISMATCH', title: 'Out of subject', description: 'Science teacher must not access Math work', class_name: 'Class 5', section: 'A', subject: 'Math', teacher_id: 'HW-SCIENCE-ONLY', teacher_name: 'Science Only Teacher', assigned_date: pastDate, due_date: futureDate, total_marks: 10 },
     { homework_id: 'HW-LEGACY-A-WORK', title: 'Live legacy link', description: 'Live link', class_name: 'Class 8', section: 'A', subject: 'Math', teacher_id: 'HW-TEACHER', teacher_name: 'Homework Teacher', assigned_date: pastDate, due_date: futureDate, total_marks: 10 },
     { homework_id: 'HW-LEGACY-B-WORK', title: 'Stale legacy link', description: 'Stale link', class_name: 'Class 9', section: 'B', subject: 'Math', teacher_id: 'HW-TEACHER', teacher_name: 'Homework Teacher', assigned_date: pastDate, due_date: futureDate, total_marks: 10 },
   ]);
+
+  await HomeworkSubmissionModel.create({
+    submission_id: 'HW-SUBJECT-MISMATCH-SUB',
+    homework_id: 'HW-SUBJECT-MISMATCH',
+    student_id: 'HW-STUDENT',
+    student_name: 'Homework Student',
+    admission_no: 'HW-ADM-A',
+    class_name: 'Class 5',
+    section: 'A',
+    answer_text: 'Subject-scope regression',
+    submitted_at: new Date(),
+    is_late: false,
+    status: 'Submitted',
+  });
 
   const anonymousSubmit = await requestAnonymous('/student/homework/HW-MATH-1/submit', { method: 'POST', body: { answer_text: 'No token' } });
   assert.equal(anonymousSubmit.status, 401);
@@ -222,6 +244,16 @@ test('real MongoDB: student ownership, unique submissions, teacher scope, atomic
   assert.equal(teacherList.status, 200);
   assert.match(teacherList.cacheControl,/no-store/i);
   assert.equal(teacherList.body.submissions.length, 1);
+
+  const subjectMismatchList = await request('/teacher/homework', scienceOnlyTeacherToken);
+  assert.equal(subjectMismatchList.status, 200);
+  assert.equal(subjectMismatchList.body.homework.some((item: any) => item.homework_id === 'HW-SUBJECT-MISMATCH'), false);
+  const subjectMismatchSubmissions = await request('/teacher/homework/HW-SUBJECT-MISMATCH/submissions', scienceOnlyTeacherToken);
+  assert.equal(subjectMismatchSubmissions.status, 404, 'A teacher assigned to the same class/section but a different subject must not read submissions.');
+  const subjectMismatchReview = await request('/teacher/homework-submissions/HW-SUBJECT-MISMATCH-SUB/review', scienceOnlyTeacherToken, {
+    method: 'PATCH', body: { marks_awarded: 8, teacher_feedback: 'Wrong subject' },
+  });
+  assert.equal(subjectMismatchReview.status, 404, 'A teacher assigned to the same class/section but a different subject must not review submissions.');
 
   const staleLinkTeacherList = await request('/teacher/homework/HW-MATH-1/submissions', staleTeacherToken);
   assert.equal(staleLinkTeacherList.status, 200, JSON.stringify(staleLinkTeacherList.body));
