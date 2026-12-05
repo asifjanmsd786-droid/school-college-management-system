@@ -127,7 +127,7 @@ test('real MongoDB: library authorization, catalogue, copy accounting, issue/ret
     method: 'PATCH', body: { total_copies: 0 },
   });
   assert.equal(zeroCopyEdit.status, 400, 'An active catalogue entry must always retain at least one total copy.');
-  assert.equal(zeroCopyEdit.body.total_copies, undefined);
+  assert.match(zeroCopyEdit.body.error, /total copies/i);
   const unchangedAfterZeroCopyEdit = await LibraryBookModel.findOne({ book_id: bookId }).lean();
   assert.equal(unchangedAfterZeroCopyEdit?.total_copies, 2, 'Rejected zero-copy edits must leave stock unchanged.');
 
@@ -135,6 +135,15 @@ test('real MongoDB: library authorization, catalogue, copy accounting, issue/ret
     method: 'POST', body: { title: 'Duplicate', author: 'Other', category: 'Science', isbn: '978-TEST-001', total_copies: 1 },
   });
   assert.equal(duplicateIsbn.status, 409);
+
+  const secondCatalogueBook = await request('/library/books', adminToken, {
+    method: 'POST', body: { title: 'Second Science Book', author: 'Another Writer', category: 'Science', total_copies: 1 },
+  });
+  assert.equal(secondCatalogueBook.status, 201);
+  const duplicateIsbnEdit = await request('/library/books/' + secondCatalogueBook.body.book_id, adminToken, {
+    method: 'PATCH', body: { isbn: '978-TEST-001' },
+  });
+  assert.equal(duplicateIsbnEdit.status, 409, 'Editing a book must not introduce an ISBN already used by another title.');
 
   const invalidDueDate = await request('/library/loans', adminToken, {
     method: 'POST', body: { book_id: bookId, student_id: activeStudent.record_id, due_date: '2026-02-31' },
