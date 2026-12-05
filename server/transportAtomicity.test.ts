@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 
 const routes = readFileSync(new URL('./transportRoutes.ts', import.meta.url), 'utf8');
 const models = readFileSync(new URL('./models/Transport.ts', import.meta.url), 'utf8');
+const adminUi = readFileSync(new URL('../src/components/AdminTransportManagement.tsx', import.meta.url), 'utf8');
 
 test('transport endpoints require an authenticated administrator', () => {
   assert.match(routes, /transportRouter\.use\(authenticateToken,\s*requireRole\(\['super_admin',\s*'admin'\]\)\)/);
@@ -54,4 +55,17 @@ test('transport cancellation and route capacity decrement are atomic', () => {
   assert.match(route, /active_assignments_count:\{\$gt:0\}/);
   assert.match(route, /\$inc:\{active_assignments_count:-1\}/);
   assert.match(route, /await audit\(session,req,'TRANSPORT_ASSIGNMENT_CANCELLED'/);
+});
+
+test('transport admin UI lists unassigned vehicles and exposes a manual refresh action', () => {
+  assert.match(adminUi, /Vehicle register/);
+  assert.match(adminUi, /assignedRoute\?\.name\|\|<span className="text-slate-400">Not assigned<\/span>/);
+  assert.match(adminUi, /Refresh records/);
+  assert.match(adminUi, /disabled=\{loading\|\|saving\}/);
+});
+
+test('transport admin UI displays route seat occupancy and validates non-negative fees', () => {
+  assert.match(adminUi, /active_assignments_count\|\|0/);
+  assert.match(adminUi, /\{occupied\} \/ \{v\?\.capacity\?\?'—'\}/);
+  assert.match(adminUi, /type=\{key==='monthly_fee'\?'number':'text'\} min=\{key==='monthly_fee'\?0:undefined\}/);
 });
