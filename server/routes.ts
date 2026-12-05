@@ -4121,6 +4121,24 @@ router.put('/students/:id', authenticateToken, requireRole(['super_admin', 'admi
     }
 
     const body = req.body || {};
+    if (body.profile_image !== undefined) {
+      const image = typeof body.profile_image === 'string' ? body.profile_image.trim() : '';
+      if (!image) {
+        existing.profile_image = '';
+      } else {
+        const match = image.match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/);
+        if (!match) return res.status(400).json({ error: 'Student photo must be a JPEG, PNG or WebP image.' });
+        const bytes = Buffer.from(match[2], 'base64');
+        const mime = match[1];
+        const isJpeg = mime === 'jpeg' && bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+        const isPng = mime === 'png' && bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+        const isWebp = mime === 'webp' && bytes.length >= 12 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP';
+        if (!bytes.length || bytes.length > 2 * 1024 * 1024 || !(isJpeg || isPng || isWebp)) {
+          return res.status(400).json({ error: 'Student photo must be a valid JPEG, PNG or WebP image up to 2 MB.' });
+        }
+        existing.profile_image = image;
+      }
+    }
     const targetClass =
       body.class_name !== undefined ? sanitizePlainText(body.class_name, 120) : existing.class_name;
     const targetSec =
