@@ -237,6 +237,10 @@ test('real MongoDB: library authorization, catalogue, copy accounting, issue/ret
   const history = await request('/library/loans', adminToken);
   assert.equal(history.status, 200);
   assert.ok(history.body.some((loan: any) => loan.loan_id === loanId && loan.status === 'Returned'));
+  const returnedFilter = await request('/library/loans?status=Returned', adminToken);
+  assert.ok(returnedFilter.body.some((loan: any) => loan.loan_id === loanId), 'Returned filter must include completed loans.');
+  const issuedFilter = await request('/library/loans?status=Issued', adminToken);
+  assert.equal(issuedFilter.body.some((loan: any) => loan.loan_id === loanId), false, 'Issued filter must not include returned loans.');
 
   const secondActiveStudent = await StudentModel.create({
     record_id: 'LIB-STU-003', admission_no: 'LIB-ADM-003', roll_no: '03', full_name: 'Second Active Student',
@@ -254,6 +258,13 @@ test('real MongoDB: library authorization, catalogue, copy accounting, issue/ret
   const oneCopyStored = await LibraryBookModel.findOne({ book_id: oneCopyBook.body.book_id }).lean();
   assert.equal(oneCopyStored?.available_copies, 0);
   assert.equal(await LibraryLoanModel.countDocuments({ book_id: oneCopyBook.body.book_id, status: 'Issued' }), 1);
+  const concurrentLoanId = simultaneousIssues.find(result => result.status === 201)?.body.loan_id;
+  assert.ok(concurrentLoanId, 'Exactly one concurrent issue must produce a loan ID.');
+  await LibraryLoanModel.updateOne({ loan_id: concurrentLoanId }, { $set: { due_date: futureSchoolDate(-1) } });
+  const overdueFilter = await request('/library/loans?status=Overdue', adminToken);
+  assert.ok(overdueFilter.body.some((loan: any) => loan.loan_id === concurrentLoanId), 'Overdue filter must include an issued loan whose due date has passed in Pakistan.');
+  const currentIssuedFilter = await request('/library/loans?status=Issued', adminToken);
+  assert.equal(currentIssuedFilter.body.some((loan: any) => loan.loan_id === concurrentLoanId), false, 'Issued filter must exclude overdue loans.');
 
   const audits = await AuditLogModel.find({ target_type: { $in: ['LibraryBook', 'LibraryLoan'] } }).lean();
   assert.ok(audits.some(row => row.action === 'LIBRARY_BOOK_CREATED'));
