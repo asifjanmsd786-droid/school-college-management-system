@@ -150,6 +150,13 @@ test('real MongoDB: library authorization, catalogue, copy accounting, issue/ret
   });
   assert.equal(invalidDueDate.status, 400);
 
+  const pastDueDate = await request('/library/loans', adminToken, {
+    method: 'POST', body: { book_id: bookId, student_id: activeStudent.record_id, due_date: futureSchoolDate(-1) },
+  });
+  assert.equal(pastDueDate.status, 400, 'A due date before the Pakistan school-local date must be rejected.');
+  const stockAfterPastDueDate = await LibraryBookModel.findOne({ book_id: bookId }).lean();
+  assert.equal(stockAfterPastDueDate?.available_copies, 2, 'A rejected past-due issue must not reserve a copy.');
+
   const inactiveIssue = await request('/library/loans', adminToken, {
     method: 'POST', body: { book_id: bookId, student_id: inactiveStudent.record_id, due_date: futureSchoolDate(30) },
   });
