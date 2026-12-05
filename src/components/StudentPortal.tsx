@@ -2613,8 +2613,12 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
                         <span className="rounded bg-white/15 px-2 py-1 text-[9px] font-bold text-emerald-100">STUDENT ID</span>
                       </div>
                       <div className="mt-4 flex items-center gap-4">
-                        <div className="flex h-20 w-16 shrink-0 items-center justify-center rounded-xl border border-white/30 bg-white/10 text-xl font-bold">
-                          {(student.full_name || 'ST').slice(0, 2).toUpperCase()}
+                        <div className="flex h-20 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-white/30 bg-white/10 text-xl font-bold">
+                          {student.profile_image ? (
+                            <img src={student.profile_image} alt={student.full_name + ' student photo'} className="h-full w-full object-cover" />
+                          ) : (
+                            (student.full_name || 'ST').slice(0, 2).toUpperCase()
+                          )}
                         </div>
                         <div className="min-w-0 flex-1 space-y-1.5 text-xs">
                           <div><span className="block text-[9px] text-emerald-300">Student Name</span><strong className="block break-words text-sm">{student.full_name}</strong></div>
