@@ -184,6 +184,9 @@ test('real MongoDB: student ownership, unique submissions, teacher scope, atomic
   const first = await request('/student/homework/HW-MATH-1/submit', studentToken, { method: 'POST', body: { answer_text: 'Initial answer' } });
   assert.equal(first.status, 200, JSON.stringify(first.body));
   assert.equal(first.body.submission.status, 'Submitted');
+  const deleteWithSubmission = await request('/teacher/homework/HW-MATH-1', teacherToken, { method: 'DELETE' });
+  assert.equal(deleteWithSubmission.status, 409, 'Assignments with student submissions must be retained to preserve their history.');
+  assert.ok(await HomeworkModel.findOne({ homework_id: 'HW-MATH-1' }).lean());
   assert.match(first.cacheControl,/no-store/i);
   const ownHistory = await request('/student/homework/submissions/mine', studentToken);
   assert.equal(ownHistory.status, 200);
@@ -244,6 +247,20 @@ test('real MongoDB: student ownership, unique submissions, teacher scope, atomic
   assert.equal(createdHomework.body.homework.total_marks, 25);
   assert.ok(await HomeworkModel.findOne({ homework_id: createdHomework.body.homework.homework_id }).lean());
   assert.ok(await AuditLogModel.findOne({ target_type: 'Homework', target_id: createdHomework.body.homework.homework_id }).lean());
+
+  const originalAuditForDelete = (AuditLogModel as any).create;
+  (AuditLogModel as any).create = async () => { throw new Error('simulated homework delete audit failure'); };
+  try {
+    const failedDelete = await request('/teacher/homework/' + createdHomework.body.homework.homework_id, teacherToken, { method: 'DELETE' });
+    assert.equal(failedDelete.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditForDelete;
+  }
+  assert.ok(await HomeworkModel.findOne({ homework_id: createdHomework.body.homework.homework_id }).lean(), 'Failed delete audit must roll back assignment deletion.');
+  const deletedHomework = await request('/teacher/homework/' + createdHomework.body.homework.homework_id, teacherToken, { method: 'DELETE' });
+  assert.equal(deletedHomework.status, 200, JSON.stringify(deletedHomework.body));
+  assert.equal(await HomeworkModel.countDocuments({ homework_id: createdHomework.body.homework.homework_id }), 0);
+  assert.ok(await AuditLogModel.findOne({ target_type: 'Homework', target_id: createdHomework.body.homework.homework_id, action: 'Deleted Homework Assignment' }).lean());
 
   const originalAuditForCreate = (AuditLogModel as any).create;
   (AuditLogModel as any).create = async () => { throw new Error('simulated homework assignment audit failure'); };
