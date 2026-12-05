@@ -7381,12 +7381,13 @@ router.put('/fees/:id/pay', authenticateToken, requireRole(['super_admin', 'admi
     const useTxn = await doesMongoSupportTransactions();
     let updatedMongoFee: any = null;
     let auditWarning = false;
+    let ledgerWarning = false;
 
     if (useTxn) {
       const session = await mongoose.startSession();
       try {
         await session.withTransaction(async () => {
-          await FeePaymentModel.create([paymentDocPayload], { session });
+          await FeePaymentModel.create([{ ...paymentDocPayload, status: 'Paid', verification_status: 'Verified' }], { session });
           updatedMongoFee = await FeeModel.findOneAndUpdate(
             atomicFeeBalanceQuery,
             atomicFeeUpdate,
@@ -7408,7 +7409,14 @@ router.put('/fees/:id/pay', authenticateToken, requireRole(['super_admin', 'admi
         await session.endSession();
       }
     } else {
-      const createdPayment = await FeePaymentModel.create(paymentDocPayload);
+      // Standalone MongoDB cannot wrap the ledger and voucher in one transaction.
+      // Keep the ledger explicitly Processing until the atomic balance update succeeds,
+      // so a failed compensation can never leave a false Paid ledger entry.
+      const createdPayment = await FeePaymentModel.create({
+        ...paymentDocPayload,
+        status: 'Processing',
+        verification_status: 'Pending',
+      });
       try {
         updatedMongoFee = await FeeModel.findOneAndUpdate(
           atomicFeeBalanceQuery,
@@ -7419,11 +7427,30 @@ router.put('/fees/:id/pay', authenticateToken, requireRole(['super_admin', 'admi
           throw Object.assign(new Error('Concurrent payment modified voucher balance'), { statusCode: 409 });
         }
       } catch (feeUpdateErr) {
-        await FeePaymentModel.deleteOne({ _id: createdPayment._id }).catch(() => {});
+        await FeePaymentModel.updateOne(
+          { _id: createdPayment._id, status: 'Processing' },
+          { $set: {
+            status: 'Failed',
+            verification_status: 'Rejected',
+            rejection_reason: 'Voucher balance was not changed; payment was not applied.',
+          } },
+        ).catch(() => {});
         throw feeUpdateErr;
       }
+
+      const finalizedLedger = await FeePaymentModel.updateOne(
+        { _id: createdPayment._id, status: 'Processing' },
+        { $set: {
+          status: 'Paid',
+          verification_status: 'Verified',
+          verified_at: new Date().toISOString(),
+        } },
+      ).catch(() => null);
+      if (!finalizedLedger || finalizedLedger.matchedCount !== 1) {
+        ledgerWarning = true;
+      }
       // Standalone MongoDB cannot atomically include the audit collection. Do not
-      // misreport a committed payment as failed if only its audit write is unavailable.
+      // misreport a committed payment as failed if only its separate audit write is unavailable.
       try {
         await recordMongoAudit(
           req.user!,
@@ -7439,10 +7466,11 @@ router.put('/fees/:id/pay', authenticateToken, requireRole(['super_admin', 'admi
 
     const updatedFeeDto = toFeeDto(updatedMongoFee);
     return res.json({
-      message: auditWarning
-        ? 'Payment recorded successfully, but its audit entry could not be saved. Please notify the system administrator.'
+      message: auditWarning || ledgerWarning
+        ? 'Payment recorded successfully, but a ledger or audit follow-up needs administrator attention.'
         : 'Payment recorded successfully',
       ...(auditWarning ? { audit_warning: true } : {}),
+      ...(ledgerWarning ? { ledger_warning: true } : {}),
       fee: updatedFeeDto,
       receipt_no,
       payment: paymentRecord,
