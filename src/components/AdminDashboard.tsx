@@ -248,6 +248,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [studentModalActiveTab, setStudentModalActiveTab] = useState<'overview' | 'attendance' | 'fees' | 'results' | 'timetable'>('overview');
   const [isEditingStudent, setIsEditingStudent] = useState(false);
   const [editStudentForm, setEditStudentForm] = useState<Partial<Student>>({});
+  const [studentPhotoError, setStudentPhotoError] = useState('');
   const [showPrintIdCard, setShowPrintIdCard] = useState(false);
   const [showAddStudentModal, setShowAddStudentModal] = useState(false);
   const [showAddTeacherModal, setShowAddTeacherModal] = useState(false);
@@ -1327,6 +1328,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const handleOpenStudentModal = async (student: Student) => {
     setSelectedStudentForModal(student);
     setEditStudentForm(student);
+    setStudentPhotoError('');
     setIsEditingStudent(false);
     setStudentModalActiveTab('overview');
     setStudentDetailLoading(true);
@@ -1352,6 +1354,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     } finally {
       setStudentDetailLoading(false);
     }
+  };
+
+  const handleStudentPhotoFile = (file?: File) => {
+    setStudentPhotoError('');
+    if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setStudentPhotoError('Choose a JPEG, PNG or WebP photo.');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setStudentPhotoError('Photo must be 2 MB or smaller.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setEditStudentForm(current => ({ ...current, profile_image: reader.result as string }));
+      } else {
+        setStudentPhotoError('Unable to read this photo. Please choose another file.');
+      }
+    };
+    reader.onerror = () => setStudentPhotoError('Unable to read this photo. Please try again.');
+    reader.readAsDataURL(file);
   };
 
   // Save Student Profile Edits
