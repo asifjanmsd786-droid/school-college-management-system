@@ -64,6 +64,13 @@ test('transport admin UI lists unassigned vehicles and exposes a manual refresh 
   assert.match(adminUi, /disabled=\{loading\|\|saving\}/);
 });
 
+test('transport assignment UI excludes routes that have reached seat capacity', () => {
+  assert.match(adminUi, /const availableRoutes=data\.routes\.filter/);
+  assert.match(adminUi, /\(r\.active_assignments_count\|\|0\)<assignedVehicle\.capacity/);
+  assert.match(adminUi, /availableRoutes\.map\(r=>/);
+  assert.match(adminUi, /No routes have available seats/);
+});
+
 test('transport admin UI displays route seat occupancy and validates non-negative fees', () => {
   assert.match(adminUi, /active_assignments_count\|\|0/);
   assert.match(adminUi, /\{occupied\} \/ \{v\?\.capacity\?\?'—'\}/);
