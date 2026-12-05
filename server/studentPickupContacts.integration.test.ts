@@ -73,9 +73,9 @@ test('authorized pickup contacts enforce live parent links, approval, revocation
  const created=await request('/parent/pickup-contacts',parentAToken,{method:'POST',body:payload});
  assert.equal(created.status,201,JSON.stringify(created.body));
  const contactId=created.body.contact.contact_id;
- assert.equal(created.body.contact.phone,'03001234567');
+ assert.equal(created.body.contact.phone,'+923001234567','Local Pakistani mobile numbers must be stored in canonical international format.');
  assert.equal(created.body.contact.status,'Pending');
- assert.equal((await request('/parent/pickup-contacts',parentAToken,{method:'POST',body:payload})).status,409,'An active duplicate phone number must be rejected.');
+ assert.equal((await request('/parent/pickup-contacts',parentAToken,{method:'POST',body:{...payload,phone:'+923001234567'}})).status,409,'The same mobile number must not bypass duplicate detection by switching between local and international formats.');
  const concurrentBody={...payload,contact_name:'Concurrent Pickup Person',phone:'03005550123'};
  const concurrentResults=await Promise.all([request('/parent/pickup-contacts',parentAToken,{method:'POST',body:concurrentBody}),request('/parent/pickup-contacts',parentAToken,{method:'POST',body:concurrentBody})]);
  assert.deepEqual(concurrentResults.map(x=>x.status).sort(),[201,409],'The unique index must serialize concurrent duplicate submissions.');
