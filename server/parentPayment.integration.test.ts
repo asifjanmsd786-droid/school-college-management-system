@@ -426,6 +426,8 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
   const counterLedger = await FeePaymentModel.findOne({ transaction_id: 'COUNTER-INTEGRATION-A' }).lean();
   assert.ok(counterLedger);
   assert.equal(counterLedger?.payment_reference, counterPayment.body.receipt_no);
+  assert.equal(counterLedger?.status, 'Paid');
+  assert.equal(counterLedger?.verification_status, 'Verified');
   let feeA = await FeeModel.findOne({ voucher_id: 'VCH-INTEGRATION-A' }).lean();
   assert.equal(feeA?.paid_amount, 500);
   assert.equal(feeA?.pending_amount, 3500);
