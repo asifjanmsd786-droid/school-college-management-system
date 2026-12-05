@@ -13,6 +13,7 @@ export interface IUser extends Document {
   avatar?: string;
   linked_id?: string;
   linked_student_ids?: string[];
+  authorization_revision?: number;
   status: UserStatus;
   password_changed_at?: Date;
   created_at: Date;
@@ -86,6 +87,12 @@ const UserSchema = new Schema<IUser>(
     linked_student_ids: {
       type: [String],
       default: [],
+    },
+    authorization_revision: {
+      type: Number,
+      min: 0,
+      default: 0,
+      select: false,
     },
     status: {
       type: String,
