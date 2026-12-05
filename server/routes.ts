@@ -7250,7 +7250,7 @@ router.get('/attendance', authenticateToken, requireRole(['super_admin', 'admin'
     if (student_id) {
       const st = await findStudentByAnyId(String(student_id));
       studentFilterIds = new Set<string>(
-        [String(student_id), st?.record_id, st?._id ? st._id.toString() : ''].filter(Boolean) as string[]
+        [String(student_id), st?.record_id, st?._id ? st._id.toString() : '', st?.admission_no].filter(Boolean) as string[]
       );
     }
 
