@@ -237,7 +237,7 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
     [studentBLoan.loan_id],
     'A parent must see only the library loans belonging to their linked child.',
   );
-  assert.notEqual(parentBResources.body.loans[0].loan_id, issued.body.loan_id);
+  assert.notEqual(parentBResources.body.loans[0].loan_id, issued.body.loan_id);\n  assert.equal(parentBResources.body.loans[0].student_id, 'RESOURCE-STUDENT-B', 'Parent loan rows must identify the linked child who borrowed the book.');
 
   const vehicle = await request('/transport/vehicles', adminToken, {
     method: 'POST', body: { registration_no: 'RESOURCE-001', vehicle_type: 'Coaster', capacity: 1, driver_name: 'Test Driver' },
