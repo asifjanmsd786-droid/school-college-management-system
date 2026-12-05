@@ -7595,11 +7595,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               <div className="flex gap-4 items-center">
-                <div className="w-16 h-20 rounded-xl bg-white/10 border-2 border-white/30 flex flex-col items-center justify-center shadow-inner shrink-0">
-                  <span className="text-2xl font-bold font-display text-white">
-                    {selectedStudentForModal.full_name.slice(0, 2).toUpperCase()}
-                  </span>
-                  <span className="text-[8px] text-emerald-200 uppercase mt-1">PHOTO</span>
+                <div className="w-16 h-20 rounded-xl bg-white/10 border-2 border-white/30 overflow-hidden shadow-inner shrink-0 flex items-center justify-center">
+                  {selectedStudentForModal.profile_image ? (
+                    <img
+                      src={selectedStudentForModal.profile_image}
+                      alt={selectedStudentForModal.full_name + ' student photo'}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full flex-col items-center justify-center">
+                      <span className="text-2xl font-bold font-display text-white">
+                        {selectedStudentForModal.full_name.slice(0, 2).toUpperCase()}
+                      </span>
+                      <span className="text-[8px] text-emerald-200 uppercase mt-1">PHOTO</span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="space-y-1.5 flex-1 min-w-0 text-xs">
