@@ -9842,11 +9842,10 @@ router.get('/results', authenticateToken, requireRole(['super_admin', 'admin', '
       const docs = await ResultModel.find({
         ...(exam_id ? { exam_id: String(exam_id) } : {}),
         ...(class_name ? { class_name: { $regex: new RegExp('^' + escapeRegexLiteral(String(class_name)) + '
-      let result = docs.map(toResultDto).filter(row =>
-        isResultWithinTeacherSubjectScope(
-          teacher, assignmentScopes, row.class_name, row.section || 'A', row.subjects
-        )
-      );
+      let result = docs
+        .map(toResultDto)
+        .map(row => toTeacherScopedResultDto(row, teacher, assignmentScopes))
+        .filter((row): row is ReturnType<typeof toResultDto> => row !== null);
       if (resolvedStudentAliases) result = result.filter(row => resolvedStudentAliases!.has(row.student_id));
       return res.json(result);
     }
