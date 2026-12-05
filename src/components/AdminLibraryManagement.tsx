@@ -47,7 +47,7 @@ export const AdminLibraryManagement: React.FC = () => {
     const matchesText = !q || [loan.book_title, loan.student_name, loan.admission_no, loan.class_name, loan.section].some(value => String(value || '').toLowerCase().includes(q));
     return matchesStatus && matchesText;
   }), [loans, loanSearch, loanStatusFilter]);
-  const activeStudents = students.filter(student => student.academic_status === 'Active');
+  const activeStudents = students.filter(student => String(student.academic_status || '').trim().toLowerCase() === 'active');
   const overdueCount = activeLoans.filter(loan => loan.due_date < today()).length;
   const totalCopies = books.reduce((sum, book) => sum + book.total_copies, 0);
   const availableCopies = books.reduce((sum, book) => sum + book.available_copies, 0);
