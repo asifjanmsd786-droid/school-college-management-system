@@ -66,6 +66,16 @@ async function getLiveParentStudentFilters(userId: string, session?: ClientSessi
   if (session) parentQuery = parentQuery.session(session);
   const parent = await parentQuery.lean();
   if (!parent) return null;
+  // A transactional parent action writes the live parent document so a concurrent
+  // unlink must serialize against this authorization check instead of racing it.
+  if (session) {
+    const locked = await UserModel.updateOne(
+      { _id: (parent as any)._id, role: 'parent', status: 'active' },
+      { $inc: { authorization_revision: 1 } },
+      { session },
+    );
+    if (locked.matchedCount !== 1) return null;
+  }
 
   const parentIds = Array.from(new Set([userId, String(parent.record_id || ''), String((parent as any)._id || '')].filter(Boolean)));
   const linkedIds = Array.from(new Set([
