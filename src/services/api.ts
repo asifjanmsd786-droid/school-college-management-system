@@ -1348,6 +1348,8 @@ export const api = {
     request<TransportVehicle>('/transport/vehicles', { method:'POST', body:JSON.stringify(data) }),
   createTransportRoute: (data: { name:string; area:string; vehicle_id:string; monthly_fee:number; pickup_points:string[] }) =>
     request<TransportRoute>('/transport/routes', { method:'POST', body:JSON.stringify(data) }),
+  updateTransportRoute: (id:string, data: { name:string; area:string; monthly_fee:number; pickup_points:string[] }) =>
+    request<TransportRoute>(`/transport/routes/${encodeURIComponent(id)}`, { method:'PUT', body:JSON.stringify(data) }),
   assignTransportStudent: (data: { student_id:string; route_id:string; pickup_point:string }) =>
     request<TransportAssignment>('/transport/assignments', { method:'POST', body:JSON.stringify(data) }),
   cancelTransportAssignment: (id:string) =>
