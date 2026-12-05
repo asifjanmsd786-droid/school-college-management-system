@@ -4203,10 +4203,9 @@ router.get('/students', authenticateToken, requireRole(['super_admin', 'admin', 
     // Object-level isolation for teachers (only assigned classes)
     if (req.user?.role === 'teacher') {
       const teacher = await getAuthenticatedTeacherMongo(req);
-      const assignedClasses = teacher?.classes || [];
-      const teacherIds = teacher
-        ? Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))))
-        : [];
+      if (!teacher) return res.status(404).json({ error: 'Teacher profile not linked.' });
+      const assignedClasses = teacher.classes || [];
+      const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
       const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
       if (class_name && !isClassAssignedToTeacher(assignedClasses, String(class_name))) {
         return res.status(403).json({ error: 'Access denied: You may only view students in your assigned classes.' });
@@ -7130,6 +7129,8 @@ router.delete('/admissions/:id', authenticateToken, requireRole(['super_admin', 
 // ==========================================
 
 router.get('/attendance', authenticateToken, requireRole(['super_admin', 'admin', 'teacher', 'parent', 'student']), async (req: AuthenticatedRequest, res: Response) => {
+  res.set('Cache-Control', 'private, no-store, max-age=0');
+  res.set('Vary', 'Cookie, Authorization');
   if (!ensureMongoReady(res)) return;
   try {
     const { date, class_name, section, student_id } = req.query;
@@ -7141,6 +7142,7 @@ router.get('/attendance', authenticateToken, requireRole(['super_admin', 'admin'
         [
           ownDoc?.record_id,
           ownDoc?._id ? ownDoc._id.toString() : '',
+          ownDoc?.admission_no,
         ].filter(Boolean) as string[]
       );
       if (student_id && !ownIds.has(String(student_id))) {
@@ -7158,9 +7160,6 @@ router.get('/attendance', authenticateToken, requireRole(['super_admin', 'admin'
     // Parent object-level isolation: only linked children
     if (req.user?.role === 'parent') {
       const parentStudentIds = await getLinkedStudentIdsForParent(req.user);
-      if (student_id && !parentStudentIds.has(String(student_id))) {
-        return res.status(403).json({ error: 'Access denied: You may only view attendance for your linked child.' });
-      }
       let allowedIds = Array.from(parentStudentIds);
       if (student_id) {
         const targetChild = await findStudentByAnyId(String(student_id));
@@ -7169,9 +7168,14 @@ router.get('/attendance', authenticateToken, requireRole(['super_admin', 'admin'
             String(student_id),
             targetChild?.record_id,
             targetChild?._id ? targetChild._id.toString() : '',
+            targetChild?.admission_no,
           ].filter(Boolean) as string[]
         );
-        allowedIds = allowedIds.filter(id => childIds.has(id));
+        const isLinked = Boolean(targetChild) && Array.from(childIds).some(id => parentStudentIds.has(id));
+        if (!isLinked) {
+          return res.status(403).json({ error: 'Access denied: You may only view attendance for your linked child.' });
+        }
+        allowedIds = Array.from(childIds).filter(id => parentStudentIds.has(id));
       }
       const docs = await AttendanceModel.find({
         student_id: { $in: allowedIds },
@@ -7466,6 +7470,8 @@ router.post('/attendance/batch', authenticateToken, requireRole(['super_admin', 
 });
 
 router.get('/attendance/student/:studentId', authenticateToken, requireRole(['super_admin', 'admin', 'teacher', 'parent', 'student']), async (req: AuthenticatedRequest, res: Response) => {
+  res.set('Cache-Control', 'private, no-store, max-age=0');
+  res.set('Vary', 'Cookie, Authorization');
   if (!ensureMongoReady(res)) return;
   try {
     const targetId = String(req.params.studentId || '').trim();
@@ -7475,6 +7481,7 @@ router.get('/attendance/student/:studentId', authenticateToken, requireRole(['su
         targetId,
         targetStudent?.record_id,
         targetStudent?._id ? targetStudent._id.toString() : '',
+        targetStudent?.admission_no,
       ].filter(Boolean) as string[]
     );
 
@@ -7485,6 +7492,7 @@ router.get('/attendance/student/:studentId', authenticateToken, requireRole(['su
         [
           ownDoc?.record_id,
           ownDoc?._id ? ownDoc._id.toString() : '',
+          ownDoc?.admission_no,
         ].filter(Boolean) as string[]
       );
       const isStudentSelf = Array.from(targetIds).some(tid => ownIds.has(tid));
