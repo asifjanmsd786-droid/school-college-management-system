@@ -181,6 +181,9 @@ test('real MongoDB: results ownership, subject scope, publication and audit roll
   assert.equal(visibleAfterPublish.body.length, 1);
   const ownResults = await call('/results', studentA);
   assert.equal(ownResults.body.length, 1);
+  const ownResultsByAdmission = await call('/results?student_id=RES-ADM-A', studentA);
+  assert.equal(ownResultsByAdmission.status, 200, 'A student may use their own admission number as an identifier.');
+  assert.equal(ownResultsByAdmission.body.length, 1);
   assert.equal((await call('/results?student_id=RESULTS-STUDENT-B', studentA)).status, 403);
 
   const originalAuditCreate = (AuditLogModel as any).create;
