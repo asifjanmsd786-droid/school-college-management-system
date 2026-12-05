@@ -439,6 +439,40 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
   assert.equal(feeA?.paid_amount, 500);
   assert.equal(feeA?.payment_history.length, 1);
 
+  // Concurrent payments must add to the live balance rather than overwrite one another with stale values.
+  const parallelPayments = await Promise.all([
+    request('/fees/VCH-INTEGRATION-A/pay', adminToken, {
+      method: 'PUT', body: { amount: 700, method: 'Cash', transaction_id: 'COUNTER-RACE-A' },
+    }),
+    request('/fees/VCH-INTEGRATION-A/pay', adminToken, {
+      method: 'PUT', body: { amount: 900, method: 'Bank Transfer', transaction_id: 'COUNTER-RACE-B' },
+    }),
+  ]);
+  assert.deepEqual(parallelPayments.map(result => result.status).sort(), [200, 200]);
+  feeA = await FeeModel.findOne({ voucher_id: 'VCH-INTEGRATION-A' }).lean();
+  assert.equal(feeA?.paid_amount, 2100);
+  assert.equal(feeA?.pending_amount, 1900);
+  assert.equal(feeA?.payment_history.length, 3);
+
+  // Two individually valid payments that together exceed the balance must not over-settle the voucher.
+  const competingOverpayments = await Promise.all([
+    request('/fees/VCH-INTEGRATION-A/pay', adminToken, {
+      method: 'PUT', body: { amount: 1200, method: 'Cash', transaction_id: 'COUNTER-RACE-C' },
+    }),
+    request('/fees/VCH-INTEGRATION-A/pay', adminToken, {
+      method: 'PUT', body: { amount: 1000, method: 'Cash', transaction_id: 'COUNTER-RACE-D' },
+    }),
+  ]);
+  assert.deepEqual(competingOverpayments.map(result => result.status).sort(), [200, 409]);
+  feeA = await FeeModel.findOne({ voucher_id: 'VCH-INTEGRATION-A' }).lean();
+  assert.ok([3100, 3300].includes(Number(feeA?.paid_amount)));
+  assert.equal(Number(feeA?.paid_amount) + Number(feeA?.pending_amount), 4000);
+  assert.equal(feeA?.payment_history.length, 4);
+  const successfulRaceTransactions = await FeePaymentModel.countDocuments({
+    transaction_id: { $in: ['COUNTER-RACE-C', 'COUNTER-RACE-D'] },
+  });
+  assert.equal(successfulRaceTransactions, 1);
+
   const blockedPayment = await request('/parent/payments/initiate', parentToken, {
     method: 'POST',
     body: {
