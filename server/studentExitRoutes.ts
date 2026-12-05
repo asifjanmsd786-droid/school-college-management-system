@@ -191,7 +191,7 @@ studentExitRouter.post('/student/exit-requests', authenticateToken, requireExact
   const destination = clean(req.body?.destination_school, 200);
   const reason = clean(req.body?.reason, 1200);
   if (!studentId || !types.includes(type as typeof types[number]) || !validDate(date) || date < schoolToday() || reason.length < 10) {
-    return res.status(400).json({ error: 'Choose a linked student, exit type, future effective date and provide a reason of at least 10 characters.' });
+    return res.status(400).json({ error: 'Choose a linked student and exit type, select today or a future effective date, and provide a reason of at least 10 characters.' });
   }
 
   const session = await mongoose.startSession();
