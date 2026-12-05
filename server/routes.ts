@@ -13292,180 +13292,154 @@ router.get('/teacher/results', authenticateToken, requireExactRole(['teacher']),
 
 router.post('/teacher/results', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
   if (!ensureMongoReady(res)) return;
+  const { exam_id, exam_title, student_id, subject_name, total_marks, obtained_marks, remarks } = req.body || {};
+  if (!exam_id || !student_id || !subject_name) {
+    return res.status(400).json({ error: 'Exam ID, Student ID, and subject_name are required.' });
+  }
+  const cleanExamId = String(exam_id).trim();
+  const cleanStudentId = String(student_id).trim();
+  const cleanSubjectName = sanitizePlainText(subject_name, 120);
+  if (!isValidCmsIdParam(cleanExamId)) {
+    return res.status(400).json({ error: 'Invalid Exam ID format.' });
+  }
+  if (!cleanSubjectName) return res.status(400).json({ error: 'A valid subject name is required.' });
+
+  const tm = Number(total_marks !== undefined ? total_marks : 100);
+  const om = Number(obtained_marks);
+  if (!Number.isFinite(tm) || tm <= 0 || tm > 10000) {
+    return res.status(400).json({ error: 'Total marks must be a valid number greater than zero.' });
+  }
+  if (!Number.isFinite(om) || om < 0) {
+    return res.status(400).json({ error: 'Obtained marks must be a valid non-negative number.' });
+  }
+  if (om > tm) {
+    return res.status(400).json({ error: `Obtained marks (${om}) cannot exceed maximum marks (${tm}).` });
+  }
+
+  const session = await mongoose.startSession();
   try {
-    const teacher = await getAuthenticatedTeacherMongo(req);
-    if (!teacher) {
-      return res.status(404).json({ error: 'Teacher profile not linked.' });
-    }
+    let teacherForResponse: TeacherDto | null = null;
+    let scopesForResponse: any[] = [];
+    let resultForResponse: any = null;
+    await session.withTransaction(async () => {
+      const teacher = await getAuthenticatedTeacherMongo(req, session);
+      if (!teacher) throw Object.assign(new Error('Teacher profile not linked.'), { status: 404 });
+      const studentDoc = await findStudentByAnyId(cleanStudentId, session);
+      if (!studentDoc) throw Object.assign(new Error('Student not found in database.'), { status: 404 });
 
-    const { exam_id, exam_title, student_id, subject_name, total_marks, obtained_marks, remarks } = req.body || {};
-    if (!exam_id || !student_id || !subject_name) {
-      return res.status(400).json({ error: 'Exam ID, Student ID, and subject_name are required.' });
-    }
-    const cleanExamId = String(exam_id).trim();
-    if (!isValidCmsIdParam(cleanExamId)) {
-      return res.status(400).json({ error: 'Invalid Exam ID format.' });
-    }
+      const teacherIds = Array.from(new Set([teacher.id, req.user!.id].filter(Boolean)));
+      const assignmentScopes = await getTeacherAssignmentScopes(teacherIds, session);
+      if (!isTeacherAssignedToClassSectionAndSubject(
+        teacher, assignmentScopes, studentDoc.class_name, studentDoc.section || 'A', cleanSubjectName
+      )) {
+        throw Object.assign(new Error('Access denied: You are not assigned to this student section and subject.'), { status: 403 });
+      }
 
-    const studentDoc = await findStudentByAnyId(String(student_id));
-    if (!studentDoc) {
-      return res.status(404).json({ error: 'Student not found in database.' });
-    }
-    const canonicalStudentId = studentDoc.record_id || studentDoc._id.toString();
+      const examDoc = await ExamModel.findOne(buildCmsRecordLookupFilter(cleanExamId)).session(session).lean();
+      if (!examDoc) throw Object.assign(new Error('Referenced exam was not found.'), { status: 400 });
+      const resolvedExamTitle = sanitizePlainText(exam_title || examDoc.title || 'Term Assessment', 200) || 'Term Assessment';
+      const canonicalStudentId = String(studentDoc.record_id || studentDoc._id);
+      const studentIdAliases = Array.from(new Set([
+        canonicalStudentId, studentDoc._id.toString(), cleanStudentId,
+      ].filter(Boolean)));
+      let existingDoc = await ResultModel.findOne({
+        exam_id: cleanExamId,
+        student_id: { $in: studentIdAliases },
+      }).session(session);
 
-    const assignedClasses = teacher.classes || [];
-    const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
-    const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
-    const isAssigned = isTeacherAssignedToClassSection(
-      assignedClasses, assignmentScopes, studentDoc.class_name, studentDoc.section || 'A'
-    );
-    if (!isAssigned) {
-      return res.status(403).json({ error: 'Access denied: You are not assigned to this student section.' });
-    }
-
-    const cleanSubjectName = sanitizePlainText(subject_name, 120);
-    const reqSubjLower = cleanSubjectName.toLowerCase();
-    const matchingAssignments = assignmentScopes.filter(assignment =>
-      isTeacherAssignedToClassSection(
-        [assignment.class_name], [assignment], studentDoc.class_name, studentDoc.section || 'A'
-      )
-    );
-    const isSubjectAllowed = isTeacherSubjectAssigned(
-      teacher.subject, matchingAssignments.map(assignment => assignment.subject), cleanSubjectName
-    );
-    if (!isSubjectAllowed) {
-      return res.status(403).json({
-        error: 'Access denied: You are not authorized to record marks for this subject.',
-      });
-    }
-    const tm = Number(total_marks !== undefined ? total_marks : 100);
-    const om = Number(obtained_marks);
-
-    if (isNaN(tm) || tm <= 0) {
-      return res.status(400).json({ error: 'Total marks must be greater than zero.' });
-    }
-    if (isNaN(om) || om < 0) {
-      return res.status(400).json({ error: 'Obtained marks cannot be negative.' });
-    }
-    if (om > tm) {
-      return res.status(400).json({ error: `Obtained marks (${om}) cannot exceed maximum marks (${tm}).` });
-    }
-
-    const pct = (om / tm) * 100;
-    let grade = 'F';
-    if (pct >= 80) grade = 'A1';
-    else if (pct >= 70) grade = 'A';
-    else if (pct >= 60) grade = 'B';
-    else if (pct >= 50) grade = 'C';
-    else if (pct >= 40) grade = 'D';
-
-    const examDoc = await ExamModel.findOne(buildCmsRecordLookupFilter(cleanExamId)).lean();
-    const resolvedExamTitle = sanitizePlainText(exam_title || examDoc?.title || 'Term Assessment', 200) || 'Term Assessment';
-
-    const studentIdAliases = Array.from(
-      new Set([canonicalStudentId, studentDoc._id.toString(), String(student_id).trim()].filter(Boolean))
-    );
-    let existingDoc = await ResultModel.findOne({
-      exam_id: cleanExamId,
-      student_id: { $in: studentIdAliases },
-    });
-
-    if (existingDoc) {
       const nextSubjects: Array<{ subject_name: string; total_marks: number; obtained_marks: number; grade: string }> =
-        Array.isArray(existingDoc.subjects)
-          ? existingDoc.subjects.map((s: any) => ({
-              subject_name: String(s.subject_name),
-              total_marks: Number(s.total_marks),
-              obtained_marks: Number(s.obtained_marks),
-              grade: String(s.grade),
+        Array.isArray(existingDoc?.subjects)
+          ? existingDoc!.subjects.map((subject: any) => ({
+              subject_name: String(subject.subject_name || ''),
+              total_marks: Number(subject.total_marks),
+              obtained_marks: Number(subject.obtained_marks),
+              grade: String(subject.grade || 'F'),
             }))
           : [];
-      const subIdx = nextSubjects.findIndex(s => s.subject_name.toLowerCase() === reqSubjLower);
-      if (subIdx >= 0) {
-        nextSubjects[subIdx] = {
-          subject_name: cleanSubjectName,
-          total_marks: tm,
-          obtained_marks: om,
-          grade,
-        };
-      } else {
-        nextSubjects.push({
-          subject_name: cleanSubjectName,
-          total_marks: tm,
-          obtained_marks: om,
-          grade,
-        });
-      }
+      const nextGradePercent = (om / tm) * 100;
+      let grade = 'F';
+      if (nextGradePercent >= 80) grade = 'A1';
+      else if (nextGradePercent >= 70) grade = 'A';
+      else if (nextGradePercent >= 60) grade = 'B';
+      else if (nextGradePercent >= 50) grade = 'C';
+      else if (nextGradePercent >= 40) grade = 'D';
 
-      const nextTotal = nextSubjects.reduce((sum, s) => sum + s.total_marks, 0);
-      const nextObtained = nextSubjects.reduce((sum, s) => sum + s.obtained_marks, 0);
-      const nextPercentage = nextTotal > 0 ? parseFloat(((nextObtained / nextTotal) * 100).toFixed(1)) : 0;
+      const subjectIndex = nextSubjects.findIndex(subject =>
+        subject.subject_name.trim().toLowerCase() === cleanSubjectName.toLowerCase()
+      );
+      const subjectEntry = { subject_name: cleanSubjectName, total_marks: tm, obtained_marks: om, grade };
+      if (subjectIndex >= 0) nextSubjects[subjectIndex] = subjectEntry;
+      else nextSubjects.push(subjectEntry);
 
+      const nextTotal = nextSubjects.reduce((sum, subject) => sum + subject.total_marks, 0);
+      const nextObtained = nextSubjects.reduce((sum, subject) => sum + subject.obtained_marks, 0);
+      const nextPercentage = nextTotal > 0 ? Number(((nextObtained / nextTotal) * 100).toFixed(1)) : 0;
       let overallGrade = 'F';
-      if (nextPercentage >= 80) overallGrade = 'A1';
-      else if (nextPercentage >= 70) overallGrade = 'A';
-      else if (nextPercentage >= 60) overallGrade = 'B';
-      else if (nextPercentage >= 50) overallGrade = 'C';
-      else if (nextPercentage >= 40) overallGrade = 'D';
+      if (nextPercentage >= 80) overallGrade = 'A1 (Distinction)';
+      else if (nextPercentage >= 70) overallGrade = 'A (Excellent)';
+      else if (nextPercentage >= 60) overallGrade = 'B (Good)';
+      else if (nextPercentage >= 50) overallGrade = 'C (Satisfactory)';
+      else if (nextPercentage >= 40) overallGrade = 'D (Pass)';
 
-      if (!existingDoc.record_id) {
-        existingDoc.record_id = `res_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-      }
-      existingDoc.student_id = canonicalStudentId;
-      existingDoc.student_name = studentDoc.full_name;
-      existingDoc.class_name = studentDoc.class_name;
-      existingDoc.section = studentDoc.section || 'A';
-      existingDoc.subjects = nextSubjects as any;
-      existingDoc.total_marks = nextTotal;
-      existingDoc.obtained_marks = nextObtained;
-      existingDoc.percentage = nextPercentage;
-      existingDoc.overall_grade = overallGrade;
-      if (remarks !== undefined && String(remarks).trim() !== '') {
-        existingDoc.remarks = sanitizePlainText(remarks, 1000);
-      }
-      await existingDoc.save();
-    } else {
-      existingDoc = await ResultModel.create({
-        record_id: `res_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      const payload = {
         exam_id: cleanExamId,
         exam_title: resolvedExamTitle,
         student_id: canonicalStudentId,
         student_name: studentDoc.full_name,
         class_name: studentDoc.class_name,
         section: studentDoc.section || 'A',
-        subjects: [
-          {
-            subject_name: cleanSubjectName,
-            total_marks: tm,
-            obtained_marks: om,
-            grade,
-          },
-        ],
-        total_marks: tm,
-        obtained_marks: om,
-        percentage: parseFloat(pct.toFixed(1)),
-        overall_grade: grade,
-        remarks: remarks ? sanitizePlainText(remarks, 1000) : `Evaluated by ${teacher.name}`,
-        published: true,
-      });
-    }
+        subjects: nextSubjects,
+        total_marks: nextTotal,
+        obtained_marks: nextObtained,
+        percentage: nextPercentage,
+        overall_grade: overallGrade,
+        ...(remarks !== undefined && String(remarks).trim() !== ''
+          ? { remarks: sanitizePlainText(remarks, 1000) }
+          : {}),
+      };
 
-    const dto = toResultDto(existingDoc);
-    await recordMongoAudit(
-      req.user!,
-      'Recorded Student Marks',
-      'Result',
-      dto.id,
-      `Student: ${studentDoc.full_name}, Subject: ${cleanSubjectName}, Marks: ${om}/${tm}`
-    );
+      if (existingDoc) {
+        if (!existingDoc.record_id) existingDoc.record_id = 'res_' + crypto.randomUUID();
+        existingDoc.set(payload);
+        await existingDoc.save({ session });
+      } else {
+        const created = await ResultModel.create([{
+          record_id: 'res_' + crypto.randomUUID(),
+          ...payload,
+          remarks: payload.remarks || `Evaluated by ${teacher.name}`,
+          published: true,
+        }], { session });
+        existingDoc = created[0];
+      }
 
+      resultForResponse = toResultDto(existingDoc);
+      teacherForResponse = teacher;
+      scopesForResponse = assignmentScopes;
+      await recordMongoAudit(
+        req.user!,
+        'Recorded Student Marks',
+        'Result',
+        resultForResponse.id,
+        `Student: ${studentDoc.full_name}, Subject: ${cleanSubjectName}, Marks: ${om}/${tm}`,
+        session,
+      );
+    });
+
+    const scopedResult = teacherForResponse
+      ? toTeacherScopedResultDto(resultForResponse, teacherForResponse, scopesForResponse)
+      : null;
+    if (!scopedResult) return res.status(403).json({ error: 'No authorized subject marks are available for this teacher.' });
     return res.json({
       success: true,
-      message: `Marks recorded successfully for ${studentDoc.full_name} in ${cleanSubjectName}.`,
-      result: dto,
+      message: `Marks recorded successfully for ${resultForResponse.student_name} in ${cleanSubjectName}.`,
+      result: scopedResult,
     });
   } catch (err: any) {
-    return sendRouteError(res, err, 'Failed to record student marks');
+    if (err?.status) return res.status(err.status).json({ error: err.message });
+    if (err?.code === 11000) return res.status(409).json({ error: 'A result for this student and exam changed concurrently. Refresh and try again.' });
+    return sendRouteError(res, err, 'Failed to record student marks. No changes were committed.');
+  } finally {
+    await session.endSession();
   }
 });
 
