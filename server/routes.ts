@@ -7399,6 +7399,14 @@ router.post('/attendance/batch', authenticateToken, requireRole(['super_admin', 
     const session = await mongoose.startSession();
     try {
       await session.withTransaction(async () => {
+        let liveTeacher: TeacherDto | null = null;
+        let liveAssignmentScopes: any[] = [];
+        if (req.user?.role === 'teacher') {
+          liveTeacher = await getAuthenticatedTeacherMongo(req, session);
+          if (!liveTeacher) throw Object.assign(new Error('Teacher profile is no longer active.'), { status: 403 });
+          const liveTeacherIds = Array.from(new Set([liveTeacher.id, req.user!.id]));
+          liveAssignmentScopes = await getTeacherAssignmentScopes(liveTeacherIds, session);
+        }
         for (const { rec, studentDoc, canonicalStudentId, candidateIds } of resolvedEntries) {
           let currentStudent = studentDoc;
           if (req.user?.role === 'teacher') {
@@ -7412,6 +7420,11 @@ router.post('/attendance/batch', authenticateToken, requireRole(['super_admin', 
               throw Object.assign(new Error('Student is no longer active in the assigned class section. Refresh the register and try again.'), { status: 403 });
             }
             currentStudent = liveStudent;
+            if (!liveTeacher || !isTeacherAssignedToClassSection(
+              liveTeacher.classes || [], liveAssignmentScopes, currentStudent.class_name, currentStudent.section || 'A'
+            )) {
+              throw Object.assign(new Error('Teacher assignment changed before attendance could be saved.'), { status: 403 });
+            }
           }
           const existing = await AttendanceModel.findOne({
             student_id: { $in: candidateIds },
@@ -7449,9 +7462,9 @@ router.post('/attendance/batch', authenticateToken, requireRole(['super_admin', 
               {
                 $set: {
                   student_id: canonicalStudentId,
-                  student_name: rec.student_name || studentDoc.full_name,
-                  class_name: rec.class_name || studentDoc.class_name,
-                  section: rec.section || studentDoc.section || 'A',
+                  student_name: rec.student_name || currentStudent.full_name,
+                  class_name: rec.class_name || currentStudent.class_name,
+                  section: rec.section || currentStudent.section || 'A',
                   date: cleanDate,
                   status: rec.status,
                   remarks: rec.remarks ? String(rec.remarks) : '',
@@ -13180,7 +13193,7 @@ router.post('/teacher/attendance', authenticateToken, requireExactRole(['teacher
       );
       const requestedSectionMatches = isTeacherAssignedToClassSection(
         [studentDoc.class_name],
-        [{ class_name: currentStudent.class_name, section: studentSection, subject: '' }],
+        [{ class_name: studentDoc.class_name, section: studentSection, subject: '' }],
         studentDoc.class_name,
         requestedSection
       );
@@ -13247,12 +13260,12 @@ router.post('/teacher/attendance', authenticateToken, requireExactRole(['teacher
               record_id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
               student_id: canonicalStudentId,
               student_name: currentStudent.full_name,
-              class_name: studentDoc.class_name,
+              class_name: currentStudent.class_name,
               section: resolvedSection,
               date: cleanDate,
               status: rec.status,
               remarks: resolvedRemarks,
-              marked_by: teacher.name,
+              marked_by: liveTeacher.name,
             }], { session });
           }
         }
