@@ -174,9 +174,10 @@ studentPickupRouter.post('/parent/pickup-contacts', authenticateToken, requireEx
   const studentId = clean(req.body?.student_id, 100);
   const name = clean(req.body?.contact_name, 120);
   const relationship = clean(req.body?.relationship, 60);
-  const phone = clean(req.body?.phone, 32).replace(/[\s()-]/g, '');
+  const submittedPhone = clean(req.body?.phone, 32).replace(/[\s()-]/g, '');
+  const phone = submittedPhone.startsWith('03') ? '+92' + submittedPhone.slice(1) : submittedPhone;
   const note = clean(req.body?.note, 300);
-  if (!studentId || name.length < 2 || relationship.length < 2 || !/^(?:03\d{9}|\+923\d{9})$/.test(phone)) {
+  if (!studentId || name.length < 2 || relationship.length < 2 || !/^\+923\d{9}$/.test(phone)) {
     return res.status(400).json({ error: 'Choose a linked child and provide a contact name, relationship and valid Pakistani mobile number.' });
   }
 
