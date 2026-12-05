@@ -190,6 +190,11 @@ test('real MongoDB: results ownership, subject scope, publication and audit roll
   assert.equal(afterMathMerge?.subjects.find((subject: any) => subject.subject_name === 'Science')?.obtained_marks, 80);
   assert.equal(afterMathMerge?.subjects.find((subject: any) => subject.subject_name === 'Math')?.obtained_marks, 82);
   assert.equal(afterMathMerge?.published, false, 'Teacher subject updates must preserve the current publication state.');
+  const teacherPublishMixed = await call('/results', mathTeacher, 'POST', {
+    exam_id: 'RESULTS-EXAM-1', student_id: 'RESULTS-STUDENT-B',
+    subjects: [{ subject_name: 'Math', total_marks: 100, obtained_marks: 83 }], published: true,
+  });
+  assert.equal(teacherPublishMixed.status, 403, 'A teacher must not publish a result containing another subject teacher’s marks.');
 
   const mathList = await call('/results?class_name=class%205', mathTeacher);
   assert.equal(mathList.status, 200);
