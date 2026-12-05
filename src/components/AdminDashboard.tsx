@@ -8737,8 +8737,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* Official DMC Detailed Marks Certificate Printable Modal */}
       {showDmcModal && selectedDmcResult && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl border border-neutral-200 relative my-8">
+        <div className="dmc-print-overlay fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="dmc-print-modal bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl border border-neutral-200 relative my-8">
             <button
               onClick={() => {
                 setShowDmcModal(false);
@@ -8750,9 +8750,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </button>
 
             {/* Official Certificate Container */}
-            <div className="border-4 border-double border-emerald-900/40 p-6 sm:p-8 rounded-2xl bg-white space-y-6">
+            <div id="dmc-certificate-print" className="dmc-print-content border-4 border-double border-emerald-900/40 p-6 sm:p-8 rounded-2xl bg-white space-y-6">
               {/* Header */}
-              <div className="text-center border-b-2 border-emerald-900/30 pb-4">
+              <div className="dmc-print-header text-center border-b-2 border-emerald-900/30 pb-4">
                 <div className="inline-flex items-center justify-center w-14 h-14 rounded-full bg-emerald-900 text-amber-300 font-bold text-xl mb-2 shadow-xs">
                   SSC
                 </div>
@@ -8768,7 +8768,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               {/* Student Bio */}
-              <div className="grid grid-cols-2 gap-4 text-xs bg-neutral-50 p-4 rounded-xl border border-neutral-200">
+              <div className="dmc-print-bio grid grid-cols-2 gap-4 text-xs bg-neutral-50 p-4 rounded-xl border border-neutral-200">
                 <div>
                   <span className="text-neutral-500">Student Name:</span>
                   <div className="font-bold text-neutral-900 text-sm">{selectedDmcResult.student_name}</div>
@@ -8790,7 +8790,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               {/* Subjects Table */}
-              <div className="border border-neutral-200 rounded-xl overflow-hidden">
+              <div className="dmc-print-subjects border border-neutral-200 rounded-xl overflow-hidden">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-emerald-900 text-white font-bold">
                     <tr>
@@ -8828,14 +8828,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               {/* Remarks and Grading Summary */}
-              <div className="grid grid-cols-2 gap-4 text-xs pt-2">
+              <div className="dmc-print-summary grid grid-cols-2 gap-4 text-xs pt-2">
                 <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200/70 space-y-1">
                   <div className="font-bold text-emerald-950">Overall Percentage: <span className="font-mono text-base">{selectedDmcResult.percentage}%</span></div>
                   <div className="text-neutral-600">Overall Grade: <strong className="text-emerald-900">{selectedDmcResult.overall_grade}</strong></div>
                   <div className="text-neutral-600">Faculty Remarks: <em>"{selectedDmcResult.remarks}"</em></div>
                 </div>
 
-                <div className="flex flex-col justify-end text-center pt-6 space-y-6">
+                <div className="dmc-print-signatures flex flex-col justify-end text-center pt-6 space-y-6">
                   <div className="grid grid-cols-2 gap-4 text-[10px] text-neutral-500 pt-8 border-t border-dashed border-neutral-300">
                     <div>
                       <div className="font-bold text-neutral-800">Controller of Examinations</div>
@@ -8874,6 +8874,48 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         </div>
       )}
+
+      <style>{`
+        @media print {
+          @page { size: A4 portrait; margin: 7mm; }
+          body * { visibility: hidden !important; }
+          #dmc-certificate-print, #dmc-certificate-print * { visibility: visible !important; }
+          .dmc-print-overlay {
+            position: static !important; inset: auto !important; display: block !important;
+            padding: 0 !important; overflow: visible !important; background: transparent !important;
+            backdrop-filter: none !important;
+          }
+          .dmc-print-modal {
+            position: static !important; width: 100% !important; max-width: none !important;
+            margin: 0 !important; padding: 0 !important; border: 0 !important;
+            border-radius: 0 !important; box-shadow: none !important; overflow: visible !important;
+          }
+          #dmc-certificate-print {
+            box-sizing: border-box !important; width: 100% !important; max-height: none !important;
+            margin: 0 !important; padding: 5mm !important; border: 2px double #065f46 !important;
+            border-radius: 0 !important; box-shadow: none !important; overflow: visible !important;
+            break-inside: avoid !important; page-break-inside: avoid !important;
+            -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;
+          }
+          #dmc-certificate-print .dmc-print-content,
+          #dmc-certificate-print .dmc-print-bio,
+          #dmc-certificate-print .dmc-print-subjects,
+          #dmc-certificate-print .dmc-print-summary,
+          #dmc-certificate-print .dmc-print-signatures,
+          #dmc-certificate-print tr { break-inside: avoid !important; page-break-inside: avoid !important; }
+          #dmc-certificate-print > :not([hidden]) ~ :not([hidden]) { margin-top: 3mm !important; }
+          #dmc-certificate-print .dmc-print-header { padding-bottom: 2mm !important; }
+          #dmc-certificate-print .dmc-print-header .w-14,
+          #dmc-certificate-print .dmc-print-header .h-14 { width: 9mm !important; height: 9mm !important; }
+          #dmc-certificate-print .dmc-print-bio { padding: 2.5mm !important; gap: 2mm !important; }
+          #dmc-certificate-print .dmc-print-subjects { overflow: visible !important; border-radius: 0 !important; }
+          #dmc-certificate-print table { width: 100% !important; table-layout: fixed !important; font-size: 8pt !important; }
+          #dmc-certificate-print th, #dmc-certificate-print td { padding: 1.2mm 1.5mm !important; }
+          #dmc-certificate-print .dmc-print-summary { gap: 3mm !important; padding-top: 1mm !important; }
+          #dmc-certificate-print .dmc-print-signatures { padding-top: 1mm !important; }
+          #dmc-certificate-print .dmc-print-signatures .border-t { padding-top: 3mm !important; }
+        }
+      `}</style>
 
       {/* Lightbox Photo Preview Modal */}
       {selectedGalleryPhoto && (
