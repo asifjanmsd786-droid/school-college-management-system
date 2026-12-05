@@ -66,11 +66,14 @@ teacherLeaveRouter.get('/teacher/my-leave-requests',authenticateToken,requireExa
       return res.status(400).json({error:'Page must be a positive whole number and limit must be between 1 and 100.'});
     }
     const filter={teacher_id:teacher.id};
-    const [total,rows]=await Promise.all([
+    const [total,rows,statusRows]=await Promise.all([
       TeacherLeaveRequestModel.countDocuments(filter),
       TeacherLeaveRequestModel.find(filter).sort({from_date:-1,created_at:-1,request_id:1}).skip(offset).limit(limit).lean(),
+      TeacherLeaveRequestModel.aggregate([{ $match: filter }, { $group: { _id: '$status', count: { $sum: 1 } } }]),
     ]);
-    return res.json({requests:rows,page,limit,total,has_more:offset+rows.length<total});
+    const statusCounts:Record<string,number>={Pending:0,Approved:0,Rejected:0,Cancelled:0};
+    for(const item of statusRows)if(item._id in statusCounts)statusCounts[item._id]=item.count;
+    return res.json({requests:rows,page,limit,total,has_more:offset+rows.length<total,status_counts:statusCounts});
   }catch{return res.status(500).json({error:'Unable to load your leave requests.'});}
 });
 
