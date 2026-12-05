@@ -216,6 +216,25 @@ test('real MongoDB: results ownership, subject scope, publication and audit roll
   assert.equal(afterScienceUpdate?.subjects.find((subject: any) => subject.subject_name === 'Math')?.obtained_marks, 82);
   assert.equal(afterScienceUpdate?.subjects.find((subject: any) => subject.subject_name === 'Science')?.obtained_marks, 85);
 
+  const wrongTeacherSubjectUpdate = await call('/teacher/results', mathTeacher, 'POST', {
+    exam_id: 'RESULTS-EXAM-1', student_id: 'RESULTS-STUDENT-B',
+    subject_name: 'Science', total_marks: 100, obtained_marks: 90,
+  });
+  assert.equal(wrongTeacherSubjectUpdate.status, 403);
+
+  const originalTeacherAuditCreate = (AuditLogModel as any).create;
+  (AuditLogModel as any).create = async () => { throw new Error('simulated teacher result audit failure'); };
+  try {
+    const failedTeacherUpdate = await call('/teacher/results', scienceTeacher, 'POST', {
+      exam_id: 'RESULTS-EXAM-1', student_id: 'RESULTS-STUDENT-B',
+      subject_name: 'Science', total_marks: 100, obtained_marks: 86,
+    });
+    assert.equal(failedTeacherUpdate.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalTeacherAuditCreate;
+  }
+  assert.equal((await ResultModel.findOne({ record_id: mixedId }).lean())?.subjects.find((subject: any) => subject.subject_name === 'Science')?.obtained_marks, 85);
+
   const forbiddenReview = await call('/results/' + mixedId + '/publish', mathTeacher, 'PATCH', { published: true });
   assert.equal(forbiddenReview.status, 403);
   const forbiddenDelete = await call('/results/' + mixedId, mathTeacher, 'DELETE');
