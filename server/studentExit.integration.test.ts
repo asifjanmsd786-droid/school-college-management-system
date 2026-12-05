@@ -81,7 +81,7 @@ test('student transfer and withdrawal requests enforce six clearances, live owne
 
  const legacyParentRequest=await request('/student/exit-requests',parentToken,{method:'POST',body:{...payload,student_id:'EXIT-ADM-LEGACY'}});
  assert.equal(legacyParentRequest.status,201,'Live parent links resolve legacy children by admission number.');
- assert.equal((await UserModel.findOne({record_id:parent.record_id}).lean())?.authorization_revision,1,'Transactional parent actions must write the live parent record to serialize against concurrent unlink operations.');
+ assert.equal((await UserModel.findOne({record_id:parent.record_id}).select('+authorization_revision').lean())?.authorization_revision,1,'Transactional parent actions must write the live parent record to serialize against concurrent unlink operations.');
  const legacyParentCancel=await request('/student/exit-requests/'+legacyParentRequest.body.request.request_id+'/cancel',parentToken,{method:'PATCH'});
  assert.equal(legacyParentCancel.status,200);assert.equal(legacyParentCancel.body.request.status,'Cancelled');
  const studentHistory=await request('/student/exit-requests',studentAToken);
