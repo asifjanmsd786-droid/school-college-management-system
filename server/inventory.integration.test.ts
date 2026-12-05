@@ -75,8 +75,14 @@ test('real MongoDB: admin access, opening stock ledger, atomic stock-out guard, 
   const adminToken = token({ id: admin.record_id!, email: admin.email, role: 'admin', name: admin.name });
   const teacherToken = token({ id: teacher.record_id!, email: teacher.email, role: 'teacher', name: teacher.name });
 
+  const unauthenticated = await fetch(baseUrl + '/inventory/items');
+  assert.equal(unauthenticated.status, 401, 'Inventory endpoints must require authentication.');
   const teacherDenied = await request('/inventory/items', teacherToken);
   assert.equal(teacherDenied.status, 403);
+  const teacherCannotCreate = await request('/inventory/items', teacherToken, {
+    method: 'POST', body: { name: 'Forbidden item', category: 'Testing', unit: 'pcs', quantity_on_hand: 1, reorder_level: 0 },
+  });
+  assert.equal(teacherCannotCreate.status, 403, 'Non-admin roles must not create inventory items.');
 
   const invalidItem = await request('/inventory/items', adminToken, {
     method: 'POST',
