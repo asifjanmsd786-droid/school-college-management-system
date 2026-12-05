@@ -34,6 +34,13 @@ test('student profile update route persists only validated image data', () => {
   const updateRoute = routes.slice(start, end);
   assert.match(updateRoute, /validateStudentProfileImage\(body\.profile_image\)/);
   assert.match(updateRoute, /existing\.profile_image\s*=\s*validateStudentProfileImage/);
+  const listStart = routes.indexOf("router.get('/students'");
+  const detailStart = routes.indexOf("router.get('/students/:id'", listStart);
+  assert.ok(listStart >= 0 && detailStart > listStart);
+  const listRoute = routes.slice(listStart, detailStart);
+  assert.match(listRoute, /delete dto\.profile_image/);
+  const detailRoute = routes.slice(detailStart, routes.indexOf("router.put('/students/:id'", detailStart));
+  assert.match(detailRoute, /const student = toStudentDto\(studentDoc\)/);
 });
 
 test('admin and student/parent ID cards render the saved photo with initials fallback', () => {
