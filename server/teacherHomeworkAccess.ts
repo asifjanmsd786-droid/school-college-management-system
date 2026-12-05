@@ -79,10 +79,12 @@ export function isTeacherAssignedToClassSectionAndSubject(
   if (!isTeacherAssignedToClassSection(teacher.classes || [], assignments, className, section)) {
     return false;
   }
-  const matchingAssignments = assignments.filter(assignment =>
-    isClassAssignedToTeacher([assignment.class_name], className) &&
-    normalizeSectionLabel(assignment.section) === normalizeSectionLabel(section)
-  );
+  const targetSection = normalizeSectionLabel(section);
+  const matchingAssignments = assignments.filter(assignment => {
+    const assignedSection = normalizeSectionLabel(assignment.section);
+    return isClassAssignedToTeacher([assignment.class_name], className) &&
+      (!assignedSection || assignedSection === targetSection);
+  });
   return isTeacherSubjectAssigned(
     teacher.subject,
     matchingAssignments.map(assignment => assignment.subject),
