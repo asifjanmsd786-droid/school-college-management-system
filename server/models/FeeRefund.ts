@@ -183,12 +183,24 @@ const guardRefundQueryUpdate = async function (this: any) {
     'original_receipt_no', 'fee_id', 'student_id', 'refund_amount', 'currency',
     'reason', 'requested_by_id', 'requested_by_name', 'requested_by_role',
   ]);
-  const updatedPaths = Object.entries(update).flatMap(([operator, value]) => {
-    if (operator.startsWith('
+  const unsupportedOperators = Object.keys(update).filter(
     (key) => key.startsWith('$') && !['$set', '$unset'].includes(key)
   );
   if (unsupportedOperators.length) {
     throw new Error('Fee refund updates may only use $set and $unset operators');
+  }
+
+  const updatedPaths = Object.entries(update).flatMap(([operator, value]) => {
+    if (operator.startsWith('$') && value && typeof value === 'object') {
+      return Object.keys(value as Record<string, unknown>);
+    }
+    return operator.startsWith('$') ? [] : [operator];
+  });
+  const immutableUpdates = updatedPaths.filter((path) =>
+    immutableRefundFields.has(path.split('.')[0])
+  );
+  if (immutableUpdates.length) {
+    throw new Error('Fee refund identity, amount, and request details are immutable');
   }
 
   const session = this.getOptions().session;
