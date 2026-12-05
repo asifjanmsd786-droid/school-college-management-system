@@ -249,6 +249,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [isEditingStudent, setIsEditingStudent] = useState(false);
   const [editStudentForm, setEditStudentForm] = useState<Partial<Student>>({});
   const [studentPhotoError, setStudentPhotoError] = useState('');
+  const [studentPhotoReading, setStudentPhotoReading] = useState(false);
   const [showPrintIdCard, setShowPrintIdCard] = useState(false);
   const [showAddStudentModal, setShowAddStudentModal] = useState(false);
   const [showAddTeacherModal, setShowAddTeacherModal] = useState(false);
@@ -1358,6 +1359,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const handleStudentPhotoFile = (file?: File) => {
     setStudentPhotoError('');
+    setStudentPhotoReading(false);
     if (!file) return;
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
       setStudentPhotoError('Choose a JPEG, PNG or WebP photo.');
@@ -1367,21 +1369,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setStudentPhotoError('Photo must be 2 MB or smaller.');
       return;
     }
+    setStudentPhotoReading(true);
     const reader = new FileReader();
     reader.onload = () => {
+      setStudentPhotoReading(false);
       if (typeof reader.result === 'string') {
         setEditStudentForm(current => ({ ...current, profile_image: reader.result as string }));
       } else {
         setStudentPhotoError('Unable to read this photo. Please choose another file.');
       }
     };
-    reader.onerror = () => setStudentPhotoError('Unable to read this photo. Please try again.');
+    reader.onerror = () => { setStudentPhotoReading(false); setStudentPhotoError('Unable to read this photo. Please try again.'); };
     reader.readAsDataURL(file);
   };
 
   // Save Student Profile Edits
   const handleSaveStudentEdit = async () => {
     if (!selectedStudentForModal) return;
+    if (studentPhotoReading) {
+      showError('Please wait for the student photo to finish loading before saving.');
+      return;
+    }
     try {
       const updated = await api.updateStudent(selectedStudentForModal.id, editStudentForm);
       showNotification(`Student ${updated.full_name} updated successfully!`);
@@ -6955,6 +6963,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   </button>
                                 )}
                               </div>
+                              {studentPhotoReading && <p className="text-xs text-neutral-600">Reading photo…</p>}
                               {studentPhotoError && <p role="alert" className="text-xs font-medium text-rose-700">{studentPhotoError}</p>}
                             </div>
                           </div>
@@ -7093,7 +7102,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             </button>
                             <button
                               type="submit"
-                              className="px-5 py-2 text-xs font-bold text-white bg-emerald-900 hover:bg-emerald-800 rounded-lg cursor-pointer flex items-center gap-1.5 shadow-xs"
+                              disabled={studentPhotoReading}
+                              className="px-5 py-2 text-xs font-bold text-white bg-emerald-900 hover:bg-emerald-800 rounded-lg cursor-pointer flex items-center gap-1.5 shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                               <Save className="w-4 h-4" />
                               <span>Save Changes</span>
