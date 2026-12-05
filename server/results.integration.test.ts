@@ -178,10 +178,43 @@ test('real MongoDB: results ownership, subject scope, publication and audit roll
   assert.equal(mixedResult.status, 201, JSON.stringify(mixedResult.body));
   const mixedId = mixedResult.body.id;
 
+  const teacherMathMerge = await call('/results', mathTeacher, 'POST', {
+    exam_id: 'RESULTS-EXAM-1',
+    student_id: 'RESULTS-STUDENT-B',
+    subjects: [{ subject_name: 'Math', total_marks: 100, obtained_marks: 82 }],
+  });
+  assert.equal(teacherMathMerge.status, 201, JSON.stringify(teacherMathMerge.body));
+  assert.deepEqual(teacherMathMerge.body.subjects.map((subject: any) => subject.subject_name), ['Math']);
+  const afterMathMerge = await ResultModel.findOne({ record_id: mixedId }).lean();
+  assert.equal(afterMathMerge?.subjects.length, 2, 'Teacher updates must preserve other subjects already on the result.');
+  assert.equal(afterMathMerge?.subjects.find((subject: any) => subject.subject_name === 'Science')?.obtained_marks, 80);
+  assert.equal(afterMathMerge?.subjects.find((subject: any) => subject.subject_name === 'Math')?.obtained_marks, 82);
+  assert.equal(afterMathMerge?.published, false, 'Teacher subject updates must preserve the current publication state.');
+
   const mathList = await call('/results?class_name=class%205', mathTeacher);
   assert.equal(mathList.status, 200);
-  assert.equal(mathList.body.length, 1);
-  assert.equal(mathList.body[0].student_id, 'RESULTS-STUDENT-A', 'Teacher result lists must exclude records containing subjects outside their assignment.');
+  assert.equal(mathList.body.length, 2);
+  assert.equal(mathList.body.find((row: any) => row.student_id === 'RESULTS-STUDENT-B').subjects.length, 1);
+  assert.equal(mathList.body.find((row: any) => row.student_id === 'RESULTS-STUDENT-B').subjects[0].subject_name, 'Math');
+
+  const teacherMathSummary = await call('/teacher/results?class_name=Class%205', mathTeacher);
+  assert.equal(teacherMathSummary.status, 200);
+  const teacherMixedMath = teacherMathSummary.body.results.find((row: any) => row.student_id === 'RESULTS-STUDENT-B');
+  assert.deepEqual(teacherMixedMath.subjects.map((subject: any) => subject.subject_name), ['Math']);
+  const teacherScienceSummary = await call('/teacher/results', scienceTeacher);
+  assert.equal(teacherScienceSummary.status, 200);
+  const teacherMixedScience = teacherScienceSummary.body.results.find((row: any) => row.student_id === 'RESULTS-STUDENT-B');
+  assert.deepEqual(teacherMixedScience.subjects.map((subject: any) => subject.subject_name), ['Science']);
+
+  const teacherScienceUpdate = await call('/teacher/results', scienceTeacher, 'POST', {
+    exam_id: 'RESULTS-EXAM-1', student_id: 'RESULTS-STUDENT-B',
+    subject_name: 'Science', total_marks: 100, obtained_marks: 85,
+  });
+  assert.equal(teacherScienceUpdate.status, 200, JSON.stringify(teacherScienceUpdate.body));
+  assert.deepEqual(teacherScienceUpdate.body.result.subjects.map((subject: any) => subject.subject_name), ['Science']);
+  const afterScienceUpdate = await ResultModel.findOne({ record_id: mixedId }).lean();
+  assert.equal(afterScienceUpdate?.subjects.find((subject: any) => subject.subject_name === 'Math')?.obtained_marks, 82);
+  assert.equal(afterScienceUpdate?.subjects.find((subject: any) => subject.subject_name === 'Science')?.obtained_marks, 85);
 
   const forbiddenReview = await call('/results/' + mixedId + '/publish', mathTeacher, 'PATCH', { published: true });
   assert.equal(forbiddenReview.status, 403);
