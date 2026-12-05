@@ -7175,7 +7175,7 @@ router.get('/attendance', authenticateToken, requireRole(['super_admin', 'admin'
         if (!isLinked) {
           return res.status(403).json({ error: 'Access denied: You may only view attendance for your linked child.' });
         }
-        allowedIds = Array.from(childIds).filter(id => parentStudentIds.has(id));
+        allowedIds = Array.from(childIds);
       }
       const docs = await AttendanceModel.find({
         student_id: { $in: allowedIds },
