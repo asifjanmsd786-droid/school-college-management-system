@@ -77,3 +77,13 @@ test('notification list, unread count, mark-read and mark-all-read share the liv
     assert.match(body, /resolveNotificationAllowedUserIds\(req\.user!\)/);
   }
 });
+
+test('teacher attendance revalidates active students and live teacher assignments inside the transaction', () => {
+  const start = routes.indexOf("router.post('/teacher/attendance'");
+  const end = routes.indexOf('// 20.6 Exam Results', start);
+  const route = routes.slice(start, end);
+  assert.match(route, /studentDoc\.academic_status !== 'Active'/);
+  assert.match(route, /getAuthenticatedTeacherMongo\(req, session\)/);
+  assert.match(route, /StudentModel\.findOne\([\s\S]*academic_status: 'Active'[\s\S]*\)\.session\(session\)\.lean\(\)/);
+  assert.match(route, /isTeacherAssignedToClassSection\(liveTeacher\.classes/);
+});
