@@ -21,7 +21,7 @@ function futureSchoolDate(days = 30) {
 let server: any;
 let baseUrl = '';
 
-function token(user: { id: string; email: string; role: 'admin' | 'super_admin' | 'teacher'; name: string }) {
+function token(user: { id: string; email: string; role: 'admin' | 'super_admin' | 'teacher' | 'student' | 'parent'; name: string }) {
   return generateToken({ ...user, linked_student_ids: [] });
 }
 
@@ -80,6 +80,14 @@ test('real MongoDB: library authorization, catalogue, copy accounting, issue/ret
     record_id: 'LIBRARY-TEACHER', email: 'library-teacher@example.test', password_hash: 'integration-only',
     name: 'Library Teacher', role: 'teacher', status: 'active',
   });
+  const studentUser = await UserModel.create({
+    record_id: 'LIBRARY-STUDENT-USER', email: 'library-student@example.test', password_hash: 'integration-only',
+    name: 'Library Student User', role: 'student', status: 'active',
+  });
+  const parentUser = await UserModel.create({
+    record_id: 'LIBRARY-PARENT-USER', email: 'library-parent@example.test', password_hash: 'integration-only',
+    name: 'Library Parent User', role: 'parent', status: 'active',
+  });
   const activeStudent = await StudentModel.create({
     record_id: 'LIB-STU-001', admission_no: 'LIB-ADM-001', roll_no: '01', full_name: 'Library Student',
     father_name: 'Parent One', gender: 'Male', class_name: 'Class 8', section: 'A', academic_status: 'Active',
@@ -90,10 +98,18 @@ test('real MongoDB: library authorization, catalogue, copy accounting, issue/ret
   });
   const adminToken = token({ id: admin.record_id!, email: admin.email, role: 'admin', name: admin.name });
   const teacherToken = token({ id: teacher.record_id!, email: teacher.email, role: 'teacher', name: teacher.name });
+  const studentToken = token({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name });
+  const parentToken = token({ id: parentUser.record_id!, email: parentUser.email, role: 'parent', name: parentUser.name });
 
+  const missingAuth = await request('/library/books', '');
+  assert.equal(missingAuth.status, 401, 'Library catalogue must reject unauthenticated requests.');
   const forbidden = await request('/library/books', teacherToken);
   assert.equal(forbidden.status, 403);
   assert.match(forbidden.cacheControl, /no-store/i);
+  const studentForbidden = await request('/library/books', studentToken);
+  assert.equal(studentForbidden.status, 403, 'Student accounts must not access administrator library endpoints.');
+  const parentForbidden = await request('/library/books', parentToken);
+  assert.equal(parentForbidden.status, 403, 'Parent accounts must not access administrator library endpoints.');
 
   const invalidFilter = await request('/library/loans?status=unexpected', adminToken);
   assert.equal(invalidFilter.status, 400, 'Unknown status filters must not silently return the full loan register.');
