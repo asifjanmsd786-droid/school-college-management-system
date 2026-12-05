@@ -10007,7 +10007,7 @@ router.post('/results', authenticateToken, requireRole(['super_admin', 'admin', 
       else if (finalPercentage >= 50) finalOverallGrade = 'C (Satisfactory)';
       else if (finalPercentage >= 40) finalOverallGrade = 'D (Pass)';
 
-      const finalPublished = req.user?.role === 'teacher' && savedDoc && published === undefined
+      const finalPublished = savedDoc && published === undefined
         ? savedDoc.published
         : resolvedPublished;
       const finalRemarks = req.user?.role === 'teacher' && savedDoc && remarks === undefined
