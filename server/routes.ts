@@ -9746,6 +9746,29 @@ function isResultWithinTeacherSubjectScope(
   );
 }
 
+function toTeacherScopedResultDto(
+  result: ReturnType<typeof toResultDto>,
+  teacher: { classes: string[]; subject: string },
+  assignments: Array<{ class_name: string; section: string; subject: string }>
+): ReturnType<typeof toResultDto> | null {
+  const subjects = result.subjects.filter(subject =>
+    isTeacherAssignedToClassSectionAndSubject(
+      teacher, assignments, result.class_name, result.section || 'A', subject.subject_name
+    )
+  );
+  if (!subjects.length) return null;
+  const total_marks = subjects.reduce((sum, subject) => sum + subject.total_marks, 0);
+  const obtained_marks = subjects.reduce((sum, subject) => sum + subject.obtained_marks, 0);
+  const percentage = total_marks > 0 ? Number(((obtained_marks / total_marks) * 100).toFixed(1)) : 0;
+  let overall_grade = 'F';
+  if (percentage >= 80) overall_grade = 'A1 (Distinction)';
+  else if (percentage >= 70) overall_grade = 'A (Excellent)';
+  else if (percentage >= 60) overall_grade = 'B (Good)';
+  else if (percentage >= 50) overall_grade = 'C (Satisfactory)';
+  else if (percentage >= 40) overall_grade = 'D (Pass)';
+  return { ...result, subjects, total_marks, obtained_marks, percentage, overall_grade };
+}
+
 router.get('/results', authenticateToken, requireRole(['super_admin', 'admin', 'teacher', 'parent', 'student']), async (req: AuthenticatedRequest, res: Response) => {
   res.set('Cache-Control', 'private, no-store, max-age=0');
   res.set('Vary', 'Cookie, Authorization');
