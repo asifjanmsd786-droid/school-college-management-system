@@ -6916,6 +6916,49 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             <span className="font-mono text-[11px]">Adm No: {selectedStudentForModal.admission_no}</span>
                           </div>
 
+                          <div className="flex flex-col sm:flex-row sm:items-center gap-4 rounded-xl border border-neutral-200 bg-neutral-50 p-4">
+                            <div className="h-24 w-20 shrink-0 overflow-hidden rounded-xl border border-neutral-300 bg-white flex items-center justify-center">
+                              {(editStudentForm.profile_image ?? selectedStudentForModal.profile_image) ? (
+                                <img
+                                  src={(editStudentForm.profile_image ?? selectedStudentForModal.profile_image) as string}
+                                  alt={selectedStudentForModal.full_name + ' profile'}
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : (
+                                <span className="text-xl font-bold text-emerald-900">
+                                  {selectedStudentForModal.full_name.split(' ').map(part => part[0]).join('').slice(0, 2).toUpperCase()}
+                                </span>
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1 space-y-2">
+                              <div>
+                                <p className="text-sm font-bold text-neutral-900">Student profile photo</p>
+                                <p className="text-xs text-neutral-500">This photo automatically appears on the admin and student/parent ID cards. JPEG, PNG or WebP · up to 2 MB.</p>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <label className="inline-flex cursor-pointer items-center rounded-lg bg-emerald-900 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-800">
+                                  Upload photo
+                                  <input
+                                    type="file"
+                                    accept="image/jpeg,image/png,image/webp"
+                                    className="sr-only"
+                                    onChange={e => handleStudentPhotoFile(e.currentTarget.files?.[0])}
+                                  />
+                                </label>
+                                {(editStudentForm.profile_image ?? selectedStudentForModal.profile_image) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditStudentForm(current => ({ ...current, profile_image: '' }))}
+                                    className="rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                                  >
+                                    Remove photo
+                                  </button>
+                                )}
+                              </div>
+                              {studentPhotoError && <p role="alert" className="text-xs font-medium text-rose-700">{studentPhotoError}</p>}
+                            </div>
+                          </div>
+
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                             <div>
                               <label className="block text-xs font-semibold text-neutral-700 mb-1">Full Name *</label>
