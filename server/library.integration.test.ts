@@ -12,6 +12,12 @@ import { AuditLogModel } from './models/AuditLog.ts';
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
 const TEST_DATABASE_NAME = `${BASE_TEST_DATABASE_NAME}_library_${process.pid}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
+
+function futureSchoolDate(days = 30) {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  return new Date(Date.UTC(Number(values.year), Number(values.month) - 1, Number(values.day) + days)).toISOString().slice(0, 10);
+}
 let server: any;
 let baseUrl = '';
 
@@ -35,7 +41,7 @@ before(async () => {
   if (!mongoUri) throw new Error('MONGODB_TEST_URI is required for the real MongoDB library integration suite.');
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error('A dedicated 32+ character test JWT_SECRET is required.');
   const parsed = new URL(mongoUri);
-  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || parsed.pathname.replace(/^\\//, '') !== BASE_TEST_DATABASE_NAME) {
+  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || parsed.pathname.replace(/^\//, '') !== BASE_TEST_DATABASE_NAME) {
     throw new Error('Library tests may only use localhost and the isolated integration-test database.');
   }
   parsed.pathname = '/' + TEST_DATABASE_NAME;
@@ -117,6 +123,14 @@ test('real MongoDB: library authorization, catalogue, copy accounting, issue/ret
   const bookId = created.body.book_id;
   assert.equal(created.body.available_copies, 2);
 
+  const zeroCopyEdit = await request('/library/books/' + bookId, adminToken, {
+    method: 'PATCH', body: { total_copies: 0 },
+  });
+  assert.equal(zeroCopyEdit.status, 400, 'An active catalogue entry must always retain at least one total copy.');
+  assert.equal(zeroCopyEdit.body.total_copies, undefined);
+  const unchangedAfterZeroCopyEdit = await LibraryBookModel.findOne({ book_id: bookId }).lean();
+  assert.equal(unchangedAfterZeroCopyEdit?.total_copies, 2, 'Rejected zero-copy edits must leave stock unchanged.');
+
   const duplicateIsbn = await request('/library/books', adminToken, {
     method: 'POST', body: { title: 'Duplicate', author: 'Other', category: 'Science', isbn: '978-TEST-001', total_copies: 1 },
   });
@@ -128,7 +142,7 @@ test('real MongoDB: library authorization, catalogue, copy accounting, issue/ret
   assert.equal(invalidDueDate.status, 400);
 
   const inactiveIssue = await request('/library/loans', adminToken, {
-    method: 'POST', body: { book_id: bookId, student_id: inactiveStudent.record_id, due_date: '2027-01-15' },
+    method: 'POST', body: { book_id: bookId, student_id: inactiveStudent.record_id, due_date: futureSchoolDate(30) },
   });
   assert.equal(inactiveIssue.status, 400);
   let storedBook = await LibraryBookModel.findOne({ book_id: bookId }).lean();
@@ -137,7 +151,7 @@ test('real MongoDB: library authorization, catalogue, copy accounting, issue/ret
   (AuditLogModel as any).create = async () => { throw new Error('simulated library issue audit failure'); };
   try {
     const failedIssue = await request('/library/loans', adminToken, {
-      method: 'POST', body: { book_id: bookId, student_id: activeStudent.record_id, due_date: '2027-01-15' },
+      method: 'POST', body: { book_id: bookId, student_id: activeStudent.record_id, due_date: futureSchoolDate(30) },
     });
     assert.equal(failedIssue.status, 500);
   } finally {
@@ -148,7 +162,7 @@ test('real MongoDB: library authorization, catalogue, copy accounting, issue/ret
   assert.equal(await LibraryLoanModel.countDocuments({ book_id: bookId }), 0, 'Failed issue audit must not leave a loan record.');
 
   const issue = await request('/library/loans', adminToken, {
-    method: 'POST', body: { book_id: bookId, student_id: activeStudent.record_id, due_date: '2027-01-15' },
+    method: 'POST', body: { book_id: bookId, student_id: activeStudent.record_id, due_date: futureSchoolDate(30) },
   });
   assert.equal(issue.status, 201, JSON.stringify(issue.body));
   const loanId = issue.body.loan_id;
@@ -156,7 +170,7 @@ test('real MongoDB: library authorization, catalogue, copy accounting, issue/ret
   assert.equal(storedBook?.available_copies, 1);
 
   const duplicateIssue = await request('/library/loans', adminToken, {
-    method: 'POST', body: { book_id: bookId, student_id: activeStudent.record_id, due_date: '2027-01-20' },
+    method: 'POST', body: { book_id: bookId, student_id: activeStudent.record_id, due_date: futureSchoolDate(35) },
   });
   assert.equal(duplicateIssue.status, 409);
   storedBook = await LibraryBookModel.findOne({ book_id: bookId }).lean();
@@ -217,8 +231,8 @@ test('real MongoDB: library authorization, catalogue, copy accounting, issue/ret
   });
   assert.equal(oneCopyBook.status, 201);
   const simultaneousIssues = await Promise.all([
-    request('/library/loans', adminToken, { method: 'POST', body: { book_id: oneCopyBook.body.book_id, student_id: activeStudent.record_id, due_date: '2027-01-15' } }),
-    request('/library/loans', adminToken, { method: 'POST', body: { book_id: oneCopyBook.body.book_id, student_id: secondActiveStudent.record_id, due_date: '2027-01-15' } }),
+    request('/library/loans', adminToken, { method: 'POST', body: { book_id: oneCopyBook.body.book_id, student_id: activeStudent.record_id, due_date: futureSchoolDate(30) } }),
+    request('/library/loans', adminToken, { method: 'POST', body: { book_id: oneCopyBook.body.book_id, student_id: secondActiveStudent.record_id, due_date: futureSchoolDate(30) } }),
   ]);
   assert.deepEqual(simultaneousIssues.map(result => result.status).sort(), [201, 409], 'Concurrent issues must not oversubscribe the final available copy.');
   const oneCopyStored = await LibraryBookModel.findOne({ book_id: oneCopyBook.body.book_id }).lean();
