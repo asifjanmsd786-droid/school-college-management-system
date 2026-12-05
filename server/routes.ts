@@ -10010,6 +10010,9 @@ router.post('/results', authenticateToken, requireRole(['super_admin', 'admin', 
       const finalPublished = req.user?.role === 'teacher' && savedDoc && published === undefined
         ? savedDoc.published
         : resolvedPublished;
+      const finalRemarks = req.user?.role === 'teacher' && savedDoc && remarks === undefined
+        ? String(savedDoc.remarks || '')
+        : resolvedRemarks;
       const payload = {
         exam_id: cleanExamId,
         exam_title: finalExamTitle,
@@ -10022,7 +10025,7 @@ router.post('/results', authenticateToken, requireRole(['super_admin', 'admin', 
         obtained_marks: finalObtainedMarks,
         percentage: finalPercentage,
         overall_grade: finalOverallGrade,
-        remarks: resolvedRemarks,
+        remarks: finalRemarks,
         published: finalPublished,
       };
 
