@@ -9,6 +9,7 @@ import { ParentModel } from './models/Parent.ts';
 import { StudentModel } from './models/Student.ts';
 import { FeeModel } from './models/Fee.ts';
 import { FeePaymentModel } from './models/FeePayment.ts';
+import { AuditLogModel } from './models/AuditLog.ts';
 import { FeeRefundModel } from './models/FeeRefund.ts';
 import { NotificationModel } from './models/Notification.ts';
 import { TeacherModel } from './models/Teacher.ts';
@@ -472,6 +473,32 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
     transaction_id: { $in: ['COUNTER-RACE-C', 'COUNTER-RACE-D'] },
   });
   assert.equal(successfulRaceTransactions, 1);
+
+  const fractionalBelowMinimum = await request('/fees/VCH-INTEGRATION-A/pay', adminToken, {
+    method: 'PUT', body: { amount: 0.5, method: 'Cash' },
+  });
+  assert.equal(fractionalBelowMinimum.status, 400);
+  const excessivePrecision = await request('/fees/VCH-INTEGRATION-A/pay', adminToken, {
+    method: 'PUT', body: { amount: 100.001, method: 'Cash' },
+  });
+  assert.equal(excessivePrecision.status, 400);
+
+  const feeBeforeAuditFailure = await FeeModel.findOne({ voucher_id: 'VCH-INTEGRATION-A' }).lean();
+  const originalAuditCreate = (AuditLogModel as any).create;
+  (AuditLogModel as any).create = async () => { throw new Error('simulated counter payment audit failure'); };
+  try {
+    const failedAuditPayment = await request('/fees/VCH-INTEGRATION-A/pay', adminToken, {
+      method: 'PUT', body: { amount: 100, method: 'Cash', transaction_id: 'COUNTER-AUDIT-FAIL' },
+    });
+    assert.equal(failedAuditPayment.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+  const feeAfterAuditFailure = await FeeModel.findOne({ voucher_id: 'VCH-INTEGRATION-A' }).lean();
+  assert.equal(feeAfterAuditFailure?.paid_amount, feeBeforeAuditFailure?.paid_amount);
+  assert.equal(feeAfterAuditFailure?.pending_amount, feeBeforeAuditFailure?.pending_amount);
+  assert.equal(feeAfterAuditFailure?.payment_history.length, feeBeforeAuditFailure?.payment_history.length);
+  assert.equal(await FeePaymentModel.countDocuments({ transaction_id: 'COUNTER-AUDIT-FAIL' }), 0);
 
   const blockedPayment = await request('/parent/payments/initiate', parentToken, {
     method: 'POST',
