@@ -82,7 +82,7 @@ transportRouter.put('/vehicles/:id',async(req:AuthenticatedRequest,res)=>{
     // Serialize capacity edits with assignment reservations, which also update this route document.
     const capacityGuard=await TransportRouteModel.findOneAndUpdate(
      {route_id:route.route_id,active:true,active_assignments_count:occupied},
-     {$inc:{active_assignments_count:0}},
+     {$inc:{capacity_revision:1}},
      {new:true,session},
     ).lean();
     if(!capacityGuard)throw new TransportOperationError(409,'Student assignments changed during this update. Refresh and try again.');
