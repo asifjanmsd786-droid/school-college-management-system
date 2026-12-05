@@ -28,10 +28,17 @@ export const AdminInventoryManagement: React.FC = () => {
 
   const loadVersion=useRef(0);
   const load=useCallback(async()=>{
-    const version=++loadVersion.current;setLoading(true);setError('');
-    try{const [rows,logs]=await Promise.all([api.getInventoryItems(),api.getInventoryMovements({item_id:movementFilter||undefined,page:1,limit:movementPageSize})]);if(version===loadVersion.current){setItems(rows);setMovements(logs.items);setMovementPage(logs.page);setMovementTotal(logs.total);}}
-    catch(e:any){if(version===loadVersion.current)setError(e?.message||'Unable to load inventory.');}
-    finally{if(version===loadVersion.current)setLoading(false);}
+    const version=++loadVersion.current;
+    const movementVersion=++movementLoadVersion.current;
+    setLoading(true);setMovementLoading(true);setError('');
+    try{
+      const [rows,logs]=await Promise.all([api.getInventoryItems(),api.getInventoryMovements({item_id:movementFilter||undefined,page:1,limit:movementPageSize})]);
+      if(version===loadVersion.current){setItems(rows);setLoading(false);}
+      if(movementVersion===movementLoadVersion.current){setMovements(logs.items);setMovementPage(logs.page);setMovementTotal(logs.total);setMovementLoading(false);}
+    }catch(e:any){
+      if(version===loadVersion.current){setError(e?.message||'Unable to load inventory.');setLoading(false);}
+      if(movementVersion===movementLoadVersion.current){setError(e?.message||'Unable to load stock movement history.');setMovementLoading(false);}
+    }
   },[user?.id,movementFilter]);
   const loadMovementPage = async (page:number) => {
     const version=++movementLoadVersion.current;
