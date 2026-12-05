@@ -8875,7 +8875,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
       )}
 
-      <style>{`
+      {showDmcModal && (
+        <style>{`
         @media print {
           @page { size: A4 portrait; margin: 7mm; }
           body * { visibility: hidden !important; }
@@ -8916,7 +8917,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           #dmc-certificate-print .dmc-print-signatures { padding-top: 1mm !important; }
           #dmc-certificate-print .dmc-print-signatures .border-t { padding-top: 3mm !important; }
         }
-      `}</style>
+        `}</style>
+      )}
 
       {/* Lightbox Photo Preview Modal */}
       {selectedGalleryPhoto && (
