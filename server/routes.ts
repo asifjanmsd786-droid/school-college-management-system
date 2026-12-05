@@ -7210,7 +7210,7 @@ router.get('/attendance', authenticateToken, requireRole(['super_admin', 'admin'
           return res.status(403).json({ error: 'Access denied: You may only view attendance for students in your assigned class section.' });
         }
         studentAliasIds = new Set<string>(
-          [String(student_id), st.record_id, st._id ? st._id.toString() : ''].filter(Boolean) as string[]
+          [String(student_id), st.record_id, st._id ? st._id.toString() : '', st.admission_no].filter(Boolean) as string[]
         );
       }
 
@@ -7357,7 +7357,7 @@ router.post('/attendance/batch', authenticateToken, requireRole(['super_admin', 
       }
       seenStudentIds.add(canonicalStudentId);
       const candidateIds = Array.from(
-        new Set([canonicalStudentId, studentDoc._id.toString(), String(rec.student_id)].filter(Boolean))
+        new Set([canonicalStudentId, studentDoc._id.toString(), String(rec.student_id), String(studentDoc.admission_no || '')].filter(Boolean))
       );
       resolvedEntries.push({ rec, studentDoc, canonicalStudentId, candidateIds });
     }
@@ -13246,7 +13246,7 @@ router.post('/teacher/attendance', authenticateToken, requireExactRole(['teacher
             throw Object.assign(new Error('Student is no longer active in your assigned class section. Refresh the register and try again.'), { status: 403 });
           }
           const idAliases = Array.from(
-            new Set([canonicalStudentId, studentDoc._id.toString(), String(rec.student_id || '').trim()].filter(Boolean))
+            new Set([canonicalStudentId, studentDoc._id.toString(), String(rec.student_id || '').trim(), String(studentDoc.admission_no || '')].filter(Boolean))
           );
           const existingAtt = await AttendanceModel.findOne({
             student_id: { $in: idAliases },
