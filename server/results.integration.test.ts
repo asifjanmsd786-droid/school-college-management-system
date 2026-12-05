@@ -148,6 +148,24 @@ test('real MongoDB: results ownership, subject scope, publication and audit roll
   assert.equal(await ResultModel.countDocuments({ exam_id: 'RESULTS-EXAM-1', student_id: 'RESULTS-STUDENT-A' }), 1);
   assert.equal(updated.body.percentage, 90);
 
+  const invalidPublishedType = await call('/results', admin, 'POST', {
+    ...basePayload, student_id: 'RESULTS-STUDENT-C', published: 'false',
+  });
+  assert.equal(invalidPublishedType.status, 400);
+
+  const originalUpdateAuditCreate = (AuditLogModel as any).create;
+  (AuditLogModel as any).create = async () => { throw new Error('simulated result update audit failure'); };
+  try {
+    const failedUpdate = await call('/results', mathTeacher, 'POST', {
+      ...basePayload, student_id: 'RESULTS-STUDENT-A',
+      subjects: [{ subject_name: 'Math', total_marks: 100, obtained_marks: 91 }],
+    });
+    assert.equal(failedUpdate.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalUpdateAuditCreate;
+  }
+  assert.equal((await ResultModel.findOne({ record_id: resultId }).lean())?.obtained_marks, 90, 'Failed audit must roll back result mark changes.');
+
   const mixedResult = await call('/results', admin, 'POST', {
     exam_id: 'RESULTS-EXAM-1',
     student_id: 'RESULTS-STUDENT-B',
