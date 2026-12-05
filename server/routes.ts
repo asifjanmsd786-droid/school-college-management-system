@@ -13170,60 +13170,94 @@ router.get('/teacher/homework', authenticateToken, requireExactRole(['teacher'])
 });
 
 router.post('/teacher/homework', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
-  const { title, description, class_name, section, subject, due_date, total_marks, instructions } = req.body || {};
-  if (!title || !description || !class_name || !section || !subject || !due_date) {
-    return res.status(400).json({ error: 'Title, description, class, section, subject, and due date are required' });
-  }
+  res.set('Cache-Control', 'private, no-store');
+  res.set('Vary', 'Cookie, Authorization');
   if (!ensureMongoReady(res)) return;
 
+  const body = req.body || {};
+  const cleanTitle = sanitizePlainText(body.title, 180);
+  const cleanDescription = sanitizePlainText(body.description, 4000);
+  const cleanClassName = sanitizePlainText(body.class_name, 120);
+  const cleanSection = sanitizePlainText(body.section, 60);
+  const cleanSubject = sanitizePlainText(body.subject, 120);
+  const dueDate = typeof body.due_date === 'string' ? body.due_date.trim() : '';
+  const instructions = sanitizePlainText(body.instructions, 2000);
+  const totalMarks = body.total_marks === undefined || body.total_marks === null || body.total_marks === ''
+    ? 10
+    : Number(body.total_marks);
+  const parsedDueDate = /^\d{4}-\d{2}-\d{2}$/.test(dueDate)
+    ? new Date(dueDate + 'T00:00:00.000Z')
+    : null;
+  const validDueDate = Boolean(parsedDueDate && !Number.isNaN(parsedDueDate.getTime()) && parsedDueDate.toISOString().slice(0, 10) === dueDate);
+  const todayParts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date());
+  const todayValues = Object.fromEntries(todayParts.map(part => [part.type, part.value]));
+  const pakistanToday = todayValues.year + '-' + todayValues.month + '-' + todayValues.day;
+
+  if (!cleanTitle || !cleanDescription || !cleanClassName || !cleanSection || !cleanSubject || !validDueDate) {
+    return res.status(400).json({ error: 'A title, description, assigned class/section/subject and a valid YYYY-MM-DD due date are required.' });
+  }
+  if (dueDate < pakistanToday) {
+    return res.status(400).json({ error: 'Homework due date cannot be in the past.' });
+  }
+  if (!Number.isSafeInteger(totalMarks) || totalMarks < 1 || totalMarks > 1000) {
+    return res.status(400).json({ error: 'Total marks must be a whole number between 1 and 1000.' });
+  }
+
+  const session = await mongoose.startSession();
   try {
-    const teacherContext = await getLiveHomeworkTeacherContext(req);
-    if (!teacherContext) {
-      return res.status(404).json({ error: 'Teacher profile not linked.' });
-    }
-    const { teacher, teacherIds } = teacherContext;
+    let createdHomework: any = null;
+    await session.withTransaction(async () => {
+      const teacherContext = await getLiveHomeworkTeacherContext(req, session);
+      if (!teacherContext) {
+        throw Object.assign(new Error('An active linked teacher profile is required.'), { status: 404 });
+      }
+      const { teacher, teacherIds } = teacherContext;
+      const authorizedScope = await canAssignTeacherHomework(
+        teacher, teacherIds, cleanClassName, cleanSection, cleanSubject, session
+      );
+      if (!authorizedScope) {
+        throw Object.assign(new Error('Access denied: Homework must match your assigned class, section, and subject.'), { status: 403 });
+      }
 
-    const cleanClassName = sanitizePlainText(class_name, 120);
-    const cleanSection = sanitizePlainText(section, 60);
-    const cleanSubject = sanitizePlainText(subject, 120);
-    const authorizedScope = await canAssignTeacherHomework(
-      teacher, teacherIds, cleanClassName, cleanSection, cleanSubject
-    );
-    if (!authorizedScope) {
-      return res.status(403).json({ error: 'Access denied: Homework must match your assigned class, section, and subject.' });
-    }
-
-    const homeworkId = `hwk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const created = await HomeworkModel.create({
-      homework_id: homeworkId,
-      title: sanitizePlainText(title, 180),
-      description: sanitizePlainText(description, 4000),
-      class_name: cleanClassName,
-      section: cleanSection,
-      subject: cleanSubject,
-      teacher_id: teacher.id,
-      teacher_name: teacher.name,
-      assigned_date: new Date().toISOString().split('T')[0],
-      due_date: String(due_date).trim(),
-      total_marks: Number(total_marks) || 10,
-      instructions: instructions ? String(instructions).trim() : '',
+      const homeworkId = 'hwk_' + crypto.randomUUID();
+      const created = await HomeworkModel.create([{
+        homework_id: homeworkId,
+        title: cleanTitle,
+        description: cleanDescription,
+        class_name: cleanClassName,
+        section: cleanSection,
+        subject: cleanSubject,
+        teacher_id: teacher.id,
+        teacher_name: teacher.name,
+        assigned_date: pakistanToday,
+        due_date: dueDate,
+        total_marks: totalMarks,
+        instructions,
+      }], { session });
+      createdHomework = created[0];
+      await recordMongoAudit(
+        req.user!,
+        'Created Homework Assignment',
+        'Homework',
+        homeworkId,
+        'Class: ' + cleanClassName + '-' + cleanSection + ', Subject: ' + cleanSubject + ', Title: ' + cleanTitle,
+        session,
+      );
     });
-
-    await recordMongoAudit(
-      req.user!,
-      'Created Homework Assignment',
-      'Homework',
-      homeworkId,
-      `Class: ${class_name}-${section}, Subject: ${subject}, Title: ${title}`
-    );
 
     return res.status(201).json({
       success: true,
       message: 'Homework posted successfully',
-      homework: toHomeworkDto(created),
+      homework: toHomeworkDto(createdHomework),
     });
   } catch (err: any) {
-    return sendRouteError(res, err, 'Failed to create homework');
+    if (err?.status) return res.status(err.status).json({ error: err.message });
+    if (err?.code === 11000) return res.status(409).json({ error: 'A matching homework assignment already exists.' });
+    return sendRouteError(res, err, 'Failed to create homework. No changes were committed.');
+  } finally {
+    await session.endSession();
   }
 });
 
