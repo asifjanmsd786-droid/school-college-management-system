@@ -7352,7 +7352,16 @@ router.put('/fees/:id/pay', authenticateToken, requireRole(['super_admin', 'admi
     // from the earlier read. This remains correct across multiple app instances.
     const atomicFeeBalanceQuery = {
       _id: feeDoc._id,
+      status: { $ne: 'Paid' },
       pending_amount: { $gte: paymentAmount },
+      // Recheck the accounting invariant against the same document version that
+      // receives the atomic increment, not only against the earlier read.
+      $expr: {
+        $eq: [
+          { $round: [{ $add: [{ $ifNull: ['$paid_amount', 0] }, { $ifNull: ['$pending_amount', 0] }] }, 2] },
+          { $round: [{ $ifNull: ['$total_amount', 0] }, 2] },
+        ],
+      },
     };
     const atomicFeeUpdate = [
       {
