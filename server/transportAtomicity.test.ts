@@ -96,3 +96,23 @@ test('transport API and admin UI expose route editing without changing vehicle a
   assert.match(adminUi, /Save route changes/);
   assert.match(adminUi, /api\.updateTransportRoute/);
 });
+
+test('vehicle updates preserve seat-capacity safety and write an audit entry atomically', () => {
+  const start = routes.indexOf("transportRouter.put('/vehicles/:id'");
+  const end = routes.indexOf("transportRouter.put('/routes/:id'", start);
+  assert.ok(start >= 0 && end > start, 'vehicle update endpoint must exist');
+  const route = routes.slice(start, end);
+  assert.match(route, /Number\.isInteger\(capacity\).*capacity<1\|\|capacity>200/);
+  assert.match(route, /route\.active_assignments_count\|\|0\)>capacity/);
+  assert.match(route, /\$set:\{registration_no:registration,vehicle_type:type,driver_name:driver,driver_phone:phone,capacity\}/);
+  assert.match(route, /runValidators:true,session/);
+  assert.match(route, /await audit\(session,req,'TRANSPORT_VEHICLE_UPDATED'/);
+  assert.match(route, /session\.withTransaction\(async\(\)=>/);
+});
+
+test('transport API and admin UI expose vehicle editing', () => {
+  assert.match(readFileSync(new URL('../src/services/api.ts', import.meta.url), 'utf8'), /updateTransportVehicle/);
+  assert.match(adminUi, /Edit vehicle/);
+  assert.match(adminUi, /Save vehicle changes/);
+  assert.match(adminUi, /api\.updateTransportVehicle/);
+});
