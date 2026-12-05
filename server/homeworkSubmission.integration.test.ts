@@ -225,6 +225,39 @@ test('real MongoDB: student ownership, unique submissions, teacher scope, atomic
   const staleLinkTeacherDenied = await request('/teacher/homework/HW-SCIENCE-1/submissions', staleTeacherToken);
   assert.equal(staleLinkTeacherDenied.status, 404);
 
+  const invalidHomeworkDate = await request('/teacher/homework', teacherToken, {
+    method: 'POST',
+    body: { title: 'Invalid date homework', description: 'Must reject invalid calendar dates', class_name: 'Class 5', section: 'A', subject: 'Math', due_date: '2026-02-30', total_marks: 10 },
+  });
+  assert.equal(invalidHomeworkDate.status, 400);
+  const invalidHomeworkMarks = await request('/teacher/homework', teacherToken, {
+    method: 'POST',
+    body: { title: 'Invalid marks homework', description: 'Must reject negative marks', class_name: 'Class 5', section: 'A', subject: 'Math', due_date: futureDate, total_marks: -5 },
+  });
+  assert.equal(invalidHomeworkMarks.status, 400);
+
+  const createdHomework = await request('/teacher/homework', teacherToken, {
+    method: 'POST',
+    body: { title: 'Teacher-created homework', description: 'Valid assignment with atomic audit', class_name: 'Class 5', section: 'A', subject: 'Math', due_date: futureDate, total_marks: 25, instructions: 'Show working.' },
+  });
+  assert.equal(createdHomework.status, 201, JSON.stringify(createdHomework.body));
+  assert.equal(createdHomework.body.homework.total_marks, 25);
+  assert.ok(await HomeworkModel.findOne({ homework_id: createdHomework.body.homework.homework_id }).lean());
+  assert.ok(await AuditLogModel.findOne({ target_type: 'Homework', target_id: createdHomework.body.homework.homework_id }).lean());
+
+  const originalAuditForCreate = (AuditLogModel as any).create;
+  (AuditLogModel as any).create = async () => { throw new Error('simulated homework assignment audit failure'); };
+  try {
+    const failedCreate = await request('/teacher/homework', teacherToken, {
+      method: 'POST',
+      body: { title: 'Homework audit rollback', description: 'Must not persist without audit', class_name: 'Class 5', section: 'A', subject: 'Math', due_date: futureDate, total_marks: 10 },
+    });
+    assert.equal(failedCreate.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditForCreate;
+  }
+  assert.equal(await HomeworkModel.countDocuments({ title: 'Homework audit rollback' }), 0, 'Failed audit must roll back the homework assignment.');
+
   const staleLinkCreateDenied = await request('/teacher/homework', staleTeacherToken, {
     method: 'POST',
     body: {
