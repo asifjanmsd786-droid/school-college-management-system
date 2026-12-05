@@ -13262,38 +13262,64 @@ router.post('/teacher/homework', authenticateToken, requireExactRole(['teacher']
 });
 
 router.delete('/teacher/homework/:id', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
-  const hwId = req.params.id;
+  res.set('Cache-Control', 'private, no-store');
+  res.set('Vary', 'Cookie, Authorization');
+  const homeworkId = String(req.params.id || '').trim();
+  if (!homeworkId) return res.status(400).json({ error: 'A homework ID is required.' });
   if (!ensureMongoReady(res)) return;
 
+  const session = await mongoose.startSession();
   try {
-    const teacherContext = await getLiveHomeworkTeacherContext(req);
-    if (!teacherContext) {
-      return res.status(404).json({ error: 'Teacher profile not linked.' });
-    }
-    const { teacher, teacherIds } = teacherContext;
-    const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
-    const ownedHomework = await HomeworkModel.findOne({
-      $or: [{ homework_id: hwId }, ...(isValidObjectId(hwId) ? [{ _id: hwId }] : [])],
-      teacher_id: { $in: teacherIds },
-    }).lean();
+    let deletedHomeworkId = '';
+    await session.withTransaction(async () => {
+      const teacherContext = await getLiveHomeworkTeacherContext(req, session);
+      if (!teacherContext) {
+        throw Object.assign(new Error('An active linked teacher profile is required.'), { status: 404 });
+      }
+      const { teacher, teacherIds } = teacherContext;
+      const assignmentScopes = await getTeacherAssignmentScopes(teacherIds, session);
+      const ownedHomework = await HomeworkModel.findOne({
+        $or: [{ homework_id: homeworkId }, ...(isValidObjectId(homeworkId) ? [{ _id: homeworkId }] : [])],
+        teacher_id: { $in: teacherIds },
+      }).session(session).lean();
 
-    if (!ownedHomework || !isTeacherAssignedToClassSection(
-      teacher.classes || [], assignmentScopes, String(ownedHomework.class_name || ''), String(ownedHomework.section || 'A')
-    )) {
-      return res.status(404).json({ error: 'Homework not found or unauthorized' });
-    }
+      if (!ownedHomework || !isTeacherAssignedToClassSection(
+        teacher.classes || [], assignmentScopes, String(ownedHomework.class_name || ''), String(ownedHomework.section || 'A')
+      )) {
+        throw Object.assign(new Error('Homework not found or unauthorized.'), { status: 404 });
+      }
 
-    const deleted = await HomeworkModel.findOneAndDelete({
-      _id: ownedHomework._id,
-      teacher_id: { $in: teacherIds },
+      const submissionCount = await HomeworkSubmissionModel.countDocuments({
+        homework_id: ownedHomework.homework_id,
+      }).session(session);
+      if (submissionCount > 0) {
+        throw Object.assign(new Error('This homework already has student submissions. Keep the assignment to preserve its submission and review history.'), { status: 409 });
+      }
+
+      const deleted = await HomeworkModel.findOneAndDelete({
+        _id: ownedHomework._id,
+        teacher_id: { $in: teacherIds },
+      }).session(session);
+      if (!deleted) {
+        throw Object.assign(new Error('Homework not found or already deleted.'), { status: 404 });
+      }
+      deletedHomeworkId = String(ownedHomework.homework_id);
+      await recordMongoAudit(
+        req.user!,
+        'Deleted Homework Assignment',
+        'Homework',
+        deletedHomeworkId,
+        'Class: ' + ownedHomework.class_name + '-' + ownedHomework.section + ', Subject: ' + ownedHomework.subject + ', Title: ' + ownedHomework.title,
+        session,
+      );
     });
-    if (!deleted) {
-      return res.status(404).json({ error: 'Homework not found or unauthorized' });
-    }
 
-    return res.json({ success: true, message: 'Homework assignment deleted' });
+    return res.json({ success: true, message: 'Homework assignment deleted.', homework_id: deletedHomeworkId });
   } catch (err: any) {
-    return sendRouteError(res, err, 'Failed to delete homework');
+    if (err?.status) return res.status(err.status).json({ error: err.message });
+    return sendRouteError(res, err, 'Failed to delete homework. No changes were committed.');
+  } finally {
+    await session.endSession();
   }
 });
 
