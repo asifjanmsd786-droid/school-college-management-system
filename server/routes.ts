@@ -9731,19 +9731,32 @@ router.delete('/exams/:id', authenticateToken, requireRole(['super_admin', 'admi
   }
 });
 
+function isResultWithinTeacherSubjectScope(
+  teacher: { classes: string[]; subject: string },
+  assignments: Array<{ class_name: string; section: string; subject: string }>,
+  className: string,
+  section: string,
+  subjects: Array<{ subject_name?: string; subject?: string }>
+): boolean {
+  const subjectNames = Array.isArray(subjects)
+    ? subjects.map(subject => String(subject.subject_name || subject.subject || '').trim()).filter(Boolean)
+    : [];
+  return subjectNames.length > 0 && subjectNames.every(subjectName =>
+    isTeacherAssignedToClassSectionAndSubject(teacher, assignments, className, section, subjectName)
+  );
+}
+
 router.get('/results', authenticateToken, requireRole(['super_admin', 'admin', 'teacher', 'parent', 'student']), async (req: AuthenticatedRequest, res: Response) => {
+  res.set('Cache-Control', 'private, no-store, max-age=0');
+  res.set('Vary', 'Cookie, Authorization');
   if (!ensureMongoReady(res)) return;
   try {
     const { exam_id, student_id, class_name } = req.query;
 
-    // Object-level isolation: students only see their own published results
     if (req.user?.role === 'student') {
       const ownDoc = await getAuthenticatedStudentMongo(req.user);
       const ownIds = new Set<string>(
-        [
-          ownDoc?.record_id,
-          ownDoc?._id ? ownDoc._id.toString() : '',
-        ].filter(Boolean) as string[]
+        [ownDoc?.record_id, ownDoc?._id ? ownDoc._id.toString() : ''].filter(Boolean) as string[]
       );
       if (student_id && !ownIds.has(String(student_id))) {
         return res.status(403).json({ error: 'Access denied: You may only view your own results.' });
@@ -9752,13 +9765,10 @@ router.get('/results', authenticateToken, requireRole(['super_admin', 'admin', '
         student_id: { $in: Array.from(ownIds) },
         published: { $ne: false },
         ...(exam_id ? { exam_id: String(exam_id) } : {}),
-      })
-        .sort({ created_at: -1, _id: -1 })
-        .lean();
+      }).sort({ created_at: -1, _id: -1 }).lean();
       return res.json(docs.map(toResultDto));
     }
 
-    // Object-level isolation: parents only see their linked children's published results
     if (req.user?.role === 'parent') {
       const parentStudentIds = await getLinkedStudentIdsForParent(req.user);
       if (student_id && !parentStudentIds.has(String(student_id))) {
@@ -9767,52 +9777,36 @@ router.get('/results', authenticateToken, requireRole(['super_admin', 'admin', '
       let targetStudentFilter: string[] = Array.from(parentStudentIds);
       if (student_id) {
         const stDoc = await findStudentByAnyId(String(student_id));
-        targetStudentFilter = Array.from(
-          new Set([
-            String(student_id),
-            stDoc?.record_id || '',
-            stDoc?._id ? stDoc._id.toString() : '',
-          ].filter(Boolean))
-        );
+        targetStudentFilter = Array.from(new Set([
+          String(student_id), stDoc?.record_id || '', stDoc?._id ? stDoc._id.toString() : '',
+        ].filter(Boolean)));
       }
       const docs = await ResultModel.find({
         student_id: { $in: targetStudentFilter },
         published: { $ne: false },
         ...(exam_id ? { exam_id: String(exam_id) } : {}),
-      })
-        .sort({ created_at: -1, _id: -1 })
-        .lean();
+      }).sort({ created_at: -1, _id: -1 }).lean();
       return res.json(docs.map(toResultDto));
     }
 
-    // Resolve student_id aliases if provided
     let resolvedStudentAliases: Set<string> | null = null;
     if (student_id) {
       const targetStudent = await findStudentByAnyId(String(student_id));
-      resolvedStudentAliases = new Set<string>(
-        [
-          String(student_id),
-          targetStudent?.record_id || '',
-          targetStudent?._id ? targetStudent._id.toString() : '',
-        ].filter(Boolean)
-      );
+      resolvedStudentAliases = new Set<string>([
+        String(student_id), targetStudent?.record_id || '', targetStudent?._id ? targetStudent._id.toString() : '',
+      ].filter(Boolean));
     }
 
-    // Object-level isolation: teachers only see results for their assigned classes
     if (req.user?.role === 'teacher') {
       const teacher = await getAuthenticatedTeacherMongo(req);
-      const assignedClasses = teacher?.classes || [];
-      const teacherIds = teacher
-        ? Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))))
-        : [];
+      if (!teacher) return res.status(404).json({ error: 'Teacher profile not linked.' });
+      const assignedClasses = teacher.classes || [];
+      const teacherIds = Array.from(new Set([teacher.id, req.user.id].filter(Boolean)));
       const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
 
-      if (class_name) {
-        if (!isClassAssignedToTeacher(assignedClasses, String(class_name))) {
-          return res.status(403).json({ error: 'Access denied: You may only view results for your assigned classes.' });
-        }
+      if (class_name && !isClassAssignedToTeacher(assignedClasses, String(class_name))) {
+        return res.status(403).json({ error: 'Access denied: You may only view results for your assigned classes.' });
       }
-
       if (student_id) {
         const targetStudent = await findStudentByAnyId(String(student_id));
         if (!targetStudent || !isTeacherAssignedToClassSection(
@@ -9822,55 +9816,47 @@ router.get('/results', authenticateToken, requireRole(['super_admin', 'admin', '
         }
       }
 
-      const docs = await ResultModel.find().sort({ created_at: -1, _id: -1 }).lean();
-      let result = docs
-        .map(toResultDto)
-        .filter(r => isTeacherAssignedToClassSection(
-          assignedClasses, assignmentScopes, r.class_name, r.section || 'A'
-        ));
-      if (exam_id) result = result.filter(r => r.exam_id === String(exam_id));
-      if (resolvedStudentAliases) result = result.filter(r => resolvedStudentAliases!.has(r.student_id));
-      if (class_name) result = result.filter(r => r.class_name.toLowerCase() === String(class_name).toLowerCase());
+      const docs = await ResultModel.find({
+        ...(exam_id ? { exam_id: String(exam_id) } : {}),
+        ...(class_name ? { class_name: String(class_name) } : {}),
+      }).sort({ created_at: -1, _id: -1 }).limit(1000).lean();
+      let result = docs.map(toResultDto).filter(row =>
+        isResultWithinTeacherSubjectScope(
+          teacher, assignmentScopes, row.class_name, row.section || 'A', row.subjects
+        )
+      );
+      if (resolvedStudentAliases) result = result.filter(row => resolvedStudentAliases!.has(row.student_id));
       return res.json(result);
     }
 
-    const docs = await ResultModel.find().sort({ created_at: -1, _id: -1 }).lean();
+    const docs = await ResultModel.find({
+      ...(exam_id ? { exam_id: String(exam_id) } : {}),
+      ...(class_name ? { class_name: String(class_name) } : {}),
+    }).sort({ created_at: -1, _id: -1 }).lean();
     let result = docs.map(toResultDto);
-    if (exam_id) {
-      result = result.filter(r => r.exam_id === String(exam_id));
-    }
-    if (resolvedStudentAliases) {
-      result = result.filter(r => resolvedStudentAliases!.has(r.student_id));
-    }
-    if (class_name) {
-      result = result.filter(r => r.class_name.toLowerCase() === String(class_name).toLowerCase());
-    }
+    if (resolvedStudentAliases) result = result.filter(row => resolvedStudentAliases!.has(row.student_id));
 
     const total = result.length;
     const page = Math.max(1, parseInt(req.query.page as string, 10) || 1);
     const hasLimit = req.query.limit !== undefined;
     const limit = hasLimit ? Math.min(200, Math.max(1, parseInt(req.query.limit as string, 10) || 20)) : 100;
     const totalPages = Math.ceil(total / limit) || 1;
-
     res.setHeader('X-Total-Count', total.toString());
     res.setHeader('X-Page', page.toString());
     res.setHeader('X-Limit', limit.toString());
     res.setHeader('X-Total-Pages', totalPages.toString());
 
     if (req.query.paginate === 'true' || req.query.envelope === 'true') {
-      const start = (page - 1) * limit;
-      const paged = result.slice(start, start + limit);
+      const startIndex = (page - 1) * limit;
       return res.json({
-        data: paged,
+        data: result.slice(startIndex, startIndex + limit),
         pagination: { total, page, limit, totalPages, hasNext: page < totalPages, hasPrev: page > 1 },
       });
     }
-
     if (hasLimit || req.query.page !== undefined) {
-      const start = (page - 1) * limit;
-      result = result.slice(start, start + limit);
+      const startIndex = (page - 1) * limit;
+      result = result.slice(startIndex, startIndex + limit);
     }
-
     return res.json(result);
   } catch (err: any) {
     return sendRouteError(res, err, 'Failed to retrieve results');
@@ -9879,135 +9865,97 @@ router.get('/results', authenticateToken, requireRole(['super_admin', 'admin', '
 
 router.post('/results', authenticateToken, requireRole(['super_admin', 'admin', 'teacher']), async (req: AuthenticatedRequest, res: Response) => {
   const { exam_id, exam_title, student_id, subjects, remarks, published } = req.body || {};
-
-  if (!exam_id || !student_id || !Array.isArray(subjects) || subjects.length === 0) {
-    return res.status(400).json({ error: 'Exam ID, Student ID, and non-empty subjects array are required' });
+  if (!exam_id || !student_id || !Array.isArray(subjects) || subjects.length === 0 || subjects.length > 40) {
+    return res.status(400).json({ error: 'Exam ID, Student ID, and 1–40 subject entries are required.' });
   }
-  if (!isValidCmsIdParam(exam_id)) {
-    return res.status(400).json({ error: 'Invalid Exam ID format' });
+  if (!isValidCmsIdParam(exam_id)) return res.status(400).json({ error: 'Invalid Exam ID format' });
+  if (published !== undefined && typeof published !== 'boolean') {
+    return res.status(400).json({ error: 'Published must be a boolean value.' });
   }
   if (!ensureMongoReady(res)) return;
 
-  try {
-    const cleanExamId = String(exam_id).trim();
-    const studentDoc = await findStudentByAnyId(String(student_id));
-    if (!studentDoc) {
-      return res.status(404).json({ error: 'Student not found' });
+  const cleanExamId = String(exam_id).trim();
+  const cleanStudentInput = String(student_id).trim();
+  const resolvedExamTitle = sanitizePlainText(exam_title || '', 200);
+  const resolvedRemarks = remarks !== undefined
+    ? sanitizePlainText(remarks, 1000)
+    : 'Good progress. Continue dedicated studies.';
+  const resolvedPublished = published !== undefined ? published : true;
+  const normalizedSubjects: Array<{ subject_name: string; total_marks: number; obtained_marks: number; grade: string }> = [];
+  const seenSubjects = new Set<string>();
+
+  for (const entry of subjects) {
+    const subjectName = sanitizePlainText(entry?.subject_name || entry?.subject || '', 120);
+    const subjectKey = subjectName.toLowerCase();
+    const total = Number(entry?.total_marks);
+    const rawObtained = entry?.obtained_marks !== undefined ? entry.obtained_marks : entry?.marks_obtained;
+    const obtained = Number(rawObtained);
+    if (!subjectName || seenSubjects.has(subjectKey)) {
+      return res.status(400).json({ error: 'Every subject must have a unique, non-empty name.' });
     }
-    const canonicalStudentId = studentDoc.record_id || studentDoc._id.toString();
+    if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(obtained) || obtained < 0 || obtained > total) {
+      return res.status(400).json({ error: `Invalid marks for subject "${subjectName}". Obtained marks must be between zero and total marks.` });
+    }
+    seenSubjects.add(subjectKey);
+    const percentage = (obtained / total) * 100;
+    let grade = 'F';
+    if (percentage >= 80) grade = 'A1';
+    else if (percentage >= 70) grade = 'A';
+    else if (percentage >= 60) grade = 'B';
+    else if (percentage >= 50) grade = 'C';
+    else if (percentage >= 40) grade = 'D';
+    normalizedSubjects.push({ subject_name: subjectName, total_marks: total, obtained_marks: obtained, grade });
+  }
 
-    if (req.user?.role === 'teacher') {
-      const teacher = await getAuthenticatedTeacherMongo(req);
-      if (!teacher) {
-        return res.status(404).json({ error: 'Teacher profile not linked.' });
-      }
-      const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
-      const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
-      const studentSection = studentDoc.section || 'A';
-      if (!isTeacherAssignedToClassSection(teacher.classes || [], assignmentScopes, studentDoc.class_name, studentSection)) {
-        return res.status(403).json({
-          error: 'Access denied: You are not assigned to this student section.',
-        });
-      }
+  const total_marks = normalizedSubjects.reduce((sum, subject) => sum + subject.total_marks, 0);
+  const obtained_marks = normalizedSubjects.reduce((sum, subject) => sum + subject.obtained_marks, 0);
+  if (!Number.isFinite(total_marks) || total_marks <= 0 || !Number.isFinite(obtained_marks)) {
+    return res.status(400).json({ error: 'The result totals are invalid.' });
+  }
+  const percentage = Number(((obtained_marks / total_marks) * 100).toFixed(1));
+  let overall_grade = 'F';
+  if (percentage >= 80) overall_grade = 'A1 (Distinction)';
+  else if (percentage >= 70) overall_grade = 'A (Excellent)';
+  else if (percentage >= 60) overall_grade = 'B (Good)';
+  else if (percentage >= 50) overall_grade = 'C (Satisfactory)';
+  else if (percentage >= 40) overall_grade = 'D (Pass)';
 
-      const matchingAssignments = assignmentScopes.filter(assignment =>
-        isTeacherAssignedToClassSection(
-          [assignment.class_name], [assignment], studentDoc.class_name, studentSection
-        )
-      );
-      const allowedSubjects = matchingAssignments.map(assignment => assignment.subject);
-      for (const subjectEntry of subjects) {
-        const subjectName = sanitizePlainText(subjectEntry?.subject_name || subjectEntry?.subject || '', 120);
-        if (!isTeacherSubjectAssigned(teacher.subject, allowedSubjects, subjectName)) {
-          return res.status(403).json({
-            error: `Access denied: You are not authorized to record marks for subject "${subjectName}".`,
-          });
+  const session = await mongoose.startSession();
+  try {
+    let resultDto: any = null;
+    await session.withTransaction(async () => {
+      const studentDoc = await findStudentByAnyId(cleanStudentInput, session);
+      if (!studentDoc) throw Object.assign(new Error('Student not found.'), { status: 404 });
+      const canonicalStudentId = studentDoc.record_id || studentDoc._id.toString();
+      if (req.user?.role === 'teacher') {
+        const teacher = await getAuthenticatedTeacherMongo(req, session);
+        if (!teacher) throw Object.assign(new Error('Teacher profile not linked.'), { status: 404 });
+        const teacherIds = Array.from(new Set([teacher.id, req.user.id].filter(Boolean)));
+        const assignmentScopes = await getTeacherAssignmentScopes(teacherIds, session);
+        for (const subject of normalizedSubjects) {
+          if (!isTeacherAssignedToClassSectionAndSubject(
+            teacher, assignmentScopes, studentDoc.class_name, studentDoc.section || 'A', subject.subject_name
+          )) {
+            throw Object.assign(new Error(`Access denied: You are not authorized to record marks for subject "${subject.subject_name}".`), { status: 403 });
+          }
         }
       }
-    }
 
-    const examDoc = await ExamModel.findOne(buildCmsRecordLookupFilter(cleanExamId)).lean();
-    const exam = examDoc ? toExamDto(examDoc) : null;
-    if (!exam) {
-      return res.status(400).json({ error: `Referenced exam ID "${cleanExamId}" was not found in the database.` });
-    }
-
-    const normalizedSubjects: Array<{ subject_name: string; total_marks: number; obtained_marks: number; grade: string }> = [];
-    for (const s of subjects) {
-      const tm = Number(s?.total_marks);
-      const rawOm = s?.obtained_marks !== undefined ? s.obtained_marks : s?.marks_obtained;
-      const om = Number(rawOm);
-      const subjName = sanitizePlainText(s?.subject_name || s?.subject || 'Subject', 120) || 'Subject';
-      if (isNaN(tm) || tm <= 0) {
-        return res.status(400).json({ error: `Invalid total marks for subject ${subjName}` });
-      }
-      if (isNaN(om) || om < 0 || om > tm) {
-        return res.status(400).json({ error: `Obtained marks (${om}) cannot exceed total marks (${tm}) for subject ${subjName}` });
-      }
-      const subjPct = (om / tm) * 100;
-      let subjGrade = 'F';
-      if (subjPct >= 80) subjGrade = 'A1';
-      else if (subjPct >= 70) subjGrade = 'A';
-      else if (subjPct >= 60) subjGrade = 'B';
-      else if (subjPct >= 50) subjGrade = 'C';
-      else if (subjPct >= 40) subjGrade = 'D';
-      normalizedSubjects.push({
-        subject_name: subjName,
-        total_marks: tm,
-        obtained_marks: om,
-        grade: subjGrade,
-      });
-    }
-
-    const total_marks = normalizedSubjects.reduce((sum, s) => sum + s.total_marks, 0);
-    const obtained_marks = normalizedSubjects.reduce((sum, s) => sum + s.obtained_marks, 0);
-    const percentage = total_marks > 0 ? parseFloat(((obtained_marks / total_marks) * 100).toFixed(1)) : 0;
-
-    let overall_grade = 'F';
-    if (percentage >= 80) overall_grade = 'A1 (Distinction)';
-    else if (percentage >= 70) overall_grade = 'A (Excellent)';
-    else if (percentage >= 60) overall_grade = 'B (Good)';
-    else if (percentage >= 50) overall_grade = 'C (Satisfactory)';
-    else if (percentage >= 40) overall_grade = 'D (Pass)';
-
-    const resolvedExamTitle = sanitizePlainText(exam_title || exam.title || 'Annual Assessment', 200) || 'Annual Assessment';
-    const resolvedRemarks =
-      remarks !== undefined
-        ? sanitizePlainText(remarks, 1000)
-        : 'Good progress. Continue dedicated studies.';
-    const resolvedPublished = published !== undefined ? Boolean(published) : true;
-
-    const studentAliases = Array.from(
-      new Set([canonicalStudentId, studentDoc._id.toString(), String(student_id).trim()].filter(Boolean))
-    );
-    let savedDoc = await ResultModel.findOne({
-      exam_id: cleanExamId,
-      student_id: { $in: studentAliases },
-    });
-
-    if (savedDoc) {
-      if (!savedDoc.record_id) {
-        savedDoc.record_id = `res_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      }
-      savedDoc.exam_id = cleanExamId;
-      savedDoc.exam_title = resolvedExamTitle;
-      savedDoc.student_id = canonicalStudentId;
-      savedDoc.student_name = studentDoc.full_name;
-      savedDoc.class_name = studentDoc.class_name;
-      savedDoc.section = studentDoc.section || 'A';
-      savedDoc.subjects = normalizedSubjects as any;
-      savedDoc.total_marks = total_marks;
-      savedDoc.obtained_marks = obtained_marks;
-      savedDoc.percentage = percentage;
-      savedDoc.overall_grade = overall_grade;
-      savedDoc.remarks = resolvedRemarks;
-      savedDoc.published = resolvedPublished;
-      await savedDoc.save();
-    } else {
-      savedDoc = await ResultModel.create({
-        record_id: `res_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      const examDoc = await ExamModel.findOne(buildCmsRecordLookupFilter(cleanExamId)).session(session).lean();
+      if (!examDoc) throw Object.assign(new Error(`Referenced exam ID "${cleanExamId}" was not found in the database.`), { status: 400 });
+      const exam = toExamDto(examDoc);
+      const finalExamTitle = resolvedExamTitle || sanitizePlainText(exam.title || 'Annual Assessment', 200) || 'Annual Assessment';
+      const studentAliases = Array.from(new Set([
+        canonicalStudentId, studentDoc._id.toString(), cleanStudentInput,
+      ].filter(Boolean)));
+      let savedDoc = await ResultModel.findOne({
         exam_id: cleanExamId,
-        exam_title: resolvedExamTitle,
+        student_id: { $in: studentAliases },
+      }).session(session);
+
+      const payload = {
+        exam_id: cleanExamId,
+        exam_title: finalExamTitle,
         student_id: canonicalStudentId,
         student_name: studentDoc.full_name,
         class_name: studentDoc.class_name,
@@ -10019,152 +9967,142 @@ router.post('/results', authenticateToken, requireRole(['super_admin', 'admin', 
         overall_grade,
         remarks: resolvedRemarks,
         published: resolvedPublished,
-      });
-    }
+      };
 
-    const dto = toResultDto(savedDoc);
-    await recordMongoAudit(
-      req.user!,
-      'Recorded Exam Result',
-      'Result',
-      dto.id,
-      `Student: ${studentDoc.full_name}, Grade: ${overall_grade}`
-    );
+      if (savedDoc) {
+        if (!savedDoc.record_id) savedDoc.record_id = 'res_' + crypto.randomUUID();
+        savedDoc.set(payload);
+        await savedDoc.save({ session });
+      } else {
+        const created = await ResultModel.create([{
+          record_id: 'res_' + crypto.randomUUID(),
+          ...payload,
+        }], { session });
+        savedDoc = created[0];
+      }
 
-    return res.status(201).json(dto);
+      resultDto = toResultDto(savedDoc);
+      await recordMongoAudit(
+        req.user!,
+        'Recorded Exam Result',
+        'Result',
+        resultDto.id,
+        `Student: ${studentDoc.full_name}, Grade: ${overall_grade}`,
+        session,
+      );
+    });
+    return res.status(201).json(resultDto);
   } catch (err: any) {
-    return sendRouteError(res, err, 'Failed to save examination result');
+    if (err?.status) return res.status(err.status).json({ error: err.message });
+    if (err?.code === 11000) return res.status(409).json({ error: 'A result for this student and exam already exists or changed concurrently. Refresh and try again.' });
+    return sendRouteError(res, err, 'Failed to save examination result. No changes were committed.');
+  } finally {
+    await session.endSession();
   }
 });
 
 router.delete('/results/:id', authenticateToken, requireRole(['super_admin', 'admin', 'teacher']), async (req: AuthenticatedRequest, res: Response) => {
-  if (!isValidCmsIdParam(req.params.id)) {
-    return res.status(400).json({ error: 'Invalid result ID format' });
-  }
+  if (!isValidCmsIdParam(req.params.id)) return res.status(400).json({ error: 'Invalid result ID format' });
   if (!ensureMongoReady(res)) return;
-
+  const session = await mongoose.startSession();
   try {
-    const existing = await ResultModel.findOne(buildCmsRecordLookupFilter(req.params.id));
-    if (!existing) {
-      return res.status(404).json({ error: 'Result not found' });
-    }
+    let removedDto: any = null;
+    await session.withTransaction(async () => {
+      const existing = await ResultModel.findOne(buildCmsRecordLookupFilter(req.params.id)).session(session);
+      if (!existing) throw Object.assign(new Error('Result not found.'), { status: 404 });
 
-    if (req.user?.role === 'teacher') {
-      const teacher = await getAuthenticatedTeacherMongo(req);
-      if (!teacher) {
-        return res.status(404).json({ error: 'Teacher profile not linked.' });
+      if (req.user?.role === 'teacher') {
+        const teacher = await getAuthenticatedTeacherMongo(req, session);
+        if (!teacher) throw Object.assign(new Error('Teacher profile not linked.'), { status: 404 });
+        const teacherIds = Array.from(new Set([teacher.id, req.user.id].filter(Boolean)));
+        const scopes = await getTeacherAssignmentScopes(teacherIds, session);
+        const linkedStudent = await findStudentByAnyId(String(existing.student_id || ''), session);
+        const storedSection = String(existing.section || 'A');
+        const currentSection = String(linkedStudent?.section || 'A');
+        const storedAllowed = isTeacherAssignedToClassSection(teacher.classes || [], scopes, String(existing.class_name || ''), storedSection);
+        const currentAllowed = Boolean(linkedStudent) && isTeacherAssignedToClassSection(
+          teacher.classes || [], scopes, String(linkedStudent?.class_name || ''), currentSection
+        );
+        const subjectsAllowed = isResultWithinTeacherSubjectScope(
+          teacher, scopes, String(existing.class_name || ''), storedSection, existing.subjects || []
+        ) && Boolean(linkedStudent) && isResultWithinTeacherSubjectScope(
+          teacher, scopes, String(linkedStudent?.class_name || ''), currentSection, existing.subjects || []
+        );
+        if (!storedAllowed || !currentAllowed || !subjectsAllowed) {
+          throw Object.assign(new Error('Access denied: You may only manage results for your currently assigned class section and subjects.'), { status: 403 });
+        }
       }
-      const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
-      const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
-      const linkedStudent = await findStudentByAnyId(String(existing.student_id || ''));
-      const storedSection = String(existing.section || 'A');
-      const currentSection = String(linkedStudent?.section || 'A');
-      const storedScopeAllowed = isTeacherAssignedToClassSection(
-        teacher.classes || [], assignmentScopes, String(existing.class_name || ''), storedSection
-      );
-      const currentScopeAllowed = Boolean(linkedStudent) && isTeacherAssignedToClassSection(
-        teacher.classes || [], assignmentScopes, String(linkedStudent?.class_name || ''), currentSection
-      );
-      const matchingAssignments = assignmentScopes.filter(assignment =>
-        isTeacherAssignedToClassSection(
-          [assignment.class_name], [assignment], String(existing.class_name || ''), storedSection
-        )
-      );
-      const allowedSubjects = matchingAssignments.map(assignment => assignment.subject);
-      const resultSubjects: string[] = Array.isArray(existing.subjects)
-        ? existing.subjects.map((subject: any) => String(subject.subject_name || '')).filter(Boolean)
-        : [];
-      const subjectsAllowed = resultSubjects.length > 0 && resultSubjects.every(subject =>
-        isTeacherSubjectAssigned(teacher.subject, allowedSubjects, subject)
-      );
-      if (!storedScopeAllowed || !currentScopeAllowed || !subjectsAllowed) {
-        return res.status(403).json({
-          error: 'Access denied: You may only manage results for your currently assigned class section and subjects.',
-        });
-      }
-    }
 
-    const dto = toResultDto(existing);
-    await ResultModel.deleteOne({ _id: existing._id });
-    await recordMongoAudit(
-      req.user!,
-      'Deleted Exam Result',
-      'Result',
-      dto.id,
-      `Student: ${dto.student_name}, Exam: ${dto.exam_title}`
-    );
-
-    return res.json({ message: 'Result record deleted', item: dto });
+      removedDto = toResultDto(existing);
+      await ResultModel.deleteOne({ _id: existing._id }, { session });
+      await recordMongoAudit(
+        req.user!, 'Deleted Exam Result', 'Result', removedDto.id,
+        `Student: ${removedDto.student_name}, Exam: ${removedDto.exam_title}`, session,
+      );
+    });
+    return res.json({ message: 'Result record deleted', item: removedDto });
   } catch (err: any) {
-    return sendRouteError(res, err, 'Failed to delete examination result');
+    if (err?.status) return res.status(err.status).json({ error: err.message });
+    return sendRouteError(res, err, 'Failed to delete examination result. No changes were committed.');
+  } finally {
+    await session.endSession();
   }
 });
 
 router.patch('/results/:id/publish', authenticateToken, requireRole(['super_admin', 'admin', 'teacher']), async (req: AuthenticatedRequest, res: Response) => {
-  if (!isValidCmsIdParam(req.params.id)) {
-    return res.status(400).json({ error: 'Invalid result ID format' });
+  if (!isValidCmsIdParam(req.params.id)) return res.status(400).json({ error: 'Invalid result ID format' });
+  if (req.body?.published !== undefined && typeof req.body.published !== 'boolean') {
+    return res.status(400).json({ error: 'Published must be a boolean value.' });
   }
   if (!ensureMongoReady(res)) return;
-
+  const session = await mongoose.startSession();
   try {
-    const existing = await ResultModel.findOne(buildCmsRecordLookupFilter(req.params.id));
-    if (!existing) {
-      return res.status(404).json({ error: 'Result not found' });
-    }
+    let updatedDto: any = null;
+    await session.withTransaction(async () => {
+      const existing = await ResultModel.findOne(buildCmsRecordLookupFilter(req.params.id)).session(session);
+      if (!existing) throw Object.assign(new Error('Result not found.'), { status: 404 });
 
-    if (req.user?.role === 'teacher') {
-      const teacher = await getAuthenticatedTeacherMongo(req);
-      if (!teacher) {
-        return res.status(404).json({ error: 'Teacher profile not linked.' });
+      if (req.user?.role === 'teacher') {
+        const teacher = await getAuthenticatedTeacherMongo(req, session);
+        if (!teacher) throw Object.assign(new Error('Teacher profile not linked.'), { status: 404 });
+        const teacherIds = Array.from(new Set([teacher.id, req.user.id].filter(Boolean)));
+        const scopes = await getTeacherAssignmentScopes(teacherIds, session);
+        const linkedStudent = await findStudentByAnyId(String(existing.student_id || ''), session);
+        const storedSection = String(existing.section || 'A');
+        const currentSection = String(linkedStudent?.section || 'A');
+        const storedAllowed = isTeacherAssignedToClassSection(teacher.classes || [], scopes, String(existing.class_name || ''), storedSection);
+        const currentAllowed = Boolean(linkedStudent) && isTeacherAssignedToClassSection(
+          teacher.classes || [], scopes, String(linkedStudent?.class_name || ''), currentSection
+        );
+        const subjectsAllowed = isResultWithinTeacherSubjectScope(
+          teacher, scopes, String(existing.class_name || ''), storedSection, existing.subjects || []
+        ) && Boolean(linkedStudent) && isResultWithinTeacherSubjectScope(
+          teacher, scopes, String(linkedStudent?.class_name || ''), currentSection, existing.subjects || []
+        );
+        if (!storedAllowed || !currentAllowed || !subjectsAllowed) {
+          throw Object.assign(new Error('Access denied: You may only manage results for your currently assigned class section and subjects.'), { status: 403 });
+        }
       }
-      const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
-      const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
-      const linkedStudent = await findStudentByAnyId(String(existing.student_id || ''));
-      const storedSection = String(existing.section || 'A');
-      const currentSection = String(linkedStudent?.section || 'A');
-      const storedScopeAllowed = isTeacherAssignedToClassSection(
-        teacher.classes || [], assignmentScopes, String(existing.class_name || ''), storedSection
-      );
-      const currentScopeAllowed = Boolean(linkedStudent) && isTeacherAssignedToClassSection(
-        teacher.classes || [], assignmentScopes, String(linkedStudent?.class_name || ''), currentSection
-      );
-      const matchingAssignments = assignmentScopes.filter(assignment =>
-        isTeacherAssignedToClassSection(
-          [assignment.class_name], [assignment], String(existing.class_name || ''), storedSection
-        )
-      );
-      const allowedSubjects = matchingAssignments.map(assignment => assignment.subject);
-      const resultSubjects: string[] = Array.isArray(existing.subjects)
-        ? existing.subjects.map((subject: any) => String(subject.subject_name || '')).filter(Boolean)
-        : [];
-      const subjectsAllowed = resultSubjects.length > 0 && resultSubjects.every(subject =>
-        isTeacherSubjectAssigned(teacher.subject, allowedSubjects, subject)
-      );
-      if (!storedScopeAllowed || !currentScopeAllowed || !subjectsAllowed) {
-        return res.status(403).json({
-          error: 'Access denied: You may only manage results for your currently assigned class section and subjects.',
-        });
-      }
-    }
 
-    existing.published = req.body?.published !== undefined ? Boolean(req.body.published) : !existing.published;
-    if (!existing.record_id) {
-      existing.record_id = existing._id.toString();
-    }
-    await existing.save();
-
-    const dto = toResultDto(existing);
-    await recordMongoAudit(
-      req.user!,
-      existing.published ? 'Published Exam Result' : 'Unpublished Exam Result',
-      'Result',
-      dto.id,
-      `Student: ${dto.student_name}, Exam: ${dto.exam_title}`
-    );
-
-    return res.json(dto);
+      existing.published = req.body?.published !== undefined ? req.body.published : !existing.published;
+      if (!existing.record_id) existing.record_id = 'res_' + crypto.randomUUID();
+      await existing.save({ session });
+      updatedDto = toResultDto(existing);
+      await recordMongoAudit(
+        req.user!,
+        updatedDto.published ? 'Published Exam Result' : 'Unpublished Exam Result',
+        'Result',
+        updatedDto.id,
+        `Student: ${updatedDto.student_name}, Exam: ${updatedDto.exam_title}`,
+        session,
+      );
+    });
+    return res.json(updatedDto);
   } catch (err: any) {
-    return sendRouteError(res, err, 'Failed to update result publication status');
+    if (err?.status) return res.status(err.status).json({ error: err.message });
+    return sendRouteError(res, err, 'Failed to update result publication status. No changes were committed.');
+  } finally {
+    await session.endSession();
   }
 });
 
