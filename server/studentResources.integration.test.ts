@@ -307,7 +307,11 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   assert.match(studentResources.cacheControl,/no-store/i);
   assert.equal(studentResources.body.students.length, 1);
   assert.equal(studentResources.body.students[0].id, 'RESOURCE-STUDENT-A');
-  assert.ok(studentResources.body.loans.every((row: any) => row.loan_id === issued.body.loan_id));
+  assert.deepEqual(
+    studentResources.body.loans.map((row: any) => row.loan_id),
+    [issued.body.loan_id],
+    'A student must receive their exact own library loan list, not an empty or over-broad result.',
+  );
   const parentResources = await request('/student/resources', parentToken);
   assert.equal(parentResources.status, 200);
   assert.match(parentResources.cacheControl,/no-store/i);
