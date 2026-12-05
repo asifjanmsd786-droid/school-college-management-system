@@ -7559,19 +7559,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
       )}
 
-      <style>{`
-        @media print {
-          @page { size: 105mm 70mm; margin: 0; }
-          body * { visibility: hidden !important; }
-          #student-id-card-print, #student-id-card-print * { visibility: visible !important; }
-          #student-id-card-print {
-            position: fixed !important; left: 0 !important; top: 0 !important;
-            width: 105mm !important; min-height: 70mm !important; margin: 0 !important;
-            border-radius: 0 !important; box-shadow: none !important;
-            -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;
+      {showPrintIdCard && (
+        <style>{`
+          @media print {
+            @page { size: 105mm 70mm; margin: 0; }
+            body * { visibility: hidden !important; }
+            #student-id-card-print, #student-id-card-print * { visibility: visible !important; }
+            #dmc-certificate-print, #dmc-certificate-print * { visibility: hidden !important; }
+            #student-id-card-print {
+              position: fixed !important; left: 0 !important; top: 0 !important;
+              width: 105mm !important; min-height: 70mm !important; margin: 0 !important;
+              border-radius: 0 !important; box-shadow: none !important;
+              -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;
+            }
           }
-        }
-      `}</style>
+        `}</style>
+      )}
       {/* Printable Student ID Card & Academic Dossier */}
       {showPrintIdCard && selectedStudentForModal && (
         <div className="fixed inset-0 z-60 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
