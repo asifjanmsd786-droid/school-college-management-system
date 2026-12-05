@@ -76,3 +76,23 @@ test('transport admin UI displays route seat occupancy and validates non-negativ
   assert.match(adminUi, /\{occupied\} \/ \{v\?\.capacity\?\?'—'\}/);
   assert.match(adminUi, /type=\{key==='monthly_fee'\?'number':'text'\} min=\{key==='monthly_fee'\?0:undefined\}/);
 });
+
+test('route updates validate fields and persist the update with an audit entry in one transaction', () => {
+  const start = routes.indexOf("transportRouter.put('/routes/:id'");
+  const end = routes.indexOf("transportRouter.post('/assignments'", start);
+  assert.ok(start >= 0 && end > start, 'route update endpoint must exist');
+  const route = routes.slice(start, end);
+  assert.match(route, /Number\.isFinite\(fee\)\|\|fee<0/);
+  assert.match(route, /\$set:\{name,area,pickup_points:points,monthly_fee:fee\}/);
+  assert.match(route, /runValidators:true,session/);
+  assert.match(route, /session\.withTransaction\(async\(\)=>/);
+  assert.match(route, /await audit\(session,req,'TRANSPORT_ROUTE_UPDATED'/);
+  assert.match(route, /finally\{await session\.endSession\(\)\}/);
+});
+
+test('transport API and admin UI expose route editing without changing vehicle assignment or capacity', () => {
+  assert.match(readFileSync(new URL('../src/services/api.ts', import.meta.url), 'utf8'), /updateTransportRoute/);
+  assert.match(adminUi, /Edit route/);
+  assert.match(adminUi, /Save route changes/);
+  assert.match(adminUi, /api\.updateTransportRoute/);
+});
