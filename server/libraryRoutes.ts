@@ -100,6 +100,10 @@ libraryRouter.patch('/books/:id', async (req: AuthenticatedRequest, res: Respons
       if (req.body?.author !== undefined) updates.author = clean(req.body.author, 120);
       if (req.body?.category !== undefined) updates.category = clean(req.body.category, 80);
       if (req.body?.isbn !== undefined) updates.isbn = clean(req.body.isbn, 40);
+      if (updates.isbn) {
+        const duplicateIsbn = await LibraryBookModel.findOne({ isbn: updates.isbn, book_id: { $ne: book.book_id } }).session(session).select('_id').lean();
+        if (duplicateIsbn) throw new LibraryOperationError(409, 'A book with this ISBN already exists in the catalogue.');
+      }
       if (req.body?.publisher !== undefined) updates.publisher = clean(req.body.publisher, 120);
       if (req.body?.shelf_location !== undefined) updates.shelf_location = clean(req.body.shelf_location, 60);
       if (updates.title !== undefined && !updates.title) throw new LibraryOperationError(400, 'Book title cannot be empty.');
