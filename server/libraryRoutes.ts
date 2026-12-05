@@ -108,7 +108,7 @@ libraryRouter.patch('/books/:id', async (req: AuthenticatedRequest, res: Respons
       if (req.body?.total_copies !== undefined) {
         const copies = Number(req.body.total_copies);
         const issued = book.total_copies - book.available_copies;
-        if (!Number.isInteger(copies) || copies < issued || copies > 100000) {
+        if (!Number.isInteger(copies) || copies < 1 || copies < issued || copies > 100000) {
           throw new LibraryOperationError(400, `Total copies cannot be lower than the ${issued} copies currently issued.`);
         }
         updates.total_copies = copies;
