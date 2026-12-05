@@ -227,6 +227,16 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   assert.equal(raceBookAfter?.total_copies, 3);
   assert.equal(raceBookAfter?.available_copies, 2, 'Concurrent catalogue edit must not overwrite an issued copy.');
   assert.equal(await LibraryLoanModel.countDocuments({ book_id: raceBook.body.book_id, status: 'Issued' }), 1);
+  const parentBResources = await request('/student/resources', parentBToken);
+  assert.equal(parentBResources.status, 200);
+  assert.deepEqual(parentBResources.body.students.map((row: any) => row.id), ['RESOURCE-STUDENT-B']);
+  assert.equal(parentBResources.body.loans.length, 1);
+  assert.equal(
+    parentBResources.body.loans[0].student_id,
+    'RESOURCE-STUDENT-B',
+    'A parent must never receive another parent\'s child library loans.',
+  );
+  assert.notEqual(parentBResources.body.loans[0].loan_id, issued.body.loan_id);
 
   const vehicle = await request('/transport/vehicles', adminToken, {
     method: 'POST', body: { registration_no: 'RESOURCE-001', vehicle_type: 'Coaster', capacity: 1, driver_name: 'Test Driver' },
@@ -301,6 +311,11 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   assert.equal(parentResources.status, 200);
   assert.match(parentResources.cacheControl,/no-store/i);
   assert.deepEqual(parentResources.body.students.map((row: any) => row.id), ['RESOURCE-STUDENT-A']);
+  assert.deepEqual(
+    parentResources.body.loans.map((row: any) => row.loan_id),
+    [issued.body.loan_id],
+    'A parent must see the library loan history for their linked child.',
+  );
 
   // Concurrent QR refreshes must leave exactly one unused token for this student.
   const qrRefreshRace = await Promise.all([
