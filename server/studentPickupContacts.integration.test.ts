@@ -75,6 +75,7 @@ test('authorized pickup contacts enforce live parent links, approval, revocation
  const contactId=created.body.contact.contact_id;
  assert.equal(created.body.contact.phone,'+923001234567','Local Pakistani mobile numbers must be stored in canonical international format.');
  assert.equal(created.body.contact.status,'Pending');
+ assert.equal((await UserModel.findOne({record_id:parentA.record_id}).select('+authorization_revision').lean())?.authorization_revision,1,'Transactional parent actions must write the live parent record to serialize against concurrent unlink operations.');
  assert.equal((await request('/parent/pickup-contacts',parentAToken,{method:'POST',body:{...payload,phone:'+923001234567'}})).status,409,'The same mobile number must not bypass duplicate detection by switching between local and international formats.');
  const concurrentBody={...payload,contact_name:'Concurrent Pickup Person',phone:'03005550123'};
  const concurrentResults=await Promise.all([request('/parent/pickup-contacts',parentAToken,{method:'POST',body:concurrentBody}),request('/parent/pickup-contacts',parentAToken,{method:'POST',body:concurrentBody})]);
