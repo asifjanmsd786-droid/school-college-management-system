@@ -1194,7 +1194,7 @@ export const api = {
                 // Teacher leave management
   getMyTeacherLeaveRequests: (params: { page?: number; limit?: number } = {}) => {
     const query = new URLSearchParams(Object.entries(params).reduce((result, [key, value]) => { if (value !== undefined) result[key] = String(value); return result; }, {} as Record<string, string>)).toString();
-    return request<{ requests: TeacherLeaveRequest[]; page: number; limit: number; total: number; has_more: boolean }>('/teacher/my-leave-requests' + (query ? '?' + query : ''));
+    return request<{ requests: TeacherLeaveRequest[]; page: number; limit: number; total: number; has_more: boolean; status_counts: Record<TeacherLeaveRequest['status'], number> }>('/teacher/my-leave-requests' + (query ? '?' + query : ''));
   },
   createTeacherLeaveRequest: (data: { leave_type: TeacherLeaveRequest['leave_type']; from_date: string; to_date: string; reason: string }) =>
     request<{ success: boolean; request: TeacherLeaveRequest }>('/teacher/my-leave-requests', { method: 'POST', body: JSON.stringify(data) }),
