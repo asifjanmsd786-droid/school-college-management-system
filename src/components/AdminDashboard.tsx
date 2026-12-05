@@ -1733,7 +1733,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <FinanceReports onAskAI={(prompt) => { setAiInitialPrompt(prompt); setActiveSection('ai-assistant'); }} />
         )}
 
-        {activeSection === 'library' && <AdminLibraryManagement />}
+        {activeSection === 'library' && <AdminLibraryManagement students={students} />}
           {activeSection === 'transport' && <AdminTransportManagement />}
         {activeSection === 'inventory' && <AdminInventoryManagement />}
         {activeSection === 'document-requests' && <AdminDocumentRequests />}
