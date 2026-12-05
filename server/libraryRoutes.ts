@@ -204,7 +204,7 @@ libraryRouter.post('/loans', async (req: AuthenticatedRequest, res: Response) =>
       }
       const student = await StudentModel.findOne({ $or: studentClauses }).session(session).lean();
       if (!student) throw new LibraryOperationError(404, 'Student record not found. Refresh the student list and try again.');
-      if (student.academic_status !== 'Active') {
+      if (String(student.academic_status || '').trim().toLowerCase() !== 'active') {
         throw new LibraryOperationError(400, 'Books can only be issued to currently active students.');
       }
       const canonicalStudentId = String(student.record_id || student._id || studentId);
