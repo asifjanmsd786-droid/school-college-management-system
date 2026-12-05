@@ -158,7 +158,7 @@ studentResourcesRouter.get('/', async (req: AuthenticatedRequest, res: Response)
 
     const [loans, transport] = await Promise.all([
       LibraryLoanModel.find({ student_id: { $in: studentIds } })
-        .select('loan_id book_title issued_at due_date returned_at status')
+        .select('loan_id student_id book_title issued_at due_date returned_at status')
         .sort({ issued_at: -1 }).limit(100).lean(),
       TransportAssignmentModel.find({ student_id: { $in: studentIds }, status: 'Active' })
         .select('assignment_id route_name pickup_point status')
