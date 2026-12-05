@@ -176,8 +176,6 @@ router.use(studentExitRouter);
 router.use(studentPickupRouter);
 router.use('/student/resources', studentResourcesRouter);
 
-// Concurrency lock for in-flight fee payment operations per voucher ID (single-process fast guard, paired with DB atomic filter)
-const activePaymentLocks = new Set<string>();
 let cachedTransactionsSupported: boolean | null = null;
 
 function getUploadsBaseDir(): string {
@@ -7273,8 +7271,8 @@ router.put('/fees/:id/pay', authenticateToken, requireRole(['super_admin', 'admi
   const { amount, method, payment_method, transaction_id, notes } = req.body || {};
   const paymentAmount = Number(amount);
 
-  if (isNaN(paymentAmount) || !Number.isFinite(paymentAmount) || paymentAmount <= 0) {
-    return res.status(400).json({ error: 'Valid payment amount greater than zero is required' });
+  if (!Number.isFinite(paymentAmount) || paymentAmount < 1 || Math.abs(paymentAmount * 100 - Math.round(paymentAmount * 100)) > 1e-8) {
+    return res.status(400).json({ error: 'Payment amount must be at least PKR 1 and may contain at most two decimal places.' });
   }
 
   const allowedMethods = ['Cash', 'Bank Deposit', 'Bank Transfer', 'Easypaisa / JazzCash', 'Online Slip'] as const;
@@ -7288,33 +7286,15 @@ router.put('/fees/:id/pay', authenticateToken, requireRole(['super_admin', 'admi
   if (!ensureMongoReady(res)) return;
 
   const cleanTxnId = transaction_id ? String(transaction_id).trim() : undefined;
-
-  if (activePaymentLocks.has(feeId)) {
-    return res.status(409).json({
-      error: 'Another payment operation is currently in progress for this fee voucher. Please retry momentarily.',
-    });
+  if (cleanTxnId && cleanTxnId.length > 120) {
+    return res.status(400).json({ error: 'Transaction ID must not exceed 120 characters.' });
   }
-
-  activePaymentLocks.add(feeId);
-  let canonicalLockKey: string | null = null;
+  const cleanNotes = sanitizePlainText(notes, 500);
   try {
     const feeDoc = await FeeModel.findOne(buildFeeLookupFilter(feeId)).lean();
-    if (!feeDoc) {
-      return res.status(404).json({ error: 'Fee voucher not found' });
-    }
+    if (!feeDoc) return res.status(404).json({ error: 'Fee voucher not found' });
 
     const canonicalVoucherId = feeDoc.voucher_id || feeDoc._id.toString();
-    if (canonicalVoucherId !== feeId) {
-      if (activePaymentLocks.has(canonicalVoucherId)) {
-        return res.status(409).json({
-          error: 'Another payment operation is currently in progress for this fee voucher. Please retry momentarily.',
-        });
-      }
-      canonicalLockKey = canonicalVoucherId;
-      activePaymentLocks.add(canonicalVoucherId);
-    }
-
-    // Check duplicate transaction_id across FeePayment ledger and embedded payment_history before writing
     if (cleanTxnId) {
       const [existingTxnDoc, existingEmbeddedTxn] = await Promise.all([
         FeePaymentModel.findOne({ transaction_id: cleanTxnId }).lean(),
@@ -7330,15 +7310,16 @@ router.put('/fees/:id/pay', authenticateToken, requireRole(['super_admin', 'admi
     const currentPending = Number(feeDoc.pending_amount) || 0;
     const currentPaid = Number(feeDoc.paid_amount) || 0;
     const currentTotal = Number(feeDoc.total_amount) || 0;
-
-    // Prevent duplicate payments on already settled fee vouchers
+    if (currentTotal <= 0 || Math.abs(currentTotal - currentPaid - currentPending) > 0.01) {
+      return res.status(409).json({
+        error: 'Fee voucher balance is inconsistent. Reconcile the paid and pending amounts before recording another payment.',
+      });
+    }
     if (currentPending <= 0 || feeDoc.status === 'Paid') {
       return res.status(400).json({
         error: 'Fee voucher is already fully paid. No outstanding balance remains.',
       });
     }
-
-    // Prevent overpayment / invalid payment amounts exceeding balance
     if (paymentAmount > currentPending) {
       return res.status(400).json({
         error: `Payment amount (PKR ${paymentAmount.toLocaleString()}) exceeds remaining pending balance (PKR ${currentPending.toLocaleString()}). Maximum payable is PKR ${currentPending.toLocaleString()}.`,
@@ -7346,21 +7327,14 @@ router.put('/fees/:id/pay', authenticateToken, requireRole(['super_admin', 'admi
     }
 
     const receipt_no = `REC-${Date.now().toString().slice(-6)}${Math.floor(100 + Math.random() * 900)}`;
-    const nextPaidAmount = currentPaid + paymentAmount;
-    const nextPendingAmount = Math.max(0, currentTotal - nextPaidAmount);
-    const nextStatus: FeeVoucherStatus =
-      nextPendingAmount === 0 ? 'Paid' : nextPaidAmount > 0 ? 'Partial' : 'Unpaid';
-
     const paymentRecord: FeePaymentHistoryDto = {
       receipt_no,
       date: new Date().toISOString().split('T')[0],
       amount: paymentAmount,
       method: rawMethod,
       ...(cleanTxnId ? { transaction_id: cleanTxnId } : {}),
-      notes: notes || 'Counter collection at Shawan College Office',
+      notes: cleanNotes || 'Counter collection at school office',
     };
-
-    const useTxn = await doesMongoSupportTransactions();
     const paymentDocPayload: Record<string, any> = {
       fee_id: canonicalVoucherId,
       student_id: feeDoc.student_id,
@@ -7374,104 +7348,122 @@ router.put('/fees/:id/pay', authenticateToken, requireRole(['super_admin', 'admi
       received_by: req.user?.name || req.user?.email || 'Administrator',
     };
 
+    // The balance update is calculated from the database's current values, not
+    // from the earlier read. This remains correct across multiple app instances.
     const atomicFeeBalanceQuery = {
       _id: feeDoc._id,
+      status: { $ne: 'Paid' },
       pending_amount: { $gte: paymentAmount },
+      // Recheck the accounting invariant against the same document version that
+      // receives the atomic increment, not only against the earlier read.
+      $expr: {
+        $eq: [
+          { $round: [{ $add: [{ $ifNull: ['$paid_amount', 0] }, { $ifNull: ['$pending_amount', 0] }] }, 2] },
+          { $round: [{ $ifNull: ['$total_amount', 0] }, 2] },
+        ],
+      },
     };
+    const atomicFeeUpdate = [
+      {
+        $set: {
+          paid_amount: { $round: [{ $add: [{ $ifNull: ['$paid_amount', 0] }, paymentAmount] }, 2] },
+          pending_amount: { $round: [{ $subtract: [{ $ifNull: ['$pending_amount', 0] }, paymentAmount] }, 2] },
+          payment_history: { $concatArrays: [{ $ifNull: ['$payment_history', []] }, [paymentRecord]] },
+        },
+      },
+      {
+        $set: {
+          status: { $cond: [{ $lte: ['$pending_amount', 0] }, 'Paid', 'Partial'] },
+        },
+      },
+    ];
 
+    const useTxn = await doesMongoSupportTransactions();
     let updatedMongoFee: any = null;
+    let auditWarning = false;
 
-    try {
-      if (useTxn) {
-        const session = await mongoose.startSession();
-        try {
-          await session.withTransaction(async () => {
-            await FeePaymentModel.create([paymentDocPayload], { session });
-            updatedMongoFee = await FeeModel.findOneAndUpdate(
-              atomicFeeBalanceQuery,
-              {
-                $set: {
-                  voucher_id: canonicalVoucherId,
-                  paid_amount: nextPaidAmount,
-                  pending_amount: nextPendingAmount,
-                  status: nextStatus,
-                },
-                $push: { payment_history: paymentRecord },
-              },
-              { session, returnDocument: 'after' }
-            ).lean();
-            if (!updatedMongoFee) {
-              throw Object.assign(new Error('Concurrent payment modified voucher balance'), { statusCode: 409 });
-            }
-          });
-        } finally {
-          await session.endSession();
-        }
-      } else {
-        const createdPayment = await FeePaymentModel.create(paymentDocPayload);
-        try {
+    if (useTxn) {
+      const session = await mongoose.startSession();
+      try {
+        await session.withTransaction(async () => {
+          await FeePaymentModel.create([paymentDocPayload], { session });
           updatedMongoFee = await FeeModel.findOneAndUpdate(
             atomicFeeBalanceQuery,
-            {
-              $set: {
-                voucher_id: canonicalVoucherId,
-                paid_amount: nextPaidAmount,
-                pending_amount: nextPendingAmount,
-                status: nextStatus,
-              },
-              $push: { payment_history: paymentRecord },
-            },
-            { returnDocument: 'after' }
+            atomicFeeUpdate,
+            { session, returnDocument: 'after' },
           ).lean();
           if (!updatedMongoFee) {
             throw Object.assign(new Error('Concurrent payment modified voucher balance'), { statusCode: 409 });
           }
-        } catch (feeUpdateErr) {
-          await FeePaymentModel.deleteOne({ _id: createdPayment._id }).catch(() => {});
-          throw feeUpdateErr;
+          await recordMongoAudit(
+            req.user!,
+            'Recorded Fee Payment',
+            'Fee',
+            canonicalVoucherId,
+            `Amount: PKR ${paymentAmount}, Receipt: ${receipt_no}`,
+            session,
+          );
+        });
+      } finally {
+        await session.endSession();
+      }
+    } else {
+      const createdPayment = await FeePaymentModel.create(paymentDocPayload);
+      try {
+        updatedMongoFee = await FeeModel.findOneAndUpdate(
+          atomicFeeBalanceQuery,
+          atomicFeeUpdate,
+          { returnDocument: 'after' },
+        ).lean();
+        if (!updatedMongoFee) {
+          throw Object.assign(new Error('Concurrent payment modified voucher balance'), { statusCode: 409 });
         }
+      } catch (feeUpdateErr) {
+        await FeePaymentModel.deleteOne({ _id: createdPayment._id }).catch(() => {});
+        throw feeUpdateErr;
       }
-    } catch (err: any) {
-      if (err?.statusCode === 409) {
-        return res.status(409).json({
-          error: 'Voucher balance changed concurrently. Please refresh and verify remaining balance before retrying.',
-        });
+      // Standalone MongoDB cannot atomically include the audit collection. Do not
+      // misreport a committed payment as failed if only its audit write is unavailable.
+      try {
+        await recordMongoAudit(
+          req.user!,
+          'Recorded Fee Payment',
+          'Fee',
+          canonicalVoucherId,
+          `Amount: PKR ${paymentAmount}, Receipt: ${receipt_no}`,
+        );
+      } catch {
+        auditWarning = true;
       }
-      if (err?.code === 11000) {
-        return res.status(409).json({
-          error: 'Duplicate payment receipt or transaction ID detected. Payment was not recorded.',
-        });
-      }
-      if (isMongoUnavailableError(err)) {
-        return res.status(503).json({
-          error: 'Database service temporarily unavailable. Write/read aborted safely without modifying local fallback state.',
-        });
-      }
-      return res.status(500).json({
-        error: `Payment could not be verified in database: ${sanitizeErrorMessage(err?.message || 'Database write failed')}`,
-      });
     }
 
     const updatedFeeDto = toFeeDto(updatedMongoFee);
-    await recordMongoAudit(
-      req.user!,
-      'Recorded Fee Payment',
-      'Fee',
-      updatedFeeDto.id,
-      `Amount: PKR ${paymentAmount}, Receipt: ${receipt_no}`
-    );
-
     return res.json({
-      message: 'Payment recorded successfully',
+      message: auditWarning
+        ? 'Payment recorded successfully, but its audit entry could not be saved. Please notify the system administrator.'
+        : 'Payment recorded successfully',
+      ...(auditWarning ? { audit_warning: true } : {}),
       fee: updatedFeeDto,
       receipt_no,
       payment: paymentRecord,
     });
   } catch (err: any) {
+    if (err?.statusCode === 409) {
+      return res.status(409).json({
+        error: 'Voucher balance changed concurrently or is inconsistent. Refresh and verify the remaining balance before retrying.',
+      });
+    }
+    if (err?.code === 11000) {
+      return res.status(409).json({
+        error: 'Duplicate payment receipt or transaction ID detected. Payment was not recorded.',
+      });
+    }
+    if (isMongoUnavailableError(err)) {
+      return res.status(503).json({
+        error: 'Database service temporarily unavailable. Payment was not recorded.',
+      });
+    }
     return sendRouteError(res, err, 'Failed to process fee payment');
-  } finally {
-    activePaymentLocks.delete(feeId);
-    if (canonicalLockKey) activePaymentLocks.delete(canonicalLockKey);
   }
 });
 
