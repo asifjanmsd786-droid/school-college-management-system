@@ -13078,8 +13078,6 @@ router.post('/teacher/attendance/qr-checkin', authenticateToken, requireExactRol
       return res.status(403).json({ error: 'This student does not belong to the selected assigned class and section.' });
     }
 
-    const canonicalStudentId = String(student.record_id || student._id);
-    const idAliases = Array.from(new Set([canonicalStudentId, String(student._id), String(student.admission_no || '')].filter(Boolean)));
     if (!(await doesMongoSupportTransactions())) {
       return res.status(503).json({
         error: 'Atomic QR attendance requires MongoDB replica-set or sharded-cluster transaction support.',
@@ -13090,6 +13088,24 @@ router.post('/teacher/attendance/qr-checkin', authenticateToken, requireExactRol
     let createdRecord: any = null;
 
     await session.withTransaction(async () => {
+      const liveTeacher = await getAuthenticatedTeacherMongo(req, session);
+      if (!liveTeacher) throw Object.assign(new Error('Teacher profile is no longer active.'), { status: 403 });
+      const liveTeacherIds = Array.from(new Set([liveTeacher.id, req.user!.id]));
+      const liveAssignmentScopes = await getTeacherAssignmentScopes(liveTeacherIds, session);
+      const currentStudent = await StudentModel.findOne({
+        _id: student._id,
+        academic_status: 'Active',
+      }).session(session).lean();
+      if (!currentStudent) throw Object.assign(new Error('Student is no longer active.'), { status: 404 });
+      const currentClass = String(currentStudent.class_name || '');
+      const currentSection = String(currentStudent.section || 'A');
+      if (currentClass.toLowerCase() !== className.toLowerCase() ||
+          currentSection.toLowerCase() !== section.toLowerCase() ||
+          !isTeacherAssignedToClassSection(liveTeacher.classes || [], liveAssignmentScopes, currentClass, currentSection)) {
+        throw Object.assign(new Error('Student or teacher assignment changed before check-in. Refresh and try again.'), { status: 403 });
+      }
+      const canonicalStudentId = String(currentStudent.record_id || currentStudent._id);
+      const idAliases = Array.from(new Set([canonicalStudentId, String(currentStudent._id), String(currentStudent.admission_no || '')].filter(Boolean)));
       const existing = await AttendanceModel.findOne({
         student_id: { $in: idAliases },
         date: cleanDate,
@@ -13118,17 +13134,17 @@ router.post('/teacher/attendance/qr-checkin', authenticateToken, requireExactRol
       const [record] = await AttendanceModel.create([{
         record_id: `att_qr_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
         student_id: canonicalStudentId,
-        student_name: student.full_name,
-        class_name: studentClass,
-        section: studentSection,
+        student_name: currentStudent.full_name,
+        class_name: currentClass,
+        section: currentSection,
         date: cleanDate,
         status: 'Present',
         remarks: isLiveQr ? 'One-time live QR check-in' : 'Teacher manual admission check-in',
-        marked_by: teacher.name,
+        marked_by: liveTeacher.name,
       }], { session });
       createdRecord = record;
       await recordMongoAudit(req.user!, isLiveQr ? 'Live QR Attendance Check-in' : 'Manual Attendance Check-in', 'Attendance', canonicalStudentId,
-        `Student: ${student.full_name}, Class: ${studentClass}, Section: ${studentSection}, Date: ${cleanDate}`, session ?? undefined);
+        `Student: ${currentStudent.full_name}, Class: ${currentClass}, Section: ${currentSection}, Date: ${cleanDate}`, session ?? undefined);
     });
 
     return res.status(201).json({ success: true, message: 'Attendance marked present.', record: toAttendanceDto(createdRecord) });
