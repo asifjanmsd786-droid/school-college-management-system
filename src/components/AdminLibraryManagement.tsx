@@ -7,12 +7,11 @@ import type { LibraryBook, LibraryLoan, Student } from '../types';
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const dateAfterDays=(days:number)=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(Date.now()+days*86400000));
 
-export const AdminLibraryManagement: React.FC = () => {
+export const AdminLibraryManagement: React.FC<{ students: Student[] }> = ({ students }) => {
   const {user}=useAuth();
   const [tab, setTab] = useState<'catalogue' | 'issues'>('catalogue');
   const [books, setBooks] = useState<LibraryBook[]>([]);
   const [loans, setLoans] = useState<LibraryLoan[]>([]);
-  const [students, setStudents] = useState<Student[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -29,11 +28,11 @@ export const AdminLibraryManagement: React.FC = () => {
   const loadVersion=useRef(0);
   const load=useCallback(async()=>{
     const version=++loadVersion.current;setLoading(true);setError('');
-    try{const [bookRows,loanRows,studentRows]=await Promise.all([api.getLibraryBooks(),api.getLibraryLoans(),api.getStudents()]);if(version===loadVersion.current){setBooks(bookRows);setLoans(loanRows);setStudents(studentRows);}}
+    try{const [bookRows,loanRows]=await Promise.all([api.getLibraryBooks(),api.getLibraryLoans()]);if(version===loadVersion.current){setBooks(bookRows);setLoans(loanRows);}}
     catch(e:any){if(version===loadVersion.current)setError(e?.message||'Library records could not be loaded.');}
     finally{if(version===loadVersion.current)setLoading(false);}
   },[user?.id]);
-  useEffect(()=>{setBooks([]);setLoans([]);setStudents([]);void load();return()=>{loadVersion.current+=1;};},[load]);
+  useEffect(()=>{setBooks([]);setLoans([]);void load();return()=>{loadVersion.current+=1;};},[load]);
 
   const filteredBooks = useMemo(() => {
     const q = search.trim().toLowerCase();
