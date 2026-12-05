@@ -92,6 +92,12 @@ test('real MongoDB: document requests enforce ownership, role access, concurrenc
   const adminTwoToken = token('DOC-ADMIN-USER-2', 'doc.admin2@example.test', 'admin', 'Document Admin Two');
 
   const payload = { student_id: 'DOC-STUDENT-A', document_type: 'Bonafide Certificate', purpose: 'School enrollment confirmation', copies: 1 };
+  const unauthenticated = await fetch(baseUrl + '/student/document-requests');
+  assert.equal(unauthenticated.status, 401, 'Student document request history must require authentication.');
+  const teacherCannotCreate = await request('/student/document-requests', teacherToken, { method: 'POST', body: payload });
+  assert.equal(teacherCannotCreate.status, 403, 'Teachers cannot submit student document requests.');
+  const teacherCannotReview = await request('/admin/document-requests', teacherToken);
+  assert.equal(teacherCannotReview.status, 403, 'Teachers cannot access the administrator request queue.');
   const originalAuditCreate = (AuditLogModel as any).create;
   (AuditLogModel as any).create = async () => { throw new Error('simulated document request audit failure'); };
   try {
