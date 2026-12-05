@@ -9932,17 +9932,11 @@ router.post('/results', authenticateToken, requireRole(['super_admin', 'admin', 
   if (!Number.isFinite(total_marks) || total_marks <= 0 || !Number.isFinite(obtained_marks)) {
     return res.status(400).json({ error: 'The result totals are invalid.' });
   }
-  const percentage = Number(((obtained_marks / total_marks) * 100).toFixed(1));
-  let overall_grade = 'F';
-  if (percentage >= 80) overall_grade = 'A1 (Distinction)';
-  else if (percentage >= 70) overall_grade = 'A (Excellent)';
-  else if (percentage >= 60) overall_grade = 'B (Good)';
-  else if (percentage >= 50) overall_grade = 'C (Satisfactory)';
-  else if (percentage >= 40) overall_grade = 'D (Pass)';
-
   const session = await mongoose.startSession();
   try {
     let resultDto: any = null;
+    let teacherForResponse: TeacherDto | null = null;
+    let scopesForResponse: any[] = [];
     await session.withTransaction(async () => {
       const studentDoc = await findStudentByAnyId(cleanStudentInput, session);
       if (!studentDoc) throw Object.assign(new Error('Student not found.'), { status: 404 });
@@ -9952,6 +9946,8 @@ router.post('/results', authenticateToken, requireRole(['super_admin', 'admin', 
         if (!teacher) throw Object.assign(new Error('Teacher profile not linked.'), { status: 404 });
         const teacherIds = Array.from(new Set([teacher.id, req.user.id].filter(Boolean)));
         const assignmentScopes = await getTeacherAssignmentScopes(teacherIds, session);
+        teacherForResponse = teacher;
+        scopesForResponse = assignmentScopes;
         for (const subject of normalizedSubjects) {
           if (!isTeacherAssignedToClassSectionAndSubject(
             teacher, assignmentScopes, studentDoc.class_name, studentDoc.section || 'A', subject.subject_name
@@ -9973,6 +9969,47 @@ router.post('/results', authenticateToken, requireRole(['super_admin', 'admin', 
         student_id: { $in: studentAliases },
       }).session(session);
 
+      let finalSubjects = normalizedSubjects;
+      if (req.user?.role === 'teacher' && savedDoc) {
+        const subjectMap = new Map<string, { subject_name: string; total_marks: number; obtained_marks: number; grade: string }>();
+        for (const existingSubject of Array.isArray(savedDoc.subjects) ? savedDoc.subjects : []) {
+          const name = String(existingSubject.subject_name || '').trim();
+          if (!name) continue;
+          subjectMap.set(name.toLowerCase(), {
+            subject_name: name,
+            total_marks: Number(existingSubject.total_marks),
+            obtained_marks: Number(existingSubject.obtained_marks),
+            grade: String(existingSubject.grade || 'F'),
+          });
+        }
+        for (const incomingSubject of normalizedSubjects) {
+          subjectMap.set(incomingSubject.subject_name.toLowerCase(), incomingSubject);
+        }
+        finalSubjects = Array.from(subjectMap.values());
+      }
+
+      if (req.user?.role === 'teacher' && published !== undefined &&
+          !isResultWithinTeacherSubjectScope(
+            teacherForResponse!, scopesForResponse, studentDoc.class_name, studentDoc.section || 'A', finalSubjects
+          )) {
+        throw Object.assign(new Error('Access denied: You cannot change publication for a result containing other teachers’ subjects.'), { status: 403 });
+      }
+
+      const finalTotalMarks = finalSubjects.reduce((sum, subject) => sum + subject.total_marks, 0);
+      const finalObtainedMarks = finalSubjects.reduce((sum, subject) => sum + subject.obtained_marks, 0);
+      const finalPercentage = finalTotalMarks > 0
+        ? Number(((finalObtainedMarks / finalTotalMarks) * 100).toFixed(1))
+        : 0;
+      let finalOverallGrade = 'F';
+      if (finalPercentage >= 80) finalOverallGrade = 'A1 (Distinction)';
+      else if (finalPercentage >= 70) finalOverallGrade = 'A (Excellent)';
+      else if (finalPercentage >= 60) finalOverallGrade = 'B (Good)';
+      else if (finalPercentage >= 50) finalOverallGrade = 'C (Satisfactory)';
+      else if (finalPercentage >= 40) finalOverallGrade = 'D (Pass)';
+
+      const finalPublished = req.user?.role === 'teacher' && savedDoc && published === undefined
+        ? savedDoc.published
+        : resolvedPublished;
       const payload = {
         exam_id: cleanExamId,
         exam_title: finalExamTitle,
@@ -9980,13 +10017,13 @@ router.post('/results', authenticateToken, requireRole(['super_admin', 'admin', 
         student_name: studentDoc.full_name,
         class_name: studentDoc.class_name,
         section: studentDoc.section || 'A',
-        subjects: normalizedSubjects,
-        total_marks,
-        obtained_marks,
-        percentage,
-        overall_grade,
+        subjects: finalSubjects,
+        total_marks: finalTotalMarks,
+        obtained_marks: finalObtainedMarks,
+        percentage: finalPercentage,
+        overall_grade: finalOverallGrade,
         remarks: resolvedRemarks,
-        published: resolvedPublished,
+        published: finalPublished,
       };
 
       if (savedDoc) {
@@ -10007,11 +10044,15 @@ router.post('/results', authenticateToken, requireRole(['super_admin', 'admin', 
         'Recorded Exam Result',
         'Result',
         resultDto.id,
-        `Student: ${studentDoc.full_name}, Grade: ${overall_grade}`,
+        `Student: ${studentDoc.full_name}, Grade: ${finalOverallGrade}`,
         session,
       );
     });
-    return res.status(201).json(resultDto);
+    const responseDto = teacherForResponse
+      ? toTeacherScopedResultDto(resultDto, teacherForResponse, scopesForResponse)
+      : resultDto;
+    if (!responseDto) return res.status(403).json({ error: 'No authorized subject marks are available for this teacher.' });
+    return res.status(201).json(responseDto);
   } catch (err: any) {
     if (err?.status) return res.status(err.status).json({ error: err.message });
     if (err?.code === 11000) return res.status(409).json({ error: 'A result for this student and exam already exists or changed concurrently. Refresh and try again.' });
