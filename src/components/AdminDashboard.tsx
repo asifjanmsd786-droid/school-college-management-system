@@ -8879,6 +8879,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         @media print {
           @page { size: A4 portrait; margin: 7mm; }
           body * { visibility: hidden !important; }
+          #student-id-card-print, #student-id-card-print * { visibility: hidden !important; }
           #dmc-certificate-print, #dmc-certificate-print * { visibility: visible !important; }
           .dmc-print-overlay {
             position: static !important; inset: auto !important; display: block !important;
