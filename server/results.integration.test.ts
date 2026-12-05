@@ -1,0 +1,207 @@
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import mongoose from 'mongoose';
+import { router } from './routes.ts';
+import { generateToken } from './auth.ts';
+import { UserModel } from './models/User.ts';
+import { StudentModel } from './models/Student.ts';
+import { TeacherModel } from './models/Teacher.ts';
+import { TeacherAssignmentModel } from './models/TeacherAssignment.ts';
+import { ExamModel } from './models/Exam.ts';
+import { ResultModel } from './models/Result.ts';
+import { AuditLogModel } from './models/AuditLog.ts';
+
+const BASE_DATABASE = 'school_management_integration_test';
+const TEST_DATABASE = `${BASE_DATABASE}_results_${process.pid}`;
+const mongoUri = process.env.MONGODB_TEST_URI || '';
+let server: any;
+let baseUrl = '';
+
+function token(id: string, role: 'super_admin' | 'teacher' | 'student', name: string) {
+  return generateToken({ id, email: id.toLowerCase() + '@example.test', role, name, linked_student_ids: [] });
+}
+
+async function call(path: string, auth: string, method = 'GET', body?: unknown) {
+  const response = await fetch(baseUrl + path, {
+    method,
+    headers: {
+      ...(auth ? { Authorization: 'Bearer ' + auth } : {}),
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const raw = await response.text();
+  let data: any = null;
+  try { data = raw ? JSON.parse(raw) : null; } catch { data = raw; }
+  return { status: response.status, body: data, cache: response.headers.get('cache-control') || '' };
+}
+
+before(async () => {
+  if (!mongoUri) throw new Error('MONGODB_TEST_URI is required for the results integration suite.');
+  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+    throw new Error('A dedicated 32+ character test JWT_SECRET is required.');
+  }
+  const parsed = new URL(mongoUri);
+  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || parsed.pathname.replace(/^\//, '') !== BASE_DATABASE) {
+    throw new Error('Results tests may only use localhost and the isolated integration-test database.');
+  }
+  parsed.pathname = '/' + TEST_DATABASE;
+  await mongoose.connect(parsed.toString());
+  await mongoose.connection.db!.dropDatabase();
+  await Promise.all([
+    UserModel.init(), StudentModel.init(), TeacherModel.init(), TeacherAssignmentModel.init(),
+    ExamModel.init(), ResultModel.init(), AuditLogModel.init(),
+  ]);
+
+  await UserModel.create([
+    { record_id: 'RESULTS-ADMIN', email: 'results-admin@example.test', password_hash: 'test-only', name: 'Results Admin', role: 'super_admin', status: 'active' },
+    { record_id: 'RESULTS-MATH-USER', email: 'results-math@example.test', password_hash: 'test-only', name: 'Math Teacher', role: 'teacher', status: 'active' },
+    { record_id: 'RESULTS-SCIENCE-USER', email: 'results-science@example.test', password_hash: 'test-only', name: 'Science Teacher', role: 'teacher', status: 'active' },
+    { record_id: 'RESULTS-STUDENT-A-USER', email: 'results-student-a@example.test', password_hash: 'test-only', name: 'Student A', role: 'student', status: 'active', linked_id: 'RESULTS-STUDENT-A' },
+    { record_id: 'RESULTS-STUDENT-B-USER', email: 'results-student-b@example.test', password_hash: 'test-only', name: 'Student B', role: 'student', status: 'active', linked_id: 'RESULTS-STUDENT-B' },
+  ]);
+
+  await StudentModel.create([
+    { record_id: 'RESULTS-STUDENT-A', admission_no: 'RES-ADM-A', roll_no: '01', full_name: 'Student A', father_name: 'Parent A', gender: 'Male', class_name: 'Class 5', section: 'A', academic_status: 'Active', user_id: 'RESULTS-STUDENT-A-USER' },
+    { record_id: 'RESULTS-STUDENT-B', admission_no: 'RES-ADM-B', roll_no: '02', full_name: 'Student B', father_name: 'Parent B', gender: 'Female', class_name: 'Class 5', section: 'A', academic_status: 'Active', user_id: 'RESULTS-STUDENT-B-USER' },
+    { record_id: 'RESULTS-STUDENT-C', admission_no: 'RES-ADM-C', roll_no: '03', full_name: 'Student C', father_name: 'Parent C', gender: 'Male', class_name: 'Class 5', section: 'A', academic_status: 'Active' },
+  ]);
+
+  await TeacherModel.create([
+    { record_id: 'RESULTS-MATH-TEACHER', user_id: 'RESULTS-MATH-USER', name: 'Math Teacher', subject: 'Math', classes: ['Class 5'], status: 'Active' },
+    { record_id: 'RESULTS-SCIENCE-TEACHER', user_id: 'RESULTS-SCIENCE-USER', name: 'Science Teacher', subject: 'Science', classes: ['Class 5'], status: 'Active' },
+  ]);
+  await TeacherAssignmentModel.create([
+    { teacher_id: 'RESULTS-MATH-TEACHER', teacher_name: 'Math Teacher', class_name: 'Class 5', section: 'A', subject: 'Math', academic_session: '2026-2027', assigned_date: '2026-11-01' },
+    { teacher_id: 'RESULTS-SCIENCE-TEACHER', teacher_name: 'Science Teacher', class_name: 'Class 5', section: 'A', subject: 'Science', academic_session: '2026-2027', assigned_date: '2026-11-01' },
+  ]);
+  await ExamModel.create({
+    record_id: 'RESULTS-EXAM-1', title: 'Mid Term Examination', term: 'Mid Term',
+    academic_year: '2026-2027', start_date: '2026-11-20', end_date: '2026-11-30',
+    classes: ['Class 5'], status: 'Completed', max_marks: 100, passing_marks: 40,
+  });
+
+  const app = express();
+  app.use(express.json({ limit: '10mb' }));
+  app.use('/api', router);
+  server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve, reject) => {
+    server.once('listening', resolve);
+    server.once('error', reject);
+  });
+  baseUrl = 'http://127.0.0.1:' + server.address().port + '/api';
+});
+
+after(async () => {
+  if (server) await new Promise<void>((resolve, reject) =>
+    server.close((error: Error | undefined) => error ? reject(error) : resolve()));
+  if (mongoose.connection.readyState === 1) {
+    await mongoose.connection.db!.dropDatabase();
+    await mongoose.disconnect();
+  }
+});
+
+test('real MongoDB: results ownership, subject scope, publication and audit rollback', async () => {
+  const admin = token('RESULTS-ADMIN', 'super_admin', 'Results Admin');
+  const mathTeacher = token('RESULTS-MATH-USER', 'teacher', 'Math Teacher');
+  const scienceTeacher = token('RESULTS-SCIENCE-USER', 'teacher', 'Science Teacher');
+  const studentA = token('RESULTS-STUDENT-A-USER', 'student', 'Student A');
+  const studentB = token('RESULTS-STUDENT-B-USER', 'student', 'Student B');
+
+  const basePayload = {
+    exam_id: 'RESULTS-EXAM-1',
+    subjects: [{ subject_name: 'Math', total_marks: 100, obtained_marks: 85 }],
+    remarks: 'Good work',
+  };
+
+  const wrongSubject = await call('/results', scienceTeacher, 'POST', { ...basePayload, student_id: 'RESULTS-STUDENT-A' });
+  assert.equal(wrongSubject.status, 403, 'A Science teacher must not record Math marks.');
+
+  const invalidMarks = await call('/results', mathTeacher, 'POST', {
+    ...basePayload, student_id: 'RESULTS-STUDENT-A',
+    subjects: [{ subject_name: 'Math', total_marks: 100, obtained_marks: 101 }],
+  });
+  assert.equal(invalidMarks.status, 400);
+
+  const duplicateSubjects = await call('/results', mathTeacher, 'POST', {
+    ...basePayload, student_id: 'RESULTS-STUDENT-A',
+    subjects: [
+      { subject_name: 'Math', total_marks: 100, obtained_marks: 80 },
+      { subject_name: ' math ', total_marks: 100, obtained_marks: 70 },
+    ],
+  });
+  assert.equal(duplicateSubjects.status, 400);
+
+  const created = await call('/results', mathTeacher, 'POST', { ...basePayload, student_id: 'RESULTS-STUDENT-A' });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const resultId = created.body.id;
+  assert.ok(resultId);
+  assert.ok(await AuditLogModel.findOne({ target_type: 'Result', target_id: resultId }).lean());
+
+  const updated = await call('/results', mathTeacher, 'POST', {
+    ...basePayload, student_id: 'RESULTS-STUDENT-A',
+    subjects: [{ subject_name: 'Math', total_marks: 100, obtained_marks: 90 }],
+  });
+  assert.equal(updated.status, 201);
+  assert.equal(updated.body.id, resultId, 'Updating a result must preserve its stable record ID.');
+  assert.equal(await ResultModel.countDocuments({ exam_id: 'RESULTS-EXAM-1', student_id: 'RESULTS-STUDENT-A' }), 1);
+  assert.equal(updated.body.percentage, 90);
+
+  const mixedResult = await call('/results', admin, 'POST', {
+    exam_id: 'RESULTS-EXAM-1',
+    student_id: 'RESULTS-STUDENT-B',
+    subjects: [
+      { subject_name: 'Math', total_marks: 100, obtained_marks: 75 },
+      { subject_name: 'Science', total_marks: 100, obtained_marks: 80 },
+    ],
+    published: false,
+  });
+  assert.equal(mixedResult.status, 201, JSON.stringify(mixedResult.body));
+  const mixedId = mixedResult.body.id;
+
+  const mathList = await call('/results?class_name=class%205', mathTeacher);
+  assert.equal(mathList.status, 200);
+  assert.equal(mathList.body.length, 1);
+  assert.equal(mathList.body[0].student_id, 'RESULTS-STUDENT-A', 'Teacher result lists must exclude records containing subjects outside their assignment.');
+
+  const forbiddenReview = await call('/results/' + mixedId + '/publish', mathTeacher, 'PATCH', { published: true });
+  assert.equal(forbiddenReview.status, 403);
+  const forbiddenDelete = await call('/results/' + mixedId, mathTeacher, 'DELETE');
+  assert.equal(forbiddenDelete.status, 403);
+
+  const hiddenBeforePublish = await call('/results', studentB);
+  assert.equal(hiddenBeforePublish.status, 200);
+  assert.equal(hiddenBeforePublish.body.length, 0);
+  assert.match(hiddenBeforePublish.cache, /no-store/i);
+
+  const published = await call('/results/' + mixedId + '/publish', admin, 'PATCH', { published: true });
+  assert.equal(published.status, 200);
+  const visibleAfterPublish = await call('/results', studentB);
+  assert.equal(visibleAfterPublish.body.length, 1);
+  const ownResults = await call('/results', studentA);
+  assert.equal(ownResults.body.length, 1);
+  assert.equal((await call('/results?student_id=RESULTS-STUDENT-B', studentA)).status, 403);
+
+  const originalAuditCreate = (AuditLogModel as any).create;
+  (AuditLogModel as any).create = async () => { throw new Error('simulated result audit failure'); };
+  try {
+    const failedCreate = await call('/results', admin, 'POST', {
+      exam_id: 'RESULTS-EXAM-1', student_id: 'RESULTS-STUDENT-C',
+      subjects: [{ subject_name: 'Science', total_marks: 100, obtained_marks: 50 }],
+    });
+    assert.equal(failedCreate.status, 500);
+    const failedPublish = await call('/results/' + mixedId + '/publish', admin, 'PATCH', { published: false });
+    assert.equal(failedPublish.status, 500);
+    const failedDelete = await call('/results/' + resultId, admin, 'DELETE');
+    assert.equal(failedDelete.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreate;
+  }
+
+  assert.equal(await ResultModel.countDocuments({ exam_id: 'RESULTS-EXAM-1', student_id: 'RESULTS-STUDENT-C' }), 0);
+  assert.equal((await ResultModel.findOne({ record_id: mixedId }).lean())?.published, true);
+  assert.ok(await ResultModel.findOne({ record_id: resultId }).lean(), 'Failed audit must roll back result deletion.');
+  assert.equal((await call('/results/' + resultId, admin, 'DELETE')).status, 200);
+  assert.equal(await ResultModel.countDocuments({ record_id: resultId }), 0);
+});
