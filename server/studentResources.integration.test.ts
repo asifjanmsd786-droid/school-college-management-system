@@ -230,11 +230,12 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   const parentBResources = await request('/student/resources', parentBToken);
   assert.equal(parentBResources.status, 200);
   assert.deepEqual(parentBResources.body.students.map((row: any) => row.id), ['RESOURCE-STUDENT-B']);
-  assert.equal(parentBResources.body.loans.length, 1);
-  assert.equal(
-    parentBResources.body.loans[0].student_id,
-    'RESOURCE-STUDENT-B',
-    'A parent must never receive another parent\'s child library loans.',
+  const studentBLoan = concurrentIssueAndEdit.find(result => result.status === 201)?.body;
+  assert.ok(studentBLoan?.loan_id, 'The concurrent issue request must return the created loan ID.');
+  assert.deepEqual(
+    parentBResources.body.loans.map((row: any) => row.loan_id),
+    [studentBLoan.loan_id],
+    'A parent must see only the library loans belonging to their linked child.',
   );
   assert.notEqual(parentBResources.body.loans[0].loan_id, issued.body.loan_id);
 
