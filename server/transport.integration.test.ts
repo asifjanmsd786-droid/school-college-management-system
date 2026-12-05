@@ -178,6 +178,12 @@ test('real MongoDB: transport access, route editing, capacity, concurrency and a
   assert.equal(routeAfterCapacityEdit?.active_assignments_count, 1);
   assert.ok((routeAfterCapacityEdit?.capacity_revision || 0) >= 1, 'Capacity edits must write a route revision so concurrent reservations serialize.');
 
+  const renamedVehicle = await call('/transport/vehicles/' + vehicleId, admin, 'PUT', {
+    registration_no: 'TR-001-UPDATED', vehicle_type: 'Coaster', capacity: 1, driver_name: 'Driver One', driver_phone: '03000000000',
+  });
+  assert.equal(renamedVehicle.status, 200, JSON.stringify(renamedVehicle.body));
+  assert.equal((await TransportRouteModel.findOne({ route_id: routeId }).lean())?.vehicle_label, 'TR-001-UPDATED');
+
   const invalidCapacity = await call('/transport/vehicles/' + vehicleId, admin, 'PUT', {
     registration_no: 'TR-001', vehicle_type: 'Coaster', capacity: 0, driver_name: 'Driver One', driver_phone: '',
   });
