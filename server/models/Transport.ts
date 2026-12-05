@@ -23,7 +23,7 @@ const RouteSchema = new Schema<ITransportRoute>({
   route_id:{type:String,required:true,unique:true,index:true}, name:{type:String,required:true,trim:true},
   area:{type:String,default:''}, pickup_points:{type:[String],default:[]}, monthly_fee:{type:Number,required:true,min:0},
   vehicle_id:{type:String,required:true,index:true}, vehicle_label:{type:String,required:true},
-  active:{type:Boolean,default:true,index:true}, active_assignments_count:{type:Number,required:true,min:0,default:0}
+  active:{type:Boolean,default:true,index:true}, active_assignments_count:{type:Number,required:true,min:0,default:0}, capacity_revision:{type:Number,default:0}
 },{timestamps:{createdAt:'created_at',updatedAt:'updated_at'},autoIndex:false});
 // A vehicle serves one active route so route-scoped capacity counters cannot oversubscribe it.
 RouteSchema.index({vehicle_id:1},{unique:true,partialFilterExpression:{active:true},name:'uniq_active_vehicle_route'});
