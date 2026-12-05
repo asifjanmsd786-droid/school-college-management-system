@@ -7371,6 +7371,9 @@ router.post('/attendance/batch', authenticateToken, requireRole(['super_admin', 
       const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
       const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
       for (const { rec, studentDoc } of resolvedEntries) {
+        if (studentDoc.academic_status !== 'Active') {
+          return res.status(403).json({ error: 'Access denied: Teachers may only mark attendance for active students.' });
+        }
         const studentClass = String(studentDoc.class_name || '');
         const studentSection = String(studentDoc.section || 'A');
         const requestedClass = String(rec.class_name || studentClass);
@@ -7397,6 +7400,19 @@ router.post('/attendance/batch', authenticateToken, requireRole(['super_admin', 
     try {
       await session.withTransaction(async () => {
         for (const { rec, studentDoc, canonicalStudentId, candidateIds } of resolvedEntries) {
+          let currentStudent = studentDoc;
+          if (req.user?.role === 'teacher') {
+            const liveStudent = await StudentModel.findOne({
+              _id: studentDoc._id,
+              academic_status: 'Active',
+            }).session(session).lean();
+            if (!liveStudent ||
+                String(liveStudent.class_name || '').toLowerCase() !== String(studentDoc.class_name || '').toLowerCase() ||
+                String(liveStudent.section || 'A').toLowerCase() !== String(studentDoc.section || 'A').toLowerCase()) {
+              throw Object.assign(new Error('Student is no longer active in the assigned class section. Refresh the register and try again.'), { status: 403 });
+            }
+            currentStudent = liveStudent;
+          }
           const existing = await AttendanceModel.findOne({
             student_id: { $in: candidateIds },
             date: cleanDate,
@@ -7416,9 +7432,9 @@ router.post('/attendance/batch', authenticateToken, requireRole(['super_admin', 
                     existing.record_id ||
                     `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
                   student_id: canonicalStudentId,
-                  student_name: rec.student_name || studentDoc.full_name,
-                  class_name: rec.class_name || studentDoc.class_name,
-                  section: rec.section || studentDoc.section || 'A',
+                  student_name: rec.student_name || currentStudent.full_name,
+                  class_name: rec.class_name || currentStudent.class_name,
+                  section: rec.section || currentStudent.section || 'A',
                   date: cleanDate,
                   status: rec.status,
                   remarks: nextRemarks,
