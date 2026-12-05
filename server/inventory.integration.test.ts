@@ -181,6 +181,18 @@ test('real MongoDB: admin access, opening stock ledger, atomic stock-out guard, 
   assert.equal(reconcileStock.status, 201);
   assert.equal(reconcileStock.body.item.quantity_on_hand, 0);
 
+  // Archival and its audit event must commit or roll back together.
+  const originalArchiveAuditCreate = (AuditLogModel as any).create;
+  (AuditLogModel as any).create = async () => { throw new Error('simulated archive audit failure'); };
+  try {
+    const failedArchive = await request('/inventory/items/' + itemId, adminToken, { method: 'DELETE' });
+    assert.equal(failedArchive.status, 500);
+    const itemAfterFailedArchive = await InventoryItemModel.findOne({ item_id: itemId }).lean();
+    assert.equal(itemAfterFailedArchive?.active, true, 'Failed archive audit must roll back the archive flag.');
+  } finally {
+    (AuditLogModel as any).create = originalArchiveAuditCreate;
+  }
+
   const history = await request('/inventory/movements?item_id=' + encodeURIComponent(itemId), adminToken);
   assert.equal(history.status, 200);
   assert.match(history.cacheControl,/no-store/i);
