@@ -3705,7 +3705,13 @@ router.get('/students', authenticateToken, requireRole(['super_admin', 'admin', 
     }
 
     const docs = await StudentModel.find().sort({ created_at: -1, _id: -1 }).lean();
-    let result = docs.map(toStudentDto);
+    // Bulk admin/teacher registers stay lightweight; the selected profile endpoint
+    // returns the photo only when a card or full student dossier is opened.
+    let result = docs.map(doc => {
+      const dto = toStudentDto(doc);
+      delete dto.profile_image;
+      return dto;
+    });
 
     // Object-level isolation for teachers (only assigned classes)
     if (req.user?.role === 'teacher') {
