@@ -69,15 +69,13 @@ export function isTeacherSubjectAssigned(
   return allowed.includes(requested);
 }
 
-export async function canAssignTeacherHomework(
-  teacher: { id: string; classes: string[]; subject: string },
-  teacherIds: string[],
+export function isTeacherAssignedToClassSectionAndSubject(
+  teacher: { classes: string[]; subject: string },
+  assignments: TeacherAssignmentScope[],
   className: string,
   section: string,
-  subject: string,
-  session?: ClientSession
-): Promise<boolean> {
-  const assignments = await getTeacherAssignmentScopes(teacherIds, session);
+  subject: string
+): boolean {
   if (!isTeacherAssignedToClassSection(teacher.classes || [], assignments, className, section)) {
     return false;
   }
@@ -90,4 +88,16 @@ export async function canAssignTeacherHomework(
     matchingAssignments.map(assignment => assignment.subject),
     subject
   );
+}
+
+export async function canAssignTeacherHomework(
+  teacher: { id: string; classes: string[]; subject: string },
+  teacherIds: string[],
+  className: string,
+  section: string,
+  subject: string,
+  session?: ClientSession
+): Promise<boolean> {
+  const assignments = await getTeacherAssignmentScopes(teacherIds, session);
+  return isTeacherAssignedToClassSectionAndSubject(teacher, assignments, className, section, subject);
 }
