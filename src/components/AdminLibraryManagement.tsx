@@ -129,6 +129,7 @@ export const AdminLibraryManagement: React.FC = () => {
       </div>
       <div className="flex flex-wrap gap-2">
         {tab === 'catalogue' ? <button onClick={() => { if (showBookForm) { setShowBookForm(false); setEditingBookId(null); } else { setEditingBookId(null); setBookForm({ title: '', author: '', category: 'General', isbn: '', publisher: '', shelf_location: '', total_copies: 1 }); setShowBookForm(true); } }} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-950 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-emerald-950/15 transition hover:-translate-y-0.5 hover:bg-emerald-900"><Plus className="h-4 w-4" /> {editingBookId ? 'Cancel edit' : showBookForm ? 'Close form' : 'Add book'}</button> : <button onClick={() => setShowIssueForm(v => !v)} disabled={!books.some(b => b.available_copies > 0) || !activeStudents.length} className="inline-flex items-center gap-2 rounded-xl bg-emerald-950 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"><Plus className="h-4 w-4" /> Issue book</button>}
+      {tab === 'issues' && !activeStudents.length && <p className="w-full text-xs text-amber-800 sm:w-auto">Add or activate at least one student in this staging database before issuing a book.</p>}
       </div>
     </div>
 
