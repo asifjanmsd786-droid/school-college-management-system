@@ -65,6 +65,31 @@ transportRouter.post('/routes',async(req:AuthenticatedRequest,res)=>{
  }catch(error:any){return fail(res,error,'Unable to create route. No changes were committed.');}
  finally{await session.endSession();}
 });
+transportRouter.put('/vehicles/:id',async(req:AuthenticatedRequest,res)=>{
+ if(!ready(res))return;
+ const vehicleId=clean(req.params.id,100),registration=clean(req.body?.registration_no,30).toUpperCase(),type=clean(req.body?.vehicle_type,60),driver=clean(req.body?.driver_name,100),phone=clean(req.body?.driver_phone,30),capacity=Number(req.body?.capacity);
+ if(!vehicleId||!registration||!type||!driver||!Number.isInteger(capacity)||capacity<1||capacity>200)return res.status(400).json({error:'Registration, vehicle type, driver name and valid capacity are required.'});
+ const session=await mongoose.startSession();
+ try{
+  let row:any=null;
+  await session.withTransaction(async()=>{
+   const current=await TransportVehicleModel.findOne({vehicle_id:vehicleId,active:true}).session(session).lean();
+   if(!current)throw new TransportOperationError(404,'Active vehicle not found.');
+   const route=await TransportRouteModel.findOne({vehicle_id:vehicleId,active:true}).session(session).lean();
+   if(route&&(route.active_assignments_count||0)>capacity)throw new TransportOperationError(409,'Capacity cannot be lower than the number of active student assignments.');
+   row=await TransportVehicleModel.findOneAndUpdate(
+    {vehicle_id:vehicleId,active:true},
+    {$set:{registration_no:registration,vehicle_type:type,driver_name:driver,driver_phone:phone,capacity}},
+    {new:true,runValidators:true,session},
+   );
+   if(!row)throw new TransportOperationError(404,'Active vehicle not found.');
+   await audit(session,req,'TRANSPORT_VEHICLE_UPDATED','TransportVehicle','Updated vehicle '+registration+'.');
+  });
+  return res.json(row);
+ }catch(error:any){return fail(res,error,'Unable to update vehicle. No changes were committed.');}
+ finally{await session.endSession();}
+});
+
 transportRouter.put('/routes/:id',async(req:AuthenticatedRequest,res)=>{
  if(!ready(res))return;
  const routeId=clean(req.params.id,100),name=clean(req.body?.name,100),area=clean(req.body?.area,120),fee=Number(req.body?.monthly_fee);
