@@ -1346,6 +1346,8 @@ export const api = {
   getTransportOverview: () => request<TransportOverview>('/transport/overview'),
   createTransportVehicle: (data: Omit<TransportVehicle, 'vehicle_id'|'active'>) =>
     request<TransportVehicle>('/transport/vehicles', { method:'POST', body:JSON.stringify(data) }),
+  updateTransportVehicle: (id:string, data: Omit<TransportVehicle, 'vehicle_id'|'active'>) =>
+    request<TransportVehicle>(`/transport/vehicles/${encodeURIComponent(id)}`, { method:'PUT', body:JSON.stringify(data) }),
   createTransportRoute: (data: { name:string; area:string; vehicle_id:string; monthly_fee:number; pickup_points:string[] }) =>
     request<TransportRoute>('/transport/routes', { method:'POST', body:JSON.stringify(data) }),
   updateTransportRoute: (id:string, data: { name:string; area:string; monthly_fee:number; pickup_points:string[] }) =>
