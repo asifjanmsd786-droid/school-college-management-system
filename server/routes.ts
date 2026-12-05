@@ -32,7 +32,7 @@ import { buildStudentParentClaimFilter } from './parentAccess.ts';
 import { approveRefundInTransaction, summarizeRefundAdjustedCollections } from './refundAccounting.ts';
 import { getCurrentLinkedStudentIdsForParent } from './refundHistoryAccess.ts';
 import { isClassAssignedToTeacher, normalizeClassAccessLabel } from './classAccess.ts';
-import { canAssignTeacherHomework, getTeacherAssignmentScopes, isTeacherAssignedToClassSection, isTeacherSubjectAssigned } from './teacherHomeworkAccess.ts';
+import { canAssignTeacherHomework, getTeacherAssignmentScopes, isTeacherAssignedToClassSection, isTeacherSubjectAssigned, isTeacherAssignedToClassSectionAndSubject } from './teacherHomeworkAccess.ts';
 import {
   detectInquiryIntent,
   verifyInquiryParent,
@@ -13159,8 +13159,8 @@ router.get('/teacher/homework', authenticateToken, requireExactRole(['teacher'])
 
     const docs = await HomeworkModel.find(filter).sort({ due_date: -1, created_at: -1 }).lean();
     const authorizedDocs = docs.filter(doc =>
-      isTeacherAssignedToClassSection(
-        teacher.classes || [], assignmentScopes, String(doc.class_name || ''), String(doc.section || 'A')
+      isTeacherAssignedToClassSectionAndSubject(
+        teacher, assignmentScopes, String(doc.class_name || ''), String(doc.section || 'A'), String(doc.subject || '')
       )
     );
     return res.json({ homework: authorizedDocs.map(toHomeworkDto) });
@@ -13283,8 +13283,8 @@ router.delete('/teacher/homework/:id', authenticateToken, requireExactRole(['tea
         teacher_id: { $in: teacherIds },
       }).session(session).lean();
 
-      if (!ownedHomework || !isTeacherAssignedToClassSection(
-        teacher.classes || [], assignmentScopes, String(ownedHomework.class_name || ''), String(ownedHomework.section || 'A')
+      if (!ownedHomework || !isTeacherAssignedToClassSectionAndSubject(
+        teacher, assignmentScopes, String(ownedHomework.class_name || ''), String(ownedHomework.section || 'A'), String(ownedHomework.subject || '')
       )) {
         throw Object.assign(new Error('Homework not found or unauthorized.'), { status: 404 });
       }
@@ -13575,7 +13575,9 @@ router.get('/teacher/homework/:id/submissions', authenticateToken, requireExactR
       $or: [{ homework_id: homeworkId }, ...(isValidObjectId(homeworkId) ? [{ _id: homeworkId }] : [])],
       teacher_id: { $in: teacherIds },
     }).lean();
-    if (!homework || !isTeacherAssignedToClassSection(teacher.classes || [], scopes, homework.class_name, homework.section || 'A')) {
+    if (!homework || !isTeacherAssignedToClassSectionAndSubject(
+      teacher, scopes, homework.class_name, homework.section || 'A', homework.subject
+    )) {
       return res.status(404).json({ error: 'Homework not found or unauthorized.' });
     }
     const submissions = await HomeworkSubmissionModel.find({ homework_id: homework.homework_id })
@@ -13610,7 +13612,9 @@ router.patch('/teacher/homework-submissions/:id/review', authenticateToken, requ
       }).session(session).lean();
       if (!homework) throw Object.assign(new Error('Submission not found or unauthorized.'), { status: 404 });
       const scopes = await getTeacherAssignmentScopes(teacherIds, session);
-      if (!isTeacherAssignedToClassSection(teacher.classes || [], scopes, homework.class_name, homework.section || 'A')) {
+      if (!isTeacherAssignedToClassSectionAndSubject(
+        teacher, scopes, homework.class_name, homework.section || 'A', homework.subject
+      )) {
         throw Object.assign(new Error('Submission not found or unauthorized.'), { status: 404 });
       }
       if (submission.status !== 'Submitted') {
