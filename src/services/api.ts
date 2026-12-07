@@ -1172,6 +1172,10 @@ export const api = {
     request<{ qr_value: string; expires_at: string; expires_in_seconds: number }>('/student/resources/qr-token', { method: 'POST', body: JSON.stringify({ student_id }) }),
   getMyStudentResources: () => request<{ students: Array<{id:string;full_name:string;admission_no:string;class_name:string;section:string;academic_status:string}>; loans: Array<{loan_id:string;book_title:string;issued_at:string;due_date:string;returned_at?:string;status:'Issued'|'Returned'}>; transport: Array<{assignment_id:string;route_name:string;pickup_point:string;status:string}> }>('/student/resources'),
   getTransportOverview: () => request<TransportOverview>('/transport/overview'),
+  updateTransportVehicle: (id:string, data: Omit<TransportVehicle,'vehicle_id'>) =>
+    request<TransportVehicle>(`/transport/vehicles/${encodeURIComponent(id)}`, { method:'PATCH', body:JSON.stringify(data) }),
+  updateTransportRoute: (id:string, data: {name:string;area:string;vehicle_id:string;monthly_fee:number;pickup_points:string[];active:boolean}) =>
+    request<TransportRoute>(`/transport/routes/${encodeURIComponent(id)}`, { method:'PATCH', body:JSON.stringify(data) }),
   createTransportVehicle: (data: Omit<TransportVehicle, 'vehicle_id'|'active'>) =>
     request<TransportVehicle>('/transport/vehicles', { method:'POST', body:JSON.stringify(data) }),
   createTransportRoute: (data: { name:string; area:string; vehicle_id:string; monthly_fee:number; pickup_points:string[] }) =>
