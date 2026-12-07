@@ -291,6 +291,8 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
     method: 'POST', body: { name: 'Second Resource Route', area: 'Paharpur East', vehicle_id: vehicle.body.vehicle_id, monthly_fee: 1000, pickup_points: ['East Stop'] },
   });
   assert.equal(secondRoute.status, 201, JSON.stringify(secondRoute.body));
+  const occupiedVehicleDeactivate=await request('/transport/vehicles/'+vehicle.body.vehicle_id,adminToken,{method:'PATCH',body:{registration_no:'RESOURCE-001',vehicle_type:'Coaster',capacity:1,driver_name:'Test Driver',driver_phone:'',active:false}});
+  assert.equal(occupiedVehicleDeactivate.status,409,'A vehicle with active student assignments must not be deactivated.');
   await TransportRouteModel.updateOne({ route_id: route.body.route_id }, { $set: { active: false } });
   const crossRouteOverCapacity = await request('/transport/assignments', adminToken, {
     method: 'POST', body: { student_id: 'RESOURCE-STUDENT-C', route_id: secondRoute.body.route_id, pickup_point: 'East Stop' },
