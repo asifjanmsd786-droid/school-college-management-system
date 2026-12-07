@@ -421,6 +421,12 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   assert.equal(await TransportAssignmentModel.countDocuments({ route_id: route.body.route_id, status: 'Active' }), 1);
 
   const activeAssignment = assignmentAttempts.find(result => result.status === 201)!;
+  const duplicateTransportAssignment = await request('/transport/assignments', adminToken, {
+    method: 'POST',
+    body: { student_id: activeAssignment.body.student_id, route_id: route.body.route_id, pickup_point: 'Main Stop' },
+  });
+  assert.equal(duplicateTransportAssignment.status, 409, 'A student cannot hold two active transport assignments.');
+  assert.equal(await TransportAssignmentModel.countDocuments({ student_id: activeAssignment.body.student_id, status: 'Active' }), 1);
   (AuditLogModel as any).create=async()=>{throw new Error('simulated transport cancellation audit failure');};
   try{
     const failedCancel=await request('/transport/assignments/'+activeAssignment.body.assignment_id+'/cancel',adminToken,{method:'POST'});
