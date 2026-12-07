@@ -279,15 +279,16 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
     method: 'POST', body: { student_id: remainingStudentId, route_id: route.body.route_id, pickup_point: 'Main Stop' },
   });
   assert.equal(afterCancel.status, 201, JSON.stringify(afterCancel.body));
-  // Capacity is shared by all active routes that use the same vehicle.
+  // Capacity is shared by every route using the vehicle, including routes deactivated after assignments were made.
   const secondRoute = await request('/transport/routes', adminToken, {
     method: 'POST', body: { name: 'Second Resource Route', area: 'Paharpur East', vehicle_id: vehicle.body.vehicle_id, monthly_fee: 1000, pickup_points: ['East Stop'] },
   });
   assert.equal(secondRoute.status, 201, JSON.stringify(secondRoute.body));
+  await TransportRouteModel.updateOne({ route_id: route.body.route_id }, { $set: { active: false } });
   const crossRouteOverCapacity = await request('/transport/assignments', adminToken, {
     method: 'POST', body: { student_id: 'RESOURCE-STUDENT-C', route_id: secondRoute.body.route_id, pickup_point: 'East Stop' },
   });
-  assert.equal(crossRouteOverCapacity.status, 409, 'A second route must not exceed shared vehicle capacity.');
+  assert.equal(crossRouteOverCapacity.status, 409, 'An inactive route must still reserve seats for its existing active assignments.');
   assert.equal(await TransportAssignmentModel.countDocuments({ status: 'Active', route_id: { $in: [route.body.route_id, secondRoute.body.route_id] } }), 1);
 
   // Simultaneous assignments on separate routes must serialize through the same vehicle.
