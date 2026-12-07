@@ -325,6 +325,43 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   assert.equal(movedRouteBack.status, 200, 'After cancellation, the route should be movable again.');
   assert.equal(movedRouteBack.body.vehicle_id, vehicle.body.vehicle_id);
 
+  // An inactive current vehicle may be retained while editing route details.
+  const parkedVehicle = await request('/transport/vehicles', adminToken, {
+    method: 'POST', body: { registration_no: 'RESOURCE-PARKED-001', vehicle_type: 'Van', capacity: 2, driver_name: 'Parked Vehicle Driver' },
+  });
+  assert.equal(parkedVehicle.status, 201, JSON.stringify(parkedVehicle.body));
+  const moveToParkedVehicle = await request('/transport/routes/' + route.body.route_id, adminToken, {
+    method: 'PATCH',
+    body: { name: 'Resource Route', area: 'Paharpur', vehicle_id: parkedVehicle.body.vehicle_id, monthly_fee: 1000, pickup_points: ['Main Stop'], active: true },
+  });
+  assert.equal(moveToParkedVehicle.status, 200, JSON.stringify(moveToParkedVehicle.body));
+  const deactivateParkedVehicle = await request('/transport/vehicles/' + parkedVehicle.body.vehicle_id, adminToken, {
+    method: 'PATCH',
+    body: { registration_no: 'RESOURCE-PARKED-001', vehicle_type: 'Van', capacity: 2, driver_name: 'Parked Vehicle Driver', driver_phone: '', active: false },
+  });
+  assert.equal(deactivateParkedVehicle.status, 200, JSON.stringify(deactivateParkedVehicle.body));
+  const editRouteOnInactiveCurrentVehicle = await request('/transport/routes/' + route.body.route_id, adminToken, {
+    method: 'PATCH',
+    body: { name: 'Resource Route Updated', area: 'Paharpur East', vehicle_id: parkedVehicle.body.vehicle_id, monthly_fee: 1100, pickup_points: ['Main Stop', 'East Stop'], active: true },
+  });
+  assert.equal(editRouteOnInactiveCurrentVehicle.status, 200, 'Editing route details must allow retaining its already-assigned inactive vehicle.');
+  assert.equal(editRouteOnInactiveCurrentVehicle.body.vehicle_id, parkedVehicle.body.vehicle_id);
+  assert.equal(editRouteOnInactiveCurrentVehicle.body.vehicle_label, 'RESOURCE-PARKED-001');
+  const unavailableVehicleAssignment = await request('/transport/assignments', adminToken, {
+    method: 'POST', body: { student_id: 'RESOURCE-STUDENT-F', route_id: route.body.route_id, pickup_point: 'Main Stop' },
+  });
+  assert.equal(unavailableVehicleAssignment.status, 409, 'An active route with an inactive vehicle must not accept new assignments.');
+  const restoreParkedVehicle = await request('/transport/vehicles/' + parkedVehicle.body.vehicle_id, adminToken, {
+    method: 'PATCH',
+    body: { registration_no: 'RESOURCE-PARKED-001', vehicle_type: 'Van', capacity: 2, driver_name: 'Parked Vehicle Driver', driver_phone: '', active: true },
+  });
+  assert.equal(restoreParkedVehicle.status, 200, JSON.stringify(restoreParkedVehicle.body));
+  const restoreRouteVehicle = await request('/transport/routes/' + route.body.route_id, adminToken, {
+    method: 'PATCH',
+    body: { name: 'Resource Route Updated', area: 'Paharpur East', vehicle_id: vehicle.body.vehicle_id, monthly_fee: 1100, pickup_points: ['Main Stop', 'East Stop'], active: true },
+  });
+  assert.equal(restoreRouteVehicle.status, 200, JSON.stringify(restoreRouteVehicle.body));
+
   // Deterministically simulate the route becoming inactive after the initial lookup
   // and vehicle lock, but before the assignment's post-lock route revalidation.
   const staleRaceVehicle = await request('/transport/vehicles', adminToken, {
