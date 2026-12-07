@@ -82,7 +82,8 @@ transportRouter.post('/assignments',async(req:AuthenticatedRequest,res)=>{
    // Serialize every reservation for this vehicle through a transactional write to its shared document.
    const vehicle=await TransportVehicleModel.findOneAndUpdate({vehicle_id:route.vehicle_id,active:true},{$inc:{capacity_lock:1}},{new:true,session}).lean();
    if(!vehicle)throw new TransportOperationError(409,'Route vehicle is inactive.');
-   const vehicleRoutes=await TransportRouteModel.find({vehicle_id:vehicle.vehicle_id,active:true}).select({route_id:1}).session(session).lean();
+   // Existing active assignments continue reserving seats even if their route is later deactivated.
+   const vehicleRoutes=await TransportRouteModel.find({vehicle_id:vehicle.vehicle_id}).select({route_id:1}).session(session).lean();
    const vehicleRouteIds=vehicleRoutes.map(item=>item.route_id);
    const occupied=await TransportAssignmentModel.countDocuments({route_id:{$in:vehicleRouteIds},status:'Active'}).session(session);
    if(occupied>=vehicle.capacity)throw new TransportOperationError(409,'Vehicle capacity reached across its routes. Increase capacity or choose another vehicle.');
