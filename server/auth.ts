@@ -35,24 +35,25 @@ export async function revokeToken(
   const key = hashRawToken(token);
   revokedTokenHashes.set(key, expiryMs);
 
-  if (mongoose.connection.readyState === 1 && expiryMs > now) {
-    try {
-      await RevokedTokenModel.updateOne(
-        { token_hash: key },
-        {
-          $set: {
-            token_hash: key,
-            expires_at: new Date(expiryMs),
-            revoked_at: new Date(now),
-            reason,
-          },
-        },
-        { upsert: true }
-      );
-    } catch {
-      // L1 memory revocation remains active even if MongoDB experiences a transient write hiccup
-    }
+  if (expiryMs <= now) return;
+  if (mongoose.connection.readyState !== 1) {
+    throw new Error('Session revocation store is unavailable.');
   }
+
+  // A local cache entry protects this instance immediately; durable persistence is
+  // required before callers may report logout/revocation as successful.
+  await RevokedTokenModel.updateOne(
+    { token_hash: key },
+    {
+      $set: {
+        token_hash: key,
+        expires_at: new Date(expiryMs),
+        revoked_at: new Date(now),
+        reason,
+      },
+    },
+    { upsert: true }
+  );
 }
 
 export function clearLocalRevokedTokenCache(): void {
@@ -74,22 +75,20 @@ export function isTokenRevoked(token: string): boolean {
 export async function isTokenRevokedAsync(token: string): Promise<boolean> {
   if (!token) return false;
   if (isTokenRevoked(token)) return true;
-  if (mongoose.connection.readyState !== 1) return false;
+  if (mongoose.connection.readyState !== 1) {
+    throw new Error('Session revocation store is unavailable.');
+  }
 
   const key = hashRawToken(token);
-  try {
-    const persisted = await RevokedTokenModel.findOne({
-      token_hash: key,
-      expires_at: { $gt: new Date() },
-    })
-      .select({ expires_at: 1 })
-      .lean();
-    if (persisted?.expires_at) {
-      revokedTokenHashes.set(key, new Date(persisted.expires_at).getTime());
-      return true;
-    }
-  } catch {
-    // Defer to downstream readyState / liveUser verification if DB query fails
+  const persisted = await RevokedTokenModel.findOne({
+    token_hash: key,
+    expires_at: { $gt: new Date() },
+  })
+    .select({ expires_at: 1 })
+    .lean();
+  if (persisted?.expires_at) {
+    revokedTokenHashes.set(key, new Date(persisted.expires_at).getTime());
+    return true;
   }
   return false;
 }
@@ -445,8 +444,14 @@ export async function authenticateToken(req: AuthenticatedRequest, res: Response
     return res.status(401).json({ error: 'Authentication required. Token missing.' });
   }
 
-  if (await isTokenRevokedAsync(token)) {
-    return res.status(401).json({ error: 'Session has been logged out or revoked. Please sign in again.' });
+  try {
+    if (await isTokenRevokedAsync(token)) {
+      return res.status(401).json({ error: 'Session has been logged out or revoked. Please sign in again.' });
+    }
+  } catch {
+    return res.status(503).json({
+      error: 'Session verification is temporarily unavailable. Please try again.',
+    });
   }
 
   let decoded: any;
@@ -511,8 +516,8 @@ export async function authenticateToken(req: AuthenticatedRequest, res: Response
 export async function authenticateOptionalToken(req: AuthenticatedRequest, _res: Response, next: NextFunction) {
   const token = extractTokenFromRequest(req);
   if (!token) return next();
-  if (await isTokenRevokedAsync(token)) return next();
   try {
+    if (await isTokenRevokedAsync(token)) return next();
     const decoded: any = jsonwebtoken.verify(token, getJwtSecret());
     if (mongoose.connection.readyState === 1) {
       const liveUser = await resolveLiveUserFromDecoded(decoded);
