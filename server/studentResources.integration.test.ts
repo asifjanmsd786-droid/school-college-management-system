@@ -246,6 +246,13 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
     method: 'POST', body: { name: 'Resource Route', area: 'Paharpur', vehicle_id: vehicle.body.vehicle_id, monthly_fee: 1000, pickup_points: ['Main Stop'] },
   });
   assert.equal(route.status, 201, JSON.stringify(route.body));
+  const updatedVehicle=await request('/transport/vehicles/'+vehicle.body.vehicle_id,adminToken,{method:'PATCH',body:{registration_no:'RESOURCE-001',vehicle_type:'Coaster',capacity:1,driver_name:'Test Driver',driver_phone:'',active:true}});
+  assert.equal(updatedVehicle.status,200,JSON.stringify(updatedVehicle.body));
+  const invalidVehicleCapacity=await request('/transport/vehicles/'+vehicle.body.vehicle_id,adminToken,{method:'PATCH',body:{registration_no:'RESOURCE-001',vehicle_type:'Coaster',capacity:0,driver_name:'Test Driver',driver_phone:'',active:true}});
+  assert.equal(invalidVehicleCapacity.status,400,'Vehicle capacity updates must reject invalid seat counts.');
+  const updatedRoute=await request('/transport/routes/'+route.body.route_id,adminToken,{method:'PATCH',body:{name:'Resource Route',area:'Paharpur',vehicle_id:vehicle.body.vehicle_id,monthly_fee:1000,pickup_points:['Main Stop'],active:true}});
+  assert.equal(updatedRoute.status,200,JSON.stringify(updatedRoute.body));
+
 
   const originalTransportAudit=(AuditLogModel as any).create;
   (AuditLogModel as any).create=async()=>{throw new Error('simulated transport assignment audit failure');};
