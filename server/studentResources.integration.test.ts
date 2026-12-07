@@ -166,6 +166,14 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   const bookId = createdBook.body.book_id;
   assert.equal(createdBook.body.available_copies, 1);
 
+  const pastDueDate = addSchoolDays(today, -1);
+  const rejectedPastDue = await request('/library/loans', adminToken, {
+    method: 'POST', body: { book_id: bookId, student_id: 'RESOURCE-STUDENT-A', due_date: pastDueDate },
+  });
+  assert.equal(rejectedPastDue.status, 400, 'A due date before the Pakistan-local school date must be rejected.');
+  assert.equal((await LibraryBookModel.findOne({ book_id: bookId }).lean())?.available_copies, 1, 'Rejecting a past due date must not reserve stock.');
+  assert.equal(await LibraryLoanModel.countDocuments({ book_id: bookId }), 0, 'Rejecting a past due date must not create a loan.');
+
   const originalLoanCreate = (LibraryLoanModel as any).create;
   (LibraryLoanModel as any).create = async () => { throw new Error('simulated library loan insert failure'); };
   try {
@@ -220,6 +228,25 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   assert.equal(returned.status, 200, JSON.stringify(returned.body));
   book = await LibraryBookModel.findOne({ book_id: bookId }).lean();
   assert.equal(book?.available_copies, 1);
+
+  const returnedFilter = await request('/library/loans?status=Returned', adminToken);
+  assert.equal(returnedFilter.status, 200);
+  assert.ok(returnedFilter.body.some((row: any) => row.loan_id === issued.body.loan_id));
+  assert.equal(returnedFilter.body.find((row: any) => row.loan_id === issued.body.loan_id)?.display_status, 'Returned');
+
+  const overdueFixture = await LibraryLoanModel.create({
+    loan_id: 'loan_integration_overdue_fixture', book_id: bookId, book_title: 'Integration Reader',
+    student_id: 'RESOURCE-STUDENT-B', student_name: 'Resource Student B', admission_no: 'RESOURCE-ADM-B',
+    class_name: 'Class 6', section: 'A', issued_at: pastDueDate, due_date: pastDueDate,
+    status: 'Issued', issued_by: admin.record_id, issued_by_name: admin.name,
+  });
+  const overdueFilter = await request('/library/loans?status=Overdue', adminToken);
+  assert.equal(overdueFilter.status, 200);
+  assert.ok(overdueFilter.body.some((row: any) => row.loan_id === overdueFixture.loan_id), 'An unreturned loan due before Pakistan-local today must appear in Overdue.');
+  assert.ok(!overdueFilter.body.some((row: any) => row.loan_id === issued.body.loan_id), 'A returned loan must never appear in Overdue, even if its due date is past.');
+  const issuedFilter = await request('/library/loans?status=Issued', adminToken);
+  assert.equal(issuedFilter.status, 200);
+  assert.ok(!issuedFilter.body.some((row: any) => row.loan_id === overdueFixture.loan_id), 'Overdue loans must not appear in the regular Issued filter.');
 
   const raceBook = await request('/library/books', adminToken, {
     method: 'POST', body: { title: 'Concurrent Update Reader', author: 'Test Author', category: 'General', total_copies: 2 },
