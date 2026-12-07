@@ -26,9 +26,16 @@ export async function revokeToken(
 ): Promise<void> {
   if (!token) return;
   const now = Date.now();
-  if (revokedTokenHashes.size > 5000) {
+  if (revokedTokenHashes.size >= 5000) {
     for (const [k, expMs] of revokedTokenHashes.entries()) {
       if (expMs <= now) revokedTokenHashes.delete(k);
+    }
+    // Keep the L1 cache strictly bounded. Evicted entries remain protected by
+    // MongoDB; if MongoDB is unavailable, authentication fails closed with 503.
+    while (revokedTokenHashes.size >= 5000) {
+      const oldestKey = revokedTokenHashes.keys().next().value;
+      if (!oldestKey) break;
+      revokedTokenHashes.delete(oldestKey);
     }
   }
   const expiryMs = expUnixSeconds ? expUnixSeconds * 1000 : now + SESSION_MAX_AGE_SECONDS * 1000;
