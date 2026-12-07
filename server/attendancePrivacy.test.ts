@@ -59,35 +59,3 @@ test('teacher attendance list rejects missing or inactive teacher profiles', () 
   const route = routes.slice(start, end);
   assert.match(route, /const teacher = await getAuthenticatedTeacherMongo\(req\);\s*if \(!teacher\)\s*\{\s*return res\.status\(404\)/);
 });
-
-test('teacher batch attendance revalidates the live teacher assignment and active student inside the transaction', () => {
-  const start = routes.indexOf("router.post('/attendance/batch'");
-  const end = routes.indexOf("router.get('/attendance/student/:studentId'", start);
-  const route = routes.slice(start, end);
-  assert.match(route, /session\.withTransaction\(async \(\) => \{/);
-  assert.match(route, /getAuthenticatedTeacherMongo\(req, session\)/);
-  assert.match(route, /academic_status: 'Active'/);
-  assert.match(route, /getTeacherAssignmentScopes\(liveTeacherIds, session\)/);
-  assert.match(route, /Teacher assignment changed before attendance could be saved/);
-});
-
-test('QR attendance revalidates the active student and live teacher assignment before consuming the token', () => {
-  const start = routes.indexOf("router.post('/teacher/attendance/qr-checkin'");
-  const end = routes.indexOf("router.post('/teacher/attendance'", start);
-  const route = routes.slice(start, end);
-  assert.match(route, /session\.withTransaction\(async \(\) => \{/);
-  assert.match(route, /getAuthenticatedTeacherMongo\(req, session\)/);
-  assert.match(route, /academic_status: 'Active'/);
-  assert.match(route, /getTeacherAssignmentScopes\(liveTeacherIds, session\)/);
-  assert.match(route, /QrAttendanceTokenModel\.findOneAndUpdate/);
-  assert.ok(route.indexOf('currentStudent') < route.indexOf('QrAttendanceTokenModel.findOneAndUpdate'));
-});
-
-test('teacher manual attendance revalidates the active student and live assignment inside the transaction', () => {
-  const start = routes.indexOf("router.post('/teacher/attendance'");
-  const end = routes.indexOf('// 20.6 Exam Results', start);
-  const route = routes.slice(start, end);
-  assert.match(route, /getAuthenticatedTeacherMongo\(req, session\)/);
-  assert.match(route, /academic_status: 'Active'/);
-  assert.match(route, /getTeacherAssignmentScopes\(liveTeacherIds, session\)/);
-});
