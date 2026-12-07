@@ -46,6 +46,26 @@ transportRouter.post('/vehicles',async(req:AuthenticatedRequest,res)=>{
  }catch(error:any){return fail(res,error,'Unable to add vehicle. No changes were committed.');}
  finally{await session.endSession();}
 });
+transportRouter.patch('/vehicles/:id',async(req:AuthenticatedRequest,res)=>{
+ if(!ready(res))return;
+ const vehicleId=clean(req.params.id,100),registration=clean(req.body?.registration_no,30).toUpperCase(),type=clean(req.body?.vehicle_type,60),driver=clean(req.body?.driver_name,100),phone=clean(req.body?.driver_phone,30),capacity=Number(req.body?.capacity);
+ if(!registration||!type||!driver||!Number.isInteger(capacity)||capacity<1||capacity>200||typeof req.body?.active!=='boolean')return res.status(400).json({error:'Valid registration, vehicle type, driver, capacity and active status are required.'});
+ const session=await mongoose.startSession();
+ try{
+  let row:any=null;
+  await session.withTransaction(async()=>{
+   const current=await TransportVehicleModel.findOne({vehicle_id:vehicleId}).session(session).lean();
+   if(!current)throw new TransportOperationError(404,'Vehicle not found.');
+   const routeIds=(await TransportRouteModel.find({vehicle_id:vehicleId}).select({route_id:1}).session(session).lean()).map(x=>x.route_id);
+   const occupied=await TransportAssignmentModel.countDocuments({route_id:{$in:routeIds},status:'Active'}).session(session);
+   if(capacity<occupied)throw new TransportOperationError(409,'Capacity cannot be lower than '+occupied+' active student assignments.');
+   row=await TransportVehicleModel.findOneAndUpdate({vehicle_id:vehicleId},{$set:{registration_no:registration,vehicle_type:type,driver_name:driver,driver_phone:phone,capacity,active:req.body.active}},{new:true,runValidators:true,session});
+   await audit(session,req,'TRANSPORT_VEHICLE_UPDATED','TransportVehicle','Updated vehicle '+registration+'.');
+  });
+  return res.json(row);
+ }catch(error:any){return fail(res,error,'Unable to update vehicle. No changes were committed.');}
+ finally{await session.endSession();}
+});
 transportRouter.post('/routes',async(req:AuthenticatedRequest,res)=>{
  if(!ready(res))return;
  const name=clean(req.body?.name,100),area=clean(req.body?.area,120),vehicleId=clean(req.body?.vehicle_id,100),fee=Number(req.body?.monthly_fee);
@@ -63,6 +83,29 @@ transportRouter.post('/routes',async(req:AuthenticatedRequest,res)=>{
   });
   return res.status(201).json(row);
  }catch(error:any){return fail(res,error,'Unable to create route. No changes were committed.');}
+ finally{await session.endSession();}
+});
+transportRouter.patch('/routes/:id',async(req:AuthenticatedRequest,res)=>{
+ if(!ready(res))return;
+ const routeId=clean(req.params.id,100),name=clean(req.body?.name,100),area=clean(req.body?.area,120),vehicleId=clean(req.body?.vehicle_id,100),fee=Number(req.body?.monthly_fee);
+ const points=Array.isArray(req.body?.pickup_points)?req.body.pickup_points.map((x:unknown)=>clean(x,100)).filter(Boolean).slice(0,40):[];
+ if(!name||!vehicleId||!points.length||!Number.isFinite(fee)||fee<0||typeof req.body?.active!=='boolean')return res.status(400).json({error:'Valid route details, vehicle, pickup points, fee and active status are required.'});
+ const session=await mongoose.startSession();
+ try{
+  let row:any=null;
+  await session.withTransaction(async()=>{
+   const current=await TransportRouteModel.findOne({route_id:routeId}).session(session).lean();
+   if(!current)throw new TransportOperationError(404,'Route not found.');
+   const vehicle=await TransportVehicleModel.findOne({vehicle_id:vehicleId,active:true}).session(session).lean();
+   if(!vehicle)throw new TransportOperationError(404,'Choose an active vehicle.');
+   const occupied=await TransportAssignmentModel.countDocuments({route_id:routeId,status:'Active'}).session(session);
+   if(occupied&&vehicleId!==current.vehicle_id)throw new TransportOperationError(409,'A route with active student assignments cannot be moved to another vehicle. Cancel or transfer its assignments first.');
+   if(occupied&&req.body.active===false)throw new TransportOperationError(409,'Cancel or transfer active student assignments before deactivating this route.');
+   row=await TransportRouteModel.findOneAndUpdate({route_id:routeId},{$set:{name,area,vehicle_id:vehicleId,vehicle_label:vehicle.registration_no,monthly_fee:fee,pickup_points:points,active:req.body.active}},{new:true,runValidators:true,session});
+   await audit(session,req,'TRANSPORT_ROUTE_UPDATED','TransportRoute','Updated route '+name+'.');
+  });
+  return res.json(row);
+ }catch(error:any){return fail(res,error,'Unable to update route. No changes were committed.');}
  finally{await session.endSession();}
 });
 transportRouter.post('/assignments',async(req:AuthenticatedRequest,res)=>{
