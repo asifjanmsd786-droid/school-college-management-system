@@ -39,7 +39,7 @@ test('teacher attendance list requires a live teacher profile and uses current a
   const start = routes.indexOf("router.get('/attendance'");
   const end = routes.indexOf("router.post('/attendance/batch'", start);
   const route = routes.slice(start, end);
-  assert.match(route, /if \(!teacher\) return res\.status\(404\)/);
+  assert.match(route, /if \(!teacher\)\s*\{\s*return res\.status\(404\)/);
   assert.match(route, /getTeacherAssignmentScopes\(teacherIds\)/);
 });
 
