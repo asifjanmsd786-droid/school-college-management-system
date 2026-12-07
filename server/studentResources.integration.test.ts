@@ -187,6 +187,18 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   const today = new Date().toISOString().slice(0, 10);
   const dueDate = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
 
+  // Transport administration endpoints must reject anonymous and non-admin roles.
+  const anonymousTransportOverview = await request('/transport/overview', '');
+  assert.equal(anonymousTransportOverview.status, 401, 'Anonymous users must not read transport records.');
+  for (const [role, roleToken] of [['teacher', teacherToken], ['student', studentToken], ['parent', parentToken]] as const) {
+    const deniedTransportOverview = await request('/transport/overview', roleToken);
+    assert.equal(deniedTransportOverview.status, 403, role + ' users must not read admin transport records.');
+    const deniedTransportWrite = await request('/transport/vehicles', roleToken, {
+      method: 'POST', body: { registration_no: 'UNAUTHORIZED-' + role.toUpperCase(), vehicle_type: 'Van', capacity: 10, driver_name: 'Unauthorized' },
+    });
+    assert.equal(deniedTransportWrite.status, 403, role + ' users must not create transport vehicles.');
+  }
+
   const invalidStudentId = await request('/transport/assignments', adminToken, {
     method: 'POST', body: { student_id: 'not-an-object-id', route_id: 'missing-route', pickup_point: 'Main Stop' },
   });
