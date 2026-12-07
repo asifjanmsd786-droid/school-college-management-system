@@ -53,3 +53,9 @@ test('attendance writers match legacy admission-number records as well as canoni
   const teacher = routes.slice(teacherStart, teacherEnd);
   assert.match(teacher, /studentDoc\.admission_no/);
 });
+test('teacher attendance list rejects missing or inactive teacher profiles', () => {
+  const start = routes.indexOf("router.get('/attendance'");
+  const end = routes.indexOf("router.post('/attendance/batch'", start);
+  const route = routes.slice(start, end);
+  assert.match(route, /const teacher = await getAuthenticatedTeacherMongo\(req\);\s*if \(!teacher\)\s*\{\s*return res\.status\(404\)/);
+});
