@@ -106,6 +106,27 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
     hasTransportIndex(TransportAssignmentModel, { student_id: 1, status: 1 }, true, 'Active'),
     'The partial unique index must prevent multiple active assignments per student.'
   );
+  const hasInstalledTransportIndex = async (collection: mongoose.Collection, keys: Record<string, number>, unique = false, partialStatus?: string) => {
+    const indexes = await collection.indexes();
+    return indexes.some(index =>
+      JSON.stringify(index.key) === JSON.stringify(keys) &&
+      (index.unique === true) === unique &&
+      (partialStatus === undefined
+        ? index.partialFilterExpression === undefined
+        : (index.partialFilterExpression as Record<string, unknown> | undefined)?.status === partialStatus)
+    );
+  };
+  assert.ok(await hasInstalledTransportIndex(TransportVehicleModel.collection, { vehicle_id: 1 }, true), 'The vehicle ID index must be installed in MongoDB.');
+  assert.ok(await hasInstalledTransportIndex(TransportVehicleModel.collection, { registration_no: 1 }, true), 'The vehicle registration index must be installed in MongoDB.');
+  assert.ok(await hasInstalledTransportIndex(TransportVehicleModel.collection, { active: 1 }), 'The vehicle active index must be installed in MongoDB.');
+  assert.ok(await hasInstalledTransportIndex(TransportRouteModel.collection, { route_id: 1 }, true), 'The route ID index must be installed in MongoDB.');
+  assert.ok(await hasInstalledTransportIndex(TransportRouteModel.collection, { vehicle_id: 1 }), 'The route vehicle index must be installed in MongoDB.');
+  assert.ok(await hasInstalledTransportIndex(TransportRouteModel.collection, { active: 1 }), 'The route active index must be installed in MongoDB.');
+  assert.ok(await hasInstalledTransportIndex(TransportAssignmentModel.collection, { assignment_id: 1 }, true), 'The assignment ID index must be installed in MongoDB.');
+  assert.ok(await hasInstalledTransportIndex(TransportAssignmentModel.collection, { student_id: 1 }), 'The assignment student index must be installed in MongoDB.');
+  assert.ok(await hasInstalledTransportIndex(TransportAssignmentModel.collection, { route_id: 1 }), 'The assignment route index must be installed in MongoDB.');
+  assert.ok(await hasInstalledTransportIndex(TransportAssignmentModel.collection, { status: 1 }), 'The assignment status index must be installed in MongoDB.');
+  assert.ok(await hasInstalledTransportIndex(TransportAssignmentModel.collection, { student_id: 1, status: 1 }, true, 'Active'), 'The partial unique active-student index must be installed in MongoDB.');
   const admin = await UserModel.create({
     record_id: 'RESOURCE-ADMIN', email: 'resource-admin@example.test', password_hash: 'integration-only',
     name: 'Resource Admin', role: 'admin', status: 'active',
