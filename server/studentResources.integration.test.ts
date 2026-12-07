@@ -524,6 +524,23 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   ]);
   assert.deepEqual(sameStudentAssignmentRace.map(result => result.status).sort(), [201, 409], JSON.stringify(sameStudentAssignmentRace));
   assert.equal(await TransportAssignmentModel.countDocuments({ student_id: 'RESOURCE-STUDENT-G', status: 'Active' }), 1);
+
+  // Two concurrent cancellation requests for the same assignment must release
+  // exactly one seat and produce exactly one cancellation audit event.
+  const duplicateRaceAssignment = await TransportAssignmentModel.findOne({
+    student_id: 'RESOURCE-STUDENT-G', route_id: duplicateRaceRouteOne.body.route_id, status: 'Active',
+  }).lean();
+  assert.ok(duplicateRaceAssignment, 'The successful cross-vehicle race assignment must exist before cancellation.');
+  const cancellationAuditBeforeRace = await AuditLogModel.countDocuments({ action: 'TRANSPORT_ASSIGNMENT_CANCELLED' });
+  const concurrentCancellations = await Promise.all([
+    request('/transport/assignments/' + duplicateRaceAssignment!.assignment_id + '/cancel', adminToken, { method: 'POST' }),
+    request('/transport/assignments/' + duplicateRaceAssignment!.assignment_id + '/cancel', adminToken, { method: 'POST' }),
+  ]);
+  assert.deepEqual(concurrentCancellations.map(result => result.status).sort(), [200, 404], JSON.stringify(concurrentCancellations));
+  assert.equal(await TransportAssignmentModel.countDocuments({ assignment_id: duplicateRaceAssignment!.assignment_id, status: 'Active' }), 0);
+  assert.equal((await TransportRouteModel.findOne({ route_id: duplicateRaceRouteOne.body.route_id }).lean())?.active_assignments_count, 0);
+  assert.equal(await AuditLogModel.countDocuments({ action: 'TRANSPORT_ASSIGNMENT_CANCELLED' }), cancellationAuditBeforeRace + 1, 'Concurrent duplicate cancellation must emit one audit event.');
+
   (AuditLogModel as any).create=async()=>{throw new Error('simulated transport cancellation audit failure');};
   try{
     const failedCancel=await request('/transport/assignments/'+activeAssignment.body.assignment_id+'/cancel',adminToken,{method:'POST'});
