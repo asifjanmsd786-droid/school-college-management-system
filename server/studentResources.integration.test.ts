@@ -84,12 +84,27 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   assert.equal(TransportVehicleModel.schema.options.autoIndex, false, 'Transport indexes must not be built automatically.');
   assert.equal(TransportRouteModel.schema.options.autoIndex, false, 'Transport route indexes must be installed through the documented operator rollout.');
   assert.equal(TransportAssignmentModel.schema.options.autoIndex, false, 'Transport assignment indexes must be installed through the documented operator rollout.');
+  const hasTransportIndex = (model: typeof TransportVehicleModel, keys: Record<string, number>, unique = false, partialStatus?: string) =>
+    model.schema.indexes().some(([actualKeys, options]) =>
+      JSON.stringify(actualKeys) === JSON.stringify(keys) &&
+      (options.unique === true) === unique &&
+      (partialStatus === undefined
+        ? options.partialFilterExpression === undefined
+        : (options.partialFilterExpression as Record<string, unknown> | undefined)?.status === partialStatus)
+    );
+  assert.ok(hasTransportIndex(TransportVehicleModel, { vehicle_id: 1 }, true), 'Vehicle ID must have a unique index.');
+  assert.ok(hasTransportIndex(TransportVehicleModel, { registration_no: 1 }, true), 'Vehicle registration must have a unique index.');
+  assert.ok(hasTransportIndex(TransportVehicleModel, { active: 1 }), 'Vehicle active status must be indexed.');
+  assert.ok(hasTransportIndex(TransportRouteModel, { route_id: 1 }, true), 'Route ID must have a unique index.');
+  assert.ok(hasTransportIndex(TransportRouteModel, { vehicle_id: 1 }), 'Route vehicle lookup must be indexed.');
+  assert.ok(hasTransportIndex(TransportRouteModel, { active: 1 }), 'Route active status must be indexed.');
+  assert.ok(hasTransportIndex(TransportAssignmentModel, { assignment_id: 1 }, true), 'Assignment ID must have a unique index.');
+  assert.ok(hasTransportIndex(TransportAssignmentModel, { student_id: 1 }), 'Assignment student lookup must be indexed.');
+  assert.ok(hasTransportIndex(TransportAssignmentModel, { route_id: 1 }), 'Assignment route lookup must be indexed.');
+  assert.ok(hasTransportIndex(TransportAssignmentModel, { status: 1 }), 'Assignment status must be indexed.');
   assert.ok(
-    TransportAssignmentModel.schema.indexes().some(([keys, options]) =>
-      keys.student_id === 1 && keys.status === 1 && options.unique === true &&
-      (options.partialFilterExpression as Record<string, unknown> | undefined)?.status === 'Active'
-    ),
-    'The schema must retain the partial unique index that prevents multiple active assignments per student.'
+    hasTransportIndex(TransportAssignmentModel, { student_id: 1, status: 1 }, true, 'Active'),
+    'The partial unique index must prevent multiple active assignments per student.'
   );
   const admin = await UserModel.create({
     record_id: 'RESOURCE-ADMIN', email: 'resource-admin@example.test', password_hash: 'integration-only',
