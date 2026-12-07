@@ -469,6 +469,18 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   assert.equal(await TransportAssignmentModel.countDocuments({ route_id: route.body.route_id, status: 'Active' }), 1);
 
   const activeAssignment = assignmentAttempts.find(result => result.status === 201)!;
+  const blockedPickupRemoval = await request('/transport/routes/' + route.body.route_id, adminToken, {
+    method: 'PATCH',
+    body: { name: 'Resource Route Updated', area: 'Paharpur East', vehicle_id: vehicle.body.vehicle_id, monthly_fee: 1100, pickup_points: ['East Stop'], active: true },
+  });
+  assert.equal(blockedPickupRemoval.status, 409, 'A pickup point used by an active student assignment must not be removed.');
+  const renamedAssignedRoute = await request('/transport/routes/' + route.body.route_id, adminToken, {
+    method: 'PATCH',
+    body: { name: 'Resource Route Renamed', area: 'Paharpur East', vehicle_id: vehicle.body.vehicle_id, monthly_fee: 1100, pickup_points: ['Main Stop', 'East Stop'], active: true },
+  });
+  assert.equal(renamedAssignedRoute.status, 200, JSON.stringify(renamedAssignedRoute.body));
+  const refreshedAssignment = await TransportAssignmentModel.findOne({ assignment_id: activeAssignment.body.assignment_id }).lean();
+  assert.equal(refreshedAssignment?.route_name, 'Resource Route Renamed', 'Renaming a route must refresh active assignment route labels.');
   const duplicateTransportAssignment = await request('/transport/assignments', adminToken, {
     method: 'POST',
     body: { student_id: activeAssignment.body.student_id, route_id: route.body.route_id, pickup_point: 'Main Stop' },
