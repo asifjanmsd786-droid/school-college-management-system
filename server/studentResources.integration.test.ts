@@ -126,6 +126,7 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
     { record_id: 'RESOURCE-STUDENT-A', user_id: studentUser.record_id, parent_user_id: parent.record_id, admission_no: 'RESOURCE-ADM-A', roll_no: 'R-01', full_name: 'Resource Student A', father_name: 'Resource Parent', gender: 'Male', class_name: 'Class 5', section: 'A', academic_status: 'Active' },
     { record_id: 'RESOURCE-STUDENT-B', parent_user_id: parentB.record_id, admission_no: 'RESOURCE-ADM-B', roll_no: 'R-02', full_name: 'Resource Student B', father_name: 'Other Parent', gender: 'Female', class_name: 'Class 6', section: 'A', academic_status: 'Active' },
     { record_id: 'RESOURCE-STUDENT-C', admission_no: 'RESOURCE-ADM-C', roll_no: 'R-03', full_name: 'Resource Student C', father_name: 'Other Parent', gender: 'Male', class_name: 'Class 5', section: 'A', academic_status: 'Active' },
+    { record_id: 'RESOURCE-STUDENT-D', admission_no: 'RESOURCE-ADM-D', roll_no: 'R-04', full_name: 'Resource Student D', father_name: 'Other Parent', gender: 'Female', class_name: 'Class 5', section: 'A', academic_status: 'Active' },
   ]);
 
   const adminToken = token({ id: admin.record_id!, email: admin.email, role: 'admin', name: admin.name });
@@ -320,6 +321,33 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   assert.deepEqual(crossRouteRace.map(result => result.status).sort(), [201, 409], JSON.stringify(crossRouteRace));
   assert.equal(await TransportAssignmentModel.countDocuments({ status: 'Active', route_id: { $in: [concurrentRouteOne.body.route_id, concurrentRouteTwo.body.route_id] } }), 1);
 
+  // A route cannot be deactivated concurrently with a new assignment. Both operations
+  // serialize on the same vehicle document, so exactly one side may commit.
+  const routeEditRaceVehicle = await request('/transport/vehicles', adminToken, {
+    method: 'POST', body: { registration_no: 'RESOURCE-004', vehicle_type: 'Van', capacity: 2, driver_name: 'Route Edit Driver' },
+  });
+  assert.equal(routeEditRaceVehicle.status, 201);
+  const routeEditRaceRoute = await request('/transport/routes', adminToken, {
+    method: 'POST', body: { name: 'Route Edit Race', area: 'Central', vehicle_id: routeEditRaceVehicle.body.vehicle_id, monthly_fee: 900, pickup_points: ['Central Stop'] },
+  });
+  assert.equal(routeEditRaceRoute.status, 201);
+  const routeDeactivationRace = await Promise.all([
+    request('/transport/assignments', adminToken, { method: 'POST', body: { student_id: 'RESOURCE-STUDENT-D', route_id: routeEditRaceRoute.body.route_id, pickup_point: 'Central Stop' } }),
+    request('/transport/routes/' + routeEditRaceRoute.body.route_id, adminToken, { method: 'PATCH', body: { name: 'Route Edit Race', area: 'Central', vehicle_id: routeEditRaceVehicle.body.vehicle_id, monthly_fee: 900, pickup_points: ['Central Stop'], active: false } }),
+  ]);
+  const raceAssignment = routeDeactivationRace[0];
+  const raceRouteEdit = routeDeactivationRace[1];
+  assert.ok(
+    (raceAssignment.status === 201 && raceRouteEdit.status === 409) ||
+    (raceAssignment.status === 400 && raceRouteEdit.status === 200),
+    'Concurrent route deactivation and assignment must serialize: ' + JSON.stringify(routeDeactivationRace),
+  );
+  const routeEditRaceStored = await TransportRouteModel.findOne({ route_id: routeEditRaceRoute.body.route_id }).lean();
+  assert.equal(routeEditRaceStored?.active, raceAssignment.status !== 201);
+  assert.equal(
+    await TransportAssignmentModel.countDocuments({ route_id: routeEditRaceRoute.body.route_id, status: 'Active' }),
+    raceAssignment.status === 201 ? 1 : 0,
+  );
 
   const staleStudentResources=await request('/student/resources',staleStudentToken);
   assert.equal(staleStudentResources.status,200);
