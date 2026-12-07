@@ -534,11 +534,18 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   assert.equal(await TransportAssignmentModel.countDocuments({assignment_id:activeAssignment.body.assignment_id,status:'Active'}),1);
   const cancelled = await request('/transport/assignments/' + activeAssignment.body.assignment_id + '/cancel', adminToken, { method: 'POST' });
   assert.equal(cancelled.status, 200);
+  const routeAfterSuccessfulCancel = await TransportRouteModel.findOne({ route_id: route.body.route_id }).lean();
+  assert.equal(routeAfterSuccessfulCancel?.active_assignments_count, 0, 'Successful cancellation must release the route counter.');
+  assert.equal(await TransportAssignmentModel.countDocuments({ route_id: route.body.route_id, status: 'Active' }), 0);
+  const repeatedCancel = await request('/transport/assignments/' + activeAssignment.body.assignment_id + '/cancel', adminToken, { method: 'POST' });
+  assert.equal(repeatedCancel.status, 404, 'A repeated cancellation must not mutate counters or create another cancellation.');
+  assert.equal((await TransportRouteModel.findOne({ route_id: route.body.route_id }).lean())?.active_assignments_count, 0);
   const remainingStudentId = activeAssignment.body.student_id === 'RESOURCE-STUDENT-A' ? 'RESOURCE-STUDENT-B' : 'RESOURCE-STUDENT-A';
   const afterCancel = await request('/transport/assignments', adminToken, {
     method: 'POST', body: { student_id: remainingStudentId, route_id: route.body.route_id, pickup_point: 'Main Stop' },
   });
   assert.equal(afterCancel.status, 201, JSON.stringify(afterCancel.body));
+  assert.equal((await TransportRouteModel.findOne({ route_id: route.body.route_id }).lean())?.active_assignments_count, 1, 'A new assignment after cancellation must restore the route counter exactly once.');
   // Capacity is shared by every route using the vehicle, including routes deactivated after assignments were made.
   const secondRoute = await request('/transport/routes', adminToken, {
     method: 'POST', body: { name: 'Second Resource Route', area: 'Paharpur East', vehicle_id: vehicle.body.vehicle_id, monthly_fee: 1000, pickup_points: ['East Stop'] },
