@@ -129,6 +129,7 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
     { record_id: 'RESOURCE-STUDENT-D', admission_no: 'RESOURCE-ADM-D', roll_no: 'R-04', full_name: 'Resource Student D', father_name: 'Other Parent', gender: 'Female', class_name: 'Class 5', section: 'A', academic_status: 'Active' },
     { record_id: 'RESOURCE-STUDENT-E', admission_no: 'RESOURCE-ADM-E', roll_no: 'R-05', full_name: 'Resource Student E', father_name: 'Other Parent', gender: 'Male', class_name: 'Class 5', section: 'A', academic_status: 'Active' },
     { record_id: 'RESOURCE-STUDENT-F', admission_no: 'RESOURCE-ADM-F', roll_no: 'R-06', full_name: 'Resource Student F', father_name: 'Other Parent', gender: 'Female', class_name: 'Class 5', section: 'A', academic_status: 'Active' },
+    { record_id: 'RESOURCE-STUDENT-G', admission_no: 'RESOURCE-ADM-G', roll_no: 'R-07', full_name: 'Resource Student G', father_name: 'Other Parent', gender: 'Male', class_name: 'Class 5', section: 'A', academic_status: 'Active' },
   ]);
 
   const adminToken = token({ id: admin.record_id!, email: admin.email, role: 'admin', name: admin.name });
@@ -427,6 +428,31 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   });
   assert.equal(duplicateTransportAssignment.status, 409, 'A student cannot hold two active transport assignments.');
   assert.equal(await TransportAssignmentModel.countDocuments({ student_id: activeAssignment.body.student_id, status: 'Active' }), 1);
+
+  // The same student must not acquire assignments on different vehicles concurrently.
+  // Vehicle locks are independent here, so the partial unique index is the final guard.
+  const duplicateRaceVehicleOne = await request('/transport/vehicles', adminToken, {
+    method: 'POST', body: { registration_no: 'RESOURCE-DUP-RACE-001', vehicle_type: 'Van', capacity: 2, driver_name: 'Duplicate Race Driver One' },
+  });
+  const duplicateRaceVehicleTwo = await request('/transport/vehicles', adminToken, {
+    method: 'POST', body: { registration_no: 'RESOURCE-DUP-RACE-002', vehicle_type: 'Van', capacity: 2, driver_name: 'Duplicate Race Driver Two' },
+  });
+  assert.equal(duplicateRaceVehicleOne.status, 201);
+  assert.equal(duplicateRaceVehicleTwo.status, 201);
+  const duplicateRaceRouteOne = await request('/transport/routes', adminToken, {
+    method: 'POST', body: { name: 'Duplicate Race Route One', area: 'North', vehicle_id: duplicateRaceVehicleOne.body.vehicle_id, monthly_fee: 800, pickup_points: ['North Stop'] },
+  });
+  const duplicateRaceRouteTwo = await request('/transport/routes', adminToken, {
+    method: 'POST', body: { name: 'Duplicate Race Route Two', area: 'South', vehicle_id: duplicateRaceVehicleTwo.body.vehicle_id, monthly_fee: 800, pickup_points: ['South Stop'] },
+  });
+  assert.equal(duplicateRaceRouteOne.status, 201);
+  assert.equal(duplicateRaceRouteTwo.status, 201);
+  const sameStudentAssignmentRace = await Promise.all([
+    request('/transport/assignments', adminToken, { method: 'POST', body: { student_id: 'RESOURCE-STUDENT-G', route_id: duplicateRaceRouteOne.body.route_id, pickup_point: 'North Stop' } }),
+    request('/transport/assignments', adminToken, { method: 'POST', body: { student_id: 'RESOURCE-STUDENT-G', route_id: duplicateRaceRouteTwo.body.route_id, pickup_point: 'South Stop' } }),
+  ]);
+  assert.deepEqual(sameStudentAssignmentRace.map(result => result.status).sort(), [201, 409], JSON.stringify(sameStudentAssignmentRace));
+  assert.equal(await TransportAssignmentModel.countDocuments({ student_id: 'RESOURCE-STUDENT-G', status: 'Active' }), 1);
   (AuditLogModel as any).create=async()=>{throw new Error('simulated transport cancellation audit failure');};
   try{
     const failedCancel=await request('/transport/assignments/'+activeAssignment.body.assignment_id+'/cancel',adminToken,{method:'POST'});
