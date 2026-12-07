@@ -54,7 +54,13 @@ transportRouter.patch('/vehicles/:id',async(req:AuthenticatedRequest,res)=>{
  try{
   let row:any=null;
   await session.withTransaction(async()=>{
-   const current=await TransportVehicleModel.findOne({vehicle_id:vehicleId}).session(session).lean();
+   // Acquire the same transactional vehicle lock used by assignments, route edits and route creation.
+   // This makes deactivation and capacity reductions atomic relative to seat reservations.
+   const current=await TransportVehicleModel.findOneAndUpdate(
+    {vehicle_id:vehicleId},
+    {$inc:{capacity_lock:1}},
+    {new:true,session},
+   ).lean();
    if(!current)throw new TransportOperationError(404,'Vehicle not found.');
    const routeIds=(await TransportRouteModel.find({vehicle_id:vehicleId}).select({route_id:1}).session(session).lean()).map(x=>x.route_id);
    const occupied=await TransportAssignmentModel.countDocuments({route_id:{$in:routeIds},status:'Active'}).session(session);
