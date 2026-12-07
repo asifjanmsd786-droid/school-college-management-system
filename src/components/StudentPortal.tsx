@@ -67,6 +67,14 @@ interface StudentPortalProps {
   onBackToWebsite: () => void;
 }
 
+const isLibraryLoanOverdue = (loan: { status: 'Issued' | 'Returned'; due_date: string }) => {
+  if (loan.status !== 'Issued' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(loan.due_date)) return false;
+  const today = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date());
+  return loan.due_date < today;
+};
+
 export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite }) => {
   const { user, studentProfile, refreshUser, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<
@@ -3687,7 +3695,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
           <section className="bg-white rounded-2xl border border-neutral-200 p-4 sm:p-7 shadow-xs space-y-5">
             <div><h3 className="text-lg font-bold text-neutral-900">My Library</h3><p className="text-sm text-neutral-500">Your issued books and return dates</p></div>
             {resourcesLoading ? <p className="text-sm text-neutral-500">Loading library records...</p> : resourcesError ? <p role="alert" className="text-sm text-rose-600">{resourcesError}</p> : (myResources?.loans || []).length === 0 ? <p className="text-sm text-neutral-500 rounded-xl bg-neutral-50 p-4">No library books are currently assigned to your account.</p> : (
-              <div className="space-y-3">{myResources!.loans.map(loan => <article key={loan.loan_id} className="rounded-xl border border-neutral-200 p-4 flex flex-wrap items-center justify-between gap-3"><div><h4 className="font-semibold text-neutral-900">{loan.book_title}</h4>{user?.role === 'parent' && <p className="text-xs text-neutral-500 mt-1">Student: {myResources?.students.find(student => student.id === loan.student_id)?.full_name || 'Linked student'}</p>}<p className="text-xs text-neutral-500 mt-1">Issued: {loan.issued_at} · Due: {loan.due_date}</p>{loan.returned_at && <p className="text-xs text-neutral-500">Returned: {loan.returned_at}</p>}</div><span className={loan.status === 'Issued' ? 'text-xs rounded-full px-3 py-1 bg-amber-50 text-amber-700' : 'text-xs rounded-full px-3 py-1 bg-emerald-50 text-emerald-700'}>{loan.status}</span></article>)}</div>
+              <div className="space-y-3">{myResources!.loans.map(loan => <article key={loan.loan_id} className="rounded-xl border border-neutral-200 p-4 flex flex-wrap items-center justify-between gap-3"><div><h4 className="font-semibold text-neutral-900">{loan.book_title}</h4>{user?.role === 'parent' && <p className="text-xs text-neutral-500 mt-1">Student: {myResources?.students.find(student => student.id === loan.student_id)?.full_name || 'Linked student'}</p>}<p className="text-xs text-neutral-500 mt-1">Issued: {loan.issued_at} · Due: {loan.due_date}</p>{loan.returned_at && <p className="text-xs text-neutral-500">Returned: {loan.returned_at}</p>}</div><span className={isLibraryLoanOverdue(loan) ? 'text-xs rounded-full px-3 py-1 bg-rose-50 text-rose-700' : loan.status === 'Issued' ? 'text-xs rounded-full px-3 py-1 bg-amber-50 text-amber-700' : 'text-xs rounded-full px-3 py-1 bg-emerald-50 text-emerald-700'}>{isLibraryLoanOverdue(loan) ? 'Overdue' : loan.status}</span></article>)}</div>
             )}
           </section>
         )}
