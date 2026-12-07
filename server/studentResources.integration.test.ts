@@ -81,6 +81,7 @@ after(async () => {
 test('real MongoDB: library stock and loans, transport capacity and ownership, teacher QR attendance scope', async () => {
   assert.equal(LibraryBookModel.schema.options.autoIndex, false, 'Library book indexes must be installed only through the documented operator rollout.');
   assert.equal(LibraryLoanModel.schema.options.autoIndex, false, 'Library loan indexes must be installed only through the documented operator rollout.');
+  assert.equal(TransportVehicleModel.schema.options.autoIndex, false, 'Transport indexes must not be built automatically.');
   const admin = await UserModel.create({
     record_id: 'RESOURCE-ADMIN', email: 'resource-admin@example.test', password_hash: 'integration-only',
     name: 'Resource Admin', role: 'admin', status: 'active',
@@ -124,6 +125,7 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   await StudentModel.create([
     { record_id: 'RESOURCE-STUDENT-A', user_id: studentUser.record_id, parent_user_id: parent.record_id, admission_no: 'RESOURCE-ADM-A', roll_no: 'R-01', full_name: 'Resource Student A', father_name: 'Resource Parent', gender: 'Male', class_name: 'Class 5', section: 'A', academic_status: 'Active' },
     { record_id: 'RESOURCE-STUDENT-B', parent_user_id: parentB.record_id, admission_no: 'RESOURCE-ADM-B', roll_no: 'R-02', full_name: 'Resource Student B', father_name: 'Other Parent', gender: 'Female', class_name: 'Class 6', section: 'A', academic_status: 'Active' },
+    { record_id: 'RESOURCE-STUDENT-C', admission_no: 'RESOURCE-ADM-C', roll_no: 'R-03', full_name: 'Resource Student C', father_name: 'Other Parent', gender: 'Male', class_name: 'Class 5', section: 'A', academic_status: 'Active' },
   ]);
 
   const adminToken = token({ id: admin.record_id!, email: admin.email, role: 'admin', name: admin.name });
@@ -135,6 +137,11 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   const parentBToken = token({ id: parentB.record_id!, email: parentB.email, role: 'parent', name: parentB.name, linked_student_ids: ['RESOURCE-STUDENT-B'] });
   const today = new Date().toISOString().slice(0, 10);
   const dueDate = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+
+  const invalidStudentId = await request('/transport/assignments', adminToken, {
+    method: 'POST', body: { student_id: 'not-an-object-id', route_id: 'missing-route', pickup_point: 'Main Stop' },
+  });
+  assert.equal(invalidStudentId.status, 404, 'Malformed ObjectId-like student IDs must not trigger a cast error.');
 
   const teacherLibraryDenied = await request('/library/books', teacherToken);
   assert.equal(teacherLibraryDenied.status, 403);
@@ -272,6 +279,37 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
     method: 'POST', body: { student_id: remainingStudentId, route_id: route.body.route_id, pickup_point: 'Main Stop' },
   });
   assert.equal(afterCancel.status, 201, JSON.stringify(afterCancel.body));
+  // Capacity is shared by all active routes that use the same vehicle.
+  const secondRoute = await request('/transport/routes', adminToken, {
+    method: 'POST', body: { name: 'Second Resource Route', area: 'Paharpur East', vehicle_id: vehicle.body.vehicle_id, monthly_fee: 1000, pickup_points: ['East Stop'] },
+  });
+  assert.equal(secondRoute.status, 201, JSON.stringify(secondRoute.body));
+  const crossRouteOverCapacity = await request('/transport/assignments', adminToken, {
+    method: 'POST', body: { student_id: 'RESOURCE-STUDENT-C', route_id: secondRoute.body.route_id, pickup_point: 'East Stop' },
+  });
+  assert.equal(crossRouteOverCapacity.status, 409, 'A second route must not exceed shared vehicle capacity.');
+  assert.equal(await TransportAssignmentModel.countDocuments({ status: 'Active', route_id: { $in: [route.body.route_id, secondRoute.body.route_id] } }), 1);
+
+  // Simultaneous assignments on separate routes must serialize through the same vehicle.
+  const concurrentVehicle = await request('/transport/vehicles', adminToken, {
+    method: 'POST', body: { registration_no: 'RESOURCE-003', vehicle_type: 'Van', capacity: 1, driver_name: 'Concurrency Driver' },
+  });
+  assert.equal(concurrentVehicle.status, 201);
+  const concurrentRouteOne = await request('/transport/routes', adminToken, {
+    method: 'POST', body: { name: 'Concurrent Route One', area: 'North', vehicle_id: concurrentVehicle.body.vehicle_id, monthly_fee: 800, pickup_points: ['North Stop'] },
+  });
+  const concurrentRouteTwo = await request('/transport/routes', adminToken, {
+    method: 'POST', body: { name: 'Concurrent Route Two', area: 'South', vehicle_id: concurrentVehicle.body.vehicle_id, monthly_fee: 800, pickup_points: ['South Stop'] },
+  });
+  assert.equal(concurrentRouteOne.status, 201);
+  assert.equal(concurrentRouteTwo.status, 201);
+  const crossRouteRace = await Promise.all([
+    request('/transport/assignments', adminToken, { method: 'POST', body: { student_id: activeAssignment.body.student_id, route_id: concurrentRouteOne.body.route_id, pickup_point: 'North Stop' } }),
+    request('/transport/assignments', adminToken, { method: 'POST', body: { student_id: 'RESOURCE-STUDENT-C', route_id: concurrentRouteTwo.body.route_id, pickup_point: 'South Stop' } }),
+  ]);
+  assert.deepEqual(crossRouteRace.map(result => result.status).sort(), [201, 409], JSON.stringify(crossRouteRace));
+  assert.equal(await TransportAssignmentModel.countDocuments({ status: 'Active', route_id: { $in: [concurrentRouteOne.body.route_id, concurrentRouteTwo.body.route_id] } }), 1);
+
 
   const staleStudentResources=await request('/student/resources',staleStudentToken);
   assert.equal(staleStudentResources.status,200);
