@@ -76,7 +76,8 @@ transportRouter.post('/routes',async(req:AuthenticatedRequest,res)=>{
  try{
   let row:any=null;
   await session.withTransaction(async()=>{
-   const vehicle=await TransportVehicleModel.findOne({vehicle_id:vehicleId,active:true}).session(session).lean();
+   // Route creation shares the vehicle lock with assignment and vehicle-deactivation operations.
+   const vehicle=await TransportVehicleModel.findOneAndUpdate({vehicle_id:vehicleId,active:true},{$inc:{capacity_lock:1}},{new:true,session}).lean();
    if(!vehicle)throw new TransportOperationError(404,'Active vehicle not found.');
    const created=await TransportRouteModel.create([{route_id:id('route'),name,area,pickup_points:points,monthly_fee:fee,vehicle_id:vehicleId,vehicle_label:vehicle.registration_no,active:true,active_assignments_count:0}],{session});
    row=created[0];
@@ -97,8 +98,20 @@ transportRouter.patch('/routes/:id',async(req:AuthenticatedRequest,res)=>{
   await session.withTransaction(async()=>{
    const current=await TransportRouteModel.findOne({route_id:routeId}).session(session).lean();
    if(!current)throw new TransportOperationError(404,'Route not found.');
-   const vehicle=await TransportVehicleModel.findOne({vehicle_id:vehicleId,active:true}).session(session).lean();
-   if(!vehicle)throw new TransportOperationError(404,'Choose an active vehicle.');
+   // Lock the current and destination vehicles in stable order. Assignment creation uses
+   // the same per-vehicle lock, preventing route deactivation/moves racing with new assignments.
+   const lockIds=[...new Set([current.vehicle_id,vehicleId])].sort();
+   let vehicle:any=null;
+   for(const lockId of lockIds){
+    const isDestination=lockId===vehicleId;
+    const locked=await TransportVehicleModel.findOneAndUpdate(
+     {vehicle_id:lockId,...(isDestination?{active:true}:{})},
+     {$inc:{capacity_lock:1}},
+     {new:true,session},
+    ).lean();
+    if(!locked)throw new TransportOperationError(isDestination?404:409,isDestination?'Choose an active vehicle.':'The route\'s current vehicle could not be locked.');
+    if(isDestination)vehicle=locked;
+   }
    const occupied=await TransportAssignmentModel.countDocuments({route_id:routeId,status:'Active'}).session(session);
    if(occupied&&vehicleId!==current.vehicle_id)throw new TransportOperationError(409,'A route with active student assignments cannot be moved to another vehicle. Cancel or transfer its assignments first.');
    if(occupied&&req.body.active===false)throw new TransportOperationError(409,'Cancel or transfer active student assignments before deactivating this route.');
