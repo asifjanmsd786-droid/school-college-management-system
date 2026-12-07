@@ -108,7 +108,8 @@ transportRouter.patch('/routes/:id',async(req:AuthenticatedRequest,res)=>{
    let vehicle:any=null;
    for(const lockId of lockIds){
     const isDestination=lockId===vehicleId;
-    const locked=await TransportVehicleModel.findOneAndUpdate({vehicle_id:lockId,...(isDestination?{active:true}:{})},{$inc:{capacity_lock:1}},{new:true,session}).lean();
+    const changingVehicle=vehicleId!==current.vehicle_id;
+    const locked=await TransportVehicleModel.findOneAndUpdate({vehicle_id:lockId,...(isDestination&&changingVehicle?{active:true}:{})},{$inc:{capacity_lock:1}},{new:true,session}).lean();
     if(!locked)throw new TransportOperationError(isDestination?404:409,isDestination?'Choose an active vehicle.':'The route\'s current vehicle could not be locked.');
     if(isDestination)vehicle=locked;
    }
