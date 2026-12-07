@@ -118,7 +118,10 @@ transportRouter.patch('/routes/:id',async(req:AuthenticatedRequest,res)=>{
    const occupied=await TransportAssignmentModel.countDocuments({route_id:routeId,status:'Active'}).session(session);
    if(occupied&&vehicleId!==current.vehicle_id)throw new TransportOperationError(409,'A route with active student assignments cannot be moved to another vehicle. Cancel or transfer its assignments first.');
    if(occupied&&req.body.active===false)throw new TransportOperationError(409,'Cancel or transfer active student assignments before deactivating this route.');
+   const invalidPickupAssignments=await TransportAssignmentModel.countDocuments({route_id:routeId,status:'Active',pickup_point:{$nin:points}}).session(session);
+   if(invalidPickupAssignments)throw new TransportOperationError(409,'An active student is assigned to a pickup point being removed. Keep that pickup point or cancel the affected assignment first.');
    row=await TransportRouteModel.findOneAndUpdate({route_id:routeId},{$set:{name,area,vehicle_id:vehicleId,vehicle_label:vehicle.registration_no,monthly_fee:fee,pickup_points:points,active:req.body.active}},{new:true,runValidators:true,session});
+   if(name!==current.name)await TransportAssignmentModel.updateMany({route_id:routeId,status:'Active'},{$set:{route_name:name}},{session});
    await audit(session,req,'TRANSPORT_ROUTE_UPDATED','TransportRoute','Updated route '+name+'.');
   });
   return res.json(row);
