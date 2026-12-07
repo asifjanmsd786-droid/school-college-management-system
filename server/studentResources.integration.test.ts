@@ -244,6 +244,44 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   const transportOverview=await request('/transport/overview',adminToken);
   assert.match(transportOverview.cacheControl,/no-store/i);
 
+  // Verify overview safety caps without inserting thousands of fixture records.
+  const originalVehicleFind = (TransportVehicleModel as any).find;
+  const originalRouteFind = (TransportRouteModel as any).find;
+  const originalAssignmentFind = (TransportAssignmentModel as any).find;
+  const makeOverviewQuery = (rows: any[], expectedLimit: number) => ({
+    sort() { return this; },
+    limit(value: number) { assert.equal(value, expectedLimit); return this; },
+    lean: async () => rows,
+  });
+  try {
+    (TransportVehicleModel as any).find = () => makeOverviewQuery(
+      Array.from({ length: 501 }, (_, index) => ({ vehicle_id: 'CAP-VEH-' + index })), 501,
+    );
+    (TransportRouteModel as any).find = () => makeOverviewQuery(
+      Array.from({ length: 501 }, (_, index) => ({ route_id: 'CAP-ROUTE-' + index })), 501,
+    );
+    (TransportAssignmentModel as any).find = () => makeOverviewQuery(
+      Array.from({ length: 5001 }, (_, index) => ({ assignment_id: 'CAP-ASG-' + index })), 5001,
+    );
+    const cappedOverview = await request('/transport/overview', adminToken);
+    assert.equal(cappedOverview.status, 200);
+    assert.equal(cappedOverview.body.vehicles.length, 500);
+    assert.equal(cappedOverview.body.routes.length, 500);
+    assert.equal(cappedOverview.body.assignments.length, 5000);
+    assert.deepEqual(cappedOverview.body.truncated, { vehicles: true, routes: true, assignments: true });
+
+    (TransportVehicleModel as any).find = () => makeOverviewQuery([{ vehicle_id: 'BELOW-VEH-CAP' }], 501);
+    (TransportRouteModel as any).find = () => makeOverviewQuery([{ route_id: 'BELOW-ROUTE-CAP' }], 501);
+    (TransportAssignmentModel as any).find = () => makeOverviewQuery([{ assignment_id: 'BELOW-ASG-CAP' }], 5001);
+    const completeOverview = await request('/transport/overview', adminToken);
+    assert.equal(completeOverview.status, 200);
+    assert.deepEqual(completeOverview.body.truncated, { vehicles: false, routes: false, assignments: false });
+  } finally {
+    (TransportVehicleModel as any).find = originalVehicleFind;
+    (TransportRouteModel as any).find = originalRouteFind;
+    (TransportAssignmentModel as any).find = originalAssignmentFind;
+  }
+
   const route = await request('/transport/routes', adminToken, {
     method: 'POST', body: { name: 'Resource Route', area: 'Paharpur', vehicle_id: vehicle.body.vehicle_id, monthly_fee: 1000, pickup_points: ['Main Stop'] },
   });
