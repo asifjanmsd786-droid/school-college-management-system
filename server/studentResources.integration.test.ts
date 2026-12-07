@@ -106,7 +106,7 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
     hasTransportIndex(TransportAssignmentModel, { student_id: 1, status: 1 }, true, 'Active'),
     'The partial unique index must prevent multiple active assignments per student.'
   );
-  const hasInstalledTransportIndex = async (collection: mongoose.Collection, keys: Record<string, number>, unique = false, partialStatus?: string) => {
+  const hasInstalledTransportIndex = async (collection: any, keys: Record<string, number>, unique = false, partialStatus?: string) => {
     const indexes = await collection.indexes();
     return indexes.some(index =>
       JSON.stringify(index.key) === JSON.stringify(keys) &&
