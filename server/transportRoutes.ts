@@ -22,12 +22,19 @@ function fail(res:Response,error:any,fallback:string){
 transportRouter.get('/overview',async(_req,res)=>{
  if(!ready(res))return;
  try{
-  const [vehicles,routes,assignments]=await Promise.all([
-   TransportVehicleModel.find({}).sort({registration_no:1}).limit(500).lean(),
-   TransportRouteModel.find({}).sort({name:1}).limit(500).lean(),
-   TransportAssignmentModel.find({status:'Active'}).sort({student_name:1}).limit(5000).lean()
+  // Fetch one extra record per collection so the UI can disclose when a safety cap
+  // has truncated the overview instead of presenting partial totals as complete.
+  const [vehicleRows,routeRows,assignmentRows]=await Promise.all([
+   TransportVehicleModel.find({}).sort({registration_no:1,_id:1}).limit(501).lean(),
+   TransportRouteModel.find({}).sort({name:1,_id:1}).limit(501).lean(),
+   TransportAssignmentModel.find({status:'Active'}).sort({student_name:1,_id:1}).limit(5001).lean()
   ]);
-  return res.json({vehicles,routes,assignments});
+  return res.json({
+   vehicles:vehicleRows.slice(0,500),
+   routes:routeRows.slice(0,500),
+   assignments:assignmentRows.slice(0,5000),
+   truncated:{vehicles:vehicleRows.length>500,routes:routeRows.length>500,assignments:assignmentRows.length>5000}
+  });
  }catch{return res.status(500).json({error:'Unable to load transport records.'});}
 });
 transportRouter.post('/vehicles',async(req:AuthenticatedRequest,res)=>{
@@ -54,13 +61,7 @@ transportRouter.patch('/vehicles/:id',async(req:AuthenticatedRequest,res)=>{
  try{
   let row:any=null;
   await session.withTransaction(async()=>{
-   // Acquire the same transactional vehicle lock used by assignments, route edits and route creation.
-   // This makes deactivation and capacity reductions atomic relative to seat reservations.
-   const current=await TransportVehicleModel.findOneAndUpdate(
-    {vehicle_id:vehicleId},
-    {$inc:{capacity_lock:1}},
-    {new:true,session},
-   ).lean();
+   const current=await TransportVehicleModel.findOneAndUpdate({vehicle_id:vehicleId},{$inc:{capacity_lock:1}},{new:true,session}).lean();
    if(!current)throw new TransportOperationError(404,'Vehicle not found.');
    const routeIds=(await TransportRouteModel.find({vehicle_id:vehicleId}).select({route_id:1}).session(session).lean()).map(x=>x.route_id);
    const occupied=await TransportAssignmentModel.countDocuments({route_id:{$in:routeIds},status:'Active'}).session(session);
@@ -82,7 +83,6 @@ transportRouter.post('/routes',async(req:AuthenticatedRequest,res)=>{
  try{
   let row:any=null;
   await session.withTransaction(async()=>{
-   // Route creation shares the vehicle lock with assignment and vehicle-deactivation operations.
    const vehicle=await TransportVehicleModel.findOneAndUpdate({vehicle_id:vehicleId,active:true},{$inc:{capacity_lock:1}},{new:true,session}).lean();
    if(!vehicle)throw new TransportOperationError(404,'Active vehicle not found.');
    const created=await TransportRouteModel.create([{route_id:id('route'),name,area,pickup_points:points,monthly_fee:fee,vehicle_id:vehicleId,vehicle_label:vehicle.registration_no,active:true,active_assignments_count:0}],{session});
@@ -104,17 +104,11 @@ transportRouter.patch('/routes/:id',async(req:AuthenticatedRequest,res)=>{
   await session.withTransaction(async()=>{
    const current=await TransportRouteModel.findOne({route_id:routeId}).session(session).lean();
    if(!current)throw new TransportOperationError(404,'Route not found.');
-   // Lock the current and destination vehicles in stable order. Assignment creation uses
-   // the same per-vehicle lock, preventing route deactivation/moves racing with new assignments.
    const lockIds=[...new Set([current.vehicle_id,vehicleId])].sort();
    let vehicle:any=null;
    for(const lockId of lockIds){
     const isDestination=lockId===vehicleId;
-    const locked=await TransportVehicleModel.findOneAndUpdate(
-     {vehicle_id:lockId,...(isDestination?{active:true}:{})},
-     {$inc:{capacity_lock:1}},
-     {new:true,session},
-    ).lean();
+    const locked=await TransportVehicleModel.findOneAndUpdate({vehicle_id:lockId,...(isDestination?{active:true}:{})},{$inc:{capacity_lock:1}},{new:true,session}).lean();
     if(!locked)throw new TransportOperationError(isDestination?404:409,isDestination?'Choose an active vehicle.':'The route\'s current vehicle could not be locked.');
     if(isDestination)vehicle=locked;
    }
@@ -142,16 +136,12 @@ transportRouter.post('/assignments',async(req:AuthenticatedRequest,res)=>{
    if(!student||student.academic_status!=='Active')throw new TransportOperationError(404,'Active student record not found.');
    const route=await TransportRouteModel.findOne({route_id:routeId,active:true}).session(session).lean();
    if(!route||!route.pickup_points.includes(point))throw new TransportOperationError(400,'Choose a valid active route and one of its pickup points.');
-   // Serialize every reservation for this vehicle through a transactional write to its shared document.
    const vehicle=await TransportVehicleModel.findOneAndUpdate({vehicle_id:route.vehicle_id,active:true},{$inc:{capacity_lock:1}},{new:true,session}).lean();
    if(!vehicle)throw new TransportOperationError(409,'Route vehicle is inactive.');
-   // Re-read the route after acquiring its vehicle lock. If a concurrent route edit
-   // moved/deactivated the route, never create an assignment using the stale route snapshot.
    const lockedRoute=await TransportRouteModel.findOne({route_id:routeId,active:true}).session(session).lean();
    if(!lockedRoute||lockedRoute.vehicle_id!==vehicle.vehicle_id||!lockedRoute.pickup_points.includes(point)){
     throw new TransportOperationError(409,'The route changed while this assignment was being prepared. Refresh the page and try again.');
    }
-   // Existing active assignments continue reserving seats even if their route is later deactivated.
    const vehicleRoutes=await TransportRouteModel.find({vehicle_id:vehicle.vehicle_id}).select({route_id:1}).session(session).lean();
    const vehicleRouteIds=vehicleRoutes.map(item=>item.route_id);
    const occupied=await TransportAssignmentModel.countDocuments({route_id:{$in:vehicleRouteIds},status:'Active'}).session(session);
@@ -176,7 +166,6 @@ transportRouter.post('/assignments/:id/cancel',async(req:AuthenticatedRequest,re
    if(!existing)throw new TransportOperationError(404,'Active assignment not found.');
    const route=await TransportRouteModel.findOne({route_id:existing.route_id}).session(session).lean();
    if(!route)throw new TransportOperationError(409,'Transport route not found.');
-   // Cancellation uses the same lock as assignment creation to serialize capacity changes.
    const vehicle=await TransportVehicleModel.findOneAndUpdate({vehicle_id:route.vehicle_id},{$inc:{capacity_lock:1}},{new:true,session}).lean();
    if(!vehicle)throw new TransportOperationError(409,'Transport vehicle not found.');
    const row=await TransportAssignmentModel.findOneAndUpdate({assignment_id:clean(req.params.id,100),status:'Active'},{$set:{status:'Inactive'}},{new:true,session});
