@@ -541,6 +541,25 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   assert.equal((await TransportRouteModel.findOne({ route_id: duplicateRaceRouteOne.body.route_id }).lean())?.active_assignments_count, 0);
   assert.equal(await AuditLogModel.countDocuments({ action: 'TRANSPORT_ASSIGNMENT_CANCELLED' }), cancellationAuditBeforeRace + 1, 'Concurrent duplicate cancellation must emit one audit event.');
 
+  // Reassigning the same student while their old assignment is being cancelled
+  // must serialize on the vehicle lock and leave the route counter consistent.
+  const reassignRaceSeed = await request('/transport/assignments', adminToken, {
+    method: 'POST', body: { student_id: 'RESOURCE-STUDENT-G', route_id: duplicateRaceRouteOne.body.route_id, pickup_point: 'North Stop' },
+  });
+  assert.equal(reassignRaceSeed.status, 201);
+  const cancelAndReassign = await Promise.all([
+    request('/transport/assignments/' + reassignRaceSeed.body.assignment_id + '/cancel', adminToken, { method: 'POST' }),
+    request('/transport/assignments', adminToken, {
+      method: 'POST', body: { student_id: 'RESOURCE-STUDENT-G', route_id: duplicateRaceRouteOne.body.route_id, pickup_point: 'North Stop' },
+    }),
+  ]);
+  assert.equal(cancelAndReassign[0].status, 200, JSON.stringify(cancelAndReassign));
+  assert.ok([201, 409].includes(cancelAndReassign[1].status), JSON.stringify(cancelAndReassign));
+  const finalRaceActiveCount = await TransportAssignmentModel.countDocuments({ route_id: duplicateRaceRouteOne.body.route_id, status: 'Active' });
+  const finalRaceRoute = await TransportRouteModel.findOne({ route_id: duplicateRaceRouteOne.body.route_id }).lean();
+  assert.equal(finalRaceRoute?.active_assignments_count, finalRaceActiveCount, 'Concurrent cancellation and reassignment must leave the route counter equal to active assignment records.');
+  assert.ok(finalRaceActiveCount <= 1, 'The student must never hold duplicate active assignments after cancellation/reassignment races.');
+
   (AuditLogModel as any).create=async()=>{throw new Error('simulated transport cancellation audit failure');};
   try{
     const failedCancel=await request('/transport/assignments/'+activeAssignment.body.assignment_id+'/cancel',adminToken,{method:'POST'});
