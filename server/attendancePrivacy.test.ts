@@ -64,7 +64,7 @@ test('teacher batch attendance revalidates live teacher assignment and active st
   const start = routes.indexOf("router.post('/attendance/batch'");
   const end = routes.indexOf("router.get('/attendance/student/:studentId'", start);
   const route = routes.slice(start, end);
-  assert.match(route, /session\\.withTransaction/);
+  assert.match(route, /session\.withTransaction/);
   assert.match(route, /getAuthenticatedTeacherMongo\\(req, session\\)/);
   assert.match(route, /academic_status: 'Active'/);
   assert.match(route, /getTeacherAssignmentScopes\\(liveTeacherIds, session\\)/);
@@ -74,10 +74,10 @@ test('QR attendance revalidates active student and live teacher assignment befor
   const start = routes.indexOf("router.post('/teacher/attendance/qr-checkin'");
   const end = routes.indexOf("router.post('/teacher/attendance'", start);
   const route = routes.slice(start, end);
-  assert.match(route, /session\\.withTransaction/);
+  assert.match(route, /session\.withTransaction/);
   assert.match(route, /getAuthenticatedTeacherMongo\\(req, session\\)/);
   assert.match(route, /academic_status: 'Active'/);
-  assert.match(route, /QrAttendanceTokenModel\\.findOneAndUpdate/);
+  assert.match(route, /QrAttendanceTokenModel\.findOneAndUpdate/);
   assert.ok(route.indexOf('currentStudent') < route.indexOf('QrAttendanceTokenModel.findOneAndUpdate'));
 });
 
