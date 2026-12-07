@@ -3728,7 +3728,10 @@ router.get('/students', authenticateToken, requireRole(['super_admin', 'admin', 
     // Object-level isolation for teachers (only assigned classes)
     if (req.user?.role === 'teacher') {
       const teacher = await getAuthenticatedTeacherMongo(req);
-      const assignedClasses = teacher?.classes || [];
+      if (!teacher) {
+        return res.status(404).json({ error: 'Teacher profile not linked.' });
+      }
+      const assignedClasses = teacher.classes || [];
       const teacherIds = teacher
         ? Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))))
         : [];
