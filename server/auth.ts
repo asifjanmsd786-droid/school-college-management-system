@@ -521,16 +521,32 @@ export async function authenticateOptionalToken(req: AuthenticatedRequest, _res:
     const decoded: any = jsonwebtoken.verify(token, getJwtSecret());
     if (mongoose.connection.readyState === 1) {
       const liveUser = await resolveLiveUserFromDecoded(decoded);
-      if (liveUser) {
-        req.user = {
-          id: String(liveUser.record_id || liveUser._id),
-          email: String(liveUser.email),
-          role: String(liveUser.role) as any,
-          name: String(liveUser.name),
-          phone: liveUser.phone,
-          linked_id: liveUser.linked_id,
-          linked_student_ids: liveUser.linked_student_ids,
-        };
+      if (liveUser && (!liveUser.status || liveUser.status === 'active')) {
+        const changedAtMs = liveUser.password_changed_at
+          ? new Date(liveUser.password_changed_at).getTime()
+          : 0;
+        const tokenIssuedMs =
+          typeof decoded.iat_ms === 'number'
+            ? decoded.iat_ms
+            : typeof decoded.iat === 'number'
+            ? decoded.iat * 1000
+            : 0;
+        const passwordSessionIsStale =
+          changedAtMs > 0 && !Number.isNaN(changedAtMs) && tokenIssuedMs < changedAtMs;
+
+        // Optional identity is used to associate public inquiries; never attach a
+        // revoked-by-password-change or inactive account to a new submission.
+        if (!passwordSessionIsStale) {
+          req.user = {
+            id: String(liveUser.record_id || liveUser._id),
+            email: String(liveUser.email),
+            role: String(liveUser.role) as any,
+            name: String(liveUser.name),
+            phone: liveUser.phone,
+            linked_id: liveUser.linked_id,
+            linked_student_ids: liveUser.linked_student_ids,
+          };
+        }
       }
     }
   } catch {}
