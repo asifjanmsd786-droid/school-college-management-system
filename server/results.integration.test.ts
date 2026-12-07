@@ -18,7 +18,7 @@ const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
 
-function token(id: string, role: 'super_admin' | 'teacher' | 'student', name: string) {
+function token(id: string, role: 'super_admin' | 'teacher' | 'student' | 'parent', name: string) {
   return generateToken({ id, email: id.toLowerCase() + '@example.test', role, name, linked_student_ids: [] });
 }
 
@@ -56,6 +56,7 @@ before(async () => {
 
   await UserModel.create([
     { record_id: 'RESULTS-ADMIN', email: 'results-admin@example.test', password_hash: 'test-only', name: 'Results Admin', role: 'super_admin', status: 'active' },
+    { record_id: 'RESULTS-PARENT-USER', email: 'results-parent@example.test', password_hash: 'test-only', name: 'Parent A', role: 'parent', status: 'active' }, 
     { record_id: 'RESULTS-MATH-USER', email: 'results-math@example.test', password_hash: 'test-only', name: 'Math Teacher', role: 'teacher', status: 'active' },
     { record_id: 'RESULTS-SCIENCE-USER', email: 'results-science@example.test', password_hash: 'test-only', name: 'Science Teacher', role: 'teacher', status: 'active' },
     { record_id: 'RESULTS-STUDENT-A-USER', email: 'results-student-a@example.test', password_hash: 'test-only', name: 'Student A', role: 'student', status: 'active', linked_id: 'RESULTS-STUDENT-A' },
@@ -63,7 +64,7 @@ before(async () => {
   ]);
 
   await StudentModel.create([
-    { record_id: 'RESULTS-STUDENT-A', admission_no: 'RES-ADM-A', roll_no: '01', full_name: 'Student A', father_name: 'Parent A', gender: 'Male', class_name: 'Class 5', section: 'A', academic_status: 'Active', user_id: 'RESULTS-STUDENT-A-USER' },
+    { record_id: 'RESULTS-STUDENT-A', admission_no: 'RES-ADM-A', roll_no: '01', full_name: 'Student A', father_name: 'Parent A', gender: 'Male', class_name: 'Class 5', section: 'A', academic_status: 'Active', user_id: 'RESULTS-STUDENT-A-USER', parent_user_id: 'RESULTS-PARENT-USER' },
     { record_id: 'RESULTS-STUDENT-B', admission_no: 'RES-ADM-B', roll_no: '02', full_name: 'Student B', father_name: 'Parent B', gender: 'Female', class_name: 'Class 5', section: 'A', academic_status: 'Active', user_id: 'RESULTS-STUDENT-B-USER' },
     { record_id: 'RESULTS-STUDENT-C', admission_no: 'RES-ADM-C', roll_no: '03', full_name: 'Student C', father_name: 'Parent C', gender: 'Male', class_name: 'Class 5', section: 'A', academic_status: 'Active' },
   ]);
@@ -107,6 +108,7 @@ test('real MongoDB: results ownership, subject scope, publication and audit roll
   const mathTeacher = token('RESULTS-MATH-USER', 'teacher', 'Math Teacher');
   const scienceTeacher = token('RESULTS-SCIENCE-USER', 'teacher', 'Science Teacher');
   const studentA = token('RESULTS-STUDENT-A-USER', 'student', 'Student A');
+  const parentA = token('RESULTS-PARENT-USER', 'parent', 'Parent A');
   const studentB = token('RESULTS-STUDENT-B-USER', 'student', 'Student B');
 
   const basePayload = {
@@ -266,6 +268,9 @@ test('real MongoDB: results ownership, subject scope, publication and audit roll
   const teacherResultsByAdmission = await call('/results?student_id=RES-ADM-A', mathTeacher);
   assert.equal(teacherResultsByAdmission.status, 200);
   assert.equal(teacherResultsByAdmission.body.length, 1, 'Teacher result filters must resolve admission numbers to the canonical student ID.');
+  const parentResultsByAdmission = await call('/results?student_id=RES-ADM-A', parentA);
+  assert.equal(parentResultsByAdmission.status, 200);
+  assert.equal(parentResultsByAdmission.body.length, 1, 'A linked parent must be able to filter their child result by admission number.');
 
   const originalAuditCreate = (AuditLogModel as any).create;
   (AuditLogModel as any).create = async () => { throw new Error('simulated result audit failure'); };
