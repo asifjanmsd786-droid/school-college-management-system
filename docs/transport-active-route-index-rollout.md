@@ -61,7 +61,7 @@ db.transportvehicles.aggregate([
       from: "transportroutes",
       let: { vehicleId: "$vehicle_id" },
       pipeline: [
-        { $match: { $expr: { $and: [{ $eq: ["$vehicle_id", "$vehicleId"] }, { $eq: ["$active", true] }] } } },
+        { $match: { $expr: { $and: [{ $eq: ["\$vehicle_id", "$vehicleId"] }, { $eq: ["$active", true] }] } } },
         { $project: { route_id: 1 } }
       ],
       as: "activeRoutes"
