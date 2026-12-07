@@ -31,3 +31,10 @@ test('optional authentication does not attach stale or inactive identities', () 
   assert.match(optionalAuth[0], /tokenIssuedMs < changedAtMs/);
     assert.match(optionalAuth[0], /if \(!passwordSessionIsStale\) \{/);
 });
+
+
+test('local revocation cache stays bounded and relies on MongoDB after eviction', () => {
+  assert.match(authSource, /while \(revokedTokenHashes\.size >= 5000\)/);
+  assert.match(authSource, /revokedTokenHashes\.delete\(oldestKey\)/);
+  assert.match(authSource, /if \(mongoose\.connection\.readyState !== 1\) \{\s*throw new Error\('Session revocation store is unavailable\.'\);/);
+});
