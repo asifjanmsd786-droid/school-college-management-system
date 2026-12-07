@@ -68,6 +68,8 @@ transportRouter.patch('/vehicles/:id',async(req:AuthenticatedRequest,res)=>{
    if(capacity<occupied)throw new TransportOperationError(409,'Capacity cannot be lower than '+occupied+' active student assignments.');
    if(req.body.active===false&&occupied>0)throw new TransportOperationError(409,'This vehicle still has '+occupied+' active student assignments. Cancel or transfer them before deactivating the vehicle.');
    row=await TransportVehicleModel.findOneAndUpdate({vehicle_id:vehicleId},{$set:{registration_no:registration,vehicle_type:type,driver_name:driver,driver_phone:phone,capacity,active:req.body.active}},{new:true,runValidators:true,session});
+   // Keep the denormalized route label in sync with the vehicle registration.
+   await TransportRouteModel.updateMany({vehicle_id:vehicleId},{$set:{vehicle_label:registration}},{session});
    await audit(session,req,'TRANSPORT_VEHICLE_UPDATED','TransportVehicle','Updated vehicle '+registration+'.');
   });
   return res.json(row);
