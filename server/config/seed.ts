@@ -35,6 +35,7 @@ import { isProductionEnvironment } from './runtime.ts';
 /**
  * Seeds and migrates data from data/db.json into MongoDB Atlas collections.
  * Ensures the database is fully seeded with realistic and complete operational data.
+ * Privileged accounts are provisioned only through the secure super-admin bootstrap workflow.
  */
 export function isLocalSeedBlocked(): boolean {
   const rawMongoUri = String(process.env.MONGODB_URI || '').trim();
