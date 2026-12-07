@@ -127,6 +127,7 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
     { record_id: 'RESOURCE-STUDENT-B', parent_user_id: parentB.record_id, admission_no: 'RESOURCE-ADM-B', roll_no: 'R-02', full_name: 'Resource Student B', father_name: 'Other Parent', gender: 'Female', class_name: 'Class 6', section: 'A', academic_status: 'Active' },
     { record_id: 'RESOURCE-STUDENT-C', admission_no: 'RESOURCE-ADM-C', roll_no: 'R-03', full_name: 'Resource Student C', father_name: 'Other Parent', gender: 'Male', class_name: 'Class 5', section: 'A', academic_status: 'Active' },
     { record_id: 'RESOURCE-STUDENT-D', admission_no: 'RESOURCE-ADM-D', roll_no: 'R-04', full_name: 'Resource Student D', father_name: 'Other Parent', gender: 'Female', class_name: 'Class 5', section: 'A', academic_status: 'Active' },
+    { record_id: 'RESOURCE-STUDENT-E', admission_no: 'RESOURCE-ADM-E', roll_no: 'R-05', full_name: 'Resource Student E', father_name: 'Other Parent', gender: 'Male', class_name: 'Class 5', section: 'A', academic_status: 'Active' },
   ]);
 
   const adminToken = token({ id: admin.record_id!, email: admin.email, role: 'admin', name: admin.name });
@@ -347,6 +348,33 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   assert.equal(
     await TransportAssignmentModel.countDocuments({ route_id: routeEditRaceRoute.body.route_id, status: 'Active' }),
     raceAssignment.status === 201 ? 1 : 0,
+  );
+
+  // Vehicle deactivation must serialize with new assignments through the shared vehicle lock.
+  const vehicleEditRaceVehicle = await request('/transport/vehicles', adminToken, {
+    method: 'POST', body: { registration_no: 'RESOURCE-005', vehicle_type: 'Van', capacity: 1, driver_name: 'Vehicle Edit Driver' },
+  });
+  assert.equal(vehicleEditRaceVehicle.status, 201);
+  const vehicleEditRaceRoute = await request('/transport/routes', adminToken, {
+    method: 'POST', body: { name: 'Vehicle Edit Race', area: 'West', vehicle_id: vehicleEditRaceVehicle.body.vehicle_id, monthly_fee: 850, pickup_points: ['West Stop'] },
+  });
+  assert.equal(vehicleEditRaceRoute.status, 201);
+  const vehicleDeactivationRace = await Promise.all([
+    request('/transport/assignments', adminToken, { method: 'POST', body: { student_id: 'RESOURCE-STUDENT-E', route_id: vehicleEditRaceRoute.body.route_id, pickup_point: 'West Stop' } }),
+    request('/transport/vehicles/' + vehicleEditRaceVehicle.body.vehicle_id, adminToken, { method: 'PATCH', body: { registration_no: 'RESOURCE-005', vehicle_type: 'Van', capacity: 1, driver_name: 'Vehicle Edit Driver', driver_phone: '', active: false } }),
+  ]);
+  const vehicleRaceAssignment = vehicleDeactivationRace[0];
+  const vehicleRaceEdit = vehicleDeactivationRace[1];
+  assert.ok(
+    (vehicleRaceAssignment.status === 201 && vehicleRaceEdit.status === 409) ||
+    (vehicleRaceAssignment.status === 409 && vehicleRaceEdit.status === 200),
+    'Concurrent vehicle deactivation and assignment must serialize: ' + JSON.stringify(vehicleDeactivationRace),
+  );
+  const vehicleEditRaceStored = await TransportVehicleModel.findOne({ vehicle_id: vehicleEditRaceVehicle.body.vehicle_id }).lean();
+  assert.equal(vehicleEditRaceStored?.active, vehicleRaceAssignment.status === 201);
+  assert.equal(
+    await TransportAssignmentModel.countDocuments({ route_id: vehicleEditRaceRoute.body.route_id, status: 'Active' }),
+    vehicleRaceAssignment.status === 201 ? 1 : 0,
   );
 
   const staleStudentResources=await request('/student/resources',staleStudentToken);
