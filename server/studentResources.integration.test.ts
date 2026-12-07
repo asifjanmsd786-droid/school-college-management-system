@@ -18,6 +18,13 @@ import { AuditLogModel } from './models/AuditLog.ts';
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
 const TEST_DATABASE_NAME = `${BASE_TEST_DATABASE_NAME}_student_resources_${process.pid}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
+const schoolDate = (date = new Date()) => new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit',
+}).format(date);
+const addSchoolDays = (date: string, days: number) => {
+  const [year, month, day] = date.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
+};
 let server: any;
 let baseUrl = '';
 
@@ -133,8 +140,8 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   const staleStudentToken = token({ id: studentUser.record_id!, email: studentUser.email, role: 'student', name: studentUser.name, linked_id: 'RESOURCE-STUDENT-B' });
   const parentToken = token({ id: parent.record_id!, email: parent.email, role: 'parent', name: parent.name, linked_student_ids: ['RESOURCE-STUDENT-A'] });
   const parentBToken = token({ id: parentB.record_id!, email: parentB.email, role: 'parent', name: parentB.name, linked_student_ids: ['RESOURCE-STUDENT-B'] });
-  const today = new Date().toISOString().slice(0, 10);
-  const dueDate = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+  const today = schoolDate();
+  const dueDate = addSchoolDays(today, 14);
 
   const teacherLibraryDenied = await request('/library/books', teacherToken);
   assert.equal(teacherLibraryDenied.status, 403);
