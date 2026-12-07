@@ -525,10 +525,17 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   assert.deepEqual(sameStudentAssignmentRace.map(result => result.status).sort(), [201, 409], JSON.stringify(sameStudentAssignmentRace));
   assert.equal(await TransportAssignmentModel.countDocuments({ student_id: 'RESOURCE-STUDENT-G', status: 'Active' }), 1);
 
+  // Either vehicle may win the cross-vehicle race; use the actual successful
+  // response instead of assuming the first request always wins.
+  const winningRaceIndex = sameStudentAssignmentRace.findIndex(result => result.status === 201);
+  assert.notEqual(winningRaceIndex, -1, 'One cross-vehicle assignment must succeed.');
+  const winningRaceRoute = winningRaceIndex === 0 ? duplicateRaceRouteOne : duplicateRaceRouteTwo;
+  const winningRacePickupPoint = winningRaceIndex === 0 ? 'North Stop' : 'South Stop';
+
   // Two concurrent cancellation requests for the same assignment must release
   // exactly one seat and produce exactly one cancellation audit event.
   const duplicateRaceAssignment = await TransportAssignmentModel.findOne({
-    student_id: 'RESOURCE-STUDENT-G', route_id: duplicateRaceRouteOne.body.route_id, status: 'Active',
+    student_id: 'RESOURCE-STUDENT-G', route_id: winningRaceRoute.body.route_id, status: 'Active',
   }).lean();
   assert.ok(duplicateRaceAssignment, 'The successful cross-vehicle race assignment must exist before cancellation.');
   const cancellationAuditBeforeRace = await AuditLogModel.countDocuments({ action: 'TRANSPORT_ASSIGNMENT_CANCELLED' });
@@ -538,25 +545,25 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   ]);
   assert.deepEqual(concurrentCancellations.map(result => result.status).sort(), [200, 404], JSON.stringify(concurrentCancellations));
   assert.equal(await TransportAssignmentModel.countDocuments({ assignment_id: duplicateRaceAssignment!.assignment_id, status: 'Active' }), 0);
-  assert.equal((await TransportRouteModel.findOne({ route_id: duplicateRaceRouteOne.body.route_id }).lean())?.active_assignments_count, 0);
+  assert.equal((await TransportRouteModel.findOne({ route_id: winningRaceRoute.body.route_id }).lean())?.active_assignments_count, 0);
   assert.equal(await AuditLogModel.countDocuments({ action: 'TRANSPORT_ASSIGNMENT_CANCELLED' }), cancellationAuditBeforeRace + 1, 'Concurrent duplicate cancellation must emit one audit event.');
 
   // Reassigning the same student while their old assignment is being cancelled
   // must serialize on the vehicle lock and leave the route counter consistent.
   const reassignRaceSeed = await request('/transport/assignments', adminToken, {
-    method: 'POST', body: { student_id: 'RESOURCE-STUDENT-G', route_id: duplicateRaceRouteOne.body.route_id, pickup_point: 'North Stop' },
+    method: 'POST', body: { student_id: 'RESOURCE-STUDENT-G', route_id: winningRaceRoute.body.route_id, pickup_point: winningRacePickupPoint },
   });
   assert.equal(reassignRaceSeed.status, 201);
   const cancelAndReassign = await Promise.all([
     request('/transport/assignments/' + reassignRaceSeed.body.assignment_id + '/cancel', adminToken, { method: 'POST' }),
     request('/transport/assignments', adminToken, {
-      method: 'POST', body: { student_id: 'RESOURCE-STUDENT-G', route_id: duplicateRaceRouteOne.body.route_id, pickup_point: 'North Stop' },
+      method: 'POST', body: { student_id: 'RESOURCE-STUDENT-G', route_id: winningRaceRoute.body.route_id, pickup_point: winningRacePickupPoint },
     }),
   ]);
   assert.equal(cancelAndReassign[0].status, 200, JSON.stringify(cancelAndReassign));
   assert.ok([201, 409].includes(cancelAndReassign[1].status), JSON.stringify(cancelAndReassign));
-  const finalRaceActiveCount = await TransportAssignmentModel.countDocuments({ route_id: duplicateRaceRouteOne.body.route_id, status: 'Active' });
-  const finalRaceRoute = await TransportRouteModel.findOne({ route_id: duplicateRaceRouteOne.body.route_id }).lean();
+  const finalRaceActiveCount = await TransportAssignmentModel.countDocuments({ route_id: winningRaceRoute.body.route_id, status: 'Active' });
+  const finalRaceRoute = await TransportRouteModel.findOne({ route_id: winningRaceRoute.body.route_id }).lean();
   assert.equal(finalRaceRoute?.active_assignments_count, finalRaceActiveCount, 'Concurrent cancellation and reassignment must leave the route counter equal to active assignment records.');
   assert.ok(finalRaceActiveCount <= 1, 'The student must never hold duplicate active assignments after cancellation/reassignment races.');
 
