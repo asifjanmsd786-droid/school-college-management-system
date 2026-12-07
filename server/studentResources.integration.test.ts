@@ -128,6 +128,7 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
     { record_id: 'RESOURCE-STUDENT-C', admission_no: 'RESOURCE-ADM-C', roll_no: 'R-03', full_name: 'Resource Student C', father_name: 'Other Parent', gender: 'Male', class_name: 'Class 5', section: 'A', academic_status: 'Active' },
     { record_id: 'RESOURCE-STUDENT-D', admission_no: 'RESOURCE-ADM-D', roll_no: 'R-04', full_name: 'Resource Student D', father_name: 'Other Parent', gender: 'Female', class_name: 'Class 5', section: 'A', academic_status: 'Active' },
     { record_id: 'RESOURCE-STUDENT-E', admission_no: 'RESOURCE-ADM-E', roll_no: 'R-05', full_name: 'Resource Student E', father_name: 'Other Parent', gender: 'Male', class_name: 'Class 5', section: 'A', academic_status: 'Active' },
+    { record_id: 'RESOURCE-STUDENT-F', admission_no: 'RESOURCE-ADM-F', roll_no: 'R-06', full_name: 'Resource Student F', father_name: 'Other Parent', gender: 'Female', class_name: 'Class 5', section: 'A', academic_status: 'Active' },
   ]);
 
   const adminToken = token({ id: admin.record_id!, email: admin.email, role: 'admin', name: admin.name });
@@ -292,6 +293,37 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   assert.equal(invalidVehicleCapacity.status,400,'Vehicle capacity updates must reject invalid seat counts.');
   const updatedRoute=await request('/transport/routes/'+route.body.route_id,adminToken,{method:'PATCH',body:{name:'Resource Route',area:'Paharpur',vehicle_id:vehicle.body.vehicle_id,monthly_fee:1000,pickup_points:['Main Stop'],active:true}});
   assert.equal(updatedRoute.status,200,JSON.stringify(updatedRoute.body));
+
+  // A route with no active assignments may move to another active vehicle.
+  const destinationVehicle = await request('/transport/vehicles', adminToken, {
+    method: 'POST', body: { registration_no: 'RESOURCE-MOVE-001', vehicle_type: 'Van', capacity: 1, driver_name: 'Move Test Driver' },
+  });
+  assert.equal(destinationVehicle.status, 201, JSON.stringify(destinationVehicle.body));
+  const movedRoute = await request('/transport/routes/' + route.body.route_id, adminToken, {
+    method: 'PATCH',
+    body: { name: 'Resource Route', area: 'Paharpur', vehicle_id: destinationVehicle.body.vehicle_id, monthly_fee: 1000, pickup_points: ['Main Stop'], active: true },
+  });
+  assert.equal(movedRoute.status, 200, 'A route without active assignments should be movable to another active vehicle.');
+  assert.equal(movedRoute.body.vehicle_id, destinationVehicle.body.vehicle_id);
+  assert.equal(movedRoute.body.vehicle_label, 'RESOURCE-MOVE-001');
+
+  const moveGuardAssignment = await request('/transport/assignments', adminToken, {
+    method: 'POST', body: { student_id: 'RESOURCE-STUDENT-F', route_id: route.body.route_id, pickup_point: 'Main Stop' },
+  });
+  assert.equal(moveGuardAssignment.status, 201, JSON.stringify(moveGuardAssignment.body));
+  const blockedRouteMove = await request('/transport/routes/' + route.body.route_id, adminToken, {
+    method: 'PATCH',
+    body: { name: 'Resource Route', area: 'Paharpur', vehicle_id: vehicle.body.vehicle_id, monthly_fee: 1000, pickup_points: ['Main Stop'], active: true },
+  });
+  assert.equal(blockedRouteMove.status, 409, 'A route with active assignments must not move between vehicles.');
+  const releaseMoveGuard = await request('/transport/assignments/' + moveGuardAssignment.body.assignment_id + '/cancel', adminToken, { method: 'POST' });
+  assert.equal(releaseMoveGuard.status, 200);
+  const movedRouteBack = await request('/transport/routes/' + route.body.route_id, adminToken, {
+    method: 'PATCH',
+    body: { name: 'Resource Route', area: 'Paharpur', vehicle_id: vehicle.body.vehicle_id, monthly_fee: 1000, pickup_points: ['Main Stop'], active: true },
+  });
+  assert.equal(movedRouteBack.status, 200, 'After cancellation, the route should be movable again.');
+  assert.equal(movedRouteBack.body.vehicle_id, vehicle.body.vehicle_id);
 
   // Deterministically simulate the route becoming inactive after the initial lookup
   // and vehicle lock, but before the assignment's post-lock route revalidation.
