@@ -23,8 +23,8 @@ transportRouter.get('/overview',async(_req,res)=>{
  if(!ready(res))return;
  try{
   const [vehicles,routes,assignments]=await Promise.all([
-   TransportVehicleModel.find({active:true}).sort({registration_no:1}).limit(500).lean(),
-   TransportRouteModel.find({active:true}).sort({name:1}).limit(500).lean(),
+   TransportVehicleModel.find({}).sort({registration_no:1}).limit(500).lean(),
+   TransportRouteModel.find({}).sort({name:1}).limit(500).lean(),
    TransportAssignmentModel.find({status:'Active'}).sort({student_name:1}).limit(5000).lean()
   ]);
   return res.json({vehicles,routes,assignments});
