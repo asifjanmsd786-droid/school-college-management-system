@@ -69,3 +69,11 @@ test('explicit local test opt-in remains available for non-production databases'
     }
   }
 });
+
+const authRouteSource = readFileSync(new URL('../routes.ts', import.meta.url), 'utf8');
+
+test('login never accepts a hardcoded demo password or bypasses bcrypt verification', () => {
+  assert.doesNotMatch(authRouteSource, /ParentPassword123!/);
+  assert.doesNotMatch(authRouteSource, /password_hash === '\$2b\$10\$/);
+  assert.match(authRouteSource, /const passwordMatch = await bcrypt\.compare\(password, userDoc\.password_hash\)/);
+});
