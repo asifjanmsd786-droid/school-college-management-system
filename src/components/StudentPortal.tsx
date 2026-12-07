@@ -68,7 +68,7 @@ interface StudentPortalProps {
 }
 
 const isLibraryLoanOverdue = (loan: { status: 'Issued' | 'Returned'; due_date: string }) => {
-  if (loan.status !== 'Issued' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(loan.due_date)) return false;
+  if (loan.status !== 'Issued' || !/^\d{4}-\d{2}-\d{2}$/.test(loan.due_date)) return false;
   const today = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit',
   }).format(new Date());
