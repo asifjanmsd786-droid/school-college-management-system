@@ -11,7 +11,9 @@ permissions:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    # Diagnostic: pin a supported hosted image rather than the moving ubuntu-latest alias.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
     env:
       NODE_ENV: test
       JWT_SECRET: integration-test-only-secret-with-at-least-32-characters
@@ -48,4 +50,3 @@ jobs:
         run: npm run lint
       - name: Build frontend
         run: npm run build
-
