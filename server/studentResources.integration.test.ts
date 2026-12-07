@@ -84,7 +84,7 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   assert.equal(TransportVehicleModel.schema.options.autoIndex, false, 'Transport indexes must not be built automatically.');
   assert.equal(TransportRouteModel.schema.options.autoIndex, false, 'Transport route indexes must be installed through the documented operator rollout.');
   assert.equal(TransportAssignmentModel.schema.options.autoIndex, false, 'Transport assignment indexes must be installed through the documented operator rollout.');
-  const hasTransportIndex = (model: typeof TransportVehicleModel, keys: Record<string, number>, unique = false, partialStatus?: string) =>
+  const hasTransportIndex = (model: any, keys: Record<string, number>, unique = false, partialStatus?: string) =>
     model.schema.indexes().some(([actualKeys, options]) =>
       JSON.stringify(actualKeys) === JSON.stringify(keys) &&
       (options.unique === true) === unique &&
