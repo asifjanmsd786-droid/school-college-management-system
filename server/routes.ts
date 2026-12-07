@@ -9363,7 +9363,7 @@ router.get('/results', authenticateToken, requireRole(['super_admin', 'admin', '
       if (student_id) {
         const stDoc = await findStudentByAnyId(String(student_id));
         targetStudentFilter = Array.from(new Set([
-          String(student_id), stDoc?.record_id || '', stDoc?._id ? stDoc._id.toString() : '',
+          String(student_id), stDoc?.record_id || '', stDoc?.admission_no || '', stDoc?._id ? stDoc._id.toString() : '',
         ].filter(Boolean)));
       }
       const docs = await ResultModel.find({
@@ -9378,7 +9378,7 @@ router.get('/results', authenticateToken, requireRole(['super_admin', 'admin', '
     if (student_id) {
       const targetStudent = await findStudentByAnyId(String(student_id));
       resolvedStudentAliases = new Set<string>([
-        String(student_id), targetStudent?.record_id || '', targetStudent?._id ? targetStudent._id.toString() : '',
+        String(student_id), targetStudent?.record_id || '', targetStudent?.admission_no || '', targetStudent?._id ? targetStudent._id.toString() : '',
       ].filter(Boolean));
     }
 

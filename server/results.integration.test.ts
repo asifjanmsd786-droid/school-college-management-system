@@ -260,6 +260,12 @@ test('real MongoDB: results ownership, subject scope, publication and audit roll
   assert.equal(ownResultsByAdmission.status, 200, 'A student may use their own admission number as an identifier.');
   assert.equal(ownResultsByAdmission.body.length, 1);
   assert.equal((await call('/results?student_id=RESULTS-STUDENT-B', studentA)).status, 403);
+  const adminResultsByAdmission = await call('/results?student_id=RES-ADM-B', admin);
+  assert.equal(adminResultsByAdmission.status, 200);
+  assert.equal(adminResultsByAdmission.body.length, 1, 'Admin result filters must resolve admission numbers to the canonical student ID.');
+  const teacherResultsByAdmission = await call('/results?student_id=RES-ADM-A', mathTeacher);
+  assert.equal(teacherResultsByAdmission.status, 200);
+  assert.equal(teacherResultsByAdmission.body.length, 1, 'Teacher result filters must resolve admission numbers to the canonical student ID.');
 
   const originalAuditCreate = (AuditLogModel as any).create;
   (AuditLogModel as any).create = async () => { throw new Error('simulated result audit failure'); };
