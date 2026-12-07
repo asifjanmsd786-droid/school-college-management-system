@@ -255,6 +255,47 @@ test('real MongoDB: library stock and loans, transport capacity and ownership, t
   const updatedRoute=await request('/transport/routes/'+route.body.route_id,adminToken,{method:'PATCH',body:{name:'Resource Route',area:'Paharpur',vehicle_id:vehicle.body.vehicle_id,monthly_fee:1000,pickup_points:['Main Stop'],active:true}});
   assert.equal(updatedRoute.status,200,JSON.stringify(updatedRoute.body));
 
+  // Deterministically simulate the route becoming inactive after the initial lookup
+  // and vehicle lock, but before the assignment's post-lock route revalidation.
+  const staleRaceVehicle = await request('/transport/vehicles', adminToken, {
+    method: 'POST', body: { registration_no: 'RESOURCE-STALE-001', vehicle_type: 'Van', capacity: 2, driver_name: 'Stale Route Driver' },
+  });
+  assert.equal(staleRaceVehicle.status, 201);
+  const staleRaceRoute = await request('/transport/routes', adminToken, {
+    method: 'POST', body: { name: 'Stale Route Race', area: 'Test', vehicle_id: staleRaceVehicle.body.vehicle_id, monthly_fee: 700, pickup_points: ['Race Stop'] },
+  });
+  assert.equal(staleRaceRoute.status, 201);
+  const originalVehicleFindOneAndUpdate = (TransportVehicleModel as any).findOneAndUpdate;
+  const originalRouteFindOne = (TransportRouteModel as any).findOne;
+  let injectStaleRoute = true;
+  (TransportVehicleModel as any).findOneAndUpdate = async function (...args: any[]) {
+    const result = await originalVehicleFindOneAndUpdate.apply(this, args);
+    const [filter, update] = args;
+    if (injectStaleRoute && filter?.vehicle_id === staleRaceVehicle.body.vehicle_id && update?.$inc?.capacity_lock) {
+      injectStaleRoute = false;
+      (TransportRouteModel as any).findOne = (routeFilter: any, ...rest: any[]) => {
+        if (routeFilter?.route_id === staleRaceRoute.body.route_id && routeFilter?.active === true) {
+          return { session() { return this; }, lean: async () => null };
+        }
+        return originalRouteFindOne.call(TransportRouteModel, routeFilter, ...rest);
+      };
+    }
+    return result;
+  };
+  const auditCountBeforeStaleRace = await AuditLogModel.countDocuments({ action: 'TRANSPORT_STUDENT_ASSIGNED' });
+  let staleRouteAssignment: any;
+  try {
+    staleRouteAssignment = await request('/transport/assignments', adminToken, {
+      method: 'POST', body: { student_id: 'RESOURCE-STUDENT-D', route_id: staleRaceRoute.body.route_id, pickup_point: 'Race Stop' },
+    });
+  } finally {
+    (TransportVehicleModel as any).findOneAndUpdate = originalVehicleFindOneAndUpdate;
+    (TransportRouteModel as any).findOne = originalRouteFindOne;
+  }
+  assert.equal(staleRouteAssignment.status, 409, 'A route that becomes unavailable after the vehicle lock must reject the stale assignment.');
+  assert.equal(await TransportAssignmentModel.countDocuments({ route_id: staleRaceRoute.body.route_id, status: 'Active' }), 0);
+  assert.equal(await AuditLogModel.countDocuments({ action: 'TRANSPORT_STUDENT_ASSIGNED' }), auditCountBeforeStaleRace, 'Rejected stale assignments must not create audit entries.');
+
 
   const originalTransportAudit=(AuditLogModel as any).create;
   (AuditLogModel as any).create=async()=>{throw new Error('simulated transport assignment audit failure');};
