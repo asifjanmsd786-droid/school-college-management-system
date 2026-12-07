@@ -145,17 +145,23 @@ transportRouter.post('/assignments',async(req:AuthenticatedRequest,res)=>{
    // Serialize every reservation for this vehicle through a transactional write to its shared document.
    const vehicle=await TransportVehicleModel.findOneAndUpdate({vehicle_id:route.vehicle_id,active:true},{$inc:{capacity_lock:1}},{new:true,session}).lean();
    if(!vehicle)throw new TransportOperationError(409,'Route vehicle is inactive.');
+   // Re-read the route after acquiring its vehicle lock. If a concurrent route edit
+   // moved/deactivated the route, never create an assignment using the stale route snapshot.
+   const lockedRoute=await TransportRouteModel.findOne({route_id:routeId,active:true}).session(session).lean();
+   if(!lockedRoute||lockedRoute.vehicle_id!==vehicle.vehicle_id||!lockedRoute.pickup_points.includes(point)){
+    throw new TransportOperationError(409,'The route changed while this assignment was being prepared. Refresh the page and try again.');
+   }
    // Existing active assignments continue reserving seats even if their route is later deactivated.
    const vehicleRoutes=await TransportRouteModel.find({vehicle_id:vehicle.vehicle_id}).select({route_id:1}).session(session).lean();
    const vehicleRouteIds=vehicleRoutes.map(item=>item.route_id);
    const occupied=await TransportAssignmentModel.countDocuments({route_id:{$in:vehicleRouteIds},status:'Active'}).session(session);
    if(occupied>=vehicle.capacity)throw new TransportOperationError(409,'Vehicle capacity reached across its routes. Increase capacity or choose another vehicle.');
    const studentKey=String(student.record_id||student._id);
-   const created=await TransportAssignmentModel.create([{assignment_id:id('ta'),student_id:studentKey,student_name:student.full_name,admission_no:student.admission_no||'',class_name:student.class_name||'',section:student.section||'',route_id:routeId,route_name:route.name,pickup_point:point,status:'Active'}],{session});
+   const created=await TransportAssignmentModel.create([{assignment_id:id('ta'),student_id:studentKey,student_name:student.full_name,admission_no:student.admission_no||'',class_name:student.class_name||'',section:student.section||'',route_id:routeId,route_name:lockedRoute.name,pickup_point:point,status:'Active'}],{session});
    row=created[0];
    const routeActiveCount=await TransportAssignmentModel.countDocuments({route_id:routeId,status:'Active'}).session(session);
    await TransportRouteModel.updateOne({route_id:routeId},{$set:{active_assignments_count:routeActiveCount}},{session});
-   await audit(session,req,'TRANSPORT_STUDENT_ASSIGNED','TransportAssignment','Assigned '+student.full_name+' to '+route.name+'.');
+   await audit(session,req,'TRANSPORT_STUDENT_ASSIGNED','TransportAssignment','Assigned '+student.full_name+' to '+lockedRoute.name+'.');
   });
   return res.status(201).json(row);
  }catch(error:any){return fail(res,error,'Unable to assign student. No changes were committed.');}
