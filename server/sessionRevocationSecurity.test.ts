@@ -38,3 +38,23 @@ test('local revocation cache stays bounded and relies on MongoDB after eviction'
   assert.match(authSource, /revokedTokenHashes\.delete\(oldestKey\)/);
   assert.match(authSource, /if \(mongoose\.connection\.readyState !== 1\) \{\s*throw new Error\('Session revocation store is unavailable\.'\);/);
 });
+
+
+test('self-service password change invalidates older sessions before issuing a fresh token', () => {
+  const changeRoute = routesSource.match(/router\.post\('\/auth\/change-password',[\s\S]*?\n\}\);/);
+  assert.ok(changeRoute, 'change-password route should exist');
+  assert.match(changeRoute[0], /userDoc\.password_changed_at = changedAt;[\s\S]*?await userDoc\.save\(\);/);
+  assert.match(changeRoute[0], /await revokeToken\([\s\S]*?'password_changed'[\s\S]*?\);/);
+  assert.match(changeRoute[0], /await new Promise\(r => setTimeout\(r, 2\)\);[\s\S]*?generateToken\(/);
+});
+
+test('self-service and admin password resets invalidate all previously issued sessions', () => {
+  const selfReset = routesSource.match(/router\.post\('\/auth\/confirm-reset-password',[\s\S]*?\n\}\);/);
+  const adminReset = routesSource.match(/router\.post\('\/auth\/reset-password',[\s\S]*?\n\}\);/);
+  assert.ok(selfReset, 'confirm-reset-password route should exist');
+  assert.ok(adminReset, 'admin reset-password route should exist');
+  assert.match(selfReset[0], /userDoc\.password_changed_at = new Date\(\);[\s\S]*?await userDoc\.save\(\);/);
+  assert.match(selfReset[0], /PasswordResetTokenModel\.updateMany\([\s\S]*?used_at: null/);
+  assert.match(adminReset[0], /targetDoc\.password_changed_at = new Date\(\);[\s\S]*?await targetDoc\.save\(\);/);
+  assert.match(authSource, /tokenIssuedMs < changedAtMs/);
+});
