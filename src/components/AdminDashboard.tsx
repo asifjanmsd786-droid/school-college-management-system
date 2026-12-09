@@ -3477,7 +3477,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           }
                           className="w-4 h-4 rounded text-emerald-700"
                         />
-                        <span>Enable SMS Gateway</span>
+                        <span>Enable simulated SMS status tracking</span>
                       </label>
                     </div>
 
