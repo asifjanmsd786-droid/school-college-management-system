@@ -223,6 +223,19 @@ test('real MongoDB: updating an assignment to class teacher is atomic and replac
   assert.equal(await TeacherAssignmentModel.countDocuments({ teacher_id: secondTeacher.record_id, is_class_teacher: true }), 1);
 });
 
+test('real MongoDB: concurrent class-teacher promotions serialize to one current class teacher', async () => {
+  const firstTeacher = await createActiveTeacher('HOMEROOM-RACE-ONE');
+  const secondTeacher = await createActiveTeacher('HOMEROOM-RACE-TWO');
+  const responses = await Promise.all([
+    request({ ...payload(firstTeacher.record_id!), is_class_teacher: true }),
+    request({ ...payload(secondTeacher.record_id!), is_class_teacher: true }),
+  ]);
+  assert.deepEqual(responses.map(response => response.status).sort((a, b) => a - b), [201, 201]);
+  assert.equal(await TeacherAssignmentModel.countDocuments({
+    class_name: 'Class 7', section: 'A', academic_session: '2026-2027', is_class_teacher: true,
+  }), 1);
+});
+
 test('real MongoDB: concurrent duplicate assignment requests create one record and one audit', async () => {
   const teacher = await createActiveTeacher('CONCURRENT');
   const body = payload(teacher.record_id!);
