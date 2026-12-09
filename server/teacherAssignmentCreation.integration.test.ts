@@ -229,6 +229,55 @@ test('real MongoDB: updating an assignment to class teacher is atomic and replac
   assert.equal(await TeacherAssignmentModel.countDocuments({ teacher_id: secondTeacher.record_id, is_class_teacher: true }), 1);
 });
 
+test('real MongoDB: assignment deletion commits with exactly one audit event', async () => {
+  const teacher = await createActiveTeacher('DELETE-SUCCESS');
+  const created = await request(payload(teacher.record_id!));
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+
+  const removed = await request(undefined, 'DELETE', `/admin/teacher-assignments/${created.body.id}`);
+  assert.equal(removed.status, 200, JSON.stringify(removed.body));
+  assert.equal(await TeacherAssignmentModel.countDocuments({ record_id: created.body.id }), 0);
+  assert.equal(await AuditLogModel.countDocuments({
+    action: 'Deleted Teacher Assignment', target_type: 'TeacherAssignment', target_id: created.body.id,
+  }), 1);
+});
+
+test('real MongoDB: assignment audit failure rolls back the deletion', async () => {
+  const teacher = await createActiveTeacher('DELETE-ROLLBACK');
+  const created = await request(payload(teacher.record_id!));
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+
+  const originalCreate = AuditLogModel.create.bind(AuditLogModel);
+  try {
+    (AuditLogModel as any).create = async () => { throw new Error('simulated delete audit failure'); };
+    const removed = await request(undefined, 'DELETE', `/admin/teacher-assignments/${created.body.id}`);
+    assert.equal(removed.status, 500, JSON.stringify(removed.body));
+  } finally {
+    (AuditLogModel as any).create = originalCreate;
+  }
+
+  assert.equal(await TeacherAssignmentModel.countDocuments({ record_id: created.body.id }), 1);
+  assert.equal(await AuditLogModel.countDocuments({
+    action: 'Deleted Teacher Assignment', target_type: 'TeacherAssignment', target_id: created.body.id,
+  }), 0);
+});
+
+test('real MongoDB: concurrent deletion requests produce one deletion and one not-found response', async () => {
+  const teacher = await createActiveTeacher('DELETE-RACE');
+  const created = await request(payload(teacher.record_id!));
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+
+  const results = await Promise.all([
+    request(undefined, 'DELETE', `/admin/teacher-assignments/${created.body.id}`),
+    request(undefined, 'DELETE', `/admin/teacher-assignments/${created.body.id}`),
+  ]);
+  assert.deepEqual(results.map(result => result.status).sort((a, b) => a - b), [200, 404]);
+  assert.equal(await TeacherAssignmentModel.countDocuments({ record_id: created.body.id }), 0);
+  assert.equal(await AuditLogModel.countDocuments({
+    action: 'Deleted Teacher Assignment', target_type: 'TeacherAssignment', target_id: created.body.id,
+  }), 1);
+});
+
 test('real MongoDB: concurrent class-teacher promotions serialize to one current class teacher', async () => {
   const firstTeacher = await createActiveTeacher('HOMEROOM-RACE-ONE');
   const secondTeacher = await createActiveTeacher('HOMEROOM-RACE-TWO');
