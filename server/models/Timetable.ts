@@ -6,6 +6,7 @@ export interface ITimetable extends Document {
   section: string;
   subject: string;
   teacher_name: string;
+  teacher_id?: string;
   day: 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday';
   start_time: string;
   end_time: string;
@@ -40,6 +41,7 @@ const TimetableSchema = new Schema<ITimetable>(
       required: true,
       trim: true,
     },
+    teacher_id: { type: String, trim: true, index: true },
     teacher_name: {
       type: String,
       required: true,
@@ -84,6 +86,7 @@ export function toTimetableDto(doc: any) {
     section: doc.section || 'A',
     subject: doc.subject,
     teacher_name: doc.teacher_name,
+    ...(doc.teacher_id ? { teacher_id: String(doc.teacher_id) } : {}),
     day: doc.day,
     start_time: doc.start_time,
     end_time: doc.end_time,
