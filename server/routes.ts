@@ -8835,11 +8835,12 @@ router.post('/timetable', authenticateToken, requireRole(['super_admin', 'admin'
         });
       }
 
-      if (
-        !isGenericPlaceholderTeacher(cleanTeacher) &&
-        !isGenericPlaceholderTeacher(entry.teacher_name) &&
-        entry.teacher_name.trim().toLowerCase() === cleanTeacher.toLowerCase()
-      ) {
+      const sameTeacher = Boolean(selectedTeacher) && (
+        entry.teacher_id
+          ? String(entry.teacher_id) === selectedTeacher!.id
+          : entry.teacher_name.trim().toLowerCase() === cleanTeacher.toLowerCase()
+      );
+      if (sameTeacher && !isGenericPlaceholderTeacher(cleanTeacher)) {
         return res.status(409).json({
           error: `Timetable conflict: Teacher "${cleanTeacher}" is already scheduled for ${entry.class_name} (${entry.section}) on ${matchedDay} (${entry.start_time} - ${entry.end_time}).`,
         });
@@ -8960,7 +8961,7 @@ router.put('/timetable/:id', authenticateToken, requireRole(['super_admin', 'adm
     const selectedTeacher = teacherSelectionChanged
       ? await resolveTimetableTeacherSelection(body.teacher_id, body.teacher_name ?? existing.teacher_name)
       : (existing.teacher_id ? { id: String(existing.teacher_id), name: existing.teacher_name } : null);
-    const nextTeacher = selectedTeacher?.name || 'Assigned Faculty';
+    const nextTeacher = selectedTeacher?.name || existing.teacher_name || 'Assigned Faculty';
     const nextRoom = body.room !== undefined ? sanitizePlainText(body.room, 80) : existing.room;
 
     const sameDayEntries = await TimetableModel.find({
@@ -8985,11 +8986,12 @@ router.put('/timetable/:id', authenticateToken, requireRole(['super_admin', 'adm
         });
       }
 
-      if (
-        !isGenericPlaceholderTeacher(nextTeacher) &&
-        !isGenericPlaceholderTeacher(entry.teacher_name) &&
-        entry.teacher_name.trim().toLowerCase() === nextTeacher.toLowerCase()
-      ) {
+      const sameTeacher = Boolean(selectedTeacher) && (
+        entry.teacher_id
+          ? String(entry.teacher_id) === selectedTeacher!.id
+          : entry.teacher_name.trim().toLowerCase() === nextTeacher.toLowerCase()
+      );
+      if (sameTeacher && !isGenericPlaceholderTeacher(nextTeacher)) {
         return res.status(409).json({
           error: `Timetable conflict: Teacher "${nextTeacher}" is already scheduled for ${entry.class_name} (${entry.section}) on ${nextDay} (${entry.start_time} - ${entry.end_time}).`,
         });
@@ -9000,7 +9002,7 @@ router.put('/timetable/:id', authenticateToken, requireRole(['super_admin', 'adm
     existing.section = nextSection;
     existing.subject = nextSubject;
     existing.teacher_name = nextTeacher;
-    existing.teacher_id = selectedTeacher?.id;
+    if (teacherSelectionChanged) existing.teacher_id = selectedTeacher?.id;
     existing.day = nextDay;
     existing.start_time = nextStart;
     existing.end_time = nextEnd;
