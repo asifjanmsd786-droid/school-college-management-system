@@ -7370,21 +7370,19 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
         class_name: feeDoc.class_name,
       });
 
-      if (smsResult.status) {
-        await FeePaymentModel.updateOne(
-          { _id: paymentDoc._id },
-          {
-            $set: {
-              sms_status: smsResult.status,
-              sms_message: smsResult.message,
-              sms_sent_at: smsResult.timestamp,
-            },
-          }
-        );
-        paymentDoc.sms_status = smsResult.status;
-        paymentDoc.sms_message = smsResult.message;
-        paymentDoc.sms_sent_at = smsResult.timestamp;
-      }
+      await FeePaymentModel.updateOne(
+        { _id: paymentDoc._id },
+        {
+          $set: {
+            sms_status: smsResult.status,
+            sms_message: smsResult.message,
+            sms_sent_at: smsResult.timestamp,
+          },
+        }
+      );
+      paymentDoc.sms_status = smsResult.status;
+      paymentDoc.sms_message = smsResult.message;
+      paymentDoc.sms_sent_at = smsResult.timestamp;
 
       // Notify Admin Dashboard
       await NotificationModel.create([
@@ -7639,21 +7637,19 @@ router.post('/admin/payments/:id/approve', authenticateToken, requireRole(['supe
       class_name: approvedPayment.class_name || feeDoc.class_name,
     });
 
-    if (smsResult.status) {
-      await FeePaymentModel.updateOne(
-        { _id: approvedPayment._id },
-        {
-          $set: {
-            sms_status: smsResult.status,
-            sms_message: smsResult.message,
-            sms_sent_at: smsResult.timestamp,
-          },
-        }
-      );
-      approvedPayment.sms_status = smsResult.status;
-      approvedPayment.sms_message = smsResult.message;
-      approvedPayment.sms_sent_at = smsResult.timestamp;
-    }
+    await FeePaymentModel.updateOne(
+      { _id: approvedPayment._id },
+      {
+        $set: {
+          sms_status: smsResult.status,
+          sms_message: smsResult.message,
+          sms_sent_at: smsResult.timestamp,
+        },
+      }
+    );
+    approvedPayment.sms_status = smsResult.status;
+    approvedPayment.sms_message = smsResult.message;
+    approvedPayment.sms_sent_at = smsResult.timestamp;
 
     // Notify Parent in-app
     if (approvedPayment.parent_user_id) {
@@ -7738,21 +7734,19 @@ router.post('/admin/payments/:id/reject', authenticateToken, requireRole(['super
       cleanReason
     );
 
-    if (smsResult.status) {
-      await FeePaymentModel.updateOne(
-        { _id: paymentDoc._id },
-        {
-          $set: {
-            sms_status: smsResult.status,
-            sms_message: smsResult.message,
-            sms_sent_at: smsResult.timestamp,
-          },
-        }
-      );
-      paymentDoc.sms_status = smsResult.status;
-      paymentDoc.sms_message = smsResult.message;
-      paymentDoc.sms_sent_at = smsResult.timestamp;
-    }
+    await FeePaymentModel.updateOne(
+      { _id: paymentDoc._id },
+      {
+        $set: {
+          sms_status: smsResult.status,
+          sms_message: smsResult.message,
+          sms_sent_at: smsResult.timestamp,
+        },
+      }
+    );
+    paymentDoc.sms_status = smsResult.status;
+    paymentDoc.sms_message = smsResult.message;
+    paymentDoc.sms_sent_at = smsResult.timestamp;
 
     if (paymentDoc.parent_user_id) {
       await NotificationModel.create({
