@@ -5761,7 +5761,30 @@ router.delete('/admin/teacher-assignments/:id', authenticateToken, requireRole([
       }
 
       const dto = toTeacherAssignmentDto(current);
+      const teacherIdClauses: Record<string, any>[] = [{ record_id: current.teacher_id }];
+      if (isValidObjectId(current.teacher_id)) {
+        teacherIdClauses.push({ _id: new mongoose.Types.ObjectId(current.teacher_id) });
+      }
+      const teacherDoc = await TeacherModel.findOne({ $or: teacherIdClauses }).session(session);
       await TeacherAssignmentModel.deleteOne({ _id: current._id }, { session });
+
+      if (teacherDoc) {
+        const teacherIds = Array.from(new Set([
+          String(current.teacher_id || ''),
+          String(teacherDoc.record_id || ''),
+          String(teacherDoc._id || ''),
+        ].filter(Boolean)));
+        const remainingClassAssignment = await TeacherAssignmentModel.findOne({
+          teacher_id: { $in: teacherIds },
+          class_name: { $regex: new RegExp(`^${escapeRegexLiteral(dto.class_name)}$`, 'i') },
+        }).select('_id').session(session);
+        if (!remainingClassAssignment) {
+          teacherDoc.classes = (Array.isArray(teacherDoc.classes) ? teacherDoc.classes : [])
+            .filter((className: string) => className.trim().toLowerCase() !== dto.class_name.trim().toLowerCase());
+          await teacherDoc.save({ session });
+        }
+      }
+
       await recordMongoAudit(
         req.user!,
         'Deleted Teacher Assignment',
