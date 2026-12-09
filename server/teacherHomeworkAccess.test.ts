@@ -38,3 +38,20 @@ test('legacy class-level assignment rows retain their subject scope across secti
   assert.equal(isTeacherSubjectAssigned('', ['Computer Science'], 'Computer Science'), true);
   assert.equal(isTeacherSubjectAssigned('', ['Computer Science'], 'Mathematics'), false);
 });
+
+test('class, section and subject authorization requires one matching assignment scope', async () => {
+  const { isTeacherAssignedToClassSectionAndSubject } = await import('./teacherHomeworkAccess.ts');
+  const teacher = { classes: ['Class 7', 'Class 8'], subject: 'Mathematics' };
+  const assignments = [{ class_name: 'Class 7', section: 'A', subject: 'Mathematics' }];
+  assert.equal(isTeacherAssignedToClassSectionAndSubject(teacher, assignments, 'Class 7', 'A', 'Mathematics'), true);
+  assert.equal(isTeacherAssignedToClassSectionAndSubject(teacher, assignments, 'Class 7', 'A', 'Physics'), false);
+  assert.equal(isTeacherAssignedToClassSectionAndSubject(teacher, assignments, 'Class 7', 'B', 'Mathematics'), false);
+  assert.equal(isTeacherAssignedToClassSectionAndSubject(teacher, assignments, 'Class 8', 'A', 'Mathematics'), false);
+});
+
+test('legacy teacher without assignment rows can use profile subject for legacy class scope', async () => {
+  const { isTeacherAssignedToClassSectionAndSubject } = await import('./teacherHomeworkAccess.ts');
+  const teacher = { classes: ['Class 7'], subject: 'Mathematics' };
+  assert.equal(isTeacherAssignedToClassSectionAndSubject(teacher, [], 'Class 7', 'A', 'Mathematics'), true);
+  assert.equal(isTeacherAssignedToClassSectionAndSubject(teacher, [], 'Class 7', 'A', 'Physics'), false);
+});
