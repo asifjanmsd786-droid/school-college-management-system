@@ -40,12 +40,19 @@ export function isTeacherAssignedToClassSection(
   className: string,
   section: string
 ): boolean {
-  if (!isClassAssignedToTeacher(teacherClasses || [], className)) return false;
   const classAssignments = assignments.filter(assignment =>
     isClassAssignedToTeacher([assignment.class_name], className)
   );
-  // Older teacher profiles may have class-level assignments without section rows.
-  if (classAssignments.length === 0 || classAssignments.some(assignment => !normalizeSectionLabel(assignment.section))) {
+
+  // Legacy teacher profiles without any assignment rows still rely on the
+  // profile class list. Once assignment rows exist, those rows are authoritative:
+  // a stale class-list entry must not restore access to a class with no assignment.
+  if (assignments.length === 0) {
+    return isClassAssignedToTeacher(teacherClasses || [], className);
+  }
+  if (classAssignments.length === 0) return false;
+  // Older class-level assignment rows may not have a section value.
+  if (classAssignments.some(assignment => !normalizeSectionLabel(assignment.section))) {
     return true;
   }
   const targetSection = normalizeSectionLabel(section);
