@@ -90,7 +90,8 @@ export async function canAssignTeacherHomework(
   }
   const matchingAssignments = assignments.filter(assignment =>
     isClassAssignedToTeacher([assignment.class_name], className) &&
-    normalizeSectionLabel(assignment.section) === normalizeSectionLabel(section)
+    (!normalizeSectionLabel(assignment.section) ||
+      normalizeSectionLabel(assignment.section) === normalizeSectionLabel(section))
   );
   return isTeacherSubjectAssigned(
     teacher.subject,
