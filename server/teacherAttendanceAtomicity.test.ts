@@ -77,3 +77,42 @@ test('notification list, unread count, mark-read and mark-all-read share the liv
     assert.match(body, /resolveNotificationAllowedUserIds\(req\.user!\)/);
   }
 });
+
+test('teacher attendance revalidates active students and live teacher assignments inside the transaction', () => {
+  const start = routes.indexOf("router.post('/teacher/attendance'");
+  const end = routes.indexOf('// 20.6 Exam Results', start);
+  const route = routes.slice(start, end);
+  assert.match(route, /studentDoc\.academic_status !== 'Active'/);
+  assert.match(route, /getAuthenticatedTeacherMongo\(req, session\)/);
+  assert.match(route, /StudentModel\.findOne\([\s\S]*academic_status: 'Active'[\s\S]*\)\.session\(session\)\.lean\(\)/);
+  assert.match(route, /isTeacherAssignedToClassSection\(liveTeacher\.classes/);
+});
+
+test('teacher attendance list filters records by authoritative assignment scopes without stale class-list precheck', () => {
+  const start = routes.indexOf("router.get('/teacher/attendance'");
+  const end = routes.indexOf("router.post('/teacher/attendance/qr-checkin'", start);
+  assert.ok(start >= 0 && end > start, 'teacher attendance list route must exist');
+  const route = routes.slice(start, end);
+  assert.match(route, /getTeacherAssignmentScopes\(teacherIds\)/);
+  assert.match(route, /isTeacherAssignedToClassSection\(assignedClasses, assignmentScopes/);
+  assert.doesNotMatch(route, /isClassAssignedToTeacher\(assignedClasses, String\(class_name\)\)/);
+});
+
+test('teacher attendance batch class gate respects assignment rows even when profile class list is stale', () => {
+  const start = routes.indexOf("router.post('/teacher/attendance'");
+  const end = routes.indexOf('// 20.6 Exam Results', start);
+  assert.ok(start >= 0 && end > start, 'teacher attendance batch route must exist');
+  const route = routes.slice(start, end);
+  assert.match(route, /assignmentScopes\.length === 0/);
+  assert.match(route, /assignmentScopes\.some\(scope =>[\s\S]*isTeacherAssignedToClassSection/);
+});
+
+test('shared attendance endpoint applies teacher assignment filtering without legacy class-list gate', () => {
+  const start = routes.indexOf("router.get('/attendance'");
+  const end = routes.indexOf("router.get('/attendance/student/:studentId'", start);
+  assert.ok(start >= 0 && end > start, 'shared attendance route must exist');
+  const route = routes.slice(start, end);
+  assert.match(route, /getTeacherAssignmentScopes\(teacherIds\)/);
+  assert.match(route, /isTeacherAssignedToClassSection\([\s\S]*assignmentScopes/);
+  assert.doesNotMatch(route, /isClassAssignedToTeacher\(assignedClasses, String\(class_name\)\)/);
+});
