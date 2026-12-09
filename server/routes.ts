@@ -1,4 +1,5 @@
 import express, { type Request, type Response } from 'express';
+import { normalizeAcademicYear } from './academicYear.ts';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jsonwebtoken from 'jsonwebtoken';
@@ -754,6 +755,1560 @@ async function recordMongoAudit(
   const entry={user_id:user.id||'system',user_name:user.name||'System',user_role:user.role||'admin',action,target_type,target_id:target_id||'',details:details||'',timestamp:new Date().toISOString()};
   if(session)await AuditLogModel.create([entry],{session});
   else await AuditLogModel.create(entry);
+}
+
+async function getCurrentAcademicYear(): Promise<string> {
+  const settings =
+    (await SchoolSettingsModel.findOne({ singleton_key: 'default' }).select('current_academic_year').lean()) ||
+    (await SchoolSettingsModel.findOne({}).select('current_academic_year').lean());
+  return normalizeAcademicYear(settings?.current_academic_year);
+}
+
+async function acquireTeacherAssignmentMutationLock(session: mongoose.ClientSession): Promise<void> {
+  // A shared transactional write serializes class-teacher reassignment requests,
+  // including the case where no previous class-teacher row exists yet.
+  const locked = await SchoolSettingsModel.findOneAndUpdate(
+    { singleton_key: 'default' },
+    { $inc: { teacher_assignment_lock_version: 1 } },
+    { upsert: true, new: true, session, setDefaultsOnInsert: true }
+  );
+  if (!locked) throw new Error('TEACHER_ASSIGNMENT_LOCK_UNAVAILABLE');
+}
+
+async function promoteClassTeacher(
+  className: string,
+  sectionName: string,
+  academicSession: string,
+  session: mongoose.ClientSession,
+  keepAssignmentId?: mongoose.Types.ObjectId
+): Promise<void> {
+  await acquireTeacherAssignmentMutationLock(session);
+  const filter: Record<string, any> = {
+    class_name: { $regex: new RegExp(`^${escapeRegexLiteral(className)}import express, { type Request, type Response } from 'express';
+import { normalizeAcademicYear } from './academicYear.ts';
+import crypto from 'crypto';
+import bcrypt from 'bcryptjs';
+import jsonwebtoken from 'jsonwebtoken';
+import fs from 'fs';
+import path from 'path';
+import {
+  generateToken,
+  getJwtSecret,
+  resolveLiveUserFromDecoded,
+  authenticateToken,
+  authenticateOptionalToken,
+  requireRole,
+  requireExactRole,
+  type AuthenticatedRequest,
+  authRateLimiter,
+  contactRateLimiter,
+  sensitiveActionRateLimiter,
+  aiRateLimiter,
+  passwordResetRateLimiter,
+  bootstrapRateLimiter,
+  validateEmail,
+  validatePassword,
+  extractTokenFromRequest,
+  extractAllTokensFromRequest,
+  isTokenRevokedAsync,
+  revokeToken,
+  setSessionCookie,
+  clearSessionCookie,
+} from './auth.ts';
+import { buildStudentParentClaimFilter } from './parentAccess.ts';
+import { isClassAssignedToTeacher, normalizeClassAccessLabel } from './classAccess.ts';
+import { canAssignTeacherHomework, getTeacherAssignmentScopes, isTeacherAssignedToClassSection, isTeacherSubjectAssigned } from './teacherHomeworkAccess.ts';
+import {
+  detectInquiryIntent,
+  verifyInquiryParent,
+  generateAiInquiryReply,
+  dispatchApprovedReply,
+} from './services/inquiryReplyService.ts';
+import {
+  getPaymentSettings,
+  savePaymentSettings,
+  sendPaymentSubmissionSms,
+  sendPaymentApprovalSms,
+  sendPaymentRejectionSms,
+} from './services/smsNotificationService.ts';
+import { getMongoStatus, getLastAtlasFallbackError, extractConfiguredDbName, sanitizeErrorMessage } from './config/db.ts';
+import { seedMongoFromLocal, isLocalSeedBlocked } from './config/seed.ts';
+import { isProductionEnvironment } from './config/runtime.ts';
+import {
+  UserModel,
+  toUserDto,
+  type UserRole,
+  type UserStatus,
+  StudentModel,
+  toStudentDto,
+  type StudentDto,
+  TeacherModel,
+  toTeacherDto,
+  type TeacherDto,
+  ParentModel,
+  toParentDto,
+  EnrollmentModel,
+  computeActiveEnrollmentKey,
+  toEnrollmentDto,
+  TeacherAssignmentModel,
+  toTeacherAssignmentDto,
+  ClassModel,
+  toClassDto,
+  SectionModel,
+  toSectionDto,
+  SubjectModel,
+  toSubjectDto,
+  QrAttendanceTokenModel,
+  AttendanceModel,
+  toAttendanceDto,
+  type AttendanceDto,
+  ExamModel,
+  toExamDto,
+  ResultModel,
+  toResultDto,
+  type ResultDto,
+  FeeModel,
+  toFeeDto,
+  type FeeDto,
+  type FeePaymentHistoryDto,
+  type FeeVoucherStatus,
+  FeePaymentModel,
+  toFeePaymentDto,
+  AdmissionModel,
+  computeAdmissionDedupeKey,
+  toAdmissionDto,
+  TimetableModel,
+  toTimetableDto,
+  AnnouncementModel,
+  AnnouncementAcknowledgementModel,
+  toAnnouncementDto,
+  SchoolEventModel,
+  toSchoolEventDto,
+  GalleryModel,
+  toGalleryItemDto,
+  ContactMessageModel,
+  toContactMessageDto,
+  SchoolSettingsModel,
+  toSchoolSettingsDto,
+  NotificationModel,
+  StoredDocumentModel,
+  PasswordResetTokenModel,
+  TeacherTaskModel,
+  toTeacherTaskDto,
+  type TeacherTaskDto,
+  HomeworkModel,
+  toHomeworkDto,
+  type HomeworkDto,
+  HomeworkSubmissionModel,
+  LeaveRequestModel,
+} from './models/index.ts';
+import mongoose from 'mongoose';
+import { processAdminAiQuery, ControlledSchoolTools, type AdminAiQueryContext, getAiProviderStatus, testGeminiConnection } from './services/aiAssistantService.ts';
+import { AuditLogModel } from './models/AuditLog.ts';
+import {
+  bootstrapInitialSuperAdmin,
+  verifyBootstrapSecretConstantTime,
+  BootstrapValidationError,
+  BootstrapConflictError,
+} from './services/bootstrapService.ts';
+import {
+  isSmtpConfigured,
+  openAuthenticatedSmtpTransport,
+  SmtpConfigurationError,
+  SmtpDeliveryError,
+} from './services/passwordResetEmailService.ts';
+
+import { financeRouter } from './financeRoutes.ts';
+import { libraryRouter } from './libraryRoutes.ts';
+import { transportRouter } from './transportRoutes.ts';
+import { inventoryRouter } from './inventoryRoutes.ts';
+import { teacherLessonPlannerRouter } from './teacherLessonPlannerRoutes.ts';
+import { parentTeacherMeetingsRouter } from './parentTeacherMeetingsRoutes.ts';
+import { studentDocumentRequestsRouter } from './studentDocumentRequestsRoutes.ts';
+import { permissionConsentsRouter } from './permissionConsentsRoutes.ts';
+import { studentBehaviorRouter } from './studentBehaviorRoutes.ts';
+import { studentSupportRequestsRouter } from './studentSupportRequestsRoutes.ts';
+import { teacherLeaveRouter } from './teacherLeaveRoutes.ts';
+import { staffTrainingRouter } from './staffTrainingRoutes.ts';
+import { staffPerformanceRouter } from './staffPerformanceRoutes.ts';
+import { staffWorkloadRouter } from './staffWorkloadRoutes.ts';
+import { teacherDailyAttendanceRouter } from './teacherDailyAttendanceRoutes.ts';
+import { teacherSubstitutionRouter } from './teacherSubstitutionRoutes.ts';
+import { studentResourcesRouter } from './studentResourcesRoutes.ts';
+
+export const router = express.Router();
+router.use('/finance', financeRouter);
+router.use('/library', libraryRouter);
+router.use('/transport', transportRouter);
+router.use('/inventory', inventoryRouter);
+router.use('/teacher/lesson-plans', teacherLessonPlannerRouter);
+router.use(parentTeacherMeetingsRouter);
+router.use(studentDocumentRequestsRouter);
+router.use(permissionConsentsRouter);
+router.use(studentBehaviorRouter);
+router.use(studentSupportRequestsRouter);
+router.use(teacherLeaveRouter);
+router.use(staffTrainingRouter);
+router.use(staffPerformanceRouter);
+router.use(staffWorkloadRouter);
+router.use(teacherDailyAttendanceRouter);
+router.use(teacherSubstitutionRouter);
+router.use('/student/resources', studentResourcesRouter);
+
+// Concurrency lock for in-flight fee payment operations per voucher ID (single-process fast guard, paired with DB atomic filter)
+const activePaymentLocks = new Set<string>();
+let cachedTransactionsSupported: boolean | null = null;
+
+function getUploadsBaseDir(): string {
+  return process.env.UPLOAD_STORAGE_DIR
+    ? path.resolve(process.env.UPLOAD_STORAGE_DIR)
+    : path.resolve(process.cwd(), 'data', 'uploads');
+}
+
+function getPrivateUploadsDir(): string {
+  return path.resolve(getUploadsBaseDir(), 'private');
+}
+
+function ensureMongoReady(res: Response): boolean {
+  if (mongoose.connection.readyState !== 1) {
+    res.status(503).json({
+      error: 'Database service temporarily unavailable. Write/read aborted safely without modifying local fallback state.',
+    });
+    return false;
+  }
+  return true;
+}
+
+function isMongoUnavailableError(err: any): boolean {
+  if (mongoose.connection.readyState !== 1) return true;
+  const name = String(err?.name || '');
+  if (
+    name === 'MongoNetworkError' ||
+    name === 'MongoServerSelectionError' ||
+    name === 'MongooseServerSelectionError' ||
+    name === 'MongoNotConnectedError' ||
+    name === 'MongoTopologyClosedError' ||
+    name === 'MongoPoolClearedError'
+  ) {
+    return true;
+  }
+  const msg = String(err?.message || '');
+  return /topology.*closed|client must be connected|not connected|ECONNREFUSED|server selection timed out|buffering timed out/i.test(
+    msg
+  );
+}
+
+function sendRouteError(res: Response, err: any, fallbackMessage: string) {
+  if (isMongoUnavailableError(err)) {
+    return res.status(503).json({
+      error: 'Database service temporarily unavailable. Write/read aborted safely without modifying local fallback state.',
+    });
+  }
+  return res.status(500).json({
+    error: sanitizeErrorMessage(err?.message || fallbackMessage),
+  });
+}
+
+function escapeRegexLiteral(input: string): string {
+  return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function buildAdmissionLookupFilter(rawId: string): Record<string, any> {
+  const trimmed = String(rawId || '').trim();
+  const clauses: Record<string, any>[] = [
+    { record_id: trimmed },
+    { application_no: trimmed.toUpperCase() },
+  ];
+  if (mongoose.Types.ObjectId.isValid(trimmed) && /^[a-fA-F0-9]{24}$/.test(trimmed)) {
+    clauses.push({ _id: new mongoose.Types.ObjectId(trimmed) });
+  }
+  return { $or: clauses };
+}
+
+function isValidObjectId(val: unknown): boolean {
+  if (typeof val !== 'string') return false;
+  const trimmed = val.trim();
+  return mongoose.Types.ObjectId.isValid(trimmed) && /^[a-fA-F0-9]{24}$/.test(trimmed);
+}
+
+function isValidCmsIdParam(rawId: unknown): boolean {
+  if (typeof rawId !== 'string') return false;
+  const trimmed = rawId.trim();
+  return /^[a-zA-Z0-9_-]{2,80}$/.test(trimmed);
+}
+
+function buildCmsRecordLookupFilter(rawId: string): Record<string, any> {
+  const trimmed = String(rawId || '').trim();
+  const clauses: Record<string, any>[] = [{ record_id: trimmed }];
+  if (mongoose.Types.ObjectId.isValid(trimmed) && /^[a-fA-F0-9]{24}$/.test(trimmed)) {
+    clauses.push({ _id: new mongoose.Types.ObjectId(trimmed) });
+  }
+  return clauses.length === 1 ? clauses[0] : { $or: clauses };
+}
+
+function buildFeeLookupFilter(rawId: string): Record<string, any> {
+  const trimmed = String(rawId || '').trim();
+  const clauses: Record<string, any>[] = [{ voucher_id: trimmed }];
+  if (mongoose.Types.ObjectId.isValid(trimmed) && /^[a-fA-F0-9]{24}$/.test(trimmed)) {
+    clauses.push({ _id: new mongoose.Types.ObjectId(trimmed) });
+  }
+  return clauses.length === 1 ? clauses[0] : { $or: clauses };
+}
+
+const VALID_TIMETABLE_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+const VALID_EXAM_STATUSES = ['Scheduled', 'Ongoing', 'Completed'] as const;
+
+function isValidIsoCalendarDate(raw: unknown): boolean {
+  if (typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (!m) return false;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  if (year < 1990 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return (
+    dt.getUTCFullYear() === year &&
+    dt.getUTCMonth() === month - 1 &&
+    dt.getUTCDate() === day
+  );
+}
+
+function parseSchoolTimeMinutes(raw: unknown): { minutes: number; hasMeridiem: boolean } | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  const m = /^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?$/i.exec(trimmed);
+  if (!m) return null;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  const meridiem = m[3] ? m[3].toUpperCase() : '';
+  if (!Number.isInteger(hh) || !Number.isInteger(mm) || mm < 0 || mm > 59) return null;
+
+  if (meridiem) {
+    if (hh < 1 || hh > 12) return null;
+    const hours24 = meridiem === 'AM' ? (hh === 12 ? 0 : hh) : (hh === 12 ? 12 : hh + 12);
+    return { minutes: hours24 * 60 + mm, hasMeridiem: true };
+  }
+
+  if (hh < 0 || hh > 23) return null;
+  return { minutes: hh * 60 + mm, hasMeridiem: false };
+}
+
+function parseTimetableInterval(startRaw: unknown, endRaw: unknown): { startMin: number; endMin: number } | null {
+  const parsedStart = parseSchoolTimeMinutes(startRaw);
+  const parsedEnd = parseSchoolTimeMinutes(endRaw);
+  if (!parsedStart || !parsedEnd) return null;
+
+  let startMin = parsedStart.minutes;
+  let endMin = parsedEnd.minutes;
+
+  // Support school-day 12-hour afternoon shorthand without AM/PM (e.g., "12:15" -> "01:00" or "01:00" -> "01:45")
+  if (!parsedStart.hasMeridiem && startMin >= 60 && startMin < 420) {
+    startMin += 12 * 60;
+  }
+  if (!parsedEnd.hasMeridiem && endMin >= 60 && endMin < 420 && startMin >= 420 && startMin < 1080) {
+    endMin += 12 * 60;
+  }
+
+  if (endMin <= startMin) return null;
+  return { startMin, endMin };
+}
+
+function isGenericPlaceholderTeacher(name: unknown): boolean {
+  if (typeof name !== 'string') return true;
+  const trimmed = name.trim();
+  if (!trimmed) return true;
+  return /^(?:assigned faculty|staff teacher|to be assigned|tba|n\/a|unassigned|-)$/i.test(trimmed);
+}
+
+async function resolveExistingClassDoc(rawClassName: unknown): Promise<any | null> {
+  if (typeof rawClassName !== 'string') return null;
+  const clean = rawClassName.trim();
+  if (!clean) return null;
+  return ClassModel.findOne({
+    name: { $regex: new RegExp(`^${escapeRegexLiteral(clean)}$`, 'i') },
+  }).lean();
+}
+
+function sendAcademicPaginatedOrArray(req: Request, res: Response, items: any[], defaultLimit = 200) {
+  const total = items.length;
+  const page = Math.max(1, parseInt(req.query.page as string, 10) || 1);
+  const hasLimit = req.query.limit !== undefined;
+  const limit = hasLimit
+    ? Math.min(500, Math.max(1, parseInt(req.query.limit as string, 10) || 50))
+    : defaultLimit;
+  const totalPages = Math.ceil(total / limit) || 1;
+
+  res.setHeader('X-Total-Count', total.toString());
+  res.setHeader('X-Page', page.toString());
+  res.setHeader('X-Limit', limit.toString());
+  res.setHeader('X-Total-Pages', totalPages.toString());
+
+  if (req.query.paginate === 'true' || req.query.envelope === 'true') {
+    const start = (page - 1) * limit;
+    const paged = items.slice(start, start + limit);
+    return res.json({
+      data: paged,
+      pagination: { total, page, limit, totalPages, hasNext: page < totalPages, hasPrev: page > 1 },
+    });
+  }
+
+  if (hasLimit || req.query.page !== undefined) {
+    const start = (page - 1) * limit;
+    return res.json(items.slice(start, start + limit));
+  }
+
+  return res.json(items);
+}
+
+function sanitizePlainText(input: unknown, maxLen = 5000): string {
+  if (input === null || input === undefined) return '';
+  let str = String(input).replace(/\0/g, '');
+  str = str
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<iframe\b[^>]*>[\s\S]*?<\/iframe>/gi, '')
+    .replace(/<object\b[^>]*>[\s\S]*?<\/object>/gi, '')
+    .replace(/<\/?(?:script|iframe|object|embed|style|link|meta|svg|math|base|form)\b[^>]*>/gi, '')
+    .replace(/\bon[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/javascript\s*:/gi, '');
+  return str.trim().slice(0, maxLen);
+}
+
+function isSafeMediaOrWebUrl(rawUrl: unknown, allowEmpty = true): boolean {
+  if (rawUrl === null || rawUrl === undefined) return allowEmpty;
+  if (typeof rawUrl !== 'string') return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return allowEmpty;
+  if (/[\x00-\x1f\x7f]/.test(trimmed)) return false;
+
+  const lower = trimmed.toLowerCase();
+  if (
+    lower.startsWith('javascript:') ||
+    lower.startsWith('vbscript:') ||
+    lower.startsWith('data:text/') ||
+    lower.startsWith('data:image/svg')
+  ) {
+    return false;
+  }
+
+  if (trimmed.startsWith('/')) {
+    return !trimmed.startsWith('//') && !trimmed.includes('..') && !trimmed.includes('\\');
+  }
+
+  if (/^https?:\/\/[^\s<>"]+$/i.test(trimmed)) {
+    return true;
+  }
+
+  if (/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(trimmed)) {
+    return true;
+  }
+
+  return false;
+}
+
+async function tryResolveOptionalUser(req: Request): Promise<{ id: string; role: string; name?: string } | null> {
+  const token = extractTokenFromRequest(req);
+  if (!token) return null;
+  if (mongoose.connection.readyState !== 1) return null;
+  if (await isTokenRevokedAsync(token)) return null;
+  try {
+    const decoded = jsonwebtoken.verify(token, getJwtSecret()) as any;
+    const liveUser = await resolveLiveUserFromDecoded(decoded);
+    if (!liveUser || liveUser.status !== 'active') {
+      return null;
+    }
+    if (liveUser.password_changed_at) {
+      const changedAtMs = new Date(liveUser.password_changed_at).getTime();
+      const tokenIssuedMs =
+        typeof decoded.iat_ms === 'number'
+          ? decoded.iat_ms
+          : typeof decoded.iat === 'number'
+          ? decoded.iat * 1000
+          : 0;
+      if (!isNaN(changedAtMs) && tokenIssuedMs < changedAtMs) {
+        return null;
+      }
+    }
+    return {
+      id: liveUser.record_id || (liveUser._id ? liveUser._id.toString() : ''),
+      role: String(liveUser.role),
+      name: liveUser.name,
+    };
+  } catch {
+    // Ignore invalid optional token on public read endpoints
+  }
+  return null;
+}
+
+const ALLOWED_USER_ROLES: UserRole[] = ['super_admin', 'admin', 'teacher', 'student', 'parent'];
+const ALLOWED_USER_STATUSES: UserStatus[] = ['active', 'inactive', 'pending', 'suspended'];
+
+async function findUserByAnyId(rawId: string): Promise<any | null> {
+  const trimmed = String(rawId || '').trim();
+  if (!trimmed) return null;
+  const clauses: Record<string, any>[] = [{ record_id: trimmed }];
+  if (mongoose.Types.ObjectId.isValid(trimmed) && /^[a-fA-F0-9]{24}$/.test(trimmed)) {
+    clauses.push({ _id: new mongoose.Types.ObjectId(trimmed) });
+  }
+  return UserModel.findOne(clauses.length === 1 ? clauses[0] : { $or: clauses });
+}
+
+async function findStudentByAnyId(rawId: string): Promise<any | null> {
+  const trimmed = String(rawId || '').trim();
+  if (!trimmed) return null;
+  const clauses: Record<string, any>[] = [
+    { record_id: trimmed },
+    { admission_no: { $regex: new RegExp(`^${escapeRegexLiteral(trimmed)}$`, 'i') } },
+  ];
+  if (mongoose.Types.ObjectId.isValid(trimmed) && /^[a-fA-F0-9]{24}$/.test(trimmed)) {
+    clauses.push({ _id: new mongoose.Types.ObjectId(trimmed) });
+  }
+  return StudentModel.findOne({ $or: clauses });
+}
+
+async function findTeacherByAnyId(rawId: string): Promise<any | null> {
+  const trimmed = String(rawId || '').trim();
+  if (!trimmed) return null;
+  const clauses: Record<string, any>[] = [{ record_id: trimmed }];
+  if (mongoose.Types.ObjectId.isValid(trimmed) && /^[a-fA-F0-9]{24}$/.test(trimmed)) {
+    clauses.push({ _id: new mongoose.Types.ObjectId(trimmed) });
+  }
+  return TeacherModel.findOne(clauses.length === 1 ? clauses[0] : { $or: clauses });
+}
+
+async function findParentByAnyId(rawId: string): Promise<any | null> {
+  const trimmed = String(rawId || '').trim();
+  if (!trimmed) return null;
+  const clauses: Record<string, any>[] = [{ record_id: trimmed }, { user_id: trimmed }];
+  if (mongoose.Types.ObjectId.isValid(trimmed) && /^[a-fA-F0-9]{24}$/.test(trimmed)) {
+    clauses.push({ _id: new mongoose.Types.ObjectId(trimmed) });
+  }
+  return ParentModel.findOne({ $or: clauses });
+}
+
+async function getLinkedStudentIdsForParent(user: {
+  id: string;
+  email?: string;
+  linked_id?: string;
+  linked_student_ids?: string[];
+}): Promise<Set<string>> {
+  const ids = new Set<string>();
+  if (user.linked_id) ids.add(String(user.linked_id).trim());
+  if (Array.isArray(user.linked_student_ids)) {
+    for (const s of user.linked_student_ids) {
+      if (s && String(s).trim()) ids.add(String(s).trim());
+    }
+  }
+
+  const parentQueryClauses: Record<string, any>[] = [{ user_id: user.id }];
+  if (user.email) {
+    parentQueryClauses.push({ email: user.email.toLowerCase() });
+  }
+  const [parentDoc, childDocs] = await Promise.all([
+    ParentModel.findOne({ $or: parentQueryClauses }).lean(),
+    StudentModel.find({ parent_user_id: user.id }).select('record_id _id').lean(),
+  ]);
+
+  if (parentDoc && Array.isArray(parentDoc.linked_students)) {
+    for (const rawLinked of parentDoc.linked_students) {
+      const clean = String(rawLinked || '').trim();
+      if (clean) ids.add(clean);
+    }
+  }
+
+  for (const child of childDocs) {
+    const cid = child.record_id || (child._id ? child._id.toString() : '');
+    if (cid) ids.add(cid);
+  }
+
+  // Normalize any ObjectId or admission_no references in ids to include canonical student DTO IDs
+  if (ids.size > 0) {
+    const idArr = Array.from(ids);
+    const objIds = idArr
+      .filter(v => mongoose.Types.ObjectId.isValid(v) && /^[a-fA-F0-9]{24}$/.test(v))
+      .map(v => new mongoose.Types.ObjectId(v));
+    const matchedStudents = await StudentModel.find({
+      $or: [
+        { record_id: { $in: idArr } },
+        { admission_no: { $in: idArr } },
+        ...(objIds.length > 0 ? [{ _id: { $in: objIds } }] : []),
+      ],
+    })
+      .select('record_id _id')
+      .lean();
+    for (const st of matchedStudents) {
+      if (st.record_id) ids.add(st.record_id);
+      if (st._id) ids.add(st._id.toString());
+    }
+  }
+
+  return ids;
+}
+
+async function getAuthenticatedTeacherMongo(req:AuthenticatedRequest):Promise<TeacherDto|null>{
+  if(!req.user)return null;
+  const userIdentity:Record<string,unknown>[]=[{record_id:req.user.id}];
+  if(mongoose.Types.ObjectId.isValid(req.user.id)&&/^[a-fA-F0-9]{24}$/.test(req.user.id))userIdentity.push({_id:new mongoose.Types.ObjectId(req.user.id)});
+  const liveUser=await UserModel.findOne({$and:[{$or:userIdentity},{role:'teacher'},{status:'active'}]}).select('record_id linked_id').lean();
+  if(!liveUser)return null;
+  const userIds=Array.from(new Set([req.user.id,String(liveUser.record_id||''),String((liveUser as any)._id||'')].filter(Boolean)));
+  let teacherDoc=await TeacherModel.findOne({user_id:{$in:userIds},status:'Active'}).lean();
+  if(!teacherDoc){
+    const linkedId=String(liveUser.linked_id||'').trim();
+    if(!linkedId)return null;
+    const linkedIdentity:Record<string,unknown>[]=[{record_id:linkedId}];
+    if(mongoose.Types.ObjectId.isValid(linkedId)&&/^[a-fA-F0-9]{24}$/.test(linkedId))linkedIdentity.push({_id:new mongoose.Types.ObjectId(linkedId)});
+    teacherDoc=await TeacherModel.findOne({$and:[{$or:linkedIdentity},{status:'Active'},{$or:[{user_id:{$exists:false}},{user_id:null},{user_id:{$in:userIds}}]}]}).lean();
+  }
+  if(!teacherDoc)return null;
+  const dto=toTeacherDto(teacherDoc);
+  const teacherIds=Array.from(new Set([dto.id,String(teacherDoc._id||''),String(teacherDoc.user_id||'')].filter(Boolean)));
+  const assignmentDocs=await TeacherAssignmentModel.find({teacher_id:{$in:teacherIds}}).select('class_name').lean();
+  const mergedClasses=[...dto.classes];
+  for(const assignment of assignmentDocs){
+    if(assignment.class_name&&!mergedClasses.some(existing=>existing.toLowerCase()===assignment.class_name.toLowerCase()))mergedClasses.push(assignment.class_name);
+  }
+  dto.classes=mergedClasses;
+  return dto;
+}
+async function validateClassAndSectionForRelation(
+  rawClassName: unknown,
+  rawSection?: unknown,
+  rawSectionId?: unknown
+): Promise<{ valid: true; className: string; sectionName: string } | { valid: false; error: string }> {
+  const cleanClassInput = sanitizePlainText(rawClassName, 120);
+  if (!cleanClassInput) {
+    return { valid: false, error: 'Class name is required' };
+  }
+  const matchedClass = await resolveExistingClassDoc(cleanClassInput);
+  if (!matchedClass) {
+    return { valid: false, error: `Invalid class reference: class "${cleanClassInput}" does not exist` };
+  }
+  const canonicalClassName = matchedClass.name;
+
+  let cleanSection = rawSection !== undefined ? sanitizePlainText(rawSection, 60) : 'A';
+  if (!cleanSection) cleanSection = 'A';
+
+  if (rawSectionId !== undefined && rawSectionId !== '') {
+    if (!isValidCmsIdParam(rawSectionId)) {
+      return { valid: false, error: 'Invalid section_id format' };
+    }
+    const secDoc = await SectionModel.findOne(buildCmsRecordLookupFilter(String(rawSectionId))).lean();
+    if (!secDoc || secDoc.class_name.toLowerCase() !== canonicalClassName.toLowerCase()) {
+      return { valid: false, error: 'Invalid section_id reference for the specified class' };
+    }
+    cleanSection = secDoc.name;
+  } else {
+    const classSections = await SectionModel.find({
+      class_name: { $regex: new RegExp(`^${escapeRegexLiteral(canonicalClassName)}$`, 'i') },
+    }).lean();
+    if (classSections.length > 0) {
+      const secLower = cleanSection.toLowerCase();
+      const validSec = classSections.some(s => {
+        const sLower = s.name.trim().toLowerCase();
+        return (
+          secLower === sLower ||
+          secLower.startsWith(`${sLower} (`) ||
+          sLower.startsWith(`${secLower} (`) ||
+          secLower === `section ${sLower}`
+        );
+      });
+      if (!validSec) {
+        return {
+          valid: false,
+          error: `Invalid section "${cleanSection}" for class "${canonicalClassName}". Defined sections: ${classSections.map(s => s.name).join(', ')}`,
+        };
+      }
+    }
+  }
+
+  return { valid: true, className: canonicalClassName, sectionName: cleanSection };
+}
+
+async function validateSubjectForTeacherAssignment(
+  canonicalClassName: string,
+  rawSubject: unknown,
+  rawSubjectId: unknown,
+  teacherSpecialization?: string
+): Promise<{ valid: true; subjectName: string } | { valid: false; error: string }> {
+  const cleanSubject = sanitizePlainText(rawSubject, 120);
+  if (!cleanSubject && !rawSubjectId) {
+    return { valid: false, error: 'Subject is required' };
+  }
+
+  if (rawSubjectId !== undefined && rawSubjectId !== '') {
+    if (!isValidCmsIdParam(rawSubjectId)) {
+      return { valid: false, error: 'Invalid subject_id format' };
+    }
+    const subjDoc = await SubjectModel.findOne(buildCmsRecordLookupFilter(String(rawSubjectId))).lean();
+    if (!subjDoc || subjDoc.class_name.toLowerCase() !== canonicalClassName.toLowerCase()) {
+      return { valid: false, error: 'Invalid subject_id reference for the specified class' };
+    }
+    return { valid: true, subjectName: subjDoc.name };
+  }
+
+  const classSubjects = await SubjectModel.find({
+    class_name: { $regex: new RegExp(`^${escapeRegexLiteral(canonicalClassName)}$`, 'i') },
+  }).lean();
+
+  const subjLower = cleanSubject.toLowerCase();
+  if (classSubjects.length > 0) {
+    const matched = classSubjects.find(s => {
+      const sName = s.name.trim().toLowerCase();
+      const sCode = (s.code || '').trim().toLowerCase();
+      return sName === subjLower || (sCode && sCode === subjLower);
+    });
+    if (!matched) {
+      return {
+        valid: false,
+        error: `Invalid subject "${cleanSubject}" for class "${canonicalClassName}". Defined subjects: ${classSubjects.map(s => s.name).join(', ')}`,
+      };
+    }
+    return { valid: true, subjectName: matched.name };
+  }
+
+  // When a class does not yet have class-specific rows in SubjectModel, validate against global SubjectModel catalog or teacher specialization
+  const allSubjects = await SubjectModel.find().select('name code').lean();
+  if (allSubjects.length > 0) {
+    const matchedGlobal = allSubjects.find(
+      s => s.name.trim().toLowerCase() === subjLower || (s.code || '').trim().toLowerCase() === subjLower
+    );
+    if (matchedGlobal) {
+      return { valid: true, subjectName: matchedGlobal.name };
+    }
+    const specLower = String(teacherSpecialization || '').trim().toLowerCase();
+    if (specLower && (specLower === subjLower || specLower.includes(subjLower) || subjLower.includes(specLower))) {
+      return { valid: true, subjectName: cleanSubject };
+    }
+    return {
+      valid: false,
+      error: `Invalid subject reference: subject "${cleanSubject}" does not exist in the school curriculum`,
+    };
+  }
+
+  return { valid: true, subjectName: cleanSubject };
+}
+
+function sanitizeUnknownLegacyValue(val: unknown, depth = 0): { valid: boolean; value?: any } {
+  if (depth > 4) return { valid: false };
+  if (val === null) return { valid: true, value: null };
+  if (typeof val === 'string') return { valid: true, value: sanitizePlainText(val, 5000) };
+  if (typeof val === 'number') return Number.isFinite(val) ? { valid: true, value: val } : { valid: false };
+  if (typeof val === 'boolean') return { valid: true, value: val };
+  if (Array.isArray(val)) {
+    if (val.length > 100) return { valid: false };
+    const out: any[] = [];
+    for (const item of val) {
+      const res = sanitizeUnknownLegacyValue(item, depth + 1);
+      if (!res.valid) return { valid: false };
+      out.push(res.value);
+    }
+    return { valid: true, value: out };
+  }
+  if (typeof val === 'object') {
+    const entries = Object.entries(val as Record<string, unknown>);
+    if (entries.length > 50) return { valid: false };
+    const out: Record<string, any> = {};
+    for (const [k, v] of entries) {
+      if (
+        !k ||
+        k.startsWith('$') ||
+        k.includes('.') ||
+        k === '__proto__' ||
+        k === 'constructor' ||
+        k === 'prototype'
+      ) {
+        return { valid: false };
+      }
+      const res = sanitizeUnknownLegacyValue(v, depth + 1);
+      if (!res.valid) return { valid: false };
+      out[k] = res.value;
+    }
+    return { valid: true, value: out };
+  }
+  return { valid: false };
+}
+
+async function recordMongoAudit(
+  user: { id: string; name: string; role: string },
+  action: string,
+  target_type: string,
+  target_id?: string,
+  details?: string,
+  session?: mongoose.ClientSession
+): Promise<void> {
+  const entry={user_id:user.id||'system',user_name:user.name||'System',user_role:user.role||'admin',action,target_type,target_id:target_id||'',details:details||'',timestamp:new Date().toISOString()};
+  if(session)await AuditLogModel.create([entry],{session});
+  else await AuditLogModel.create(entry);
+}
+
+, 'i') },
+    section: { $regex: new RegExp(`^${escapeRegexLiteral(sectionName)}import express, { type Request, type Response } from 'express';
+import { normalizeAcademicYear } from './academicYear.ts';
+import crypto from 'crypto';
+import bcrypt from 'bcryptjs';
+import jsonwebtoken from 'jsonwebtoken';
+import fs from 'fs';
+import path from 'path';
+import {
+  generateToken,
+  getJwtSecret,
+  resolveLiveUserFromDecoded,
+  authenticateToken,
+  authenticateOptionalToken,
+  requireRole,
+  requireExactRole,
+  type AuthenticatedRequest,
+  authRateLimiter,
+  contactRateLimiter,
+  sensitiveActionRateLimiter,
+  aiRateLimiter,
+  passwordResetRateLimiter,
+  bootstrapRateLimiter,
+  validateEmail,
+  validatePassword,
+  extractTokenFromRequest,
+  extractAllTokensFromRequest,
+  isTokenRevokedAsync,
+  revokeToken,
+  setSessionCookie,
+  clearSessionCookie,
+} from './auth.ts';
+import { buildStudentParentClaimFilter } from './parentAccess.ts';
+import { isClassAssignedToTeacher, normalizeClassAccessLabel } from './classAccess.ts';
+import { canAssignTeacherHomework, getTeacherAssignmentScopes, isTeacherAssignedToClassSection, isTeacherSubjectAssigned } from './teacherHomeworkAccess.ts';
+import {
+  detectInquiryIntent,
+  verifyInquiryParent,
+  generateAiInquiryReply,
+  dispatchApprovedReply,
+} from './services/inquiryReplyService.ts';
+import {
+  getPaymentSettings,
+  savePaymentSettings,
+  sendPaymentSubmissionSms,
+  sendPaymentApprovalSms,
+  sendPaymentRejectionSms,
+} from './services/smsNotificationService.ts';
+import { getMongoStatus, getLastAtlasFallbackError, extractConfiguredDbName, sanitizeErrorMessage } from './config/db.ts';
+import { seedMongoFromLocal, isLocalSeedBlocked } from './config/seed.ts';
+import { isProductionEnvironment } from './config/runtime.ts';
+import {
+  UserModel,
+  toUserDto,
+  type UserRole,
+  type UserStatus,
+  StudentModel,
+  toStudentDto,
+  type StudentDto,
+  TeacherModel,
+  toTeacherDto,
+  type TeacherDto,
+  ParentModel,
+  toParentDto,
+  EnrollmentModel,
+  computeActiveEnrollmentKey,
+  toEnrollmentDto,
+  TeacherAssignmentModel,
+  toTeacherAssignmentDto,
+  ClassModel,
+  toClassDto,
+  SectionModel,
+  toSectionDto,
+  SubjectModel,
+  toSubjectDto,
+  QrAttendanceTokenModel,
+  AttendanceModel,
+  toAttendanceDto,
+  type AttendanceDto,
+  ExamModel,
+  toExamDto,
+  ResultModel,
+  toResultDto,
+  type ResultDto,
+  FeeModel,
+  toFeeDto,
+  type FeeDto,
+  type FeePaymentHistoryDto,
+  type FeeVoucherStatus,
+  FeePaymentModel,
+  toFeePaymentDto,
+  AdmissionModel,
+  computeAdmissionDedupeKey,
+  toAdmissionDto,
+  TimetableModel,
+  toTimetableDto,
+  AnnouncementModel,
+  AnnouncementAcknowledgementModel,
+  toAnnouncementDto,
+  SchoolEventModel,
+  toSchoolEventDto,
+  GalleryModel,
+  toGalleryItemDto,
+  ContactMessageModel,
+  toContactMessageDto,
+  SchoolSettingsModel,
+  toSchoolSettingsDto,
+  NotificationModel,
+  StoredDocumentModel,
+  PasswordResetTokenModel,
+  TeacherTaskModel,
+  toTeacherTaskDto,
+  type TeacherTaskDto,
+  HomeworkModel,
+  toHomeworkDto,
+  type HomeworkDto,
+  HomeworkSubmissionModel,
+  LeaveRequestModel,
+} from './models/index.ts';
+import mongoose from 'mongoose';
+import { processAdminAiQuery, ControlledSchoolTools, type AdminAiQueryContext, getAiProviderStatus, testGeminiConnection } from './services/aiAssistantService.ts';
+import { AuditLogModel } from './models/AuditLog.ts';
+import {
+  bootstrapInitialSuperAdmin,
+  verifyBootstrapSecretConstantTime,
+  BootstrapValidationError,
+  BootstrapConflictError,
+} from './services/bootstrapService.ts';
+import {
+  isSmtpConfigured,
+  openAuthenticatedSmtpTransport,
+  SmtpConfigurationError,
+  SmtpDeliveryError,
+} from './services/passwordResetEmailService.ts';
+
+import { financeRouter } from './financeRoutes.ts';
+import { libraryRouter } from './libraryRoutes.ts';
+import { transportRouter } from './transportRoutes.ts';
+import { inventoryRouter } from './inventoryRoutes.ts';
+import { teacherLessonPlannerRouter } from './teacherLessonPlannerRoutes.ts';
+import { parentTeacherMeetingsRouter } from './parentTeacherMeetingsRoutes.ts';
+import { studentDocumentRequestsRouter } from './studentDocumentRequestsRoutes.ts';
+import { permissionConsentsRouter } from './permissionConsentsRoutes.ts';
+import { studentBehaviorRouter } from './studentBehaviorRoutes.ts';
+import { studentSupportRequestsRouter } from './studentSupportRequestsRoutes.ts';
+import { teacherLeaveRouter } from './teacherLeaveRoutes.ts';
+import { staffTrainingRouter } from './staffTrainingRoutes.ts';
+import { staffPerformanceRouter } from './staffPerformanceRoutes.ts';
+import { staffWorkloadRouter } from './staffWorkloadRoutes.ts';
+import { teacherDailyAttendanceRouter } from './teacherDailyAttendanceRoutes.ts';
+import { teacherSubstitutionRouter } from './teacherSubstitutionRoutes.ts';
+import { studentResourcesRouter } from './studentResourcesRoutes.ts';
+
+export const router = express.Router();
+router.use('/finance', financeRouter);
+router.use('/library', libraryRouter);
+router.use('/transport', transportRouter);
+router.use('/inventory', inventoryRouter);
+router.use('/teacher/lesson-plans', teacherLessonPlannerRouter);
+router.use(parentTeacherMeetingsRouter);
+router.use(studentDocumentRequestsRouter);
+router.use(permissionConsentsRouter);
+router.use(studentBehaviorRouter);
+router.use(studentSupportRequestsRouter);
+router.use(teacherLeaveRouter);
+router.use(staffTrainingRouter);
+router.use(staffPerformanceRouter);
+router.use(staffWorkloadRouter);
+router.use(teacherDailyAttendanceRouter);
+router.use(teacherSubstitutionRouter);
+router.use('/student/resources', studentResourcesRouter);
+
+// Concurrency lock for in-flight fee payment operations per voucher ID (single-process fast guard, paired with DB atomic filter)
+const activePaymentLocks = new Set<string>();
+let cachedTransactionsSupported: boolean | null = null;
+
+function getUploadsBaseDir(): string {
+  return process.env.UPLOAD_STORAGE_DIR
+    ? path.resolve(process.env.UPLOAD_STORAGE_DIR)
+    : path.resolve(process.cwd(), 'data', 'uploads');
+}
+
+function getPrivateUploadsDir(): string {
+  return path.resolve(getUploadsBaseDir(), 'private');
+}
+
+function ensureMongoReady(res: Response): boolean {
+  if (mongoose.connection.readyState !== 1) {
+    res.status(503).json({
+      error: 'Database service temporarily unavailable. Write/read aborted safely without modifying local fallback state.',
+    });
+    return false;
+  }
+  return true;
+}
+
+function isMongoUnavailableError(err: any): boolean {
+  if (mongoose.connection.readyState !== 1) return true;
+  const name = String(err?.name || '');
+  if (
+    name === 'MongoNetworkError' ||
+    name === 'MongoServerSelectionError' ||
+    name === 'MongooseServerSelectionError' ||
+    name === 'MongoNotConnectedError' ||
+    name === 'MongoTopologyClosedError' ||
+    name === 'MongoPoolClearedError'
+  ) {
+    return true;
+  }
+  const msg = String(err?.message || '');
+  return /topology.*closed|client must be connected|not connected|ECONNREFUSED|server selection timed out|buffering timed out/i.test(
+    msg
+  );
+}
+
+function sendRouteError(res: Response, err: any, fallbackMessage: string) {
+  if (isMongoUnavailableError(err)) {
+    return res.status(503).json({
+      error: 'Database service temporarily unavailable. Write/read aborted safely without modifying local fallback state.',
+    });
+  }
+  return res.status(500).json({
+    error: sanitizeErrorMessage(err?.message || fallbackMessage),
+  });
+}
+
+function escapeRegexLiteral(input: string): string {
+  return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function buildAdmissionLookupFilter(rawId: string): Record<string, any> {
+  const trimmed = String(rawId || '').trim();
+  const clauses: Record<string, any>[] = [
+    { record_id: trimmed },
+    { application_no: trimmed.toUpperCase() },
+  ];
+  if (mongoose.Types.ObjectId.isValid(trimmed) && /^[a-fA-F0-9]{24}$/.test(trimmed)) {
+    clauses.push({ _id: new mongoose.Types.ObjectId(trimmed) });
+  }
+  return { $or: clauses };
+}
+
+function isValidObjectId(val: unknown): boolean {
+  if (typeof val !== 'string') return false;
+  const trimmed = val.trim();
+  return mongoose.Types.ObjectId.isValid(trimmed) && /^[a-fA-F0-9]{24}$/.test(trimmed);
+}
+
+function isValidCmsIdParam(rawId: unknown): boolean {
+  if (typeof rawId !== 'string') return false;
+  const trimmed = rawId.trim();
+  return /^[a-zA-Z0-9_-]{2,80}$/.test(trimmed);
+}
+
+function buildCmsRecordLookupFilter(rawId: string): Record<string, any> {
+  const trimmed = String(rawId || '').trim();
+  const clauses: Record<string, any>[] = [{ record_id: trimmed }];
+  if (mongoose.Types.ObjectId.isValid(trimmed) && /^[a-fA-F0-9]{24}$/.test(trimmed)) {
+    clauses.push({ _id: new mongoose.Types.ObjectId(trimmed) });
+  }
+  return clauses.length === 1 ? clauses[0] : { $or: clauses };
+}
+
+function buildFeeLookupFilter(rawId: string): Record<string, any> {
+  const trimmed = String(rawId || '').trim();
+  const clauses: Record<string, any>[] = [{ voucher_id: trimmed }];
+  if (mongoose.Types.ObjectId.isValid(trimmed) && /^[a-fA-F0-9]{24}$/.test(trimmed)) {
+    clauses.push({ _id: new mongoose.Types.ObjectId(trimmed) });
+  }
+  return clauses.length === 1 ? clauses[0] : { $or: clauses };
+}
+
+const VALID_TIMETABLE_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+const VALID_EXAM_STATUSES = ['Scheduled', 'Ongoing', 'Completed'] as const;
+
+function isValidIsoCalendarDate(raw: unknown): boolean {
+  if (typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (!m) return false;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  if (year < 1990 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return (
+    dt.getUTCFullYear() === year &&
+    dt.getUTCMonth() === month - 1 &&
+    dt.getUTCDate() === day
+  );
+}
+
+function parseSchoolTimeMinutes(raw: unknown): { minutes: number; hasMeridiem: boolean } | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  const m = /^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?$/i.exec(trimmed);
+  if (!m) return null;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  const meridiem = m[3] ? m[3].toUpperCase() : '';
+  if (!Number.isInteger(hh) || !Number.isInteger(mm) || mm < 0 || mm > 59) return null;
+
+  if (meridiem) {
+    if (hh < 1 || hh > 12) return null;
+    const hours24 = meridiem === 'AM' ? (hh === 12 ? 0 : hh) : (hh === 12 ? 12 : hh + 12);
+    return { minutes: hours24 * 60 + mm, hasMeridiem: true };
+  }
+
+  if (hh < 0 || hh > 23) return null;
+  return { minutes: hh * 60 + mm, hasMeridiem: false };
+}
+
+function parseTimetableInterval(startRaw: unknown, endRaw: unknown): { startMin: number; endMin: number } | null {
+  const parsedStart = parseSchoolTimeMinutes(startRaw);
+  const parsedEnd = parseSchoolTimeMinutes(endRaw);
+  if (!parsedStart || !parsedEnd) return null;
+
+  let startMin = parsedStart.minutes;
+  let endMin = parsedEnd.minutes;
+
+  // Support school-day 12-hour afternoon shorthand without AM/PM (e.g., "12:15" -> "01:00" or "01:00" -> "01:45")
+  if (!parsedStart.hasMeridiem && startMin >= 60 && startMin < 420) {
+    startMin += 12 * 60;
+  }
+  if (!parsedEnd.hasMeridiem && endMin >= 60 && endMin < 420 && startMin >= 420 && startMin < 1080) {
+    endMin += 12 * 60;
+  }
+
+  if (endMin <= startMin) return null;
+  return { startMin, endMin };
+}
+
+function isGenericPlaceholderTeacher(name: unknown): boolean {
+  if (typeof name !== 'string') return true;
+  const trimmed = name.trim();
+  if (!trimmed) return true;
+  return /^(?:assigned faculty|staff teacher|to be assigned|tba|n\/a|unassigned|-)$/i.test(trimmed);
+}
+
+async function resolveExistingClassDoc(rawClassName: unknown): Promise<any | null> {
+  if (typeof rawClassName !== 'string') return null;
+  const clean = rawClassName.trim();
+  if (!clean) return null;
+  return ClassModel.findOne({
+    name: { $regex: new RegExp(`^${escapeRegexLiteral(clean)}$`, 'i') },
+  }).lean();
+}
+
+function sendAcademicPaginatedOrArray(req: Request, res: Response, items: any[], defaultLimit = 200) {
+  const total = items.length;
+  const page = Math.max(1, parseInt(req.query.page as string, 10) || 1);
+  const hasLimit = req.query.limit !== undefined;
+  const limit = hasLimit
+    ? Math.min(500, Math.max(1, parseInt(req.query.limit as string, 10) || 50))
+    : defaultLimit;
+  const totalPages = Math.ceil(total / limit) || 1;
+
+  res.setHeader('X-Total-Count', total.toString());
+  res.setHeader('X-Page', page.toString());
+  res.setHeader('X-Limit', limit.toString());
+  res.setHeader('X-Total-Pages', totalPages.toString());
+
+  if (req.query.paginate === 'true' || req.query.envelope === 'true') {
+    const start = (page - 1) * limit;
+    const paged = items.slice(start, start + limit);
+    return res.json({
+      data: paged,
+      pagination: { total, page, limit, totalPages, hasNext: page < totalPages, hasPrev: page > 1 },
+    });
+  }
+
+  if (hasLimit || req.query.page !== undefined) {
+    const start = (page - 1) * limit;
+    return res.json(items.slice(start, start + limit));
+  }
+
+  return res.json(items);
+}
+
+function sanitizePlainText(input: unknown, maxLen = 5000): string {
+  if (input === null || input === undefined) return '';
+  let str = String(input).replace(/\0/g, '');
+  str = str
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<iframe\b[^>]*>[\s\S]*?<\/iframe>/gi, '')
+    .replace(/<object\b[^>]*>[\s\S]*?<\/object>/gi, '')
+    .replace(/<\/?(?:script|iframe|object|embed|style|link|meta|svg|math|base|form)\b[^>]*>/gi, '')
+    .replace(/\bon[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/javascript\s*:/gi, '');
+  return str.trim().slice(0, maxLen);
+}
+
+function isSafeMediaOrWebUrl(rawUrl: unknown, allowEmpty = true): boolean {
+  if (rawUrl === null || rawUrl === undefined) return allowEmpty;
+  if (typeof rawUrl !== 'string') return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return allowEmpty;
+  if (/[\x00-\x1f\x7f]/.test(trimmed)) return false;
+
+  const lower = trimmed.toLowerCase();
+  if (
+    lower.startsWith('javascript:') ||
+    lower.startsWith('vbscript:') ||
+    lower.startsWith('data:text/') ||
+    lower.startsWith('data:image/svg')
+  ) {
+    return false;
+  }
+
+  if (trimmed.startsWith('/')) {
+    return !trimmed.startsWith('//') && !trimmed.includes('..') && !trimmed.includes('\\');
+  }
+
+  if (/^https?:\/\/[^\s<>"]+$/i.test(trimmed)) {
+    return true;
+  }
+
+  if (/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(trimmed)) {
+    return true;
+  }
+
+  return false;
+}
+
+async function tryResolveOptionalUser(req: Request): Promise<{ id: string; role: string; name?: string } | null> {
+  const token = extractTokenFromRequest(req);
+  if (!token) return null;
+  if (mongoose.connection.readyState !== 1) return null;
+  if (await isTokenRevokedAsync(token)) return null;
+  try {
+    const decoded = jsonwebtoken.verify(token, getJwtSecret()) as any;
+    const liveUser = await resolveLiveUserFromDecoded(decoded);
+    if (!liveUser || liveUser.status !== 'active') {
+      return null;
+    }
+    if (liveUser.password_changed_at) {
+      const changedAtMs = new Date(liveUser.password_changed_at).getTime();
+      const tokenIssuedMs =
+        typeof decoded.iat_ms === 'number'
+          ? decoded.iat_ms
+          : typeof decoded.iat === 'number'
+          ? decoded.iat * 1000
+          : 0;
+      if (!isNaN(changedAtMs) && tokenIssuedMs < changedAtMs) {
+        return null;
+      }
+    }
+    return {
+      id: liveUser.record_id || (liveUser._id ? liveUser._id.toString() : ''),
+      role: String(liveUser.role),
+      name: liveUser.name,
+    };
+  } catch {
+    // Ignore invalid optional token on public read endpoints
+  }
+  return null;
+}
+
+const ALLOWED_USER_ROLES: UserRole[] = ['super_admin', 'admin', 'teacher', 'student', 'parent'];
+const ALLOWED_USER_STATUSES: UserStatus[] = ['active', 'inactive', 'pending', 'suspended'];
+
+async function findUserByAnyId(rawId: string): Promise<any | null> {
+  const trimmed = String(rawId || '').trim();
+  if (!trimmed) return null;
+  const clauses: Record<string, any>[] = [{ record_id: trimmed }];
+  if (mongoose.Types.ObjectId.isValid(trimmed) && /^[a-fA-F0-9]{24}$/.test(trimmed)) {
+    clauses.push({ _id: new mongoose.Types.ObjectId(trimmed) });
+  }
+  return UserModel.findOne(clauses.length === 1 ? clauses[0] : { $or: clauses });
+}
+
+async function findStudentByAnyId(rawId: string): Promise<any | null> {
+  const trimmed = String(rawId || '').trim();
+  if (!trimmed) return null;
+  const clauses: Record<string, any>[] = [
+    { record_id: trimmed },
+    { admission_no: { $regex: new RegExp(`^${escapeRegexLiteral(trimmed)}$`, 'i') } },
+  ];
+  if (mongoose.Types.ObjectId.isValid(trimmed) && /^[a-fA-F0-9]{24}$/.test(trimmed)) {
+    clauses.push({ _id: new mongoose.Types.ObjectId(trimmed) });
+  }
+  return StudentModel.findOne({ $or: clauses });
+}
+
+async function findTeacherByAnyId(rawId: string): Promise<any | null> {
+  const trimmed = String(rawId || '').trim();
+  if (!trimmed) return null;
+  const clauses: Record<string, any>[] = [{ record_id: trimmed }];
+  if (mongoose.Types.ObjectId.isValid(trimmed) && /^[a-fA-F0-9]{24}$/.test(trimmed)) {
+    clauses.push({ _id: new mongoose.Types.ObjectId(trimmed) });
+  }
+  return TeacherModel.findOne(clauses.length === 1 ? clauses[0] : { $or: clauses });
+}
+
+async function findParentByAnyId(rawId: string): Promise<any | null> {
+  const trimmed = String(rawId || '').trim();
+  if (!trimmed) return null;
+  const clauses: Record<string, any>[] = [{ record_id: trimmed }, { user_id: trimmed }];
+  if (mongoose.Types.ObjectId.isValid(trimmed) && /^[a-fA-F0-9]{24}$/.test(trimmed)) {
+    clauses.push({ _id: new mongoose.Types.ObjectId(trimmed) });
+  }
+  return ParentModel.findOne({ $or: clauses });
+}
+
+async function getLinkedStudentIdsForParent(user: {
+  id: string;
+  email?: string;
+  linked_id?: string;
+  linked_student_ids?: string[];
+}): Promise<Set<string>> {
+  const ids = new Set<string>();
+  if (user.linked_id) ids.add(String(user.linked_id).trim());
+  if (Array.isArray(user.linked_student_ids)) {
+    for (const s of user.linked_student_ids) {
+      if (s && String(s).trim()) ids.add(String(s).trim());
+    }
+  }
+
+  const parentQueryClauses: Record<string, any>[] = [{ user_id: user.id }];
+  if (user.email) {
+    parentQueryClauses.push({ email: user.email.toLowerCase() });
+  }
+  const [parentDoc, childDocs] = await Promise.all([
+    ParentModel.findOne({ $or: parentQueryClauses }).lean(),
+    StudentModel.find({ parent_user_id: user.id }).select('record_id _id').lean(),
+  ]);
+
+  if (parentDoc && Array.isArray(parentDoc.linked_students)) {
+    for (const rawLinked of parentDoc.linked_students) {
+      const clean = String(rawLinked || '').trim();
+      if (clean) ids.add(clean);
+    }
+  }
+
+  for (const child of childDocs) {
+    const cid = child.record_id || (child._id ? child._id.toString() : '');
+    if (cid) ids.add(cid);
+  }
+
+  // Normalize any ObjectId or admission_no references in ids to include canonical student DTO IDs
+  if (ids.size > 0) {
+    const idArr = Array.from(ids);
+    const objIds = idArr
+      .filter(v => mongoose.Types.ObjectId.isValid(v) && /^[a-fA-F0-9]{24}$/.test(v))
+      .map(v => new mongoose.Types.ObjectId(v));
+    const matchedStudents = await StudentModel.find({
+      $or: [
+        { record_id: { $in: idArr } },
+        { admission_no: { $in: idArr } },
+        ...(objIds.length > 0 ? [{ _id: { $in: objIds } }] : []),
+      ],
+    })
+      .select('record_id _id')
+      .lean();
+    for (const st of matchedStudents) {
+      if (st.record_id) ids.add(st.record_id);
+      if (st._id) ids.add(st._id.toString());
+    }
+  }
+
+  return ids;
+}
+
+async function getAuthenticatedTeacherMongo(req:AuthenticatedRequest):Promise<TeacherDto|null>{
+  if(!req.user)return null;
+  const userIdentity:Record<string,unknown>[]=[{record_id:req.user.id}];
+  if(mongoose.Types.ObjectId.isValid(req.user.id)&&/^[a-fA-F0-9]{24}$/.test(req.user.id))userIdentity.push({_id:new mongoose.Types.ObjectId(req.user.id)});
+  const liveUser=await UserModel.findOne({$and:[{$or:userIdentity},{role:'teacher'},{status:'active'}]}).select('record_id linked_id').lean();
+  if(!liveUser)return null;
+  const userIds=Array.from(new Set([req.user.id,String(liveUser.record_id||''),String((liveUser as any)._id||'')].filter(Boolean)));
+  let teacherDoc=await TeacherModel.findOne({user_id:{$in:userIds},status:'Active'}).lean();
+  if(!teacherDoc){
+    const linkedId=String(liveUser.linked_id||'').trim();
+    if(!linkedId)return null;
+    const linkedIdentity:Record<string,unknown>[]=[{record_id:linkedId}];
+    if(mongoose.Types.ObjectId.isValid(linkedId)&&/^[a-fA-F0-9]{24}$/.test(linkedId))linkedIdentity.push({_id:new mongoose.Types.ObjectId(linkedId)});
+    teacherDoc=await TeacherModel.findOne({$and:[{$or:linkedIdentity},{status:'Active'},{$or:[{user_id:{$exists:false}},{user_id:null},{user_id:{$in:userIds}}]}]}).lean();
+  }
+  if(!teacherDoc)return null;
+  const dto=toTeacherDto(teacherDoc);
+  const teacherIds=Array.from(new Set([dto.id,String(teacherDoc._id||''),String(teacherDoc.user_id||'')].filter(Boolean)));
+  const assignmentDocs=await TeacherAssignmentModel.find({teacher_id:{$in:teacherIds}}).select('class_name').lean();
+  const mergedClasses=[...dto.classes];
+  for(const assignment of assignmentDocs){
+    if(assignment.class_name&&!mergedClasses.some(existing=>existing.toLowerCase()===assignment.class_name.toLowerCase()))mergedClasses.push(assignment.class_name);
+  }
+  dto.classes=mergedClasses;
+  return dto;
+}
+async function validateClassAndSectionForRelation(
+  rawClassName: unknown,
+  rawSection?: unknown,
+  rawSectionId?: unknown
+): Promise<{ valid: true; className: string; sectionName: string } | { valid: false; error: string }> {
+  const cleanClassInput = sanitizePlainText(rawClassName, 120);
+  if (!cleanClassInput) {
+    return { valid: false, error: 'Class name is required' };
+  }
+  const matchedClass = await resolveExistingClassDoc(cleanClassInput);
+  if (!matchedClass) {
+    return { valid: false, error: `Invalid class reference: class "${cleanClassInput}" does not exist` };
+  }
+  const canonicalClassName = matchedClass.name;
+
+  let cleanSection = rawSection !== undefined ? sanitizePlainText(rawSection, 60) : 'A';
+  if (!cleanSection) cleanSection = 'A';
+
+  if (rawSectionId !== undefined && rawSectionId !== '') {
+    if (!isValidCmsIdParam(rawSectionId)) {
+      return { valid: false, error: 'Invalid section_id format' };
+    }
+    const secDoc = await SectionModel.findOne(buildCmsRecordLookupFilter(String(rawSectionId))).lean();
+    if (!secDoc || secDoc.class_name.toLowerCase() !== canonicalClassName.toLowerCase()) {
+      return { valid: false, error: 'Invalid section_id reference for the specified class' };
+    }
+    cleanSection = secDoc.name;
+  } else {
+    const classSections = await SectionModel.find({
+      class_name: { $regex: new RegExp(`^${escapeRegexLiteral(canonicalClassName)}$`, 'i') },
+    }).lean();
+    if (classSections.length > 0) {
+      const secLower = cleanSection.toLowerCase();
+      const validSec = classSections.some(s => {
+        const sLower = s.name.trim().toLowerCase();
+        return (
+          secLower === sLower ||
+          secLower.startsWith(`${sLower} (`) ||
+          sLower.startsWith(`${secLower} (`) ||
+          secLower === `section ${sLower}`
+        );
+      });
+      if (!validSec) {
+        return {
+          valid: false,
+          error: `Invalid section "${cleanSection}" for class "${canonicalClassName}". Defined sections: ${classSections.map(s => s.name).join(', ')}`,
+        };
+      }
+    }
+  }
+
+  return { valid: true, className: canonicalClassName, sectionName: cleanSection };
+}
+
+async function validateSubjectForTeacherAssignment(
+  canonicalClassName: string,
+  rawSubject: unknown,
+  rawSubjectId: unknown,
+  teacherSpecialization?: string
+): Promise<{ valid: true; subjectName: string } | { valid: false; error: string }> {
+  const cleanSubject = sanitizePlainText(rawSubject, 120);
+  if (!cleanSubject && !rawSubjectId) {
+    return { valid: false, error: 'Subject is required' };
+  }
+
+  if (rawSubjectId !== undefined && rawSubjectId !== '') {
+    if (!isValidCmsIdParam(rawSubjectId)) {
+      return { valid: false, error: 'Invalid subject_id format' };
+    }
+    const subjDoc = await SubjectModel.findOne(buildCmsRecordLookupFilter(String(rawSubjectId))).lean();
+    if (!subjDoc || subjDoc.class_name.toLowerCase() !== canonicalClassName.toLowerCase()) {
+      return { valid: false, error: 'Invalid subject_id reference for the specified class' };
+    }
+    return { valid: true, subjectName: subjDoc.name };
+  }
+
+  const classSubjects = await SubjectModel.find({
+    class_name: { $regex: new RegExp(`^${escapeRegexLiteral(canonicalClassName)}$`, 'i') },
+  }).lean();
+
+  const subjLower = cleanSubject.toLowerCase();
+  if (classSubjects.length > 0) {
+    const matched = classSubjects.find(s => {
+      const sName = s.name.trim().toLowerCase();
+      const sCode = (s.code || '').trim().toLowerCase();
+      return sName === subjLower || (sCode && sCode === subjLower);
+    });
+    if (!matched) {
+      return {
+        valid: false,
+        error: `Invalid subject "${cleanSubject}" for class "${canonicalClassName}". Defined subjects: ${classSubjects.map(s => s.name).join(', ')}`,
+      };
+    }
+    return { valid: true, subjectName: matched.name };
+  }
+
+  // When a class does not yet have class-specific rows in SubjectModel, validate against global SubjectModel catalog or teacher specialization
+  const allSubjects = await SubjectModel.find().select('name code').lean();
+  if (allSubjects.length > 0) {
+    const matchedGlobal = allSubjects.find(
+      s => s.name.trim().toLowerCase() === subjLower || (s.code || '').trim().toLowerCase() === subjLower
+    );
+    if (matchedGlobal) {
+      return { valid: true, subjectName: matchedGlobal.name };
+    }
+    const specLower = String(teacherSpecialization || '').trim().toLowerCase();
+    if (specLower && (specLower === subjLower || specLower.includes(subjLower) || subjLower.includes(specLower))) {
+      return { valid: true, subjectName: cleanSubject };
+    }
+    return {
+      valid: false,
+      error: `Invalid subject reference: subject "${cleanSubject}" does not exist in the school curriculum`,
+    };
+  }
+
+  return { valid: true, subjectName: cleanSubject };
+}
+
+function sanitizeUnknownLegacyValue(val: unknown, depth = 0): { valid: boolean; value?: any } {
+  if (depth > 4) return { valid: false };
+  if (val === null) return { valid: true, value: null };
+  if (typeof val === 'string') return { valid: true, value: sanitizePlainText(val, 5000) };
+  if (typeof val === 'number') return Number.isFinite(val) ? { valid: true, value: val } : { valid: false };
+  if (typeof val === 'boolean') return { valid: true, value: val };
+  if (Array.isArray(val)) {
+    if (val.length > 100) return { valid: false };
+    const out: any[] = [];
+    for (const item of val) {
+      const res = sanitizeUnknownLegacyValue(item, depth + 1);
+      if (!res.valid) return { valid: false };
+      out.push(res.value);
+    }
+    return { valid: true, value: out };
+  }
+  if (typeof val === 'object') {
+    const entries = Object.entries(val as Record<string, unknown>);
+    if (entries.length > 50) return { valid: false };
+    const out: Record<string, any> = {};
+    for (const [k, v] of entries) {
+      if (
+        !k ||
+        k.startsWith('$') ||
+        k.includes('.') ||
+        k === '__proto__' ||
+        k === 'constructor' ||
+        k === 'prototype'
+      ) {
+        return { valid: false };
+      }
+      const res = sanitizeUnknownLegacyValue(v, depth + 1);
+      if (!res.valid) return { valid: false };
+      out[k] = res.value;
+    }
+    return { valid: true, value: out };
+  }
+  return { valid: false };
+}
+
+async function recordMongoAudit(
+  user: { id: string; name: string; role: string },
+  action: string,
+  target_type: string,
+  target_id?: string,
+  details?: string,
+  session?: mongoose.ClientSession
+): Promise<void> {
+  const entry={user_id:user.id||'system',user_name:user.name||'System',user_role:user.role||'admin',action,target_type,target_id:target_id||'',details:details||'',timestamp:new Date().toISOString()};
+  if(session)await AuditLogModel.create([entry],{session});
+  else await AuditLogModel.create(entry);
+}
+
+, 'i') },
+    academic_session: academicSession,
+    is_class_teacher: true,
+  };
+  if (keepAssignmentId) filter._id = { $ne: keepAssignmentId };
+  await TeacherAssignmentModel.updateMany(filter, { $set: { is_class_teacher: false } }, { session });
 }
 
 async function doesMongoSupportTransactions(): Promise<boolean> {
