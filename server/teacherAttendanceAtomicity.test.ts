@@ -164,20 +164,17 @@ test('teacher dashboard timetable is restricted to current class, section and su
   assert.match(route, /getTimetableForTeacher\(allTtDocs, teacher, assignments\)/);
 });
 
-test('both teacher AI query handlers restrict timetable responses to current assignments', () => {
+test('teacher AI query route restricts timetable responses to current assignments', () => {
   const starts: number[] = [];
   let cursor = 0;
   while ((cursor = routes.indexOf("router.post('/teacher/ai/query'", cursor)) >= 0) {
-    starts.push(cursor + 1);
+    starts.push(cursor);
     cursor += 1;
   }
-  assert.equal(starts.length, 2, 'both registered teacher AI query handlers must be reviewed');
-  for (const start of starts) {
-    const end = routes.indexOf("if (lower.includes('how many student')", start);
-    assert.ok(end > start, 'AI timetable response branch must exist');
-    const branch = routes.slice(start, end);
-    assert.match(branch, /getTimetableForTeacher\(ttDocs, teacher, assignmentScopes\)/);
-  }
+  assert.equal(starts.length, 1, 'duplicate query route registration must be removed');
+  const end = routes.indexOf("router.post('/teacher/ai/execute-action'", starts[0]);
+  assert.ok(end > starts[0], 'AI execute-action route must follow query route');
+  assert.match(routes.slice(starts[0], end), /getTimetableForTeacher\\(ttDocs, teacher, assignmentScopes\\)/);
 });
 
 
@@ -199,8 +196,8 @@ test('legacy timetable rows are shown only when their teacher name maps to one u
 });
 
 test('teacher AI endpoints have one registration each and retain ID-based timetable scoping', () => {
-  assert.equal((routes.match(/router\\.post\\('\\/teacher\\/ai\\/query'/g) || []).length, 1);
-  assert.equal((routes.match(/router\\.post\\('\\/teacher\\/ai\\/execute-action'/g) || []).length, 1);
+  assert.equal((routes.match(/router\\.post('\\/teacher\\/ai\\/query'/g) || []).length, 1);
+  assert.equal((routes.match(/router\\.post('\\/teacher\\/ai\\/execute-action'/g) || []).length, 1);
   const queryStart = routes.indexOf("router.post('/teacher/ai/query'");
   const queryEnd = routes.indexOf("router.post('/teacher/ai/execute-action'", queryStart);
   assert.ok(queryStart >= 0 && queryEnd > queryStart);
