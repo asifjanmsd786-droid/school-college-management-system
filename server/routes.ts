@@ -32,7 +32,7 @@ import { buildStudentParentClaimFilter } from './parentAccess.ts';
 import { approveRefundInTransaction, summarizeRefundAdjustedCollections } from './refundAccounting.ts';
 import { getCurrentLinkedStudentIdsForParent } from './refundHistoryAccess.ts';
 import { isClassAssignedToTeacher, normalizeClassAccessLabel } from './classAccess.ts';
-import { canAssignTeacherHomework, getTeacherAssignmentScopes, isTeacherAssignedToClassSection, isTeacherSubjectAssigned, isTeacherAssignedToClassSectionAndSubject } from './teacherHomeworkAccess.ts';
+import { canAssignTeacherHomework, getTeacherAssignmentScopes, isTeacherAssignedToClassSection, isTeacherAssignedToClassSectionAndSubject } from './teacherHomeworkAccess.ts';
 import {
   detectInquiryIntent,
   verifyInquiryParent,
@@ -13215,7 +13215,6 @@ router.get('/teacher/homework', authenticateToken, requireExactRole(['teacher'])
       return res.status(404).json({ error: 'Teacher profile not linked.' });
     }
     const { teacher, teacherIds } = teacherContext;
-    const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
     const filter: Record<string, any> = {
       teacher_id: { $in: teacherIds },
     };
@@ -13230,7 +13229,11 @@ router.get('/teacher/homework', authenticateToken, requireExactRole(['teacher'])
     const docs = await HomeworkModel.find(filter).sort({ due_date: -1, created_at: -1 }).lean();
     const authorizedDocs = docs.filter(doc =>
       isTeacherAssignedToClassSectionAndSubject(
-        teacher, assignmentScopes, String(doc.class_name || ''), String(doc.section || 'A'), String(doc.subject || '')
+        teacher,
+        assignmentScopes,
+        String(doc.class_name || ''),
+        String(doc.section || 'A'),
+        String(doc.subject || '')
       )
     );
     return res.json({ homework: authorizedDocs.map(toHomeworkDto) });
@@ -13240,156 +13243,99 @@ router.get('/teacher/homework', authenticateToken, requireExactRole(['teacher'])
 });
 
 router.post('/teacher/homework', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
-  res.set('Cache-Control', 'private, no-store');
-  res.set('Vary', 'Cookie, Authorization');
+  const { title, description, class_name, section, subject, due_date, total_marks, instructions } = req.body || {};
+  if (!title || !description || !class_name || !section || !subject || !due_date) {
+    return res.status(400).json({ error: 'Title, description, class, section, subject, and due date are required' });
+  }
   if (!ensureMongoReady(res)) return;
 
-  const body = req.body || {};
-  const cleanTitle = sanitizePlainText(body.title, 180);
-  const cleanDescription = sanitizePlainText(body.description, 4000);
-  const cleanClassName = sanitizePlainText(body.class_name, 120);
-  const cleanSection = sanitizePlainText(body.section, 60);
-  const cleanSubject = sanitizePlainText(body.subject, 120);
-  const dueDate = typeof body.due_date === 'string' ? body.due_date.trim() : '';
-  const instructions = sanitizePlainText(body.instructions, 2000);
-  const totalMarks = body.total_marks === undefined || body.total_marks === null || body.total_marks === ''
-    ? 10
-    : Number(body.total_marks);
-  const parsedDueDate = /^\d{4}-\d{2}-\d{2}$/.test(dueDate)
-    ? new Date(dueDate + 'T00:00:00.000Z')
-    : null;
-  const validDueDate = Boolean(parsedDueDate && !Number.isNaN(parsedDueDate.getTime()) && parsedDueDate.toISOString().slice(0, 10) === dueDate);
-  const todayParts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit',
-  }).formatToParts(new Date());
-  const todayValues = Object.fromEntries(todayParts.map(part => [part.type, part.value]));
-  const pakistanToday = todayValues.year + '-' + todayValues.month + '-' + todayValues.day;
-
-  if (!cleanTitle || !cleanDescription || !cleanClassName || !cleanSection || !cleanSubject || !validDueDate) {
-    return res.status(400).json({ error: 'A title, description, assigned class/section/subject and a valid YYYY-MM-DD due date are required.' });
-  }
-  if (dueDate < pakistanToday) {
-    return res.status(400).json({ error: 'Homework due date cannot be in the past.' });
-  }
-  if (!Number.isSafeInteger(totalMarks) || totalMarks < 1 || totalMarks > 1000) {
-    return res.status(400).json({ error: 'Total marks must be a whole number between 1 and 1000.' });
-  }
-
-  const session = await mongoose.startSession();
   try {
-    let createdHomework: any = null;
-    await session.withTransaction(async () => {
-      const teacherContext = await getLiveHomeworkTeacherContext(req, session);
-      if (!teacherContext) {
-        throw Object.assign(new Error('An active linked teacher profile is required.'), { status: 404 });
-      }
-      const { teacher, teacherIds } = teacherContext;
-      const authorizedScope = await canAssignTeacherHomework(
-        teacher, teacherIds, cleanClassName, cleanSection, cleanSubject, session
-      );
-      if (!authorizedScope) {
-        throw Object.assign(new Error('Access denied: Homework must match your assigned class, section, and subject.'), { status: 403 });
-      }
+    const teacherContext = await getLiveHomeworkTeacherContext(req);
+    if (!teacherContext) {
+      return res.status(404).json({ error: 'Teacher profile not linked.' });
+    }
+    const { teacher, teacherIds } = teacherContext;
 
-      const homeworkId = 'hwk_' + crypto.randomUUID();
-      const created = await HomeworkModel.create([{
-        homework_id: homeworkId,
-        title: cleanTitle,
-        description: cleanDescription,
-        class_name: cleanClassName,
-        section: cleanSection,
-        subject: cleanSubject,
-        teacher_id: teacher.id,
-        teacher_name: teacher.name,
-        assigned_date: pakistanToday,
-        due_date: dueDate,
-        total_marks: totalMarks,
-        instructions,
-      }], { session });
-      createdHomework = created[0];
-      await recordMongoAudit(
-        req.user!,
-        'Created Homework Assignment',
-        'Homework',
-        homeworkId,
-        'Class: ' + cleanClassName + '-' + cleanSection + ', Subject: ' + cleanSubject + ', Title: ' + cleanTitle,
-        session,
-      );
+    const cleanClassName = sanitizePlainText(class_name, 120);
+    const cleanSection = sanitizePlainText(section, 60);
+    const cleanSubject = sanitizePlainText(subject, 120);
+    const authorizedScope = await canAssignTeacherHomework(
+      teacher, teacherIds, cleanClassName, cleanSection, cleanSubject
+    );
+    if (!authorizedScope) {
+      return res.status(403).json({ error: 'Access denied: Homework must match your assigned class, section, and subject.' });
+    }
+
+    const homeworkId = `hwk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const created = await HomeworkModel.create({
+      homework_id: homeworkId,
+      title: sanitizePlainText(title, 180),
+      description: sanitizePlainText(description, 4000),
+      class_name: cleanClassName,
+      section: cleanSection,
+      subject: cleanSubject,
+      teacher_id: teacher.id,
+      teacher_name: teacher.name,
+      assigned_date: new Date().toISOString().split('T')[0],
+      due_date: String(due_date).trim(),
+      total_marks: Number(total_marks) || 10,
+      instructions: instructions ? String(instructions).trim() : '',
     });
+
+    await recordMongoAudit(
+      req.user!,
+      'Created Homework Assignment',
+      'Homework',
+      homeworkId,
+      `Class: ${class_name}-${section}, Subject: ${subject}, Title: ${title}`
+    );
 
     return res.status(201).json({
       success: true,
       message: 'Homework posted successfully',
-      homework: toHomeworkDto(createdHomework),
+      homework: toHomeworkDto(created),
     });
   } catch (err: any) {
-    if (err?.status) return res.status(err.status).json({ error: err.message });
-    if (err?.code === 11000) return res.status(409).json({ error: 'A matching homework assignment already exists.' });
-    return sendRouteError(res, err, 'Failed to create homework. No changes were committed.');
-  } finally {
-    await session.endSession();
+    return sendRouteError(res, err, 'Failed to create homework');
   }
 });
 
 router.delete('/teacher/homework/:id', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
-  res.set('Cache-Control', 'private, no-store');
-  res.set('Vary', 'Cookie, Authorization');
-  const homeworkId = String(req.params.id || '').trim();
-  if (!homeworkId) return res.status(400).json({ error: 'A homework ID is required.' });
+  const hwId = req.params.id;
   if (!ensureMongoReady(res)) return;
 
-  const session = await mongoose.startSession();
   try {
-    let deletedHomeworkId = '';
-    await session.withTransaction(async () => {
-      const teacherContext = await getLiveHomeworkTeacherContext(req, session);
-      if (!teacherContext) {
-        throw Object.assign(new Error('An active linked teacher profile is required.'), { status: 404 });
-      }
-      const { teacher, teacherIds } = teacherContext;
-      const assignmentScopes = await getTeacherAssignmentScopes(teacherIds, session);
-      const ownedHomework = await HomeworkModel.findOne({
-        $or: [{ homework_id: homeworkId }, ...(isValidObjectId(homeworkId) ? [{ _id: homeworkId }] : [])],
-        teacher_id: { $in: teacherIds },
-      }).session(session).lean();
+    const teacherContext = await getLiveHomeworkTeacherContext(req);
+    if (!teacherContext) {
+      return res.status(404).json({ error: 'Teacher profile not linked.' });
+    }
+    const { teacher, teacherIds } = teacherContext;
+    const ownedHomework = await HomeworkModel.findOne({
+      $or: [{ homework_id: hwId }, ...(isValidObjectId(hwId) ? [{ _id: hwId }] : [])],
+      teacher_id: { $in: teacherIds },
+    }).lean();
 
-      if (!ownedHomework || !isTeacherAssignedToClassSectionAndSubject(
-        teacher, assignmentScopes, String(ownedHomework.class_name || ''), String(ownedHomework.section || 'A'), String(ownedHomework.subject || '')
-      )) {
-        throw Object.assign(new Error('Homework not found or unauthorized.'), { status: 404 });
-      }
+    if (!ownedHomework || !await canAssignTeacherHomework(
+      teacher,
+      teacherIds,
+      String(ownedHomework.class_name || ''),
+      String(ownedHomework.section || 'A'),
+      String(ownedHomework.subject || '')
+    )) {
+      return res.status(404).json({ error: 'Homework not found or unauthorized' });
+    }
 
-      const submissionCount = await HomeworkSubmissionModel.countDocuments({
-        homework_id: ownedHomework.homework_id,
-      }).session(session);
-      if (submissionCount > 0) {
-        throw Object.assign(new Error('This homework already has student submissions. Keep the assignment to preserve its submission and review history.'), { status: 409 });
-      }
-
-      const deleted = await HomeworkModel.findOneAndDelete({
-        _id: ownedHomework._id,
-        teacher_id: { $in: teacherIds },
-      }).session(session);
-      if (!deleted) {
-        throw Object.assign(new Error('Homework not found or already deleted.'), { status: 404 });
-      }
-      deletedHomeworkId = String(ownedHomework.homework_id);
-      await recordMongoAudit(
-        req.user!,
-        'Deleted Homework Assignment',
-        'Homework',
-        deletedHomeworkId,
-        'Class: ' + ownedHomework.class_name + '-' + ownedHomework.section + ', Subject: ' + ownedHomework.subject + ', Title: ' + ownedHomework.title,
-        session,
-      );
+    const deleted = await HomeworkModel.findOneAndDelete({
+      _id: ownedHomework._id,
+      teacher_id: { $in: teacherIds },
     });
+    if (!deleted) {
+      return res.status(404).json({ error: 'Homework not found or unauthorized' });
+    }
 
-    return res.json({ success: true, message: 'Homework assignment deleted.', homework_id: deletedHomeworkId });
+    return res.json({ success: true, message: 'Homework assignment deleted' });
   } catch (err: any) {
-    if (err?.status) return res.status(err.status).json({ error: err.message });
-    return sendRouteError(res, err, 'Failed to delete homework. No changes were committed.');
-  } finally {
-    await session.endSession();
+    return sendRouteError(res, err, 'Failed to delete homework');
   }
 });
 
@@ -13639,14 +13585,13 @@ router.get('/teacher/homework/:id/submissions', authenticateToken, requireExactR
     const context = await getLiveHomeworkTeacherContext(req);
     if (!context) return res.status(404).json({ error: 'Teacher profile not linked.' });
     const { teacher, teacherIds } = context;
-    const scopes = await getTeacherAssignmentScopes(teacherIds);
     const homeworkId = String(req.params.id || '').trim();
     const homework = await HomeworkModel.findOne({
       $or: [{ homework_id: homeworkId }, ...(isValidObjectId(homeworkId) ? [{ _id: homeworkId }] : [])],
       teacher_id: { $in: teacherIds },
     }).lean();
-    if (!homework || !isTeacherAssignedToClassSectionAndSubject(
-      teacher, scopes, homework.class_name, homework.section || 'A', homework.subject
+    if (!homework || !await canAssignTeacherHomework(
+      teacher, teacherIds, homework.class_name, homework.section || 'A', homework.subject || ''
     )) {
       return res.status(404).json({ error: 'Homework not found or unauthorized.' });
     }
@@ -13681,9 +13626,8 @@ router.patch('/teacher/homework-submissions/:id/review', authenticateToken, requ
         homework_id: submission.homework_id, teacher_id: { $in: teacherIds },
       }).session(session).lean();
       if (!homework) throw Object.assign(new Error('Submission not found or unauthorized.'), { status: 404 });
-      const scopes = await getTeacherAssignmentScopes(teacherIds, session);
-      if (!isTeacherAssignedToClassSectionAndSubject(
-        teacher, scopes, homework.class_name, homework.section || 'A', homework.subject
+      if (!await canAssignTeacherHomework(
+        teacher, teacherIds, homework.class_name, homework.section || 'A', homework.subject || '', session
       )) {
         throw Object.assign(new Error('Submission not found or unauthorized.'), { status: 404 });
       }
