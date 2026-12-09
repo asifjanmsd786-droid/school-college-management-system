@@ -3921,6 +3921,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-neutral-700 mb-1">
+                    Current Academic Year
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.current_academic_year || '2026-2027'}
+                    onChange={e => setSettings({ ...settings, current_academic_year: e.target.value })}
+                    className="w-full text-xs py-2 px-3 border border-neutral-300 rounded-lg font-mono"
+                    placeholder="2026-2027"
+                    pattern="\\d{4}-\\d{4}"
+                    title="Use consecutive years, for example 2026-2027"
+                    required
+                  />
+                  <p className="mt-1 text-[11px] text-neutral-500">
+                    New teacher assignments and other new academic records use this year by default.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-700 mb-1">
                     Official School Name
                   </label>
                   <input
