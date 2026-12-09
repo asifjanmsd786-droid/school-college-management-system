@@ -10451,6 +10451,11 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
     }
   }
 
+  const rawExt = path.extname(String(filename));
+  const safeBaseName =
+    path.basename(String(filename), rawExt).replace(/[^a-zA-Z0-9_-]/g, '_').substring(0, 40) || 'upload';
+  const uniqueName = `${safeBaseName}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}${safeExt}`;
+
   const useMongoStorage = process.env.VERCEL === '1';
   if (useMongoStorage && !ensureMongoReady(res)) return;
   const baseUploadsDir = getUploadsBaseDir();
