@@ -116,3 +116,16 @@ test('shared attendance endpoint applies teacher assignment filtering without le
   assert.match(route, /isTeacherAssignedToClassSection\([\s\S]*assignmentScopes/);
   assert.doesNotMatch(route, /isClassAssignedToTeacher\(assignedClasses, String\(class_name\)\)/);
 });
+
+
+test('teacher exam visibility uses current assignment scopes instead of stale profile classes', () => {
+  const start = routes.indexOf("router.get('/teacher/exams'");
+  const end = routes.indexOf("router.get('/teacher/results'", start);
+  assert.ok(start >= 0 && end > start, 'teacher exams route must exist');
+  const route = routes.slice(start, end);
+  assert.match(route, /getTeacherAssignmentScopes\(teacherIds\)/);
+  assert.match(route, /canAccessExamClass/);
+  assert.match(route, /isTeacherAssignedToClassSection\(assignedClasses, assignmentScopes/);
+  assert.match(route, /hasAnyCurrentAssignment/);
+  assert.doesNotMatch(route, /ex\.classes\.some\(\(c: string\) => isClassAssignedToTeacher\(assignedClasses, c\)\)/);
+});
