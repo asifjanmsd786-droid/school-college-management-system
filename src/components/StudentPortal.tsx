@@ -3218,9 +3218,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                         className="w-full py-2 px-3 rounded-lg border border-neutral-300 text-xs bg-white"
                       >
                         <option value="">Select deposited bank</option>
-                        {paymentSettings?.bank_accounts?.filter(account => account.active).map(account => (
-                          <option key={account.bank_name} value={account.bank_name}>{account.bank_name}</option>
-                        ))}
+                        <option value="Askari Bank Limited">Askari Bank Limited</option>
+                        <option value="The Bank of Khyber">The Bank of Khyber</option>
+                        <option value="Habib Bank Limited (HBL)">Habib Bank Limited (HBL)</option>
                         <option value="Other Bank / Online Transfer">Other Bank / Transfer</option>
                       </select>
                     </div>
@@ -3324,7 +3324,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                 </button>
                 <button
                   type="submit"
-                  disabled={payModalSubmitting || paySlipUploading}
+                  disabled={payModalSubmitting || paySlipUploading || !paymentSettings?.bank_accounts?.some(account => account.active)}
                   className="px-5 py-2 text-xs font-bold text-white bg-emerald-900 hover:bg-emerald-800 disabled:opacity-50 rounded-xl flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
                 >
                   {payModalSubmitting ? (
