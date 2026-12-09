@@ -823,6 +823,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       section: slot.section,
       subject: slot.subject,
       teacher_name: slot.teacher_name,
+      teacher_id: slot.teacher_id || '',
       day: slot.day,
       start_time: slot.start_time,
       end_time: slot.end_time,
@@ -5443,7 +5444,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       class_name: classes[0]?.name || 'Grade 10 - Matric',
                       section: 'A',
                       subject: subjects[0]?.name || 'English',
-                      teacher_name: teachers[0]?.name || 'Faculty Member',
+                      teacher_name: teachers[0]?.name || 'Assigned Faculty',
+                      teacher_id: teachers[0]?.id || '',
                       day: 'Monday',
                       start_time: '08:30 AM',
                       end_time: '09:15 AM',
@@ -8051,13 +8053,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div>
                 <label className="block text-xs font-semibold text-neutral-700 mb-1">Teacher / Instructor</label>
                 <select
-                  value={newTimetable.teacher_name}
-                  onChange={e => setNewTimetable({ ...newTimetable, teacher_name: e.target.value })}
+                  value={newTimetable.teacher_id || ''}
+                  onChange={e => {
+                    const selectedTeacher = teachers.find(t => t.id === e.target.value);
+                    setNewTimetable({
+                      ...newTimetable,
+                      teacher_id: selectedTeacher?.id || '',
+                      teacher_name: selectedTeacher?.name || 'Assigned Faculty',
+                    });
+                  }}
                   className="w-full text-xs py-2 px-3 border border-neutral-300 rounded-lg bg-white"
                 >
-                  <option value="Assigned Faculty">Assigned Faculty</option>
+                  <option value="">Assigned Faculty</option>
                   {teachers.map(t => (
-                    <option key={t.id} value={t.name}>{t.name} ({t.subject})</option>
+                    <option key={t.id} value={t.id}>{t.name} ({t.subject}) · {t.id.slice(-6)}</option>
                   ))}
                 </select>
               </div>
