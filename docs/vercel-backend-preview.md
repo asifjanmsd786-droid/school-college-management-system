@@ -24,7 +24,7 @@ Required:
 - `DISABLE_AUTO_SEED=true`
 - `ALLOW_PRODUCTION_SEED=false`
 - `CORS_ORIGIN` (exact live frontend origin: `https://school-college-managment-system-tpc.vercel.app`)
-- `APP_PUBLIC_URL` (backend deployment URL after first successful deployment)
+- `APP_PUBLIC_URL=https://school-college-managment-system-tpc.vercel.app` (public frontend URL)
 - `FRONTEND_URL=https://school-college-managment-system-tpc.vercel.app`
 - `TRUST_PROXY=1`
 
