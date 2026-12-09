@@ -137,11 +137,9 @@ test('teacher timetable visibility requires a matching live class, section and s
   assert.ok(start >= 0 && end > start, 'teacher timetable route must exist');
   const route = routes.slice(start, end);
   assert.match(route, /getTeacherAssignmentScopes\(teacherIds\)/);
-  assert.match(route, /isTeacherAssignedToClassSectionAndSubject/);
-  assert.match(route, /t\.class_name/);
-  assert.match(route, /t\.section/);
-  assert.match(route, /t\.subject/);
-  assert.match(route, /t\.teacher_name/);
+  assert.match(route, /getTimetableForTeacher\(ttDocs, teacher, assignmentScopes\)/);
+  assert.match(routes, /async function getTimetableForTeacher/);
+  assert.match(routes, /owner === teacher\.id/);
 });
 
 
@@ -163,7 +161,7 @@ test('teacher dashboard timetable is restricted to current class, section and su
   const end = routes.indexOf('// 20.2', start);
   assert.ok(start >= 0 && end > start, 'teacher dashboard route must exist');
   const route = routes.slice(start, end);
-  assert.match(route, /isTeacherAssignedToClassSectionAndSubject\([\s\S]*assignments[\s\S]*t\.class_name[\s\S]*t\.section[\s\S]*t\.subject/);
+  assert.match(route, /getTimetableForTeacher\(allTtDocs, teacher, assignments\)/);
 });
 
 test('both teacher AI query handlers restrict timetable responses to current assignments', () => {
@@ -178,6 +176,39 @@ test('both teacher AI query handlers restrict timetable responses to current ass
     const end = routes.indexOf("if (lower.includes('how many student')", start);
     assert.ok(end > start, 'AI timetable response branch must exist');
     const branch = routes.slice(start, end);
-    assert.match(branch, /isTeacherAssignedToClassSectionAndSubject\([\s\S]*assignmentScopes[\s\S]*t\.class_name[\s\S]*t\.section[\s\S]*t\.subject/);
+    assert.match(branch, /getTimetableForTeacher\(ttDocs, teacher, assignmentScopes\)/);
+  }
+});
+
+
+test('timetable records use stable teacher IDs and reject ambiguous legacy name assignment', () => {
+  const model = readFileSync(new URL('./models/Timetable.ts', import.meta.url), 'utf8');
+  assert.match(model, /teacher_id\?: string/);
+  assert.match(model, /teacher_id: \{ type: String, trim: true, index: true \}/);
+  assert.match(model, /teacher_id: String\(doc\.teacher_id\)/);
+  assert.match(routes, /resolveTimetableTeacherSelection\(teacher_id, teacher_name\)/);
+  assert.match(routes, /Multiple active teachers have this name/);
+  assert.match(routes, /existing\.teacher_id = selectedTeacher\?\.id/);
+});
+
+test('legacy timetable rows are shown only when their teacher name maps to one unique teacher identity', () => {
+  assert.match(routes, /const legacyOwners = new Map/);
+  assert.match(routes, /legacy\?\.count === 1/);
+  assert.match(routes, /const owner = doc\.teacher_id \? String\(doc\.teacher_id\)/);
+  assert.match(routes, /owner === teacher\.id/);
+});
+
+test('both duplicate teacher AI route registrations apply the same ID-based timetable scope', () => {
+  const starts: number[] = [];
+  let cursor = 0;
+  while ((cursor = routes.indexOf("router.post('/teacher/ai/query'", cursor)) >= 0) {
+    starts.push(cursor);
+    cursor += 1;
+  }
+  assert.equal(starts.length, 2, 'both duplicate registrations remain explicitly audited');
+  for (const start of starts) {
+    const end = routes.indexOf("router.post('/teacher/ai/execute-action'", start);
+    assert.ok(end > start);
+    assert.match(routes.slice(start, end), /getTimetableForTeacher\(ttDocs, teacher, assignmentScopes\)/);
   }
 });
