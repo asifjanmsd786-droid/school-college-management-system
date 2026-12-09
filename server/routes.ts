@@ -7478,7 +7478,7 @@ router.get('/parent/payments/history', authenticateToken, async (req: Authentica
         $or: [{ user_id: user.id }, { email: user.email.toLowerCase() }],
       }).lean();
       const ownStudentIds = studentDoc
-        ? [studentDoc.record_id, studentDoc._id?.toString()].filter(Boolean)
+        ? [studentDoc.record_id, studentDoc._id?.toString(), studentDoc.admission_no].filter(Boolean)
         : [];
       query = { student_id: { $in: ownStudentIds } };
     } else {
