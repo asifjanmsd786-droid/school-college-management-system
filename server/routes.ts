@@ -7399,16 +7399,20 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
         class_name: feeDoc.class_name,
       });
 
-      await FeePaymentModel.updateOne(
-        { _id: paymentDoc._id },
-        {
-          $set: {
-            sms_status: smsResult.status,
-            sms_message: smsResult.message,
-            sms_sent_at: smsResult.timestamp,
-          },
-        }
-      );
+      try {
+        await FeePaymentModel.updateOne(
+          { _id: paymentDoc._id },
+          {
+            $set: {
+              sms_status: smsResult.status,
+              sms_message: smsResult.message,
+              sms_sent_at: smsResult.timestamp,
+            },
+          }
+        );
+      } catch (smsPersistError: any) {
+        console.warn('[payments] Could not persist SMS status:', sanitizeErrorMessage(smsPersistError?.message || 'SMS status update failed'));
+      }
       paymentDoc.sms_status = smsResult.status;
       paymentDoc.sms_message = smsResult.message;
       paymentDoc.sms_sent_at = smsResult.timestamp;
@@ -7674,16 +7678,20 @@ router.post('/admin/payments/:id/approve', authenticateToken, requireRole(['supe
       class_name: approvedPayment.class_name || feeDoc.class_name,
     });
 
-    await FeePaymentModel.updateOne(
-      { _id: approvedPayment._id },
-      {
-        $set: {
-          sms_status: smsResult.status,
-          sms_message: smsResult.message,
-          sms_sent_at: smsResult.timestamp,
-        },
-      }
-    );
+    try {
+      await FeePaymentModel.updateOne(
+        { _id: approvedPayment._id },
+        {
+          $set: {
+            sms_status: smsResult.status,
+            sms_message: smsResult.message,
+            sms_sent_at: smsResult.timestamp,
+          },
+        }
+      );
+    } catch (smsPersistError: any) {
+      console.warn('[payments] Could not persist SMS status:', sanitizeErrorMessage(smsPersistError?.message || 'SMS status update failed'));
+    }
     approvedPayment.sms_status = smsResult.status;
     approvedPayment.sms_message = smsResult.message;
     approvedPayment.sms_sent_at = smsResult.timestamp;
@@ -7774,16 +7782,20 @@ router.post('/admin/payments/:id/reject', authenticateToken, requireRole(['super
       cleanReason
     );
 
-    await FeePaymentModel.updateOne(
-      { _id: paymentDoc._id },
-      {
-        $set: {
-          sms_status: smsResult.status,
-          sms_message: smsResult.message,
-          sms_sent_at: smsResult.timestamp,
-        },
-      }
-    );
+    try {
+      await FeePaymentModel.updateOne(
+        { _id: paymentDoc._id },
+        {
+          $set: {
+            sms_status: smsResult.status,
+            sms_message: smsResult.message,
+            sms_sent_at: smsResult.timestamp,
+          },
+        }
+      );
+    } catch (smsPersistError: any) {
+      console.warn('[payments] Could not persist SMS status:', sanitizeErrorMessage(smsPersistError?.message || 'SMS status update failed'));
+    }
     paymentDoc.sms_status = smsResult.status;
     paymentDoc.sms_message = smsResult.message;
     paymentDoc.sms_sent_at = smsResult.timestamp;
