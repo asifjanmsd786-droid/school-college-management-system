@@ -28,3 +28,21 @@ test('legacy teacher profiles without assignment rows use their declared subject
   assert.equal(isTeacherAssignedToClassSectionAndSubject(teacher, [], 'Class 7', 'A', 'Science'), true);
   assert.equal(isTeacherAssignedToClassSectionAndSubject(teacher, [], 'Class 7', 'A', 'Math'), false);
 });
+
+test('assignment rows revoke stale class-list access in the results authorization helper', () => {
+  const teacher = { classes: ['Class 7', 'Class 8'], subject: 'Math' };
+  const assignments: TeacherAssignmentScope[] = [
+    { class_name: 'Class 8', section: 'A', subject: 'Math' },
+  ];
+  assert.equal(isTeacherAssignedToClassSectionAndSubject(teacher, assignments, 'Class 7', 'A', 'Math'), false);
+});
+
+test('profile subject cannot widen an existing class and section assignment', () => {
+  const teacher = { classes: ['Class 5'], subject: 'Math' };
+  const assignments: TeacherAssignmentScope[] = [
+    { class_name: 'Class 5', section: 'A', subject: 'Math' },
+    { class_name: 'Class 5', section: 'B', subject: 'Science' },
+  ];
+  assert.equal(isTeacherAssignedToClassSectionAndSubject(teacher, assignments, 'Class 5', 'B', 'Math'), false);
+  assert.equal(isTeacherAssignedToClassSectionAndSubject(teacher, assignments, 'Class 5', 'B', 'Science'), true);
+});
