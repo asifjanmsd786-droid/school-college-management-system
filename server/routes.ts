@@ -10399,8 +10399,10 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
   if (buffer.length === 0) {
     return res.status(400).json({ error: 'Uploaded file payload cannot be empty.' });
   }
-  if (buffer.length > 3 * 1024 * 1024) {
-    return res.status(413).json({ error: 'File size exceeds maximum 3MB limit.' });
+  const maxUploadBytes = process.env.VERCEL === '1' ? 3 * 1024 * 1024 : 5 * 1024 * 1024;
+  if (buffer.length > maxUploadBytes) {
+    const maxUploadMb = process.env.VERCEL === '1' ? 3 : 5;
+    return res.status(413).json({ error: `File size exceeds maximum ${maxUploadMb}MB limit.` });
   }
 
   const isCallerAdmin = req.user?.role === 'super_admin' || req.user?.role === 'admin';
