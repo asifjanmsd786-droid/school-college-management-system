@@ -7185,6 +7185,7 @@ router.get('/parent/fees/summary', authenticateToken, requireRole(['parent', 'st
 
 // 2. Get Public Payment Settings (Gateways, Bank Accounts, Wallets, Policies)
 router.get('/payments/settings', async (_req: Request, res: Response) => {
+  if (!ensureMongoReady(res)) return;
   try {
     const settings = await getPaymentSettings();
     return res.json({
@@ -7847,6 +7848,7 @@ router.post('/admin/payments/:id/reject', authenticateToken, requireRole(['super
 
 // 8. Admin Payment & SMS Configuration
 router.get('/admin/payments/settings', authenticateToken, requireRole(['super_admin', 'admin']), async (_req: AuthenticatedRequest, res: Response) => {
+  if (!ensureMongoReady(res)) return;
   try {
     const settings = await getPaymentSettings();
     return res.json(settings);
