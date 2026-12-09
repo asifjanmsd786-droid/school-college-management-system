@@ -12624,7 +12624,6 @@ router.get('/teacher/homework', authenticateToken, requireExactRole(['teacher'])
       return res.status(404).json({ error: 'Teacher profile not linked.' });
     }
     const { teacher, teacherIds } = teacherContext;
-    const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
     const filter: Record<string, any> = {
       teacher_id: { $in: teacherIds },
     };
@@ -12721,7 +12720,6 @@ router.delete('/teacher/homework/:id', authenticateToken, requireExactRole(['tea
       return res.status(404).json({ error: 'Teacher profile not linked.' });
     }
     const { teacher, teacherIds } = teacherContext;
-    const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
     const ownedHomework = await HomeworkModel.findOne({
       $or: [{ homework_id: hwId }, ...(isValidObjectId(hwId) ? [{ _id: hwId }] : [])],
       teacher_id: { $in: teacherIds },
@@ -12997,7 +12995,6 @@ router.get('/teacher/homework/:id/submissions', authenticateToken, requireExactR
     const context = await getLiveHomeworkTeacherContext(req);
     if (!context) return res.status(404).json({ error: 'Teacher profile not linked.' });
     const { teacher, teacherIds } = context;
-    const scopes = await getTeacherAssignmentScopes(teacherIds);
     const homeworkId = String(req.params.id || '').trim();
     const homework = await HomeworkModel.findOne({
       $or: [{ homework_id: homeworkId }, ...(isValidObjectId(homeworkId) ? [{ _id: homeworkId }] : [])],
@@ -13039,7 +13036,6 @@ router.patch('/teacher/homework-submissions/:id/review', authenticateToken, requ
         homework_id: submission.homework_id, teacher_id: { $in: teacherIds },
       }).session(session).lean();
       if (!homework) throw Object.assign(new Error('Submission not found or unauthorized.'), { status: 404 });
-      const scopes = await getTeacherAssignmentScopes(teacherIds, session);
       if (!await canAssignTeacherHomework(
         teacher, teacherIds, homework.class_name, homework.section || 'A', homework.subject || '', session
       )) {
