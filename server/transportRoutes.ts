@@ -177,7 +177,15 @@ transportRouter.patch('/routes/:id',async(req:AuthenticatedRequest,res)=>{
     }
     route.pickup_points=points;
    }
-   if(name!==undefined)route.name=name;
+   if(name!==undefined){
+    route.name=name;
+    // Keep active assignment snapshots aligned with the current route label; preserve inactive history.
+    await TransportAssignmentModel.updateMany(
+     {route_id:route.route_id,status:'Active'},
+     {$set:{route_name:name}},
+     {session}
+    );
+   }
    if(area!==undefined)route.area=area;
    if(fee!==undefined)route.monthly_fee=fee;
    await route.save({session});
