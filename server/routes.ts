@@ -5743,26 +5743,44 @@ router.delete('/admin/teacher-assignments/:id', authenticateToken, requireRole([
     return res.status(400).json({ error: 'Invalid teacher assignment ID format' });
   }
   if (!ensureMongoReady(res)) return;
+  if (!(await doesMongoSupportTransactions())) {
+    return res.status(503).json({ error: 'Database transaction support is required to delete teacher assignments safely.' });
+  }
 
+  const session = await mongoose.startSession();
+  let removedDoc: any = null;
   try {
-    const removedDoc = await TeacherAssignmentModel.findOneAndDelete(
-      buildCmsRecordLookupFilter(req.params.id)
-    ).lean();
-    if (!removedDoc) {
+    await session.withTransaction(async () => {
+      const current = await TeacherAssignmentModel.findOne(
+        buildCmsRecordLookupFilter(req.params.id)
+      ).session(session);
+      if (!current) {
+        const error: any = new Error('TEACHER_ASSIGNMENT_NOT_FOUND');
+        error.code = 'TEACHER_ASSIGNMENT_NOT_FOUND';
+        throw error;
+      }
+
+      const dto = toTeacherAssignmentDto(current);
+      await TeacherAssignmentModel.deleteOne({ _id: current._id }, { session });
+      await recordMongoAudit(
+        req.user!,
+        'Deleted Teacher Assignment',
+        'TeacherAssignment',
+        dto.id,
+        `${dto.teacher_name} -> ${dto.class_name} (${dto.section}) ${dto.subject}`,
+        session
+      );
+      removedDoc = current.toObject();
+    });
+    if (!removedDoc) return res.status(500).json({ error: 'Teacher assignment deletion transaction did not produce a result' });
+    return res.json({ message: 'Teacher assignment removed successfully', assignment: toTeacherAssignmentDto(removedDoc) });
+  } catch (err: any) {
+    if (err?.code === 'TEACHER_ASSIGNMENT_NOT_FOUND') {
       return res.status(404).json({ error: 'Teacher assignment not found' });
     }
-
-    const dto = toTeacherAssignmentDto(removedDoc);
-    await recordMongoAudit(
-      req.user!,
-      'Deleted Teacher Assignment',
-      'TeacherAssignment',
-      dto.id,
-      `${dto.teacher_name} -> ${dto.class_name}`
-    );
-    return res.json({ message: 'Teacher assignment removed successfully', assignment: dto });
-  } catch (err: any) {
-    return res.status(500).json({ error: sanitizeErrorMessage(err?.message || 'Failed to delete teacher assignment') });
+    return sendRouteError(res, err, 'Failed to delete teacher assignment');
+  } finally {
+    await session.endSession();
   }
 });
 
