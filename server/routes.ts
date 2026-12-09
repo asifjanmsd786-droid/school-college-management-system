@@ -13128,11 +13128,17 @@ router.get('/teacher/timetable', authenticateToken, requireExactRole(['teacher']
 
     const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
-    const ttDocs = await TimetableModel.find({
-      teacher_name: new RegExp('^' + String(teacher.name || '').replace(/[.*+?^${}()|[\]\\]/g, '\\    const ttDocs = await TimetableModel.find().sort({ created_at: 1, _id: 1 }).lean();
+    const ttDocs = await TimetableModel.find().sort({ created_at: 1, _id: 1 }).lean();
     const timetable = ttDocs.map(toTimetableDto).filter(t =>
-      String(t.teacher_name || '').trim().toLowerCase() === String(teacher.name || '').trim().toLowerCase()
-    );') + '
+      String(t.teacher_name || '').trim().toLowerCase() === String(teacher.name || '').trim().toLowerCase() &&
+      isTeacherAssignedToClassSectionAndSubject(
+        teacher,
+        assignmentScopes,
+        String(t.class_name || ''),
+        String(t.section || 'A'),
+        String(t.subject || '')
+      )
+    );
 
     const daysOfWeek = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     const todayDay = daysOfWeek[new Date().getDay()];
