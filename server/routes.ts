@@ -14400,29 +14400,6 @@ router.post('/teacher/ai/execute-action', authenticateToken, requireExactRole(['
 });
 
 
-, 'i'),
-    }).sort({ created_at: 1, _id: 1 }).lean();
-    const timetable = ttDocs.map(toTimetableDto).filter(t =>
-      isTeacherAssignedToClassSectionAndSubject(
-        teacher,
-        assignmentScopes,
-        String(t.class_name || ''),
-        String(t.section || 'A'),
-        String(t.subject || '')
-      )
-    );
-
-    const daysOfWeek = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    const todayDay = daysOfWeek[new Date().getDay()];
-
-    return res.json({
-      today: todayDay,
-      timetable,
-    });
-  } catch (err: any) {
-    return sendRouteError(res, err, 'Failed to retrieve teacher timetable');
-  }
-});
 
 // 20.71 Teacher Tasks & Responsibilities
 router.get('/teacher/tasks', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
