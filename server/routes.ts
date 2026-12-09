@@ -585,44 +585,6 @@ async function getAuthenticatedTeacherMongo(req: AuthenticatedRequest, session?:
   dto.classes = mergedClasses;
   return dto;
 }
-
-
-async function resolveTimetableTeacherSelection(rawTeacherId: unknown, rawTeacherName: unknown): Promise<{ id: string; name: string } | null> {
-  const teacherId = String(rawTeacherId || '').trim();
-  const teacherName = sanitizePlainText(rawTeacherName, 120) || 'Assigned Faculty';
-  if (!teacherId && isGenericPlaceholderTeacher(teacherName)) return null;
-  let teacherDoc: any = null;
-  if (teacherId) {
-    const identity: Record<string, unknown>[] = [{ record_id: teacherId }];
-    if (/^[a-fA-F0-9]{24}$/.test(teacherId)) identity.push({ _id: new mongoose.Types.ObjectId(teacherId) });
-    teacherDoc = await TeacherModel.findOne({ $and: [{ $or: identity }, { status: 'Active' }] }).select('record_id name').lean();
-    if (!teacherDoc) throw Object.assign(new Error('Selected teacher does not exist or is not active.'), { status: 400 });
-  } else {
-    const matches = await TeacherModel.find({ name: teacherName, status: 'Active' }).select('record_id name').limit(2).lean();
-    if (matches.length > 1) throw Object.assign(new Error('Multiple active teachers have this name. Select the teacher by ID.'), { status: 409 });
-    if (matches.length === 0) throw Object.assign(new Error('Select an existing active teacher or choose Assigned Faculty.'), { status: 400 });
-    teacherDoc = matches[0];
-  }
-  return { id: String(teacherDoc.record_id || teacherDoc._id), name: String(teacherDoc.name || teacherName) };
-}
-
-async function getTimetableForTeacher(docs: any[], teacher: TeacherDto, assignments: any[]): Promise<ReturnType<typeof toTimetableDto>[]> {
-  const legacyNames = Array.from(new Set(docs.filter(doc => !doc.teacher_id && !isGenericPlaceholderTeacher(String(doc.teacher_name || ''))).map(doc => String(doc.teacher_name || '').trim()).filter(Boolean)));
-  const legacyTeachers = legacyNames.length ? await TeacherModel.find({ name: { $in: legacyNames } }).select('record_id name').lean() : [];
-  const legacyOwners = new Map<string, { count: number; id: string }>();
-  for (const candidate of legacyTeachers) {
-    const key = String(candidate.name || '').trim().toLowerCase();
-    const current = legacyOwners.get(key);
-    legacyOwners.set(key, { count: (current?.count || 0) + 1, id: String(candidate.record_id || candidate._id) });
-  }
-  return docs.filter(doc => {
-    const name = String(doc.teacher_name || '').trim();
-    const legacy = legacyOwners.get(name.toLowerCase());
-    const owner = doc.teacher_id ? String(doc.teacher_id) : (legacy?.count === 1 ? legacy.id : '');
-    return owner === teacher.id && isTeacherAssignedToClassSectionAndSubject(teacher, assignments, String(doc.class_name || ''), String(doc.section || 'A'), String(doc.subject || ''));
-  }).map(toTimetableDto);
-}
-
 async function validateClassAndSectionForRelation(
   rawClassName: unknown,
   rawSection?: unknown,
@@ -8736,7 +8698,7 @@ router.get('/timetable', async (req: Request, res: Response) => {
 router.post('/timetable', authenticateToken, requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res: Response) => {
   if (!ensureMongoReady(res)) return;
   try {
-    const { class_name, section, section_id, subject, subject_id, teacher_id, teacher_name, day, start_time, end_time, room } =
+    const { class_name, section, section_id, subject, subject_id, teacher_name, day, start_time, end_time, room } =
       req.body || {};
 
     const cleanClassInput = sanitizePlainText(class_name, 120);
@@ -8813,8 +8775,7 @@ router.post('/timetable', authenticateToken, requireRole(['super_admin', 'admin'
       });
     }
 
-    const selectedTeacher = await resolveTimetableTeacherSelection(teacher_id, teacher_name);
-    const cleanTeacher = selectedTeacher?.name || 'Assigned Faculty';
+    const cleanTeacher = sanitizePlainText(teacher_name, 120) || 'Assigned Faculty';
     const cleanRoom = sanitizePlainText(room, 80) || 'Main Hall';
 
     const sameDayEntries = await TimetableModel.find({ day: matchedDay }).lean();
@@ -8853,7 +8814,6 @@ router.post('/timetable', authenticateToken, requireRole(['super_admin', 'admin'
       section: cleanSection,
       subject: canonicalSubject,
       teacher_name: cleanTeacher,
-      ...(selectedTeacher ? { teacher_id: selectedTeacher.id } : {}),
       day: matchedDay,
       start_time: cleanStart,
       end_time: cleanEnd,
@@ -8870,7 +8830,6 @@ router.post('/timetable', authenticateToken, requireRole(['super_admin', 'admin'
     );
     return res.status(201).json(dto);
   } catch (err: any) {
-    if (err?.status) return res.status(err.status).json({ error: err.message });
     return res.status(500).json({ error: sanitizeErrorMessage(err?.message || 'Failed to create timetable entry') });
   }
 });
@@ -8956,11 +8915,10 @@ router.put('/timetable/:id', authenticateToken, requireRole(['super_admin', 'adm
       });
     }
 
-    const teacherSelectionChanged = body.teacher_id !== undefined || body.teacher_name !== undefined;
-    const selectedTeacher = teacherSelectionChanged
-      ? await resolveTimetableTeacherSelection(body.teacher_id, body.teacher_name ?? existing.teacher_name)
-      : (existing.teacher_id ? { id: String(existing.teacher_id), name: existing.teacher_name } : null);
-    const nextTeacher = selectedTeacher?.name || 'Assigned Faculty';
+    const nextTeacher =
+      body.teacher_name !== undefined
+        ? sanitizePlainText(body.teacher_name, 120) || 'Assigned Faculty'
+        : existing.teacher_name;
     const nextRoom = body.room !== undefined ? sanitizePlainText(body.room, 80) : existing.room;
 
     const sameDayEntries = await TimetableModel.find({
@@ -9000,7 +8958,6 @@ router.put('/timetable/:id', authenticateToken, requireRole(['super_admin', 'adm
     existing.section = nextSection;
     existing.subject = nextSubject;
     existing.teacher_name = nextTeacher;
-    existing.teacher_id = selectedTeacher?.id;
     existing.day = nextDay;
     existing.start_time = nextStart;
     existing.end_time = nextEnd;
@@ -9017,7 +8974,6 @@ router.put('/timetable/:id', authenticateToken, requireRole(['super_admin', 'adm
     );
     return res.json(dto);
   } catch (err: any) {
-    if (err?.status) return res.status(err.status).json({ error: err.message });
     return res.status(500).json({ error: sanitizeErrorMessage(err?.message || 'Failed to update timetable entry') });
   }
 });
@@ -11919,12 +11875,2194 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
       // 4. Timetable & Schedule
       if (lower.includes('timetable') || lower.includes('schedule') || lower.includes('class') || lower.includes('period')) {
         const ttDocs = await TimetableModel.find({
-        $or: [
-          { teacher_id: teacher.id },
-          { teacher_name: { $regex: new RegExp('^\\s*' + escapeRegexLiteral(teacher.name) + '\\s*$', 'i') }, teacher_id: { $exists: false } },
-        ],
+          class_name: { $regex: new RegExp(`^${escapeRegexLiteral(student.class_name)}$`, 'i') },
+        })
+          .sort({ created_at: 1, _id: 1 })
+          .lean();
+        const timetable = ttDocs.map(toTimetableDto);
+        let reply = `### 🕒 Weekly Class Schedule: ${student.class_name}\n`;
+        if (timetable.length === 0) {
+          reply += `Timetable schedule is not yet published in the database for your class.`;
+        } else {
+          timetable.slice(0, 6).forEach(t => {
+            reply += `* **${t.day} | ${t.start_time} - ${t.end_time}:** ${t.subject} (Teacher: ${t.teacher_name}, Room: ${t.room})\n`;
+          });
+        }
+        return res.json({ text: reply, toolUsed: 'studentTimetableRecord' });
+      }
+
+      // 5. Announcements & Notices
+      if (lower.includes('announcement') || lower.includes('notice') || lower.includes('circular') || lower.includes('event')) {
+        const annDocs = await AnnouncementModel.find({
+          published: { $ne: false },
+          audience: { $in: ['All', 'Students'] },
+        })
+          .sort({ created_at: -1, _id: -1 })
+          .limit(3)
+          .lean();
+        const anns = annDocs.map(toAnnouncementDto);
+        let reply = `### 📢 Official School Circulars & Announcements\n`;
+        anns.forEach(a => {
+          reply += `* **${a.title}** (${a.date}) - *${a.content}*\n`;
+        });
+        return res.json({ text: reply, toolUsed: 'studentAnnouncementsRecord' });
+      }
+
+      // Default comprehensive dossier
+      const [attDocs, feeDocs, resDocs] = await Promise.all([
+        AttendanceModel.find({ student_id: { $in: studentAliasIds } }).lean(),
+        FeeModel.find({ student_id: { $in: studentAliasIds } }).sort({ created_at: -1, _id: -1 }).lean(),
+        ResultModel.find({ student_id: { $in: studentAliasIds }, published: { $ne: false } })
+          .sort({ created_at: -1, _id: -1 })
+          .lean(),
+      ]);
+      const attendance = attDocs.map(toAttendanceDto);
+      const total = attendance.length;
+      const presents = attendance.filter(a => a.status === 'Present').length;
+      const rate = total > 0 ? Math.round((presents / total) * 100) : 100;
+      const fees = feeDocs.map(toFeeDto);
+      const pendingFees = fees.filter(f => f.status !== 'Paid');
+      const results = resDocs.map(toResultDto);
+
+      let reply = `### 🎓 Student Profile Dossier: ${student.full_name}\n`;
+      reply += `* **Class:** ${student.class_name} (Section ${student.section}) | **Roll No:** ${student.roll_no}\n`;
+      reply += `* **Attendance:** **${rate}%** (${presents}/${total} days recorded)\n`;
+      reply += `* **Fee Status:** ${pendingFees.length > 0 ? `PKR ${pendingFees.reduce((a, b) => a + b.pending_amount, 0).toLocaleString()} pending` : 'All dues cleared'}\n`;
+      if (results.length > 0) {
+        reply += `* **Latest Exam Result:** ${results[0].exam_title}: ${results[0].obtained_marks}/${results[0].total_marks} (${results[0].percentage}%) - Grade ${results[0].overall_grade}\n`;
+      }
+      return res.json({ text: reply, toolUsed: 'studentPortalOverview' });
+    }
+
+    // ====================================================
+    // PARENT PORTAL AI
+    // ====================================================
+    if (userRole === 'parent') {
+      const parentStudentIds = await getLinkedStudentIdsForParent(req.user!);
+      const parentIds = Array.from(parentStudentIds).filter(Boolean);
+      const linkedStudentDocs = parentIds.length
+        ? await StudentModel.find({
+            $or: [
+              { record_id: { $in: parentIds } },
+              { id: { $in: parentIds } },
+              { user_id: { $in: parentIds } },
+              { admission_no: { $in: parentIds } },
+              ...(parentIds.every(id => mongoose.isValidObjectId(id))
+                ? [{ _id: { $in: parentIds } }]
+                : []),
+            ],
+          }).lean()
+        : [];
+      const linkedStudents: StudentDto[] = linkedStudentDocs.map(toStudentDto);
+      if (linkedStudents.length === 0) {
+        return res.status(404).json({ error: 'No linked children found for this parent account.' });
+      }
+
+      await recordMongoAudit(req.user!, 'Queried Parent Portal AI', 'Parent', req.user!.id, `Query: "${prompt.substring(0, 60)}"`);
+
+      const linkedDocsByDtoId = new Map(
+        linkedStudentDocs.map((doc: any) => [String(doc.record_id || doc.id || doc._id), doc])
+      );
+      const getChildAliases = (childDto: StudentDto): Set<string> => {
+        const rawDoc: any = linkedDocsByDtoId.get(childDto.id);
+        return new Set<string>(
+          [childDto.id, rawDoc?.id, rawDoc?.record_id, rawDoc?._id ? rawDoc._id.toString() : ''].filter(Boolean) as string[]
+        );
+      };
+
+      const parentIdList = Array.from(parentStudentIds);
+      const [parentAttDocs, parentFeeDocs, parentResDocs] = await Promise.all([
+        AttendanceModel.find({ student_id: { $in: parentIdList } }).sort({ date: -1, _id: -1 }).lean(),
+        FeeModel.find({ student_id: { $in: parentIdList } }).sort({ created_at: -1, _id: -1 }).lean(),
+        ResultModel.find({ student_id: { $in: parentIdList }, published: { $ne: false } })
+          .sort({ created_at: -1, _id: -1 })
+          .lean(),
+      ]);
+
+      const parentAttendance = parentAttDocs.map(toAttendanceDto);
+      const parentFees = parentFeeDocs.map(toFeeDto);
+      const parentResults = parentResDocs.map(toResultDto);
+
+      // Special Multi-Child Aggregation 1: "Which of my children have low attendance?"
+      if (lower.includes('low attendance') || (lower.includes('below') && lower.includes('75'))) {
+        let reply = `### ⚠️ Attendance Review Across Your Children\n`;
+        let lowFound = 0;
+        for (const child of linkedStudents) {
+          const aliases = getChildAliases(child);
+          const att = parentAttendance.filter(a => aliases.has(a.student_id));
+          const total = att.length;
+          const presents = att.filter(a => a.status === 'Present').length;
+          const rate = total > 0 ? Math.round((presents / total) * 100) : 100;
+          if (rate < 75) {
+            lowFound++;
+            reply += `* **${child.full_name}** (${child.class_name}): **${rate}%** (${presents}/${total} days) - ⚠️ Requires attention\n`;
+          } else {
+            reply += `* **${child.full_name}** (${child.class_name}): **${rate}%** (${presents}/${total} days) - ✅ Satisfactory\n`;
+          }
+        }
+        if (lowFound === 0) {
+          reply += `\nGood news: None of your linked children currently have attendance below the 75% institutional requirement.`;
+        }
+        return res.json({ text: reply, toolUsed: 'parentAttendanceScan' });
+      }
+
+      // Special Multi-Child Aggregation 2: "Which fees are pending?"
+      if (lower.includes('pending') && lower.includes('fee')) {
+        let reply = `### 💳 Outstanding Fees Across Your Children\n`;
+        let totalDue = 0;
+        for (const child of linkedStudents) {
+          const aliases = getChildAliases(child);
+          const childFees = parentFees.filter(f => aliases.has(f.student_id) && f.status !== 'Paid');
+          const childDue = childFees.reduce((sum, f) => sum + f.pending_amount, 0);
+          totalDue += childDue;
+          if (childFees.length > 0) {
+            reply += `* **${child.full_name}** (${child.class_name}): **PKR ${childDue.toLocaleString()}** pending (${childFees.length} voucher)\n`;
+          } else {
+            reply += `* **${child.full_name}** (${child.class_name}): ✅ All dues cleared\n`;
+          }
+        }
+        reply += `\n* **Total Household Dues:** **PKR ${totalDue.toLocaleString()}**`;
+        return res.json({ text: reply, toolUsed: 'parentFeesScan' });
+      }
+
+      // MULTIPLE CHILDREN DISAMBIGUATION:
+      if (linkedStudents.length > 1) {
+        const matchesSpecific = linkedStudents.filter(c => lower.includes(c.full_name.toLowerCase()) || lower.includes(c.full_name.split(' ')[0].toLowerCase()));
+        if (matchesSpecific.length === 0 && (
+          lower.includes('attendance') ||
+          lower.includes('result') ||
+          lower.includes('marks') ||
+          lower.includes('timetable') ||
+          lower.includes('schedule') ||
+          lower.includes('my son') ||
+          lower.includes('my daughter') ||
+          lower.includes('my child')
+        )) {
+          return res.json({
+            disambiguationRequired: true,
+            candidates: linkedStudents.map(c => ({
+              id: c.id,
+              name: c.full_name,
+              class_name: c.class_name,
+              roll_no: c.roll_no,
+            })),
+            text: `You have **${linkedStudents.length} children** linked to your account: ${linkedStudents.map(c => `**${c.full_name}** (${c.class_name})`).join(', ')}. Which child would you like to inquire about?`,
+            toolUsed: 'parentChildDisambiguation',
+          });
+        }
+      }
+
+      // Target child resolution: if specific child named, focus on them; otherwise overview
+      const targetChild = linkedStudents.find(c => lower.includes(c.full_name.toLowerCase()) || lower.includes(c.full_name.split(' ')[0].toLowerCase())) || linkedStudents[0];
+      const targetAliases = getChildAliases(targetChild);
+
+      // Single Child Attendance
+      if (lower.includes('attendance') || lower.includes('absent')) {
+        const att = parentAttendance.filter(a => targetAliases.has(a.student_id));
+        const total = att.length;
+        const presents = att.filter(a => a.status === 'Present').length;
+        const rate = total > 0 ? Math.round((presents / total) * 100) : 100;
+        let reply = `### 📊 Attendance Status: ${targetChild.full_name}\n`;
+        reply += `* **Class:** ${targetChild.class_name} | **Roll No:** ${targetChild.roll_no}\n`;
+        reply += `* **Attendance Rate:** **${rate}%** (${presents} Present out of ${total} days)\n`;
+        reply += `* **Compliance:** ${rate >= 75 ? '✅ Above 75% requirement' : '⚠️ Below 75% requirement'}\n`;
+        return res.json({ text: reply, toolUsed: 'parentChildAttendance' });
+      }
+
+      // Single Child Results
+      if (lower.includes('result') || lower.includes('marks') || lower.includes('grade')) {
+        const results = parentResults.filter(r => targetAliases.has(r.student_id) && r.published !== false);
+        if (results.length === 0) {
+          return res.json({ text: `No published examination results available in database for ${targetChild.full_name}.`, toolUsed: 'parentChildResults' });
+        }
+        const latest = results[0];
+        let reply = `### 🏆 Examination Results: ${targetChild.full_name}\n`;
+        reply += `* **Assessment:** **${latest.exam_title}**\n`;
+        reply += `* **Score:** **${latest.obtained_marks}/${latest.total_marks}** (${latest.percentage}%)\n`;
+        reply += `* **Grade:** **${latest.overall_grade}**\n`;
+        reply += `* **Remarks:** *"${latest.remarks}"*\n`;
+        return res.json({ text: reply, toolUsed: 'parentChildResults' });
+      }
+
+      // Single Child Timetable
+      if (lower.includes('timetable') || lower.includes('schedule') || lower.includes('class')) {
+        const ttDocs = await TimetableModel.find({
+          class_name: { $regex: new RegExp(`^${escapeRegexLiteral(targetChild.class_name)}$`, 'i') },
+        })
+          .sort({ created_at: 1, _id: 1 })
+          .lean();
+        const timetable = ttDocs.map(toTimetableDto);
+        let reply = `### 🕒 Weekly Class Schedule: ${targetChild.full_name} (${targetChild.class_name})\n`;
+        if (timetable.length === 0) {
+          reply += `Timetable schedule is not yet published in the database for this class.`;
+        } else {
+          timetable.slice(0, 5).forEach(t => {
+            reply += `* **${t.day} | ${t.start_time} - ${t.end_time}:** ${t.subject} (Teacher: ${t.teacher_name})\n`;
+          });
+        }
+        return res.json({ text: reply, toolUsed: 'parentChildTimetable' });
+      }
+
+      // General Parent Household Overview
+      let reply = `### 👨‍👩‍👦 Parent Portal Household Overview\n`;
+      for (const child of linkedStudents) {
+        const aliases = getChildAliases(child);
+        const att = parentAttendance.filter(a => aliases.has(a.student_id));
+        const total = att.length;
+        const presents = att.filter(a => a.status === 'Present').length;
+        const rate = total > 0 ? Math.round((presents / total) * 100) : 100;
+        const childFees = parentFees.filter(f => aliases.has(f.student_id) && f.status !== 'Paid');
+        const due = childFees.reduce((sum, f) => sum + f.pending_amount, 0);
+
+        reply += `#### 👦 ${child.full_name} (${child.class_name} - Roll #${child.roll_no})\n`;
+        reply += `* **Attendance:** **${rate}%** (${presents}/${total} days)\n`;
+        reply += `* **Pending Fees:** PKR ${due.toLocaleString()}\n`;
+      }
+      return res.json({ text: reply, toolUsed: 'parentPortalOverview' });
+    }
+  } catch (err: any) {
+    return sendRouteError(res, err, 'Portal AI query failed');
+  }
+});
+
+// ==========================================
+// 20. TEACHER PORTAL & ACADEMIC MANAGEMENT (MONGODB-AUTHORITATIVE)
+// ==========================================
+
+// 20.1 Teacher Dashboard
+router.get('/teacher/dashboard', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureMongoReady(res)) return;
+  try {
+    const teacher = await getAuthenticatedTeacherMongo(req);
+    if (!teacher) {
+      return res.status(404).json({ error: 'Teacher profile not linked to user account.' });
+    }
+
+    const assignedClasses = teacher.classes || [];
+    const teacherIds = Array.from(
+      new Set([teacher.id, req.user?.id].filter(Boolean))
+    );
+
+    const [allStudentDocs, allTtDocs, annDocs, allAttDocs, allResDocs, assignmentDocs, taskDocs, notifCount] = await Promise.all([
+      StudentModel.find().lean(),
+      TimetableModel.find().sort({ created_at: 1, _id: 1 }).lean(),
+      AnnouncementModel.find({
+        published: { $ne: false },
+        audience: { $in: ['Teachers', 'All'] },
+      })
+        .sort({ created_at: -1, _id: -1 })
+        .limit(5)
+        .lean(),
+      AttendanceModel.find().sort({ date: -1, created_at: -1, _id: -1 }).lean(),
+      ResultModel.find().sort({ created_at: -1, _id: -1 }).lean(),
+      TeacherAssignmentModel.find({ teacher_id: { $in: teacherIds } }).lean(),
+      TeacherTaskModel.find({ teacher_id: { $in: teacherIds } }).sort({ due_date: 1 }).lean(),
+      (async () => {
+        const allowedNotificationUserIds = await resolveNotificationAllowedUserIds(req.user!);
+        if (!allowedNotificationUserIds) return 0;
+        if (!allowedNotificationUserIds.includes(teacher.id)) {
+          allowedNotificationUserIds.push(teacher.id);
+        }
+        return NotificationModel.countDocuments({
+          read: false,
+          ...buildNotificationVisibilityFilter(req.user!.role, allowedNotificationUserIds),
+        });
+      })().catch(() => 0),
+    ]);
+
+    const assignments = assignmentDocs.map(toTeacherAssignmentDto);
+    const isClassTeacher = assignments.some(a => a.is_class_teacher);
+    const classTeacherAssignments = assignments.filter(a => a.is_class_teacher);
+
+    // Merge any classes from assignments
+    const mergedClasses = [...assignedClasses];
+    for (const asg of assignments) {
+      if (asg.class_name && !mergedClasses.some(c => c.toLowerCase() === asg.class_name.toLowerCase())) {
+        mergedClasses.push(asg.class_name);
+      }
+    }
+
+    const assignedStudents = allStudentDocs
+      .map(toStudentDto)
+      .filter(s => isTeacherAssignedToClassSection(mergedClasses, assignments, s.class_name, s.section));
+
+    const daysOfWeek = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const todayDay = daysOfWeek[new Date().getDay()];
+    const todayDate = new Date().toISOString().split('T')[0];
+
+    const teacherTimetable = allTtDocs.map(toTimetableDto).filter(t =>
+      String(t.teacher_name || '').trim().toLowerCase() === String(teacher.name || '').trim().toLowerCase() &&
+      isTeacherAssignedToClassSectionAndSubject(
+        teacher,
+        assignments,
+        String(t.class_name || ''),
+        String(t.section || 'A'),
+        String(t.subject || '')
+      )
+    );
+    const todayTimetable = teacherTimetable.filter(t => t.day.toLowerCase() === todayDay.toLowerCase());
+
+    const assignedAttendance = allAttDocs
+      .map(toAttendanceDto)
+      .filter(a => isTeacherAssignedToClassSection(mergedClasses, assignments, a.class_name, a.section));
+
+    const markedClasses: string[] = [];
+    const pendingClasses: string[] = [];
+    for (const c of mergedClasses) {
+      const isMarked = assignedAttendance.some(
+        a => a.date === todayDate && a.class_name.toLowerCase() === c.toLowerCase()
+      );
+      if (isMarked) markedClasses.push(c);
+      else pendingClasses.push(c);
+    }
+
+    const recentAnnouncements = annDocs.map(toAnnouncementDto);
+    const recentAttendance = assignedAttendance
+      .slice()
+      .sort((a, b) => b.date.localeCompare(a.date))
+      .slice(0, 5);
+
+    const recentResults = allResDocs
+      .map(toResultDto)
+      .filter(r => isTeacherAssignedToClassSection(mergedClasses, assignments, r.class_name, r.section))
+      .slice(0, 5);
+
+    const tasks = taskDocs.map(toTeacherTaskDto);
+    const pendingTasks = tasks.filter(t => t.status !== 'Completed');
+
+    return res.json({
+      teacher: {
+        id: teacher.id,
+        name: teacher.name,
+        father_name: teacher.father_name || '',
+        cnic: teacher.cnic || '',
+        email: teacher.email,
+        qualification: teacher.qualification,
+        subject: teacher.subject,
+        specialization: teacher.specialization || teacher.subject,
+        classes: mergedClasses,
+        status: teacher.status,
+        experience: teacher.experience,
+        joining_date: teacher.joining_date,
+        bio: teacher.bio,
+        contact_no: teacher.contact_no,
+        profile_photo: teacher.profile_photo,
+      },
+      assignedClasses: mergedClasses,
+      assignments,
+      isClassTeacher,
+      classTeacherAssignments,
+      totalClasses: mergedClasses.length,
+      totalStudents: assignedStudents.length,
+      todayTimetable,
+      timetableCount: teacherTimetable.length,
+      attendanceStatus: {
+        date: todayDate,
+        markedToday: pendingClasses.length === 0,
+        markedClasses,
+        pendingClasses,
+      },
+      tasks,
+      pendingTasksCount: pendingTasks.length,
+      unreadNotifsCount: notifCount,
+      recentAnnouncements,
+      recentActivity: {
+        attendance: recentAttendance,
+        results: recentResults,
+      },
+    });
+  } catch (err: any) {
+    return sendRouteError(res, err, 'Failed to load teacher dashboard');
+  }
+});
+
+// 20.2 Teacher Profile
+router.get('/teacher/profile', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureMongoReady(res)) return;
+  try {
+    const teacher = await getAuthenticatedTeacherMongo(req);
+    if (!teacher) {
+      return res.status(404).json({ error: 'Teacher profile not linked to user account.' });
+    }
+
+    return res.json({
+      id: teacher.id,
+      name: teacher.name,
+      email: teacher.email,
+      qualification: teacher.qualification,
+      subject: teacher.subject,
+      classes: teacher.classes,
+      contact_no: teacher.contact_no,
+      joining_date: teacher.joining_date,
+      experience: teacher.experience,
+      status: teacher.status,
+      bio: teacher.bio,
+      profile_photo: teacher.profile_photo,
+    });
+  } catch (err: any) {
+    return sendRouteError(res, err, 'Failed to load teacher profile');
+  }
+});
+
+router.put('/teacher/profile', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureMongoReady(res)) return;
+  try {
+    const teacher = await getAuthenticatedTeacherMongo(req);
+    if (!teacher) {
+      return res.status(404).json({ error: 'Teacher profile not linked to user account.' });
+    }
+
+    const teacherDoc = await findTeacherByAnyId(teacher.id);
+    if (!teacherDoc) {
+      return res.status(404).json({ error: 'Teacher profile not found.' });
+    }
+
+    const { bio, contact_no, profile_photo } = req.body || {};
+    if (bio !== undefined) teacherDoc.bio = sanitizePlainText(bio, 1500);
+    if (contact_no !== undefined) teacherDoc.contact_no = sanitizePlainText(contact_no, 40);
+    if (profile_photo !== undefined) {
+      if (!isSafeMediaOrWebUrl(profile_photo, true)) {
+        return res.status(400).json({ error: 'Invalid or unsafe profile_photo URL' });
+      }
+      teacherDoc.profile_photo = String(profile_photo).trim();
+    }
+
+    await teacherDoc.save();
+    const updatedDto = toTeacherDto(teacherDoc);
+    updatedDto.classes = teacher.classes;
+
+    await recordMongoAudit(req.user!, 'Updated Teacher Profile', 'Teacher', updatedDto.id, 'Self-service profile update');
+
+    return res.json({
+      message: 'Teacher profile updated successfully',
+      teacher: {
+        id: updatedDto.id,
+        name: updatedDto.name,
+        email: updatedDto.email,
+        qualification: updatedDto.qualification,
+        subject: updatedDto.subject,
+        classes: updatedDto.classes,
+        contact_no: updatedDto.contact_no,
+        joining_date: updatedDto.joining_date,
+        experience: updatedDto.experience,
+        status: updatedDto.status,
+        bio: updatedDto.bio,
+        profile_photo: updatedDto.profile_photo,
+      },
+    });
+  } catch (err: any) {
+    return sendRouteError(res, err, 'Failed to update teacher profile');
+  }
+});
+
+// 20.3 Assigned Classes (MongoDB-authoritative Class, Section, Student & Attendance counts)
+router.get('/teacher/classes', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureMongoReady(res)) return;
+  try {
+    const teacher = await getAuthenticatedTeacherMongo(req);
+    if (!teacher) {
+      return res.status(404).json({ error: 'Teacher profile not linked.' });
+    }
+
+    const todayDate = new Date().toISOString().split('T')[0];
+    const assignedClasses = teacher.classes || [];
+    const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
+    const [allClassDocs, allSectionDocs, allStudentDocs, todayAttDocs] = await Promise.all([
+      ClassModel.find().lean(),
+      SectionModel.find().sort({ created_at: 1, _id: 1 }).lean(),
+      StudentModel.find().select('class_name section').lean(),
+      AttendanceModel.find({ date: todayDate }).select('class_name').lean(),
+    ]);
+
+    const classList = assignedClasses.map(className => {
+      const classInfo = allClassDocs.find((c: any) => c.name.toLowerCase() === className.toLowerCase());
+      const studentsInClass = allStudentDocs.filter(
+        (student: any) =>
+          (student.class_name || '').toLowerCase() === className.toLowerCase() &&
+          isTeacherAssignedToClassSection(
+            assignedClasses, assignmentScopes, String(student.class_name || ''), String(student.section || 'A')
+          )
+      );
+      const mongoSections = allSectionDocs
+        .filter((sec: any) =>
+          sec.class_name.toLowerCase() === className.toLowerCase() &&
+          isTeacherAssignedToClassSection(assignedClasses, assignmentScopes, className, String(sec.name || 'A'))
+        )
+        .map((sec: any) => sec.name);
+      const studentSections = studentsInClass.map((s: any) => s.section).filter(Boolean);
+      const sections = Array.from(new Set([...mongoSections, ...studentSections]));
+      const todayAttendanceMarked = todayAttDocs.some(
+        (attendance: any) =>
+          (attendance.class_name || '').toLowerCase() === className.toLowerCase() &&
+          isTeacherAssignedToClassSection(
+            assignedClasses, assignmentScopes, className, String(attendance.section || 'A')
+          )
+      );
+
+      return {
+        class_name: className,
+        grade_level: classInfo?.grade_level || 'Secondary',
+        stream: classInfo?.stream || 'General',
+        student_count: studentsInClass.length,
+        sections: sections.length > 0 ? sections : ['A'],
+        subject: teacher.subject,
+        todayAttendanceMarked,
+      };
+    });
+
+    return res.json(classList);
+  } catch (err: any) {
+    return sendRouteError(res, err, 'Failed to retrieve assigned classes');
+  }
+});
+
+// 20.4 Student Roster (Strictly Assigned Classes Only — MongoDB-authoritative)
+router.get('/teacher/students', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureMongoReady(res)) return;
+  try {
+    const teacher = await getAuthenticatedTeacherMongo(req);
+    if (!teacher) {
+      return res.status(404).json({ error: 'Teacher profile not linked.' });
+    }
+
+    const { class_name, section, search } = req.query;
+    const assignedClasses = teacher.classes || [];
+    const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
+
+    const allStudentDocs = await StudentModel.find().sort({ created_at: 1, _id: 1 }).lean();
+    let matchedDocs = allStudentDocs.filter(doc =>
+      isTeacherAssignedToClassSection(
+        assignedClasses, assignmentScopes, String(doc.class_name || ''), String(doc.section || '')
+      )
+    );
+
+    if (class_name) {
+      matchedDocs = matchedDocs.filter(
+        doc => String(doc.class_name || '').toLowerCase() === String(class_name).toLowerCase()
+      );
+    }
+    if (section) {
+      matchedDocs = matchedDocs.filter(
+        doc => String(doc.section || '').toLowerCase() === String(section).toLowerCase()
+      );
+    }
+    if (search) {
+      const q = String(search).toLowerCase();
+      matchedDocs = matchedDocs.filter(doc => {
+        const s = toStudentDto(doc);
+        return (
+          s.full_name.toLowerCase().includes(q) ||
+          s.admission_no.toLowerCase().includes(q) ||
+          s.roll_no.toLowerCase().includes(q)
+        );
+      });
+    }
+
+    const allCandidateIds = Array.from(
+      new Set(
+        matchedDocs.flatMap(doc => [
+          doc.record_id ? String(doc.record_id) : '',
+          doc._id ? doc._id.toString() : '',
+        ]).filter(Boolean)
+      )
+    );
+
+    const attDocs = allCandidateIds.length > 0
+      ? await AttendanceModel.find({ student_id: { $in: allCandidateIds } }).select('student_id status').lean()
+      : [];
+
+    const result = matchedDocs.map(doc => {
+      const s = toStudentDto(doc);
+      const idSet = new Set([s.id, doc._id ? doc._id.toString() : ''].filter(Boolean));
+      const studentAtt = attDocs.filter((a: any) => idSet.has(String(a.student_id)));
+      const total = studentAtt.length;
+      const presents = studentAtt.filter((a: any) => a.status === 'Present').length;
+      const attendancePercentage = total > 0 ? Math.round((presents / total) * 100) : 100;
+
+      return {
+        id: s.id,
+        admission_no: s.admission_no,
+        roll_no: s.roll_no,
+        full_name: s.full_name,
+        father_name: s.father_name,
+        class_name: s.class_name,
+        section: s.section,
+        gender: s.gender,
+        dob: s.dob,
+        academic_status: s.academic_status,
+        contact_no: s.contact_no,
+        attendance_percentage: attendancePercentage,
+        total_days: total,
+        presents,
+      };
+    });
+
+    return res.json(result);
+  } catch (err: any) {
+    return sendRouteError(res, err, 'Failed to retrieve assigned students');
+  }
+});
+
+// 20.5 Attendance Management & History (MongoDB-authoritative)
+router.get('/teacher/attendance', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureMongoReady(res)) return;
+  try {
+    const teacher = await getAuthenticatedTeacherMongo(req);
+    if (!teacher) {
+      return res.status(404).json({ error: 'Teacher profile not linked.' });
+    }
+
+    const { class_name, section, date, filter, start_date, end_date } = req.query;
+    const assignedClasses = teacher.classes || [];
+    const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
+
+    const allAttDocs = await AttendanceModel.find().sort({ date: -1, created_at: -1, _id: -1 }).lean();
+    let records = allAttDocs
+      .map(toAttendanceDto)
+      .filter(a => isTeacherAssignedToClassSection(assignedClasses, assignmentScopes, a.class_name, a.section));
+
+    if (class_name) {
+      records = records.filter(a => a.class_name.toLowerCase() === String(class_name).toLowerCase());
+    }
+    if (section) {
+      records = records.filter(a => a.section.toLowerCase() === String(section).toLowerCase());
+    }
+    if (date) {
+      records = records.filter(a => a.date === String(date));
+    } else if (filter === 'today') {
+      const today = new Date().toISOString().split('T')[0];
+      records = records.filter(a => a.date === today);
+    } else if (filter === 'week') {
+      const now = new Date();
+      const weekAgo = new Date();
+      weekAgo.setDate(now.getDate() - 7);
+      const threshold = weekAgo.toISOString().split('T')[0];
+      records = records.filter(a => a.date >= threshold);
+    } else if (filter === 'month') {
+      const now = new Date();
+      const monthAgo = new Date();
+      monthAgo.setDate(now.getDate() - 30);
+      const threshold = monthAgo.toISOString().split('T')[0];
+      records = records.filter(a => a.date >= threshold);
+    } else if (filter === 'custom' && start_date && end_date) {
+      records = records.filter(a => a.date >= String(start_date) && a.date <= String(end_date));
+    }
+
+    const total = records.length;
+    const present = records.filter(r => r.status === 'Present').length;
+    const absent = records.filter(r => r.status === 'Absent').length;
+    const late = records.filter(r => r.status === 'Late').length;
+    const leave = records.filter(r => r.status === 'Leave').length;
+    const percentage = total > 0 ? Math.round((present / total) * 100) : 100;
+
+    return res.json({
+      summary: {
+        total,
+        present,
+        absent,
+        late,
+        leave,
+        percentage,
+      },
+      records,
+    });
+  } catch (err: any) {
+    return sendRouteError(res, err, 'Failed to retrieve teacher attendance');
+  }
+});
+
+router.post('/teacher/attendance/qr-checkin', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureMongoReady(res)) return;
+  let session: mongoose.ClientSession | null = null;
+  try {
+    const teacher = await getAuthenticatedTeacherMongo(req);
+    if (!teacher) return res.status(404).json({ error: 'Teacher profile not linked.' });
+
+    const cleanDate = String(req.body?.date || '').trim();
+    const className = sanitizePlainText(req.body?.class_name, 120);
+    const section = sanitizePlainText(req.body?.section || 'A', 60) || 'A';
+    const rawCode = String(req.body?.qr_value || '').trim();
+    if (!isValidIsoCalendarDate(cleanDate) || !className || !rawCode) {
+      return res.status(400).json({ error: 'A valid date, assigned class and student QR code are required.' });
+    }
+
+    if (/^SHW-STUDENT:/i.test(rawCode)) {
+      return res.status(400).json({ error: 'Printed ID-card QR codes cannot mark attendance. Generate a live QR from the student or parent portal.' });
+    }
+
+    const isLiveQr = rawCode.startsWith('SHW-ATTENDANCE:');
+    let tokenHash = '';
+    let student: any = null;
+
+    if (isLiveQr) {
+      const rawToken = rawCode.slice('SHW-ATTENDANCE:'.length);
+      if (!/^[A-Za-z0-9_-]{40,64}$/.test(rawToken)) return res.status(400).json({ error: 'Invalid attendance QR token.' });
+      tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+      const qrTokenDoc = await QrAttendanceTokenModel.findOne({
+        token_hash: tokenHash,
+        expires_at: { $gt: new Date() },
+        is_used: false,
+      }).lean();
+      if (!qrTokenDoc) return res.status(409).json({ error: 'Attendance QR token has expired or was already used. Ask the student to refresh their live QR.' });
+      const studentId = String(qrTokenDoc.student_id || '');
+      student = await StudentModel.findOne({
+        $or: [{ record_id: studentId }, ...(mongoose.Types.ObjectId.isValid(studentId) ? [{ _id: studentId }] : [])],
+      }).lean();
+    } else {
+      const admissionNo = rawCode.trim().slice(0, 60);
+      if (!/^[a-zA-Z0-9._/-]{2,60}$/.test(admissionNo)) {
+        return res.status(400).json({ error: 'Enter a valid student admission number or scan a live student QR.' });
+      }
+      student = await StudentModel.findOne({ admission_no: admissionNo }).lean();
+    }
+
+    if (!student || student.academic_status !== 'Active') return res.status(404).json({ error: 'Active student not found for this attendance QR.' });
+
+    const assignmentScopes = await getTeacherAssignmentScopes(
+      Array.from(new Set([teacher.id, req.user?.id].filter((v): v is string => Boolean(v))))
+    );
+    if (!isTeacherAssignedToClassSection(teacher.classes || [], assignmentScopes, className, section)) {
+      return res.status(403).json({ error: 'You are not assigned to this class and section.' });
+    }
+
+    const studentClass = String(student.class_name || '');
+    const studentSection = String(student.section || 'A');
+    if (!isTeacherAssignedToClassSection(teacher.classes || [], assignmentScopes, studentClass, studentSection) ||
+        studentClass.toLowerCase() !== className.toLowerCase() ||
+        studentSection.toLowerCase() !== section.toLowerCase()) {
+      return res.status(403).json({ error: 'This student does not belong to the selected assigned class and section.' });
+    }
+
+    if (!(await doesMongoSupportTransactions())) {
+      return res.status(503).json({
+        error: 'Atomic QR attendance requires MongoDB replica-set or sharded-cluster transaction support.',
+      });
+    }
+
+    session = await mongoose.startSession();
+    let createdRecord: any = null;
+
+    await session.withTransaction(async () => {
+      const liveTeacher = await getAuthenticatedTeacherMongo(req, session);
+      if (!liveTeacher) throw Object.assign(new Error('Teacher profile is no longer active.'), { status: 403 });
+      const liveTeacherIds = Array.from(new Set([liveTeacher.id, req.user!.id]));
+      const liveAssignmentScopes = await getTeacherAssignmentScopes(liveTeacherIds, session);
+      const currentStudent = await StudentModel.findOne({
+        _id: student._id,
+        academic_status: 'Active',
+      }).session(session).lean();
+      if (!currentStudent) throw Object.assign(new Error('Student is no longer active.'), { status: 404 });
+      const currentClass = String(currentStudent.class_name || '');
+      const currentSection = String(currentStudent.section || 'A');
+      if (currentClass.toLowerCase() !== className.toLowerCase() ||
+          currentSection.toLowerCase() !== section.toLowerCase() ||
+          !isTeacherAssignedToClassSection(liveTeacher.classes || [], liveAssignmentScopes, currentClass, currentSection)) {
+        throw Object.assign(new Error('Student or teacher assignment changed before check-in. Refresh and try again.'), { status: 403 });
+      }
+      const canonicalStudentId = String(currentStudent.record_id || currentStudent._id);
+      const idAliases = Array.from(new Set([canonicalStudentId, String(currentStudent._id), String(currentStudent.admission_no || '')].filter(Boolean)));
+      const existing = await AttendanceModel.findOne({
+        student_id: { $in: idAliases },
+        date: cleanDate,
+      }).session(session).lean();
+      if (existing) {
+        throw Object.assign(new Error('Attendance is already recorded for this student today.'), { status: 409 });
+      }
+
+      // Consume the one-time QR token in the same transaction as attendance and audit writes.
+      // Any later failure rolls the token back so the student can retry with the same live QR.
+      if (isLiveQr) {
+        const consumed = await QrAttendanceTokenModel.findOneAndUpdate(
+          {
+            token_hash: tokenHash,
+            expires_at: { $gt: new Date() },
+            is_used: false,
+          },
+          { $set: { used_at: new Date(), is_used: true, used_by_teacher_user_id: req.user!.id } },
+          { new: true, session },
+        );
+        if (!consumed) {
+          throw Object.assign(new Error('Attendance QR token was already used or has expired. Ask the student to refresh their live QR.'), { status: 409 });
+        }
+      }
+
+      const [record] = await AttendanceModel.create([{
+        record_id: `att_qr_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
+        student_id: canonicalStudentId,
+        student_name: currentStudent.full_name,
+        class_name: currentClass,
+        section: currentSection,
+        date: cleanDate,
+        status: 'Present',
+        remarks: isLiveQr ? 'One-time live QR check-in' : 'Teacher manual admission check-in',
+        marked_by: liveTeacher.name,
+      }], { session });
+      createdRecord = record;
+      await recordMongoAudit(req.user!, isLiveQr ? 'Live QR Attendance Check-in' : 'Manual Attendance Check-in', 'Attendance', canonicalStudentId,
+        `Student: ${currentStudent.full_name}, Class: ${currentClass}, Section: ${currentSection}, Date: ${cleanDate}`, session ?? undefined);
+    });
+
+    return res.status(201).json({ success: true, message: 'Attendance marked present.', record: toAttendanceDto(createdRecord) });
+  } catch (err: any) {
+    if (err?.status === 409 || err?.code === 11000) {
+      return res.status(409).json({ error: 'Attendance is already recorded or the live QR token has expired or was already used.', already_marked: true });
+    }
+    return sendRouteError(res, err, 'Failed to process QR attendance check-in');
+  } finally {
+    if (session) await session.endSession();
+  }
+});
+
+router.post('/teacher/attendance', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureMongoReady(res)) return;
+  try {
+    const teacher = await getAuthenticatedTeacherMongo(req);
+    if (!teacher) {
+      return res.status(404).json({ error: 'Teacher profile not linked.' });
+    }
+
+    const { date, class_name, section, records } = req.body || {};
+    if (!date || !class_name || !Array.isArray(records) || records.length === 0) {
+      return res.status(400).json({ error: 'Date, class_name, and records array are required.' });
+    }
+    const cleanDate = String(date).trim();
+    if (!isValidIsoCalendarDate(cleanDate)) {
+      return res.status(400).json({ error: 'Invalid date format. Expected valid YYYY-MM-DD calendar date.' });
+    }
+
+    const assignedClasses = teacher.classes || [];
+    const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
+    const isAssigned = assignmentScopes.length === 0
+      ? isClassAssignedToTeacher(assignedClasses, String(class_name))
+      : assignmentScopes.some(scope =>
+          isTeacherAssignedToClassSection(
+            assignedClasses, assignmentScopes, String(class_name), scope.section || 'A'
+          )
+        );
+    if (!isAssigned) {
+      return res.status(403).json({ error: 'Access denied: You are not assigned to this class.' });
+    }
+
+    const resolvedEntries: Array<{ studentDoc: any; canonicalStudentId: string; rec: any }> = [];
+    const seenStudentIds = new Set<string>();
+    for (const rec of records) {
+      if (!['Present', 'Absent', 'Late', 'Leave'].includes(rec.status)) {
+        return res.status(400).json({ error: `Invalid attendance status "${rec.status}".` });
+      }
+      const studentDoc = await findStudentByAnyId(String(rec.student_id || ''));
+      if (!studentDoc) {
+        return res.status(403).json({ error: 'Access denied: Student is not in your assigned class.' });
+      }
+      if (studentDoc.academic_status !== 'Active') {
+        return res.status(403).json({ error: 'Access denied: Teachers may only mark attendance for active students.' });
+      }
+      const canonicalStudentId = String(studentDoc.record_id || studentDoc._id);
+      if (seenStudentIds.has(canonicalStudentId)) {
+        return res.status(400).json({ error: 'Duplicate student entries are not allowed in one attendance submission.' });
+      }
+      seenStudentIds.add(canonicalStudentId);
+      const studentSection = String(studentDoc.section || 'A');
+      const requestedSection = sanitizePlainText(section || rec.section || studentSection, 60) || 'A';
+      const studentClassMatches = isClassAssignedToTeacher([studentDoc.class_name], String(class_name));
+      const teacherHasSection = isTeacherAssignedToClassSection(
+        assignedClasses, assignmentScopes, studentDoc.class_name, studentSection
+      );
+      const requestedSectionMatches = isTeacherAssignedToClassSection(
+        [studentDoc.class_name],
+        [{ class_name: studentDoc.class_name, section: studentSection, subject: '' }],
+        studentDoc.class_name,
+        requestedSection
+      );
+      if (!studentClassMatches || !teacherHasSection || !requestedSectionMatches) {
+        return res.status(403).json({
+          error: 'Access denied: Student does not belong to your assigned class and section.',
+        });
+      }
+      resolvedEntries.push({ studentDoc, canonicalStudentId, rec });
+    }
+
+    if (!(await doesMongoSupportTransactions())) {
+      return res.status(503).json({
+        error: 'Atomic teacher attendance updates require MongoDB replica-set or sharded-cluster transaction support.',
+      });
+    }
+
+    const session = await mongoose.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const liveTeacher = await getAuthenticatedTeacherMongo(req, session);
+        if (!liveTeacher) throw Object.assign(new Error('Teacher profile is no longer active.'), { status: 403 });
+        const liveTeacherIds = Array.from(new Set([liveTeacher.id, req.user!.id]));
+        const liveAssignmentScopes = await getTeacherAssignmentScopes(liveTeacherIds, session);
+        for (const { studentDoc, canonicalStudentId, rec } of resolvedEntries) {
+          const currentStudent = await StudentModel.findOne({
+            _id: studentDoc._id,
+            academic_status: 'Active',
+          }).session(session).lean();
+          if (!currentStudent ||
+              String(currentStudent.class_name || '').toLowerCase() !== String(studentDoc.class_name || '').toLowerCase() ||
+              String(currentStudent.section || 'A').toLowerCase() !== String(studentDoc.section || 'A').toLowerCase() ||
+              !isTeacherAssignedToClassSection(liveTeacher.classes || [], liveAssignmentScopes, currentStudent.class_name, currentStudent.section || 'A')) {
+            throw Object.assign(new Error('Student is no longer active in your assigned class section. Refresh the register and try again.'), { status: 403 });
+          }
+          const idAliases = Array.from(
+            new Set([canonicalStudentId, studentDoc._id.toString(), String(rec.student_id || '').trim(), String(studentDoc.admission_no || '')].filter(Boolean))
+          );
+          const existingAtt = await AttendanceModel.findOne({
+            student_id: { $in: idAliases },
+            date: cleanDate,
+          }).session(session);
+
+          const resolvedSection = sanitizePlainText(section || rec.section || currentStudent.section || 'A', 60) || 'A';
+          const resolvedRemarks =
+            rec.remarks !== undefined
+              ? sanitizePlainText(rec.remarks, 500)
+              : existingAtt?.remarks || '';
+
+          if (existingAtt) {
+            if (!existingAtt.record_id) {
+              existingAtt.record_id = `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+            }
+            existingAtt.student_id = canonicalStudentId;
+            existingAtt.student_name = currentStudent.full_name;
+            existingAtt.class_name = currentStudent.class_name;
+            existingAtt.section = resolvedSection;
+            existingAtt.status = rec.status;
+            existingAtt.remarks = resolvedRemarks;
+            existingAtt.marked_by = teacher.name;
+            await existingAtt.save({ session });
+          } else {
+            await AttendanceModel.create([{
+              record_id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+              student_id: canonicalStudentId,
+              student_name: currentStudent.full_name,
+              class_name: currentStudent.class_name,
+              section: resolvedSection,
+              date: cleanDate,
+              status: rec.status,
+              remarks: resolvedRemarks,
+              marked_by: liveTeacher.name,
+            }], { session });
+          }
+        }
+
+        await recordMongoAudit(
+          req.user!,
+          'Marked Class Attendance',
+          'Attendance',
+          String(class_name),
+          `Class: ${class_name}, Date: ${cleanDate}, Records: ${records.length}`,
+          session
+        );
+      });
+    } finally {
+      await session.endSession();
+    }
+
+    return res.json({
+      success: true,
+      message: `Successfully saved attendance for ${records.length} students on ${cleanDate}.`,
+      count: records.length,
+    });
+  } catch (err: any) {
+    return sendRouteError(res, err, 'Failed to save teacher attendance');
+  }
+});
+
+// 20.6 Exam Results & Marks Management (MongoDB-authoritative Exams & Results)
+router.get('/teacher/exams', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureMongoReady(res)) return;
+  try {
+    const teacher = await getAuthenticatedTeacherMongo(req);
+    if (!teacher) {
+      return res.status(404).json({ error: 'Teacher profile not linked.' });
+    }
+
+    const assignedClasses = teacher.classes || [];
+    const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
+    const hasAnyCurrentAssignment = assignmentScopes.length > 0 || assignedClasses.length > 0;
+    const canAccessExamClass = (className: string) => {
+      if (assignmentScopes.length === 0) return isClassAssignedToTeacher(assignedClasses, className);
+      return assignmentScopes.some(scope =>
+        isTeacherAssignedToClassSection(assignedClasses, assignmentScopes, className, scope.section || 'A')
+      );
+    };
+    const examDocs = await ExamModel.find().sort({ created_at: 1, _id: 1 }).lean();
+    const teacherExams = examDocs.map(toExamDto).filter(ex =>
+      !ex.classes || ex.classes.length === 0
+        ? hasAnyCurrentAssignment
+        : ex.classes.includes('All Classes')
+          ? hasAnyCurrentAssignment
+          : ex.classes.some((c: string) => canAccessExamClass(c))
+    );
+
+    return res.json(teacherExams);
+  } catch (err: any) {
+    return sendRouteError(res, err, 'Failed to retrieve teacher exams');
+  }
+});
+
+router.get('/teacher/results', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
+  res.set('Cache-Control', 'private, no-store, max-age=0');
+  res.set('Vary', 'Cookie, Authorization');
+  if (!ensureMongoReady(res)) return;
+  try {
+    const teacher = await getAuthenticatedTeacherMongo(req);
+    if (!teacher) {
+      return res.status(404).json({ error: 'Teacher profile not linked.' });
+    }
+
+    const { exam_id, class_name, subject } = req.query;
+    const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
+
+    const allResDocs = await ResultModel.find().sort({ created_at: -1, _id: -1 }).lean();
+    let results = allResDocs
+      .map(toResultDto)
+      .map(row => toTeacherScopedResultDto(row, teacher, assignmentScopes))
+      .filter((row): row is ReturnType<typeof toResultDto> => row !== null);
+
+    if (exam_id) results = results.filter(r => r.exam_id === String(exam_id));
+    if (class_name) results = results.filter(r => r.class_name.toLowerCase() === String(class_name).toLowerCase());
+
+    if (subject) {
+      results = results.filter(r =>
+        r.subjects.some(s => s.subject_name.toLowerCase().includes(String(subject).toLowerCase()))
+      );
+    }
+
+    let totalScore = 0;
+    let totalPossible = 0;
+    let highest = 0;
+    let lowest = 100;
+    let passCount = 0;
+    let failCount = 0;
+
+    for (const r of results) {
+      if (r.percentage > highest) highest = r.percentage;
+      if (r.percentage < lowest) lowest = r.percentage;
+      totalScore += r.obtained_marks;
+      totalPossible += r.total_marks;
+      if (r.percentage >= 40) passCount++;
+      else failCount++;
+    }
+
+    const averagePercentage =
+      results.length > 0 && totalPossible > 0 ? Math.round((totalScore / totalPossible) * 100) : 0;
+
+    return res.json({
+      summary: {
+        totalStudentsTested: results.length,
+        averagePercentage,
+        highestScore: results.length > 0 ? highest : 0,
+        lowestScore: results.length > 0 ? lowest : 0,
+        passCount,
+        failCount,
+      },
+      results,
+    });
+  } catch (err: any) {
+    return sendRouteError(res, err, 'Failed to retrieve teacher results');
+  }
+});
+
+router.post('/teacher/results', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureMongoReady(res)) return;
+  const { exam_id, exam_title, student_id, subject_name, total_marks, obtained_marks, remarks } = req.body || {};
+  if (!exam_id || !student_id || !subject_name) {
+    return res.status(400).json({ error: 'Exam ID, Student ID, and subject_name are required.' });
+  }
+  const cleanExamId = String(exam_id).trim();
+  const cleanStudentId = String(student_id).trim();
+  const cleanSubjectName = sanitizePlainText(subject_name, 120);
+  if (!isValidCmsIdParam(cleanExamId)) {
+    return res.status(400).json({ error: 'Invalid Exam ID format.' });
+  }
+  if (!cleanSubjectName) return res.status(400).json({ error: 'A valid subject name is required.' });
+
+  const tm = Number(total_marks !== undefined ? total_marks : 100);
+  const om = Number(obtained_marks);
+  if (!Number.isFinite(tm) || tm <= 0 || tm > 10000) {
+    return res.status(400).json({ error: 'Total marks must be a valid number greater than zero.' });
+  }
+  if (!Number.isFinite(om) || om < 0) {
+    return res.status(400).json({ error: 'Obtained marks must be a valid non-negative number.' });
+  }
+  if (om > tm) {
+    return res.status(400).json({ error: `Obtained marks (${om}) cannot exceed maximum marks (${tm}).` });
+  }
+
+  const session = await mongoose.startSession();
+  try {
+    let teacherForResponse: TeacherDto | null = null;
+    let scopesForResponse: any[] = [];
+    let resultForResponse: any = null;
+    await session.withTransaction(async () => {
+      const teacher = await getAuthenticatedTeacherMongo(req, session);
+      if (!teacher) throw Object.assign(new Error('Teacher profile not linked.'), { status: 404 });
+      const studentDoc = await findStudentByAnyId(cleanStudentId, session);
+      if (!studentDoc) throw Object.assign(new Error('Student not found in database.'), { status: 404 });
+
+      const teacherIds = Array.from(new Set([teacher.id, req.user!.id].filter(Boolean)));
+      const assignmentScopes = await getTeacherAssignmentScopes(teacherIds, session);
+      if (!isTeacherAssignedToClassSectionAndSubject(
+        teacher, assignmentScopes, studentDoc.class_name, studentDoc.section || 'A', cleanSubjectName
+      )) {
+        throw Object.assign(new Error('Access denied: You are not assigned to this student section and subject.'), { status: 403 });
+      }
+
+      const examDoc = await ExamModel.findOne(buildCmsRecordLookupFilter(cleanExamId)).session(session).lean();
+      if (!examDoc) throw Object.assign(new Error('Referenced exam was not found.'), { status: 400 });
+      const resolvedExamTitle = sanitizePlainText(exam_title || examDoc.title || 'Term Assessment', 200) || 'Term Assessment';
+      const canonicalStudentId = String(studentDoc.record_id || studentDoc._id);
+      const studentIdAliases = Array.from(new Set([
+        canonicalStudentId, studentDoc._id.toString(), cleanStudentId,
+      ].filter(Boolean)));
+      let existingDoc = await ResultModel.findOne({
+        exam_id: cleanExamId,
+        student_id: { $in: studentIdAliases },
+      }).session(session);
+
+      const nextSubjects: Array<{ subject_name: string; total_marks: number; obtained_marks: number; grade: string }> =
+        Array.isArray(existingDoc?.subjects)
+          ? existingDoc!.subjects.map((subject: any) => ({
+              subject_name: String(subject.subject_name || ''),
+              total_marks: Number(subject.total_marks),
+              obtained_marks: Number(subject.obtained_marks),
+              grade: String(subject.grade || 'F'),
+            }))
+          : [];
+      const nextGradePercent = (om / tm) * 100;
+      let grade = 'F';
+      if (nextGradePercent >= 80) grade = 'A1';
+      else if (nextGradePercent >= 70) grade = 'A';
+      else if (nextGradePercent >= 60) grade = 'B';
+      else if (nextGradePercent >= 50) grade = 'C';
+      else if (nextGradePercent >= 40) grade = 'D';
+
+      const subjectIndex = nextSubjects.findIndex(subject =>
+        subject.subject_name.trim().toLowerCase() === cleanSubjectName.toLowerCase()
+      );
+      const subjectEntry = { subject_name: cleanSubjectName, total_marks: tm, obtained_marks: om, grade };
+      if (subjectIndex >= 0) nextSubjects[subjectIndex] = subjectEntry;
+      else nextSubjects.push(subjectEntry);
+
+      const nextTotal = nextSubjects.reduce((sum, subject) => sum + subject.total_marks, 0);
+      const nextObtained = nextSubjects.reduce((sum, subject) => sum + subject.obtained_marks, 0);
+      const nextPercentage = nextTotal > 0 ? Number(((nextObtained / nextTotal) * 100).toFixed(1)) : 0;
+      let overallGrade = 'F';
+      if (nextPercentage >= 80) overallGrade = 'A1 (Distinction)';
+      else if (nextPercentage >= 70) overallGrade = 'A (Excellent)';
+      else if (nextPercentage >= 60) overallGrade = 'B (Good)';
+      else if (nextPercentage >= 50) overallGrade = 'C (Satisfactory)';
+      else if (nextPercentage >= 40) overallGrade = 'D (Pass)';
+
+      const payload = {
+        exam_id: cleanExamId,
+        exam_title: resolvedExamTitle,
+        student_id: canonicalStudentId,
+        student_name: studentDoc.full_name,
+        class_name: studentDoc.class_name,
+        section: studentDoc.section || 'A',
+        subjects: nextSubjects,
+        total_marks: nextTotal,
+        obtained_marks: nextObtained,
+        percentage: nextPercentage,
+        overall_grade: overallGrade,
+        ...(remarks !== undefined && String(remarks).trim() !== ''
+          ? { remarks: sanitizePlainText(remarks, 1000) }
+          : {}),
+      };
+
+      if (existingDoc) {
+        if (!existingDoc.record_id) existingDoc.record_id = 'res_' + crypto.randomUUID();
+        existingDoc.set(payload);
+        await existingDoc.save({ session });
+      } else {
+        const created = await ResultModel.create([{
+          record_id: 'res_' + crypto.randomUUID(),
+          ...payload,
+          remarks: payload.remarks || `Evaluated by ${teacher.name}`,
+          published: true,
+        }], { session });
+        existingDoc = created[0];
+      }
+
+      resultForResponse = toResultDto(existingDoc);
+      teacherForResponse = teacher;
+      scopesForResponse = assignmentScopes;
+      await recordMongoAudit(
+        req.user!,
+        'Recorded Student Marks',
+        'Result',
+        resultForResponse.id,
+        `Student: ${studentDoc.full_name}, Subject: ${cleanSubjectName}, Marks: ${om}/${tm}`,
+        session,
+      );
+    });
+
+    const scopedResult = teacherForResponse
+      ? toTeacherScopedResultDto(resultForResponse, teacherForResponse, scopesForResponse)
+      : null;
+    if (!scopedResult) return res.status(403).json({ error: 'No authorized subject marks are available for this teacher.' });
+    return res.json({
+      success: true,
+      message: `Marks recorded successfully for ${resultForResponse.student_name} in ${cleanSubjectName}.`,
+      result: scopedResult,
+    });
+  } catch (err: any) {
+    if (err?.status) return res.status(err.status).json({ error: err.message });
+    if (err?.code === 11000) return res.status(409).json({ error: 'A result for this student and exam changed concurrently. Refresh and try again.' });
+    return sendRouteError(res, err, 'Failed to record student marks. No changes were committed.');
+  } finally {
+    await session.endSession();
+  }
+});
+
+// 20.7 Teacher Timetable (MongoDB-authoritative)
+router.get('/teacher/timetable', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureMongoReady(res)) return;
+  try {
+    const teacher = await getAuthenticatedTeacherMongo(req);
+    if (!teacher) {
+      return res.status(404).json({ error: 'Teacher profile not linked.' });
+    }
+
+    const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
+    const ttDocs = await TimetableModel.find().sort({ created_at: 1, _id: 1 }).lean();
+    const timetable = ttDocs.map(toTimetableDto).filter(t =>
+      String(t.teacher_name || '').trim().toLowerCase() === String(teacher.name || '').trim().toLowerCase() &&
+      isTeacherAssignedToClassSectionAndSubject(
+        teacher,
+        assignmentScopes,
+        String(t.class_name || ''),
+        String(t.section || 'A'),
+        String(t.subject || '')
+      )
+    );
+
+    const daysOfWeek = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const todayDay = daysOfWeek[new Date().getDay()];
+
+    return res.json({
+      today: todayDay,
+      timetable,
+    });
+  } catch (err: any) {
+    return sendRouteError(res, err, 'Failed to retrieve teacher timetable');
+  }
+});
+
+// 20.71 Teacher Tasks & Responsibilities
+router.get('/teacher/tasks', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureMongoReady(res)) return;
+  try {
+    const teacher = await getAuthenticatedTeacherMongo(req);
+    if (!teacher) {
+      return res.status(404).json({ error: 'Teacher profile not linked.' });
+    }
+
+    const teacherIds = Array.from(
+      new Set([teacher.id, req.user?.id].filter(Boolean))
+    );
+
+    const tasks = await TeacherTaskModel.find({
+      teacher_id: { $in: teacherIds },
+    })
+      .sort({ due_date: 1, created_at: -1 })
+      .lean();
+
+    return res.json({ tasks: tasks.map(toTeacherTaskDto) });
+  } catch (err: any) {
+    return sendRouteError(res, err, 'Failed to fetch assigned tasks');
+  }
+});
+
+router.patch('/teacher/tasks/:id', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
+  const taskId = req.params.id;
+  if (!ensureMongoReady(res)) return;
+  try {
+    const teacher = await getAuthenticatedTeacherMongo(req);
+    if (!teacher) {
+      return res.status(404).json({ error: 'Teacher profile not linked.' });
+    }
+
+    const teacherIds = Array.from(
+      new Set([teacher.id, req.user?.id].filter(Boolean))
+    );
+
+    const task = await TeacherTaskModel.findOne({
+      $or: [{ task_id: taskId }, ...(isValidObjectId(taskId) ? [{ _id: taskId }] : [])],
+      teacher_id: { $in: teacherIds },
+    });
+
+    if (!task) {
+      return res.status(404).json({ error: 'Assigned task not found or unauthorized.' });
+    }
+
+    const { status, completion_notes } = req.body || {};
+    if (status !== undefined && !['Pending', 'In Progress', 'Completed'].includes(status)) {
+      return res.status(400).json({ error: 'Invalid task status.' });
+    }
+    if (completion_notes !== undefined && typeof completion_notes !== 'string') {
+      return res.status(400).json({ error: 'Completion notes must be text.' });
+    }
+    if (status !== undefined) {
+      task.status = status;
+      if (status === 'Completed') {
+        task.completed_at = new Date().toISOString();
+      } else {
+        task.completed_at = '';
+      }
+    }
+    if (completion_notes !== undefined) {
+      task.completion_notes = completion_notes.trim().slice(0, 2000);
+    }
+
+    await task.save();
+
+    await recordMongoAudit(
+      req.user!,
+      'Updated Task Progress',
+      'TeacherTask',
+      task.task_id,
+      `Updated status to ${task.status}`
+    );
+
+    return res.json({ success: true, task: toTeacherTaskDto(task) });
+  } catch (err: any) {
+    return sendRouteError(res, err, 'Failed to update task status');
+  }
+});
+
+// 20.72 Teacher Homework Management
+router.get('/teacher/homework', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureMongoReady(res)) return;
+  try {
+    const teacherContext = await getLiveHomeworkTeacherContext(req);
+    if (!teacherContext) {
+      return res.status(404).json({ error: 'Teacher profile not linked.' });
+    }
+    const { teacher, teacherIds } = teacherContext;
+    const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
+    const filter: Record<string, any> = {
+      teacher_id: { $in: teacherIds },
+    };
+
+    if (req.query.class_name && typeof req.query.class_name === 'string') {
+      filter.class_name = req.query.class_name.trim();
+    }
+    if (req.query.section && typeof req.query.section === 'string') {
+      filter.section = req.query.section.trim();
+    }
+
+    const docs = await HomeworkModel.find(filter).sort({ due_date: -1, created_at: -1 }).lean();
+    const authorizedDocs = docs.filter(doc =>
+      isTeacherAssignedToClassSectionAndSubject(
+        teacher,
+        assignmentScopes,
+        String(doc.class_name || ''),
+        String(doc.section || 'A'),
+        String(doc.subject || '')
+      )
+    );
+    return res.json({ homework: authorizedDocs.map(toHomeworkDto) });
+  } catch (err: any) {
+    return sendRouteError(res, err, 'Failed to fetch homework');
+  }
+});
+
+router.post('/teacher/homework', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
+  const { title, description, class_name, section, subject, due_date, total_marks, instructions } = req.body || {};
+  if (!title || !description || !class_name || !section || !subject || !due_date) {
+    return res.status(400).json({ error: 'Title, description, class, section, subject, and due date are required' });
+  }
+  if (!ensureMongoReady(res)) return;
+
+  try {
+    const teacherContext = await getLiveHomeworkTeacherContext(req);
+    if (!teacherContext) {
+      return res.status(404).json({ error: 'Teacher profile not linked.' });
+    }
+    const { teacher, teacherIds } = teacherContext;
+
+    const cleanClassName = sanitizePlainText(class_name, 120);
+    const cleanSection = sanitizePlainText(section, 60);
+    const cleanSubject = sanitizePlainText(subject, 120);
+    const authorizedScope = await canAssignTeacherHomework(
+      teacher, teacherIds, cleanClassName, cleanSection, cleanSubject
+    );
+    if (!authorizedScope) {
+      return res.status(403).json({ error: 'Access denied: Homework must match your assigned class, section, and subject.' });
+    }
+
+    const homeworkId = `hwk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const created = await HomeworkModel.create({
+      homework_id: homeworkId,
+      title: sanitizePlainText(title, 180),
+      description: sanitizePlainText(description, 4000),
+      class_name: cleanClassName,
+      section: cleanSection,
+      subject: cleanSubject,
+      teacher_id: teacher.id,
+      teacher_name: teacher.name,
+      assigned_date: new Date().toISOString().split('T')[0],
+      due_date: String(due_date).trim(),
+      total_marks: Number(total_marks) || 10,
+      instructions: instructions ? String(instructions).trim() : '',
+    });
+
+    await recordMongoAudit(
+      req.user!,
+      'Created Homework Assignment',
+      'Homework',
+      homeworkId,
+      `Class: ${class_name}-${section}, Subject: ${subject}, Title: ${title}`
+    );
+
+    return res.status(201).json({
+      success: true,
+      message: 'Homework posted successfully',
+      homework: toHomeworkDto(created),
+    });
+  } catch (err: any) {
+    return sendRouteError(res, err, 'Failed to create homework');
+  }
+});
+
+router.delete('/teacher/homework/:id', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
+  const hwId = req.params.id;
+  if (!ensureMongoReady(res)) return;
+
+  try {
+    const teacherContext = await getLiveHomeworkTeacherContext(req);
+    if (!teacherContext) {
+      return res.status(404).json({ error: 'Teacher profile not linked.' });
+    }
+    const { teacher, teacherIds } = teacherContext;
+    const ownedHomework = await HomeworkModel.findOne({
+      $or: [{ homework_id: hwId }, ...(isValidObjectId(hwId) ? [{ _id: hwId }] : [])],
+      teacher_id: { $in: teacherIds },
+    }).lean();
+
+    if (!ownedHomework || !await canAssignTeacherHomework(
+      teacher,
+      teacherIds,
+      String(ownedHomework.class_name || ''),
+      String(ownedHomework.section || 'A'),
+      String(ownedHomework.subject || '')
+    )) {
+      return res.status(404).json({ error: 'Homework not found or unauthorized' });
+    }
+
+    const deleted = await HomeworkModel.findOneAndDelete({
+      _id: ownedHomework._id,
+      teacher_id: { $in: teacherIds },
+    });
+    if (!deleted) {
+      return res.status(404).json({ error: 'Homework not found or unauthorized' });
+    }
+
+    return res.json({ success: true, message: 'Homework assignment deleted' });
+  } catch (err: any) {
+    return sendRouteError(res, err, 'Failed to delete homework');
+  }
+});
+
+// Private student/parent homework feed. Never trust client-supplied class or section filters.
+router.get('/homework', authenticateToken, requireExactRole(['student', 'parent']), async (req: AuthenticatedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+  res.setHeader('Vary', 'Cookie, Authorization');
+  if (!ensureMongoReady(res)) return;
+  try {
+    let studentScopes: Array<{ class_name: string; section: string }> = [];
+
+    if (req.user?.role === 'student') {
+      // Prefer the student record owned by this live account. A stale or incorrect
+      // linked_id must never override a conflicting user_id ownership record.
+      const liveStudentUser = await findUserByAnyId(req.user!.id);
+      if (!liveStudentUser || liveStudentUser.role !== 'student' || liveStudentUser.status !== 'active') {
+        return res.status(403).json({ error: 'An active student account is required to access homework.' });
+      }
+      const studentUserIds = [req.user!.id, liveStudentUser?._id?.toString()]
+        .filter((value): value is string => Boolean(value));
+      const ownStudentByUser = await StudentModel.findOne({
+        user_id: { $in: studentUserIds },
+      }).lean();
+      // Use the live account's current link for legacy student records that do not
+      // yet carry user_id. JWT linked_id can be stale after an account relink.
+      const liveLinkedStudentId = String(liveStudentUser?.linked_id || '').trim();
+      const linkedStudent = liveLinkedStudentId
+        ? await findStudentByAnyId(liveLinkedStudentId)
+        : null;
+      const linkedStudentIsOwned = linkedStudent &&
+        (!linkedStudent.user_id || studentUserIds.includes(String(linkedStudent.user_id)));
+      const ownStudent = ownStudentByUser || (linkedStudentIsOwned ? linkedStudent : null);
+
+      if (!ownStudent || ownStudent.academic_status !== 'Active') {
+        return res.status(404).json({ error: 'Student profile not found or inactive.' });
+      }
+      studentScopes = [{ class_name: String(ownStudent.class_name || '').trim(), section: String(ownStudent.section || 'A').trim() }];
+    } else if (req.user?.role === 'parent') {
+      // Resolve links from current MongoDB account records, not stale JWT claims.
+      const linkedStudents = await fetchLinkedStudentsForParentUser(req.user.id, req.user.email);
+      studentScopes = linkedStudents
+        .filter(student => student.academic_status === 'Active')
+        .map(student => ({ class_name: String(student.class_name || '').trim(), section: String(student.section || 'A').trim() }));
+    }
+
+    const validScopes = studentScopes.filter(scope => scope.class_name && scope.section);
+    const uniqueScopes = validScopes.filter((scope, index, allScopes) =>
+      allScopes.findIndex(candidate =>
+        candidate.class_name.toLowerCase() === scope.class_name.toLowerCase() &&
+        candidate.section.toLowerCase() === scope.section.toLowerCase()
+      ) === index
+    );
+
+    if (uniqueScopes.length === 0) {
+      return res.json({ homework: [] });
+    }
+
+    const scopeFilter = uniqueScopes.map(scope => ({
+      class_name: { $regex: new RegExp(`^${escapeRegexLiteral(scope.class_name)}$`, 'i') },
+      section: { $regex: new RegExp(`^${escapeRegexLiteral(scope.section)}$`, 'i') },
+    }));
+    const docs = await HomeworkModel.find({ $or: scopeFilter })
+      .sort({ due_date: -1, created_at: -1 })
+      .limit(100)
+      .lean();
+
+    return res.json({ homework: docs.map(toHomeworkDto) });
+  } catch (err: any) {
+    return sendRouteError(res, err, 'Failed to fetch homework');
+  }
+});
+
+// Read the authenticated account from MongoDB, optionally in the same transaction.
+async function findLiveHomeworkUser(req: AuthenticatedRequest, session?: mongoose.ClientSession): Promise<any | null> {
+  const rawId = String(req.user?.id || '').trim();
+  if (!rawId) return null;
+  const clauses: Record<string, any>[] = [{ record_id: rawId }];
+  if (mongoose.Types.ObjectId.isValid(rawId) && /^[a-fA-F0-9]{24}$/.test(rawId)) {
+    clauses.push({ _id: new mongoose.Types.ObjectId(rawId) });
+  }
+  const query = UserModel.findOne(clauses.length === 1 ? clauses[0] : { $or: clauses });
+  return (session ? query.session(session) : query).lean();
+}
+
+// Homework submissions use live account links, not potentially stale JWT link claims.
+async function getLiveHomeworkStudent(req: AuthenticatedRequest, session?: mongoose.ClientSession): Promise<any | null> {
+  const userDoc = await findLiveHomeworkUser(req, session);
+  if (!userDoc || userDoc.role !== 'student' || userDoc.status !== 'active') return null;
+  const userIds = Array.from(new Set([
+    String(req.user!.id || ''),
+    String(userDoc.record_id || ''),
+    String(userDoc._id || ''),
+  ].filter(Boolean)));
+  const ownStudentQuery = StudentModel.findOne({ user_id: { $in: userIds } });
+  const ownStudent = await (session ? ownStudentQuery.session(session) : ownStudentQuery).lean();
+  if (ownStudent) return ownStudent;
+
+  const liveLinkedId = String(userDoc.linked_id || '').trim();
+  if (!liveLinkedId) return null;
+  const linkedStudentClauses: Record<string, any>[] = [
+    { record_id: liveLinkedId },
+    { admission_no: { $regex: new RegExp('^' + escapeRegexLiteral(liveLinkedId) + '$', 'i') } },
+  ];
+  if (mongoose.Types.ObjectId.isValid(liveLinkedId) && /^[a-fA-F0-9]{24}$/.test(liveLinkedId)) {
+    linkedStudentClauses.push({ _id: new mongoose.Types.ObjectId(liveLinkedId) });
+  }
+  const linkedStudentQuery = StudentModel.findOne({ $or: linkedStudentClauses });
+  const linkedStudent = await (session ? linkedStudentQuery.session(session) : linkedStudentQuery).lean();
+  if (!linkedStudent || (linkedStudent.user_id && !userIds.includes(String(linkedStudent.user_id)))) return null;
+  return linkedStudent;
+}
+
+async function getLiveHomeworkTeacherContext(req: AuthenticatedRequest, session?: mongoose.ClientSession): Promise<{
+  teacher: TeacherDto;
+  teacherIds: string[];
+} | null> {
+  const userDoc = await findLiveHomeworkUser(req, session);
+  if (!userDoc || userDoc.role !== 'teacher' || userDoc.status !== 'active') return null;
+  const userIds = Array.from(new Set([
+    String(userDoc.record_id || ''),
+    String(userDoc._id || ''),
+  ].filter(Boolean)));
+  // Prefer a profile owned by this live account. A stale linked_id must not
+  // override a conflicting user_id ownership record.
+  let teacherQuery = userIds.length ? TeacherModel.findOne({ user_id: { $in: userIds } }) : null;
+  let teacherDoc = teacherQuery ? await (session ? teacherQuery.session(session) : teacherQuery).lean() : null;
+
+  const liveLinkedId = String(userDoc.linked_id || '').trim();
+  if (!teacherDoc && liveLinkedId) {
+    const linkedClauses: Record<string, any>[] = [{ record_id: liveLinkedId }];
+    if (mongoose.Types.ObjectId.isValid(liveLinkedId) && /^[a-fA-F0-9]{24}$/.test(liveLinkedId)) {
+      linkedClauses.push({ _id: new mongoose.Types.ObjectId(liveLinkedId) });
+    }
+    const linkedQuery = TeacherModel.findOne({ $or: linkedClauses });
+    const linkedTeacher = await (session ? linkedQuery.session(session) : linkedQuery).lean();
+    if (linkedTeacher && (!linkedTeacher.user_id || userIds.includes(String(linkedTeacher.user_id)))) {
+      teacherDoc = linkedTeacher;
+    }
+  }
+
+  if (!teacherDoc && userDoc.email) {
+    const emailQuery = TeacherModel.findOne({ email: String(userDoc.email).trim().toLowerCase() });
+    const emailTeacher = await (session ? emailQuery.session(session) : emailQuery).lean();
+    if (emailTeacher && (!emailTeacher.user_id || userIds.includes(String(emailTeacher.user_id)))) {
+      teacherDoc = emailTeacher;
+    }
+  }
+  if (!teacherDoc) return null;
+  const teacher = toTeacherDto(teacherDoc);
+  if (teacher.status !== 'Active') return null;
+  const teacherIds = Array.from(new Set([
+    String(teacher.id || ''),
+    String(teacherDoc.record_id || ''),
+    String(teacherDoc._id || ''),
+    ...userIds,
+  ].filter(Boolean)));
+  return { teacher, teacherIds };
+}
+
+router.get('/student/homework/submissions/mine', authenticateToken, requireExactRole(['student']), async (req: AuthenticatedRequest, res: Response) => {
+  res.set('Cache-Control', 'private, no-store, max-age=0');
+  res.set('Vary', 'Cookie, Authorization');
+  if (!ensureMongoReady(res)) return;
+  try {
+    const studentDoc = await getLiveHomeworkStudent(req);
+    if (!studentDoc || studentDoc.academic_status !== 'Active') {
+      return res.status(404).json({ error: 'An active linked student profile is required.' });
+    }
+    const studentId = String(studentDoc.record_id || studentDoc._id);
+    const submissions = await HomeworkSubmissionModel.find({ student_id: studentId })
+      .sort({ submitted_at: -1 }).limit(100).lean();
+    return res.json({ submissions });
+  } catch (err: any) {
+    return sendRouteError(res, err, 'Failed to fetch homework submissions.');
+  }
+});
+
+
+
+router.post('/student/homework/:id/submit', authenticateToken, requireExactRole(['student']), async (req: AuthenticatedRequest, res: Response) => {
+  res.set('Cache-Control', 'private, no-store');
+  res.set('Vary', 'Cookie, Authorization');
+  if (!ensureMongoReady(res)) return;
+  const homeworkId = String(req.params.id || '').trim();
+  const answerText = typeof req.body?.answer_text === 'string' ? req.body.answer_text.trim() : '';
+  if (!homeworkId || !answerText || answerText.length > 12000) {
+    return res.status(400).json({ error: 'A homework ID and answer (1–12000 characters) are required.' });
+  }
+  const session = await mongoose.startSession();
+  try {
+    let submission: any = null;
+    await session.withTransaction(async () => {
+      const studentDoc = await getLiveHomeworkStudent(req, session);
+      if (!studentDoc || studentDoc.academic_status !== 'Active') {
+        throw Object.assign(new Error('An active linked student profile is required.'), { status: 403 });
+      }
+      const homework = await HomeworkModel.findOne({
+        $or: [{ homework_id: homeworkId }, ...(isValidObjectId(homeworkId) ? [{ _id: homeworkId }] : [])],
+        class_name: studentDoc.class_name,
+        section: studentDoc.section || 'A',
+      }).session(session).lean();
+      if (!homework) throw Object.assign(new Error('Homework not found for your class and section.'), { status: 404 });
+
+      const studentId = String(studentDoc.record_id || studentDoc._id);
+      const now = new Date();
+      const due = new Date(String(homework.due_date) + 'T23:59:59+05:00');
+      const existing = await HomeworkSubmissionModel.findOne({
+        homework_id: homework.homework_id, student_id: studentId,
+      }).session(session).lean();
+      if (existing?.status === 'Reviewed') {
+        throw Object.assign(new Error('This submission has already been reviewed and can no longer be changed.'), { status: 409 });
+      }
+      const submissionId = existing?.submission_id || 'hws_' + crypto.randomUUID();
+      submission = await HomeworkSubmissionModel.findOneAndUpdate(
+        { homework_id: homework.homework_id, student_id: studentId, status: { $ne: 'Reviewed' } },
+        { $set: {
+          submission_id: submissionId,
+          student_name: String(studentDoc.full_name || ''),
+          admission_no: String(studentDoc.admission_no || ''),
+          class_name: String(studentDoc.class_name || ''),
+          section: String(studentDoc.section || 'A'),
+          answer_text: answerText,
+          submitted_at: now,
+          is_late: Number.isNaN(due.getTime()) ? false : now > due,
+          status: 'Submitted',
+        } },
+        { upsert: true, new: true, runValidators: true, session },
+      ).lean();
+      if (!submission) throw Object.assign(new Error('Unable to save homework submission.'), { status: 500 });
+      await recordMongoAudit(req.user!, 'Submitted Homework', 'HomeworkSubmission', submissionId, 'Homework: ' + homework.homework_id, session);
+    });
+    return res.status(200).json({ success: true, message: 'Homework submitted successfully.', submission });
+  } catch (err: any) {
+    if (err?.status) return res.status(err.status).json({ error: err.message });
+    if (err?.code === 11000) return res.status(409).json({ error: 'A submission already exists or has already been reviewed. Refresh and try again.' });
+    return sendRouteError(res, err, 'Failed to submit homework. No changes were committed.');
+  } finally {
+    await session.endSession();
+  }
+});
+
+router.get('/teacher/homework/:id/submissions', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
+  res.set('Cache-Control', 'private, no-store');
+  res.set('Vary', 'Cookie, Authorization');
+  if (!ensureMongoReady(res)) return;
+  try {
+    const context = await getLiveHomeworkTeacherContext(req);
+    if (!context) return res.status(404).json({ error: 'Teacher profile not linked.' });
+    const { teacher, teacherIds } = context;
+    const homeworkId = String(req.params.id || '').trim();
+    const homework = await HomeworkModel.findOne({
+      $or: [{ homework_id: homeworkId }, ...(isValidObjectId(homeworkId) ? [{ _id: homeworkId }] : [])],
+      teacher_id: { $in: teacherIds },
+    }).lean();
+    if (!homework || !await canAssignTeacherHomework(
+      teacher, teacherIds, homework.class_name, homework.section || 'A', homework.subject || ''
+    )) {
+      return res.status(404).json({ error: 'Homework not found or unauthorized.' });
+    }
+    const submissions = await HomeworkSubmissionModel.find({ homework_id: homework.homework_id })
+      .sort({ submitted_at: -1 }).limit(500).lean();
+    return res.json({ submissions });
+  } catch (err: any) {
+    return sendRouteError(res, err, 'Failed to fetch homework submissions.');
+  }
+});
+
+router.patch('/teacher/homework-submissions/:id/review', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
+  res.set('Cache-Control', 'private, no-store');
+  res.set('Vary', 'Cookie, Authorization');
+  if (!ensureMongoReady(res)) return;
+  const submissionId = String(req.params.id || '').trim();
+  const marks = typeof req.body?.marks_awarded === 'number' ? req.body.marks_awarded : Number.NaN;
+  const feedback = typeof req.body?.teacher_feedback === 'string' ? req.body.teacher_feedback.trim() : '';
+  if (!submissionId || !Number.isFinite(marks) || marks < 0 || feedback.length > 3000) {
+    return res.status(400).json({ error: 'Valid marks and feedback (up to 3000 characters) are required.' });
+  }
+  const session = await mongoose.startSession();
+  try {
+    let reviewedSubmission: any = null;
+    await session.withTransaction(async () => {
+      const context = await getLiveHomeworkTeacherContext(req, session);
+      if (!context) throw Object.assign(new Error('Teacher profile not linked.'), { status: 404 });
+      const { teacher, teacherIds } = context;
+      const submission = await HomeworkSubmissionModel.findOne({ submission_id: submissionId }).session(session);
+      if (!submission) throw Object.assign(new Error('Submission not found.'), { status: 404 });
+      const homework = await HomeworkModel.findOne({
+        homework_id: submission.homework_id, teacher_id: { $in: teacherIds },
+      }).session(session).lean();
+      if (!homework) throw Object.assign(new Error('Submission not found or unauthorized.'), { status: 404 });
+      if (!await canAssignTeacherHomework(
+        teacher, teacherIds, homework.class_name, homework.section || 'A', homework.subject || '', session
+      )) {
+        throw Object.assign(new Error('Submission not found or unauthorized.'), { status: 404 });
+      }
+      if (submission.status !== 'Submitted') {
+        throw Object.assign(new Error('This submission has already been reviewed.'), { status: 409 });
+      }
+      const maxMarks = Number.isFinite(Number(homework.total_marks)) ? Number(homework.total_marks) : 10;
+      if (marks > maxMarks) throw Object.assign(new Error('Marks cannot exceed ' + maxMarks + '.'), { status: 400 });
+      reviewedSubmission = await HomeworkSubmissionModel.findOneAndUpdate(
+        { submission_id: submissionId, status: 'Submitted' },
+        { $set: {
+          marks_awarded: marks,
+          teacher_feedback: feedback,
+          status: 'Reviewed',
+          reviewed_at: new Date(),
+          reviewed_by: teacher.id,
+        } },
+        { new: true, runValidators: true, session },
+      );
+      if (!reviewedSubmission) throw Object.assign(new Error('This submission has already been reviewed.'), { status: 409 });
+      await recordMongoAudit(req.user!, 'Reviewed Homework Submission', 'HomeworkSubmission', submissionId, 'Marks: ' + marks + '/' + maxMarks, session);
+    });
+    return res.json({ success: true, submission: reviewedSubmission });
+  } catch (err: any) {
+    if (err?.status) return res.status(err.status).json({ error: err.message });
+    return sendRouteError(res, err, 'Failed to review homework submission. No changes were committed.');
+  } finally {
+    await session.endSession();
+  }
+});
+
+
+// Student leave requests and teacher approval workflow. All ownership is resolved from live account records.
+router.post('/student/leave-requests', authenticateToken, requireExactRole(['student']), async (req: AuthenticatedRequest, res: Response) => {
+  res.set('Cache-Control', 'private, no-store');
+  res.set('Vary', 'Cookie, Authorization');
+  if (!ensureMongoReady(res)) return;
+  const fromDate = String(req.body?.from_date || '').trim();
+  const toDate = String(req.body?.to_date || '').trim();
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+  const validDate = (value: string) =>
+    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    !Number.isNaN(new Date(value + 'T00:00:00Z').getTime()) &&
+    new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) === value;
+  const pakistanToday = () => {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit',
+    }).formatToParts(new Date());
+    const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+    return values.year + '-' + values.month + '-' + values.day;
+  };
+  if (!validDate(fromDate) || !validDate(toDate) || fromDate > toDate || !reason || reason.length > 1000) {
+    return res.status(400).json({ error: 'Provide valid leave dates and a reason (1–1000 characters).' });
+  }
+  if (fromDate < pakistanToday()) return res.status(400).json({ error: 'Leave start date cannot be in the past.' });
+  const days = (Date.parse(toDate + 'T00:00:00Z') - Date.parse(fromDate + 'T00:00:00Z')) / 86400000 + 1;
+  if (days > 30) return res.status(400).json({ error: 'A single leave request cannot exceed 30 days.' });
+  const pendingDayKeys: string[] = [];
+  for (let day = Date.parse(fromDate + 'T00:00:00Z'); day <= Date.parse(toDate + 'T00:00:00Z'); day += 86400000) {
+    pendingDayKeys.push(new Date(day).toISOString().slice(0, 10));
+  }
+
+  const session = await mongoose.startSession();
+  try {
+    let leaveRequest: any = null;
+    await session.withTransaction(async () => {
+      const studentDoc = await getLiveHomeworkStudent(req, session);
+      if (!studentDoc || studentDoc.academic_status !== 'Active') {
+        throw Object.assign(new Error('An active linked student profile is required.'), { status: 403 });
+      }
+      const studentId = String(studentDoc.record_id || studentDoc._id);
+      const overlapping = await LeaveRequestModel.findOne({
+        student_id: studentId,
+        active_for_overlap: true,
+        overlap_day_keys: { $in: pendingDayKeys },
+      }).session(session).select('_id').lean();
+      if (overlapping) {
+        throw Object.assign(new Error('These dates overlap an existing pending or approved leave request.'), { status: 409 });
+      }
+      const created = await LeaveRequestModel.create([{
+        request_id: 'leave_' + crypto.randomUUID(),
+        student_id: studentId,
+        student_name: studentDoc.full_name,
+        class_name: studentDoc.class_name,
+        section: studentDoc.section || 'A',
+        from_date: fromDate,
+        to_date: toDate,
+        reason,
+        overlap_day_keys: pendingDayKeys,
+        active_for_overlap: true,
+        status: 'Pending',
+      }], { session });
+      leaveRequest = created[0];
+      await recordMongoAudit(req.user!, 'Submitted Leave Request', 'LeaveRequest', leaveRequest.request_id, fromDate + ' to ' + toDate, session);
+    });
+    return res.status(201).json({ success: true, request: leaveRequest });
+  } catch (err: any) {
+    if (err?.status) return res.status(err.status).json({ error: err.message });
+    if (err?.code === 11000) return res.status(409).json({ error: 'These dates overlap an existing pending or approved leave request.' });
+    return sendRouteError(res, err, 'Failed to submit leave request. No changes were committed.');
+  } finally {
+    await session.endSession();
+  }
+});
+
+router.get('/student/leave-requests/mine', authenticateToken, requireExactRole(['student']), async (req: AuthenticatedRequest, res: Response) => {
+  res.set('Cache-Control', 'private, no-store');
+  res.set('Vary', 'Cookie, Authorization');
+  if (!ensureMongoReady(res)) return;
+  try {
+    const studentDoc = await getLiveHomeworkStudent(req);
+    if (!studentDoc || studentDoc.academic_status !== 'Active') {
+      return res.status(403).json({ error: 'Student profile not linked or inactive.' });
+    }
+    const studentId = String(studentDoc.record_id || studentDoc._id);
+    const requests = await LeaveRequestModel.find({ student_id: studentId })
+      .sort({ created_at: -1 }).limit(100).lean();
+    return res.json({ requests });
+  } catch (err: any) {
+    return sendRouteError(res, err, 'Failed to load leave requests.');
+  }
+});
+
+router.get('/teacher/leave-requests', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
+  res.set('Cache-Control', 'private, no-store');
+  res.set('Vary', 'Cookie, Authorization');
+  if (!ensureMongoReady(res)) return;
+  try {
+    const context = await getLiveHomeworkTeacherContext(req);
+    if (!context) return res.status(404).json({ error: 'Teacher profile not linked.' });
+    const { teacher, teacherIds } = context;
+    const scopes = await getTeacherAssignmentScopes(teacherIds);
+    const docs = await LeaveRequestModel.find({}).sort({ created_at: -1 }).limit(300).lean();
+    const requests = docs.filter(doc =>
+      isTeacherAssignedToClassSection(teacher.classes || [], scopes, String(doc.class_name || ''), String(doc.section || 'A'))
+    );
+    return res.json({ requests });
+  } catch (err: any) {
+    return sendRouteError(res, err, 'Failed to load class leave requests.');
+  }
+});
+
+router.patch('/teacher/leave-requests/:id/review', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
+  res.set('Cache-Control', 'private, no-store');
+  res.set('Vary', 'Cookie, Authorization');
+  if (!ensureMongoReady(res)) return;
+  const requestId = String(req.params.id || '').trim();
+  const status = String(req.body?.status || '');
+  const reviewNote = typeof req.body?.review_note === 'string' ? req.body.review_note.trim() : '';
+  if (!requestId || !['Approved', 'Rejected'].includes(status) || reviewNote.length > 1000) {
+    return res.status(400).json({ error: 'A valid request ID, decision, and optional note are required.' });
+  }
+  const session = await mongoose.startSession();
+  try {
+    let reviewedRequest: any = null;
+    await session.withTransaction(async () => {
+      const context = await getLiveHomeworkTeacherContext(req, session);
+      if (!context) throw Object.assign(new Error('Teacher profile not linked.'), { status: 404 });
+      const { teacher, teacherIds } = context;
+      const current = await LeaveRequestModel.findOne({
+        $or: [{ request_id: requestId }, ...(isValidObjectId(requestId) ? [{ _id: requestId }] : [])],
+      }).session(session);
+      if (!current) throw Object.assign(new Error('Leave request not found.'), { status: 404 });
+      const scopes = await getTeacherAssignmentScopes(teacherIds, session);
+      if (!isTeacherAssignedToClassSection(teacher.classes || [], scopes, current.class_name, current.section || 'A')) {
+        throw Object.assign(new Error('You are not assigned to this student class and section.'), { status: 403 });
+      }
+      if (current.status !== 'Pending') {
+        throw Object.assign(new Error('This leave request has already been reviewed.'), { status: 409 });
+      }
+      reviewedRequest = await LeaveRequestModel.findOneAndUpdate(
+        { _id: current._id, status: 'Pending' },
+        { $set: {
+          status,
+          active_for_overlap: status !== 'Rejected',
+          reviewer_id: teacher.id,
+          reviewer_name: teacher.name,
+          review_note: reviewNote,
+          reviewed_at: new Date(),
+        } },
+        { new: true, runValidators: true, session },
+      );
+      if (!reviewedRequest) throw Object.assign(new Error('This leave request has already been reviewed.'), { status: 409 });
+      await recordMongoAudit(req.user!, status + ' Leave Request', 'LeaveRequest', reviewedRequest.request_id, reviewNote || ('Student: ' + reviewedRequest.student_name), session);
+    });
+    return res.json({ success: true, request: reviewedRequest });
+  } catch (err: any) {
+    if (err?.status) return res.status(err.status).json({ error: err.message });
+    return sendRouteError(res, err, 'Failed to review leave request. No changes were committed.');
+  } finally {
+    await session.endSession();
+  }
+});
+
+
+// 20.8 Teacher AI Assistant Query (MongoDB-authoritative)
+router.post('/teacher/ai/query', aiRateLimiter, authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureMongoReady(res)) return;
+  try {
+    const { prompt } = req.body || {};
+    if (!prompt || typeof prompt !== 'string') {
+      return res.status(400).json({ error: 'Prompt is required.' });
+    }
+
+    const teacher = await getAuthenticatedTeacherMongo(req);
+    if (!teacher) {
+      return res.status(404).json({ error: 'Teacher profile not linked to user account.' });
+    }
+
+    const lower = prompt.toLowerCase().trim();
+    const assignedClasses = teacher.classes || [];
+    const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
+    // Build a MongoDB-level scope so records outside the teacher's current
+    // class/section assignments are never loaded into the AI request context.
+    const assignedClassNames = Array.from(new Set([
+      ...assignedClasses,
+      ...assignmentScopes.map(assignment => assignment.class_name),
+    ].map(value => String(value || '').trim()).filter(Boolean)));
+    const teacherScopeClauses = assignedClassNames.flatMap(className => {
+      const classAssignments = assignmentScopes.filter(assignment =>
+        isClassAssignedToTeacher([assignment.class_name], className)
+      );
+      const unrestrictedSections = classAssignments.length === 0 ||
+        classAssignments.some(assignment => !String(assignment.section || '').trim());
+      const classPattern = new RegExp(
+        '^(?:(?:class|grade)\\s*[-:]?\\s*)?' +
+        escapeRegexLiteral(normalizeClassAccessLabel(className)) + '$',
+        'i'
+      );
+      if (unrestrictedSections) return [{ class_name: { $regex: classPattern } }];
+      const sectionPatterns = Array.from(new Set(classAssignments.map(assignment =>
+        String(assignment.section || '').trim().replace(/^section\s*/i, '')
+      ).filter(Boolean))).map(section =>
+        new RegExp('^(?:section\\s*)?' + escapeRegexLiteral(section) + '$', 'i')
+      );
+      return sectionPatterns.length
+        ? [{ class_name: { $regex: classPattern }, section: { $in: sectionPatterns } }]
+        : [];
+    });
+    const teacherScopeFilter = teacherScopeClauses.length
+      ? { $or: teacherScopeClauses }
+      : { _id: { $exists: false } };
+
+    const forbiddenTerms = [
+      'salary', 'salaries', 'staff pay', 'password', 'passwords', 'jwt', 'secret',
+      'admin', 'database', 'mongodb', 'uri', 'audit_logs', 'other teacher', 'another teacher',
+    ];
+    if (forbiddenTerms.some(term => lower.includes(term))) {
+      return res.status(403).json({
+        error: 'Access denied: Teachers may only query authorized academic and classroom intelligence.',
+      });
+    }
+
+    const teacherStudentDocs = await StudentModel.find(teacherScopeFilter).lean();
+    const teacherStudents: StudentDto[] = teacherStudentDocs
+      .map(toStudentDto)
+      .filter(student => isTeacherAssignedToClassSection(
+        assignedClasses, assignmentScopes, student.class_name, student.section || 'A'
+      ));
+
+    await recordMongoAudit(req.user!, 'Queried Teacher AI', 'TeacherAI', teacher.id, `Query: "${prompt.substring(0, 60)}"`);
+
+    // Match complete name tokens, not substrings: "Unassigned" must never
+    // accidentally match a student whose first name is "Assigned".
+    const promptTokens: string[] = lower.match(/[a-z0-9]+/g) || [];
+    const containsStudentName = (student: StudentDto): boolean => {
+      const nameTokens: string[] = student.full_name.toLowerCase().match(/[a-z0-9]+/g) || [];
+      const firstName = nameTokens[0];
+      if (!firstName) return false;
+      if (promptTokens.includes(firstName)) return true;
+      if (nameTokens.length > promptTokens.length) return false;
+      return promptTokens.some((_, index) =>
+        nameTokens.every((token, offset) => promptTokens[index + offset] === token)
+      );
+    };
+
+    if (lower.startsWith('mark ') || (lower.includes('mark') && (lower.includes('absent') || lower.includes('present') || lower.includes('leave')))) {
+      const matched = teacherStudents.filter(containsStudentName);
+      if (matched.length === 1) {
+        const targetStudent = matched[0];
+        let status = 'Absent';
+        if (lower.includes('present')) status = 'Present';
+        else if (lower.includes('late')) status = 'Late';
+        else if (lower.includes('leave')) status = 'Leave';
+
+        return res.json({
+          text: `I have prepared the attendance update for **${targetStudent.full_name}** (${targetStudent.class_name}). Please review and confirm this action.`,
+          toolUsed: 'prepareTeacherAttendanceAction',
+          requiresConfirmation: true,
+          pendingAction: {
+            actionType: 'MARK_ATTENDANCE',
+            title: `Mark ${status} for ${targetStudent.full_name}`,
+            description: `Update attendance record to "${status}" for ${targetStudent.full_name} in ${targetStudent.class_name} for today.`,
+            payload: {
+              student_id: targetStudent.id,
+              student_name: targetStudent.full_name,
+              class_name: targetStudent.class_name,
+              section: targetStudent.section,
+              date: new Date().toISOString().split('T')[0],
+              status,
+            },
+          },
+        });
+      }
+    }
+
+    if (lower.includes('enter') && lower.includes('marks')) {
+      const matched = teacherStudents.filter(containsStudentName);
+      if (matched.length === 1) {
+        const targetStudent = matched[0];
+        const numMatch = lower.match(/\b\d{1,3}\b/);
+        const marks = numMatch ? parseInt(numMatch[0], 10) : 75;
+
+        return res.json({
+          text: `I have prepared the examination marks entry for **${targetStudent.full_name}** (${targetStudent.class_name}) in **${teacher.subject}** (${marks}/100). Please review and confirm.`,
+          toolUsed: 'prepareTeacherMarksAction',
+          requiresConfirmation: true,
+          pendingAction: {
+            actionType: 'RECORD_MARKS',
+            title: `Enter ${marks} marks for ${targetStudent.full_name}`,
+            description: `Record score of ${marks}/100 in ${teacher.subject} for ${targetStudent.full_name} (${targetStudent.class_name}).`,
+            payload: {
+              student_id: targetStudent.id,
+              exam_id: 'ex_term1',
+              exam_title: 'First Term Assessment',
+              subject_name: teacher.subject,
+              total_marks: 100,
+              obtained_marks: marks,
+            },
+          },
+        });
+      }
+    }
+
+    const words: string[] = (lower.match(/[a-z0-9]+/g) || [])
+      .filter(w => w.length >= 3 && !['what', 'show', 'attendance', 'result', 'marks', 'about', 'student', 'class'].includes(w));
+    let candidates: StudentDto[] = [];
+    for (const w of words) {
+      const matches = teacherStudents.filter(s => {
+        const nameTokens: string[] = s.full_name.toLowerCase().match(/[a-z0-9]+/g) || [];
+        return nameTokens.includes(w);
+      });
+      if (matches.length > 1) {
+        candidates = matches;
+        break;
+      }
+    }
+    if (candidates.length > 1) {
+      const exactFullMatches = candidates.filter(c => {
+        const nameTokens: string[] = c.full_name.toLowerCase().match(/[a-z0-9]+/g) || [];
+        return nameTokens.length > 0 && nameTokens.length <= promptTokens.length &&
+          promptTokens.some((_, index) =>
+            nameTokens.every((token, offset) => promptTokens[index + offset] === token)
+          );
+      });
+      if (exactFullMatches.length !== 1) {
+        return res.json({
+          disambiguationRequired: true,
+          candidates: candidates.map(c => ({
+            id: c.id,
+            name: c.full_name,
+            class_name: c.class_name,
+            roll_no: c.roll_no,
+          })),
+          text: `Found multiple matching students in your assigned classes: ${candidates.map(c => `**${c.full_name}** (${c.class_name} - #${c.roll_no || c.id})`).join(', ')}. Which student would you like to inquire about?`,
+          toolUsed: 'teacherStudentDisambiguation',
+        });
+      }
+    }
+
+    if (lower.includes('what class') || lower.includes('classes do i teach') || lower.includes('my classes') || lower.includes('assigned classes')) {
+      let reply = `### 📚 Assigned Teaching Classes: ${teacher.name}\n`;
+      reply += `* **Primary Subject:** **${teacher.subject}**\n`;
+      reply += `* **Academic Status:** ${teacher.status} (${teacher.experience} experience)\n\n`;
+      reply += `**Class Breakdown:**\n`;
+      for (const className of assignedClasses) {
+        const count = teacherStudents.filter(s => s.class_name.toLowerCase() === className.toLowerCase()).length;
+        reply += `* **${className}:** ${count} enrolled students\n`;
+      }
+      return res.json({ text: reply, toolUsed: 'getMyAssignedClasses' });
+    }
+
+    if (lower.includes('timetable') || lower.includes('schedule') || lower.includes('period') || lower.includes('next class')) {
+      const ttDocs = await TimetableModel.find({
+        teacher_name: {
+          $regex: new RegExp('^\\s*' + escapeRegexLiteral(teacher.name) + '\\s*$', 'i'),
+        },
       }).sort({ created_at: 1, _id: 1 }).lean();
-      const teacherTimetable = await getTimetableForTeacher(ttDocs, teacher, assignmentScopes);
+      const teacherTimetable = ttDocs.map(toTimetableDto).filter(t =>
+        String(t.teacher_name || '').trim().toLowerCase() === String(teacher.name || '').trim().toLowerCase() &&
+        isTeacherAssignedToClassSectionAndSubject(
+          teacher,
+          assignmentScopes,
+          String(t.class_name || ''),
+          String(t.section || 'A'),
+          String(t.subject || '')
+        )
+      );
       let reply = `### 🕒 Weekly Teaching Schedule: ${teacher.name}\n`;
       if (teacherTimetable.length === 0) {
         reply += `No timetable periods currently assigned in the database.`;
@@ -13159,12 +15297,20 @@ router.post('/teacher/ai/query', aiRateLimiter, authenticateToken, requireExactR
 
     if (lower.includes('timetable') || lower.includes('schedule') || lower.includes('period') || lower.includes('next class')) {
       const ttDocs = await TimetableModel.find({
-        $or: [
-          { teacher_id: teacher.id },
-          { teacher_name: { $regex: new RegExp('^\\s*' + escapeRegexLiteral(teacher.name) + '\\s*$', 'i') }, teacher_id: { $exists: false } },
-        ],
+        teacher_name: {
+          $regex: new RegExp('^\\s*' + escapeRegexLiteral(teacher.name) + '\\s*$', 'i'),
+        },
       }).sort({ created_at: 1, _id: 1 }).lean();
-      const teacherTimetable = await getTimetableForTeacher(ttDocs, teacher, assignmentScopes);
+      const teacherTimetable = ttDocs.map(toTimetableDto).filter(t =>
+        String(t.teacher_name || '').trim().toLowerCase() === String(teacher.name || '').trim().toLowerCase() &&
+        isTeacherAssignedToClassSectionAndSubject(
+          teacher,
+          assignmentScopes,
+          String(t.class_name || ''),
+          String(t.section || 'A'),
+          String(t.subject || '')
+        )
+      );
       let reply = `### 🕒 Weekly Teaching Schedule: ${teacher.name}\n`;
       if (teacherTimetable.length === 0) {
         reply += `No timetable periods currently assigned in the database.`;
