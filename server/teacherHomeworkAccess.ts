@@ -40,12 +40,18 @@ export function isTeacherAssignedToClassSection(
   className: string,
   section: string
 ): boolean {
-  if (!isClassAssignedToTeacher(teacherClasses || [], className)) return false;
   const classAssignments = assignments.filter(assignment =>
     isClassAssignedToTeacher([assignment.class_name], className)
   );
-  // Older teacher profiles may have class-level assignments without section rows.
-  if (classAssignments.length === 0 || classAssignments.some(assignment => !normalizeSectionLabel(assignment.section))) {
+  // Legacy profiles without assignment rows still rely on their class list.
+  // Once assignment rows exist, they are authoritative and stale profile classes
+  // cannot restore access to a class with no matching assignment.
+  if (assignments.length === 0) {
+    return isClassAssignedToTeacher(teacherClasses || [], className);
+  }
+  if (classAssignments.length === 0) return false;
+  // Older class-level assignment rows may not have a section value.
+  if (classAssignments.some(assignment => !normalizeSectionLabel(assignment.section))) {
     return true;
   }
   const targetSection = normalizeSectionLabel(section);
@@ -85,8 +91,10 @@ export function isTeacherAssignedToClassSectionAndSubject(
     return isClassAssignedToTeacher([assignment.class_name], className) &&
       (!assignedSection || assignedSection === targetSection);
   });
+  // Profile subject is a legacy fallback only. Assignment records become
+  // authoritative as soon as the teacher has any assignment rows.
   return isTeacherSubjectAssigned(
-    teacher.subject,
+    assignments.length === 0 ? teacher.subject : '',
     matchingAssignments.map(assignment => assignment.subject),
     subject
   );
