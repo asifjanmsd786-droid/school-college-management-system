@@ -81,7 +81,7 @@ async function startServer() {
       : 1;
   app.set('trust proxy', trustProxySetting);
 
-  app.use(express.json({ limit: '10mb' }));
+  app.use(express.json({ limit: process.env.VERCEL === '1' ? '4.4mb' : '10mb' }));
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
   // Security headers, CORS, and Preflight handling
