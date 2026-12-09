@@ -606,7 +606,7 @@ async function resolveTimetableTeacherSelection(rawTeacherId: unknown, rawTeache
   return { id: String(teacherDoc.record_id || teacherDoc._id), name: String(teacherDoc.name || teacherName) };
 }
 
-async function getTimetableForTeacher(docs: any[], teacher: TeacherDto, assignments: TeacherAssignmentDto[]): Promise<ReturnType<typeof toTimetableDto>[]> {
+async function getTimetableForTeacher(docs: any[], teacher: TeacherDto, assignments: any[]): Promise<ReturnType<typeof toTimetableDto>[]> {
   const legacyNames = Array.from(new Set(docs.filter(doc => !doc.teacher_id && !isGenericPlaceholderTeacher(String(doc.teacher_name || ''))).map(doc => String(doc.teacher_name || '').trim()).filter(Boolean)));
   const legacyTeachers = legacyNames.length ? await TeacherModel.find({ name: { $in: legacyNames } }).select('record_id name').lean() : [];
   const legacyOwners = new Map<string, { count: number; id: string }>();
@@ -8870,6 +8870,7 @@ router.post('/timetable', authenticateToken, requireRole(['super_admin', 'admin'
     );
     return res.status(201).json(dto);
   } catch (err: any) {
+    if (err?.status) return res.status(err.status).json({ error: err.message });
     return res.status(500).json({ error: sanitizeErrorMessage(err?.message || 'Failed to create timetable entry') });
   }
 });
@@ -9016,6 +9017,7 @@ router.put('/timetable/:id', authenticateToken, requireRole(['super_admin', 'adm
     );
     return res.json(dto);
   } catch (err: any) {
+    if (err?.status) return res.status(err.status).json({ error: err.message });
     return res.status(500).json({ error: sanitizeErrorMessage(err?.message || 'Failed to update timetable entry') });
   }
 });
