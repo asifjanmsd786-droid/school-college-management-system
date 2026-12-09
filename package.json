@@ -15,7 +15,7 @@
     "lint": "tsc --noEmit",
     "bootstrap:super-admin": "node scripts/bootstrap-super-admin.ts",
     "seed:demo": "tsx scripts/seed-demo-data.ts",
-    "test": "node --import tsx --test server/financeUtils.test.ts server/config/runtime.test.ts server/parentLinkConcurrency.test.ts server/services/smsNotificationService.test.ts server/models/FeePayment.test.ts",
+    "test": "node scripts/run-unit-tests.mjs",
     "test:integration": "node --import tsx --test server/parentPayment.integration.test.ts",
     "test:sms": "node --import tsx --test server/services/smsNotificationService.test.ts",
     "test:payment-model": "node --import tsx --test server/models/FeePayment.test.ts"
