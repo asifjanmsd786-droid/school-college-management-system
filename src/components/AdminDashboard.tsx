@@ -3280,7 +3280,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </p>
                       </div>
                       <div className="text-xs font-mono">
-                        Mode: <strong className="text-emerald-700">{adminPaymentSettings.gateways.mode}</strong>
+                        Provider integration: <strong className="text-neutral-700">Not configured</strong>
                       </div>
                     </div>
 
@@ -3669,6 +3669,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                     <span>View Slip Proof</span>
                                   </button>
                                 ) : null}
+                                {p.sms_status && (
+                                  <span className="block text-[10px] text-neutral-500 mt-1">SMS: {p.sms_status}</span>
+                                )}
                               </td>
 
                               <td className="py-3 px-4">

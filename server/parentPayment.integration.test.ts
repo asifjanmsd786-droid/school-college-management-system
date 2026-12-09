@@ -433,13 +433,14 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
       bank_name: 'Integration Test Bank',
       deposit_date: '2026-11-13',
       deposit_slip_ref: 'SLIP-INTEGRATION-APPROVE',
-      receipt_attachment_url: slipUpload.body.url,
+      receipt_attachment_url: `https://untrusted.example${slipUpload.body.url}`,
     },
   });
   assert.equal(submitted.status, 201, JSON.stringify(submitted.body));
   assert.equal(submitted.body.payment.status, 'Pending Verification');
   assert.equal(submitted.body.payment.verification_status, 'Pending');
   assert.equal(submitted.body.payment.sms_status, 'Simulated');
+  assert.equal(submitted.body.payment.receipt_attachment_url, slipUpload.body.url);
   let feeB = await FeeModel.findOne({ voucher_id: 'VCH-INTEGRATION-B' }).lean();
   assert.equal(feeB?.paid_amount, 0);
   assert.equal(feeB?.pending_amount, 3000);
