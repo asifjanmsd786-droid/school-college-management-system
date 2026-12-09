@@ -151,6 +151,8 @@ test('real MongoDB: transport access, vehicle/route setup, active-student assign
   });
   assert.equal(editedRoute.status, 200, JSON.stringify(editedRoute.body));
   assert.equal(editedRoute.body.name, 'Main City Route Revised');
+  const assignmentAfterRouteRename = await TransportAssignmentModel.findOne({ assignment_id: firstAssignmentId }).lean();
+  assert.equal(assignmentAfterRouteRename?.route_name, 'Main City Route Revised', 'Renaming a route must refresh active assignment display snapshots.');
   const prematureRouteArchive = await request('/transport/routes/' + routeId, adminToken, { method: 'DELETE' });
   assert.equal(prematureRouteArchive.status, 409);
 
