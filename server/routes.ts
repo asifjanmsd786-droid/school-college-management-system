@@ -5654,59 +5654,84 @@ router.put('/admin/teacher-assignments/:id', authenticateToken, requireRole(['su
         ? sanitizePlainText(body.academic_session, 30) || existing.academic_session
         : existing.academic_session;
 
-    const duplicate = await TeacherAssignmentModel.findOne({
-      _id: { $ne: existing._id },
-      teacher_id: nextTeacherId,
-      class_name: { $regex: new RegExp(`^${escapeRegexLiteral(classSecCheck.className)}$`, 'i') },
-      section: { $regex: new RegExp(`^${escapeRegexLiteral(classSecCheck.sectionName)}$`, 'i') },
-      subject: { $regex: new RegExp(`^${escapeRegexLiteral(subjectCheck.subjectName)}$`, 'i') },
-      academic_session: nextSession,
-    }).lean();
-    if (duplicate) {
-      return res.status(409).json({
-        error:
-          'Duplicate assignment: This teacher is already assigned to this class, section, and subject in this session',
+    const nextSession =
+      body.academic_session !== undefined
+        ? sanitizePlainText(body.academic_session, 30)
+        : existing.academic_session;
+    if (!nextSession) {
+      return res.status(400).json({ error: 'Academic session cannot be empty' });
+    }
+
+    if (!(await doesMongoSupportTransactions())) {
+      return res.status(503).json({ error: 'Database transaction support is required to update teacher assignments safely.' });
+    }
+
+    const session = await mongoose.startSession();
+    let updated: any = null;
+    try {
+      await session.withTransaction(async () => {
+        const current = await TeacherAssignmentModel.findById(existing._id).session(session);
+        if (!current) throw new Error('TEACHER_ASSIGNMENT_NOT_FOUND');
+        const currentTeacher = await TeacherModel.findById(teacherDoc._id).session(session);
+        if (!currentTeacher) throw new Error('TEACHER_NOT_FOUND');
+
+        const duplicate = await TeacherAssignmentModel.findOne({
+          _id: { $ne: current._id },
+          teacher_id: nextTeacherId,
+          class_name: { $regex: new RegExp(`^${escapeRegexLiteral(classSecCheck.className)}$`, 'i') },
+          section: { $regex: new RegExp(`^${escapeRegexLiteral(classSecCheck.sectionName)}$`, 'i') },
+          subject: { $regex: new RegExp(`^${escapeRegexLiteral(subjectCheck.subjectName)}$`, 'i') },
+          academic_session: nextSession,
+        }).session(session);
+        if (duplicate) throw new Error('TEACHER_ASSIGNMENT_DUPLICATE');
+
+        if (body.is_class_teacher === true) {
+          await promoteClassTeacher(classSecCheck.className, classSecCheck.sectionName, nextSession, session, current._id);
+        }
+
+        current.teacher_id = nextTeacherId;
+        current.teacher_name = currentTeacher.name;
+        current.class_name = classSecCheck.className;
+        current.section = classSecCheck.sectionName;
+        current.subject = subjectCheck.subjectName;
+        current.academic_session = nextSession;
+        if (body.is_class_teacher !== undefined) current.is_class_teacher = Boolean(body.is_class_teacher);
+        await current.save({ session });
+
+        const existingClasses: string[] = Array.isArray(currentTeacher.classes) ? [...currentTeacher.classes] : [];
+        if (!existingClasses.some(c => c.toLowerCase() === classSecCheck.className.toLowerCase())) {
+          existingClasses.push(classSecCheck.className);
+          currentTeacher.classes = existingClasses;
+          await currentTeacher.save({ session });
+        }
+
+        const dto = toTeacherAssignmentDto(current);
+        await recordMongoAudit(
+          req.user!,
+          'Updated Teacher Assignment',
+          'TeacherAssignment',
+          dto.id,
+          `${dto.teacher_name} -> ${dto.class_name} (${dto.section}) ${dto.subject}`,
+          session
+        );
+        updated = current;
       });
+    } finally {
+      await session.endSession();
     }
-
-    existing.teacher_id = nextTeacherId;
-    existing.teacher_name = teacherDoc.name;
-    existing.class_name = classSecCheck.className;
-    existing.section = classSecCheck.sectionName;
-    existing.subject = subjectCheck.subjectName;
-    existing.academic_session = nextSession;
-    if (body.is_class_teacher !== undefined) {
-      existing.is_class_teacher = Boolean(body.is_class_teacher);
-    }
-
-    await existing.save();
-
-    const existingClasses: string[] = Array.isArray(teacherDoc.classes) ? [...teacherDoc.classes] : [];
-    if (!existingClasses.some(c => c.toLowerCase() === classSecCheck.className.toLowerCase())) {
-      existingClasses.push(classSecCheck.className);
-      teacherDoc.classes = existingClasses;
-      await teacherDoc.save();
-    }
-
-    const dto = toTeacherAssignmentDto(existing);
-    await recordMongoAudit(
-      req.user!,
-      'Updated Teacher Assignment',
-      'TeacherAssignment',
-      dto.id,
-      `${dto.teacher_name} -> ${dto.class_name} (${dto.section}) ${dto.subject}`
-    );
-    return res.json(dto);
+    if (!updated) return res.status(500).json({ error: 'Teacher assignment transaction did not produce a result' });
+    return res.json(toTeacherAssignmentDto(updated));
   } catch (err: any) {
-    if (err?.code === 11000) {
+    if (err?.code === 11000 || err?.message === 'TEACHER_ASSIGNMENT_DUPLICATE') {
       return res.status(409).json({
-        error:
-          'Duplicate assignment: This teacher is already assigned to this class, section, and subject in this session',
+        error: 'Duplicate assignment: This teacher is already assigned to this class, section, and subject in this session',
       });
     }
-    return res.status(500).json({ error: sanitizeErrorMessage(err?.message || 'Failed to update teacher assignment') });
-  }
-});
+    if (err?.message === 'TEACHER_ASSIGNMENT_NOT_FOUND' || err?.message === 'TEACHER_NOT_FOUND') {
+      return res.status(404).json({ error: 'Teacher or assignment not found' });
+    }
+    return sendRouteError(res, err, 'Failed to update teacher assignment');
+  };
 
 router.delete('/admin/teacher-assignments/:id', authenticateToken, requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res: Response) => {
   if (!isValidCmsIdParam(req.params.id)) {
