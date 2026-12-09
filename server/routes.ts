@@ -13200,14 +13200,22 @@ router.patch('/teacher/tasks/:id', authenticateToken, requireExactRole(['teacher
     }
 
     const { status, completion_notes } = req.body || {};
-    if (status !== undefined && ['Pending', 'In Progress', 'Completed'].includes(status)) {
+    if (status !== undefined && !['Pending', 'In Progress', 'Completed'].includes(status)) {
+      return res.status(400).json({ error: 'Invalid task status.' });
+    }
+    if (completion_notes !== undefined && typeof completion_notes !== 'string') {
+      return res.status(400).json({ error: 'Completion notes must be text.' });
+    }
+    if (status !== undefined) {
       task.status = status;
       if (status === 'Completed') {
         task.completed_at = new Date().toISOString();
+      } else {
+        task.completed_at = '';
       }
     }
     if (completion_notes !== undefined) {
-      task.completion_notes = String(completion_notes).trim();
+      task.completion_notes = completion_notes.trim().slice(0, 2000);
     }
 
     await task.save();
