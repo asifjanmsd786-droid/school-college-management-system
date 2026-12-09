@@ -10452,6 +10452,7 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
   }
 
   const useMongoStorage = process.env.VERCEL === '1';
+  if (useMongoStorage && !ensureMongoReady(res)) return;
   const baseUploadsDir = getUploadsBaseDir();
   const targetDir = isPrivateDocument ? getPrivateUploadsDir() : baseUploadsDir;
 
@@ -10466,31 +10467,33 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
     );
   }
 
-  try {
-    await StoredDocumentModel.create({
-      filename: uniqueName,
-      original_name: path.basename(String(filename)).slice(0, 120),
-      mime_type: mimeType,
-      size_bytes: buffer.length,
-      visibility: resolvedVisibility,
-      category: resolvedCategory,
-      uploaded_by_user_id: req.user!.id,
-      uploaded_by_role: req.user!.role,
-      student_id: cleanStudentId,
-      application_no: typeof application_no === 'string' ? application_no.trim().toUpperCase() : '',
-      storage_backend: useMongoStorage ? 'mongodb' : 'local_fs',
-      relative_path: useMongoStorage ? '' : (isPrivateDocument ? `private/${uniqueName}` : uniqueName),
-      ...(useMongoStorage ? { data: buffer } : {}),
-    });
-  } catch (metaErr: any) {
-    if (!useMongoStorage) {
-      try {
-        fs.unlinkSync(path.resolve(targetDir, uniqueName));
-      } catch {}
+  if (mongoose.connection.readyState === 1) {
+    try {
+      await StoredDocumentModel.create({
+        filename: uniqueName,
+        original_name: path.basename(String(filename)).slice(0, 120),
+        mime_type: mimeType,
+        size_bytes: buffer.length,
+        visibility: resolvedVisibility,
+        category: resolvedCategory,
+        uploaded_by_user_id: req.user!.id,
+        uploaded_by_role: req.user!.role,
+        student_id: cleanStudentId,
+        application_no: typeof application_no === 'string' ? application_no.trim().toUpperCase() : '',
+        storage_backend: useMongoStorage ? 'mongodb' : 'local_fs',
+        relative_path: useMongoStorage ? '' : (isPrivateDocument ? `private/${uniqueName}` : uniqueName),
+        ...(useMongoStorage ? { data: buffer } : {}),
+      });
+    } catch (metaErr: any) {
+      if (!useMongoStorage) {
+        try {
+          fs.unlinkSync(path.resolve(targetDir, uniqueName));
+        } catch {}
+      }
+      return res.status(500).json({
+        error: `Failed to register uploaded document metadata: ${sanitizeErrorMessage(metaErr?.message || 'Database write error')}`,
+      });
     }
-    return res.status(500).json({
-      error: `Failed to register uploaded document metadata: ${sanitizeErrorMessage(metaErr?.message || 'Database write error')}`,
-    });
   }
 
   res.status(201).json({
