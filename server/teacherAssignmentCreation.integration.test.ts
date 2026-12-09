@@ -151,7 +151,7 @@ test('real MongoDB: audit failure rolls back assignment and teacher class projec
   const savedTeacher = await TeacherModel.findById(teacher._id).lean();
   assert.deepEqual(savedTeacher?.classes, []);
   assert.equal(await TeacherAssignmentModel.countDocuments({ teacher_id: teacher.record_id }), 0);
-  assert.equal(await AuditLogModel.countDocuments({ action: 'Created Teacher Assignment', target_id: { $regex: '^asg_' } }), 1);
+  assert.equal(await AuditLogModel.countDocuments({ action: 'Created Teacher Assignment', details: /Assignment Teacher ROLLBACK/ }), 0);
 });
 
 test('real MongoDB: concurrent duplicate assignment requests create one record and one audit', async () => {
