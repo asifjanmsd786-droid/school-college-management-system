@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const routes = readFileSync(new URL('./routes.ts', import.meta.url), 'utf8');
+const academicYear = readFileSync(new URL('./academicYear.ts', import.meta.url), 'utf8');
 
 test('public student signup atomically creates user, student, enrollment, and audit', () => {
   const start = routes.indexOf("router.post('/auth/register-student'");
