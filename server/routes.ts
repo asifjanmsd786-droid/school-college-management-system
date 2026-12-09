@@ -9356,15 +9356,17 @@ router.get('/results', authenticateToken, requireRole(['super_admin', 'admin', '
 
     if (req.user?.role === 'parent') {
       const parentStudentIds = await getLinkedStudentIdsForParent(req.user);
-      if (student_id && !parentStudentIds.has(String(student_id))) {
-        return res.status(403).json({ error: 'Access denied: You may only view results for your linked child.' });
-      }
       let targetStudentFilter: string[] = Array.from(parentStudentIds);
       if (student_id) {
         const stDoc = await findStudentByAnyId(String(student_id));
-        targetStudentFilter = Array.from(new Set([
+        const requestedChildAliases = Array.from(new Set([
           String(student_id), stDoc?.record_id || '', stDoc?.admission_no || '', stDoc?._id ? stDoc._id.toString() : '',
         ].filter(Boolean)));
+        const isLinkedChild = Boolean(stDoc) && requestedChildAliases.some(id => parentStudentIds.has(id));
+        if (!isLinkedChild) {
+          return res.status(403).json({ error: 'Access denied: You may only view results for your linked child.' });
+        }
+        targetStudentFilter = requestedChildAliases;
       }
       const docs = await ResultModel.find({
         student_id: { $in: targetStudentFilter },
