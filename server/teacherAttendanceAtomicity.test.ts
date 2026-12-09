@@ -198,17 +198,12 @@ test('legacy timetable rows are shown only when their teacher name maps to one u
   assert.match(routes, /owner === teacher\.id/);
 });
 
-test('both duplicate teacher AI route registrations apply the same ID-based timetable scope', () => {
-  const starts: number[] = [];
-  let cursor = 0;
-  while ((cursor = routes.indexOf("router.post('/teacher/ai/query'", cursor)) >= 0) {
-    starts.push(cursor);
-    cursor += 1;
-  }
-  assert.equal(starts.length, 2, 'both duplicate registrations remain explicitly audited');
-  for (const start of starts) {
-    const end = routes.indexOf("router.post('/teacher/ai/execute-action'", start);
-    assert.ok(end > start);
-    assert.match(routes.slice(start, end), /getTimetableForTeacher\(ttDocs, teacher, assignmentScopes\)/);
-  }
+test('teacher AI endpoints have one registration each and retain ID-based timetable scoping', () => {
+  assert.equal((routes.match(/router\\.post\\('\\/teacher\\/ai\\/query'/g) || []).length, 1);
+  assert.equal((routes.match(/router\\.post\\('\\/teacher\\/ai\\/execute-action'/g) || []).length, 1);
+  const queryStart = routes.indexOf("router.post('/teacher/ai/query'");
+  const queryEnd = routes.indexOf("router.post('/teacher/ai/execute-action'", queryStart);
+  assert.ok(queryStart >= 0 && queryEnd > queryStart);
+  assert.match(routes.slice(queryStart, queryEnd), /getTimetableForTeacher\\(ttDocs, teacher, assignmentScopes\\)/);
+  assert.match(routes, /async function getTimetableForTeacher/);
 });
