@@ -6727,12 +6727,6 @@ router.get('/attendance', authenticateToken, requireRole(['super_admin', 'admin'
         : [];
       const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
 
-      if (class_name) {
-        if (!isClassAssignedToTeacher(assignedClasses, String(class_name))) {
-          return res.status(403).json({ error: 'Access denied: You may only view attendance for your assigned classes.' });
-        }
-      }
-
       let studentAliasIds: Set<string> | null = null;
       if (student_id) {
         const st = await findStudentByAnyId(String(student_id));
@@ -12515,13 +12509,6 @@ router.get('/teacher/attendance', authenticateToken, requireExactRole(['teacher'
     const assignedClasses = teacher.classes || [];
     const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
-
-    if (class_name) {
-      const isAssigned = isClassAssignedToTeacher(assignedClasses, String(class_name));
-      if (!isAssigned) {
-        return res.status(403).json({ error: `Access denied: You are not assigned to class "${class_name}".` });
-      }
-    }
 
     const allAttDocs = await AttendanceModel.find().sort({ date: -1, created_at: -1, _id: -1 }).lean();
     let records = allAttDocs
