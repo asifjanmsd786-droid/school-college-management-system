@@ -368,6 +368,46 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
   });
   assert.equal(blockedPayment.status, 403);
 
+  const spoofedSlipUpload = await request('/upload', parentToken, {
+    method: 'POST',
+    body: {
+      dataUrl: 'data:application/pdf;base64,SGVsbG8=',
+      filename: 'spoofed.pdf',
+      category: 'payment_slip',
+      student_id: 'STU-INTEGRATION-B',
+    },
+  });
+  assert.equal(spoofedSlipUpload.status, 400);
+
+  const unauthorizedSlipUpload = await request('/upload', intruderToken, {
+    method: 'POST',
+    body: {
+      dataUrl: 'data:application/pdf;base64,JVBERi0xLjQK',
+      filename: 'unauthorized.pdf',
+      category: 'payment_slip',
+      student_id: 'STU-INTEGRATION-B',
+    },
+  });
+  assert.equal(unauthorizedSlipUpload.status, 403);
+
+  const slipUpload = await request('/upload', parentToken, {
+    method: 'POST',
+    body: {
+      dataUrl: 'data:application/pdf;base64,JVBERi0xLjQK',
+      filename: 'payment-slip.pdf',
+      category: 'payment_slip',
+      student_id: 'STU-INTEGRATION-B',
+    },
+  });
+  assert.equal(slipUpload.status, 201, JSON.stringify(slipUpload.body));
+  assert.equal(slipUpload.body.visibility, 'private');
+  assert.equal(slipUpload.body.category, 'payment_slip');
+
+  const intruderSlipRead = await request(`/documents/${slipUpload.body.filename}`, intruderToken);
+  assert.equal(intruderSlipRead.status, 403);
+  const parentSlipRead = await request(`/documents/${slipUpload.body.filename}`, parentToken);
+  assert.equal(parentSlipRead.status, 200);
+
   // A still-linked child can submit a manual deposit, but the voucher is not credited before admin approval.
   const submitted = await request('/parent/payments/initiate', parentToken, {
     method: 'POST',
@@ -379,6 +419,7 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
       bank_name: 'Integration Test Bank',
       deposit_date: '2026-11-13',
       deposit_slip_ref: 'SLIP-INTEGRATION-APPROVE',
+      receipt_attachment_url: slipUpload.body.url,
     },
   });
   assert.equal(submitted.status, 201, JSON.stringify(submitted.body));

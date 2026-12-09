@@ -7270,6 +7270,32 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
       return res.status(403).json({ error: 'Access denied: This fee voucher does not belong to the selected student' });
     }
 
+    const attachmentUrl = String(receipt_attachment_url || '').trim();
+    if (attachmentUrl) {
+      let attachmentPath = attachmentUrl;
+      if (/^https?:\/\//i.test(attachmentUrl)) {
+        try {
+          attachmentPath = new URL(attachmentUrl).pathname;
+        } catch {
+          return res.status(400).json({ error: 'Invalid deposit slip attachment URL.' });
+        }
+      }
+      const attachmentMatch = /^\/api\/documents\/([a-zA-Z0-9_-]+\.(?:jpg|png|webp|pdf))$/.exec(attachmentPath);
+      if (!attachmentMatch) {
+        return res.status(400).json({ error: 'Deposit slip must be uploaded through the private document upload flow.' });
+      }
+      const slipMetadata = await StoredDocumentModel.findOne({
+        filename: attachmentMatch[1],
+        category: 'payment_slip',
+        visibility: 'private',
+        student_id: { $in: Array.from(authorizedStudentAliases) },
+        uploaded_by_user_id: user.id,
+      }).lean();
+      if (!slipMetadata) {
+        return res.status(403).json({ error: 'Deposit slip upload is not owned by this account or student.' });
+      }
+    }
+
     const cleanSlipRef = String(deposit_slip_ref || notes || '').trim();
     if (cleanSlipRef) {
       const [existingTxnDoc, existingEmbeddedTxn] = await Promise.all([
@@ -10419,7 +10445,7 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
 
   const isCallerAdmin = req.user?.role === 'super_admin' || req.user?.role === 'admin';
   const requestedCategory =
-    category === 'school_media' || category === 'student_document' || category === 'admission_document'
+    category === 'school_media' || category === 'student_document' || category === 'admission_document' || category === 'payment_slip'
       ? category
       : undefined;
 
@@ -10429,18 +10455,36 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
     !isCallerAdmin ||
     visibility === 'private' ||
     requestedCategory === 'student_document' ||
-    requestedCategory === 'admission_document';
+    requestedCategory === 'admission_document' ||
+    requestedCategory === 'payment_slip';
 
   const resolvedVisibility: 'public' | 'private' = isPrivateDocument ? 'private' : 'public';
-  const resolvedCategory: 'school_media' | 'student_document' | 'admission_document' =
+  const resolvedCategory: 'school_media' | 'student_document' | 'admission_document' | 'payment_slip' =
     requestedCategory || (isPrivateDocument ? 'student_document' : 'school_media');
+
+  const cleanStudentId = typeof student_id === 'string' ? student_id.trim() : '';
+  if (requestedCategory === 'payment_slip') {
+    if (!['parent', 'student'].includes(req.user!.role)) {
+      return res.status(403).json({ error: 'Only a parent or student may upload a payment slip.' });
+    }
+    if (!cleanStudentId) {
+      return res.status(400).json({ error: 'A student ID is required for a payment slip.' });
+    }
+    const validSignature =
+      (mimeType === 'application/pdf' && buffer.subarray(0, 5).toString('ascii') === '%PDF-') ||
+      (mimeType === 'image/jpeg' && buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) ||
+      (mimeType === 'image/png' && buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) ||
+      (mimeType === 'image/webp' && buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP');
+    if (!validSignature) {
+      return res.status(400).json({ error: 'File content does not match the declared image or PDF type.' });
+    }
+  }
 
   if (isPrivateDocument && !ensureMongoReady(res)) {
     return;
   }
 
   // Non-admin users uploading a student document for a student_id must own that student_id in MongoDB
-  const cleanStudentId = typeof student_id === 'string' ? student_id.trim() : '';
   if (cleanStudentId && !isCallerAdmin) {
     if (!ensureMongoReady(res)) return;
     if (req.user?.role === 'student') {
@@ -10452,6 +10496,7 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
           req.user.linked_id,
           ownDoc?.record_id,
           ownDoc?._id ? ownDoc._id.toString() : '',
+          ownDoc?.admission_no,
         ].filter(Boolean) as string[]
       );
       if (!ownIds.has(cleanStudentId)) {

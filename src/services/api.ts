@@ -749,6 +749,29 @@ export const api = {
       url: resolveBackendUrl(uploaded.url),
     };
   },
+  uploadPaymentSlip: (dataUrl: string, filename: string, student_id: string) =>
+    request<{ url: string; filename: string; size: number; mimeType: string }>('/upload', {
+      method: 'POST',
+      body: JSON.stringify({
+        dataUrl,
+        filename,
+        visibility: 'private',
+        category: 'payment_slip',
+        student_id,
+      }),
+    }),
+  fetchPrivateDocumentPreview: async (documentUrl: string) => {
+    const token = getStoredToken();
+    const response = await fetch(resolveBackendUrl(documentUrl), {
+      credentials: 'include',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!response.ok) {
+      throw new Error(response.status === 403 ? 'You are not authorized to view this document.' : 'Unable to load the private document preview.');
+    }
+    const blob = await response.blob();
+    return { objectUrl: URL.createObjectURL(blob), mimeType: blob.type };
+  },
 
   // MongoDB Atlas Backend Management
   getMongoStatus: () => request<MongoServerStatus>('/mongodb/status'),

@@ -186,6 +186,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const [payDepositDate, setPayDepositDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [payDepositSlipRef, setPayDepositSlipRef] = useState<string>('');
   const [paySlipAttachmentUrl, setPaySlipAttachmentUrl] = useState<string>('');
+  const [paySlipUploading, setPaySlipUploading] = useState<boolean>(false);
   const [payParentPhone, setPayParentPhone] = useState<string>(user?.phone || '');
   const [payNotes, setPayNotes] = useState<string>('');
   const [payModalSubmitting, setPayModalSubmitting] = useState<boolean>(false);
@@ -531,7 +532,33 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
       setPayAmount(pendingVoucher ? pendingVoucher.pending_amount : (feeSummary?.total_outstanding || 0));
     }
     setPayDepositDate(new Date().toISOString().split('T')[0]);
+    setPaySlipAttachmentUrl('');
     setShowPayModal(true);
+  };
+
+  const handlePaymentSlipFile = async (file: File | undefined) => {
+    if (!file || !payingFee) return;
+    if (file.size <= 0 || file.size > 5 * 1024 * 1024) {
+      setPayModalError('Deposit slip must be a non-empty file no larger than 5MB.');
+      return;
+    }
+    setPaySlipUploading(true);
+    setPayModalError(null);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Unable to read selected file.'));
+        reader.onerror = () => reject(new Error('Unable to read selected file.'));
+        reader.readAsDataURL(file);
+      });
+      const uploaded = await api.uploadPaymentSlip(dataUrl, file.name, payingFee.student_id);
+      setPaySlipAttachmentUrl(uploaded.url);
+      setPayModalSuccess('Deposit slip uploaded securely.');
+    } catch (err: any) {
+      setPayModalError(err.message || 'Failed to upload deposit slip.');
+    } finally {
+      setPaySlipUploading(false);
+    }
   };
 
   const handleSubmitPayment = async (e: React.FormEvent) => {
@@ -3226,15 +3253,24 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
 
                   <div className="space-y-1">
                     <label className="text-[11px] font-semibold text-neutral-700 block">
-                      Deposit Slip Document URL (Optional):
+                      Upload Deposit Slip (Optional, PDF/JPG/PNG/WebP, max 5MB):
                     </label>
                     <input
-                      type="text"
-                      value={paySlipAttachmentUrl}
-                      onChange={e => setPaySlipAttachmentUrl(e.target.value)}
-                      placeholder="https://... or slip reference photo URL"
-                      className="w-full py-2 px-3 rounded-lg border border-neutral-300 text-xs font-mono bg-white"
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
+                      disabled={paySlipUploading || payModalSubmitting}
+                      onChange={e => {
+                        const file = e.target.files?.[0];
+                        if (file) void handlePaymentSlipFile(file);
+                        e.currentTarget.value = '';
+                      }}
+                      className="w-full py-2 px-3 rounded-lg border border-neutral-300 text-xs bg-white disabled:opacity-50"
                     />
+                    {paySlipUploading && <span className="text-[11px] text-emerald-800">Uploading securely…</span>}
+                    {paySlipAttachmentUrl && !paySlipUploading && (
+                      <span className="text-[11px] text-emerald-800">Private slip attached and ready for verification.</span>
+                    )}
+                    <p className="text-[10px] text-neutral-500">Only you, the linked parent/student account, and authorized school administrators can view this private file.</p>
                   </div>
                 </div>
               )}
@@ -3288,7 +3324,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                 </button>
                 <button
                   type="submit"
-                  disabled={payModalSubmitting}
+                  disabled={payModalSubmitting || paySlipUploading}
                   className="px-5 py-2 text-xs font-bold text-white bg-emerald-900 hover:bg-emerald-800 disabled:opacity-50 rounded-xl flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
                 >
                   {payModalSubmitting ? (
