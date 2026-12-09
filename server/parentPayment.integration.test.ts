@@ -251,6 +251,28 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
     role: 'parent',
     name: intruder.name,
   });
+
+  const missingSlipReference = await request('/parent/payments/initiate', parentToken, {
+    method: 'POST',
+    body: {
+      fee_id: 'VCH-INTEGRATION-B',
+      student_id: 'STU-INTEGRATION-B',
+      amount: 1000,
+      method: 'Bank Deposit',
+    },
+  });
+  assert.equal(missingSlipReference.status, 400);
+  const invalidPrecisionPayment = await request('/parent/payments/initiate', parentToken, {
+    method: 'POST',
+    body: {
+      fee_id: 'VCH-INTEGRATION-B',
+      student_id: 'STU-INTEGRATION-B',
+      amount: 1000.123,
+      method: 'Bank Deposit',
+      deposit_slip_ref: 'SLIP-INTEGRATION-INVALID-PRECISION',
+    },
+  });
+  assert.equal(invalidPrecisionPayment.status, 400);
   const intruderDiscovery = await request('/parents/find-child', intruderToken, {
     method: 'POST',
     body: {
