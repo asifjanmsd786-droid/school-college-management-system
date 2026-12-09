@@ -10490,14 +10490,18 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
         ...(useMongoStorage ? { data: buffer } : {}),
       });
     } catch (metaErr: any) {
-      if (!useMongoStorage) {
-        try {
-          fs.unlinkSync(path.resolve(targetDir, uniqueName));
-        } catch {}
+      if (!useMongoStorage && !isPrivateDocument) {
+        // Preserve the existing best-effort metadata behavior for local public media uploads.
+      } else {
+        if (!useMongoStorage) {
+          try {
+            fs.unlinkSync(path.resolve(targetDir, uniqueName));
+          } catch {}
+        }
+        return res.status(500).json({
+          error: `Failed to register uploaded document metadata: ${sanitizeErrorMessage(metaErr?.message || 'Database write error')}`,
+        });
       }
-      return res.status(500).json({
-        error: `Failed to register uploaded document metadata: ${sanitizeErrorMessage(metaErr?.message || 'Database write error')}`,
-      });
     }
   }
 
