@@ -5780,7 +5780,7 @@ router.delete('/admin/teacher-assignments/:id', authenticateToken, requireRole([
         }).select('_id').session(session);
         if (!remainingClassAssignment) {
           teacherDoc.classes = (Array.isArray(teacherDoc.classes) ? teacherDoc.classes : [])
-            .filter((className: string) => className.trim().toLowerCase() !== dto.class_name.trim().toLowerCase());
+            .filter((className: string) => !isClassAssignedToTeacher([className], dto.class_name));
           await teacherDoc.save({ session });
         }
       }
