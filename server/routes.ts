@@ -585,6 +585,44 @@ async function getAuthenticatedTeacherMongo(req: AuthenticatedRequest, session?:
   dto.classes = mergedClasses;
   return dto;
 }
+
+
+async function resolveTimetableTeacherSelection(rawTeacherId: unknown, rawTeacherName: unknown): Promise<{ id: string; name: string } | null> {
+  const teacherId = String(rawTeacherId || '').trim();
+  const teacherName = sanitizePlainText(rawTeacherName, 120) || 'Assigned Faculty';
+  if (!teacherId && isGenericPlaceholderTeacher(teacherName)) return null;
+  let teacherDoc: any = null;
+  if (teacherId) {
+    const identity: Record<string, unknown>[] = [{ record_id: teacherId }];
+    if (/^[a-fA-F0-9]{24}$/.test(teacherId)) identity.push({ _id: new mongoose.Types.ObjectId(teacherId) });
+    teacherDoc = await TeacherModel.findOne({ $and: [{ $or: identity }, { status: 'Active' }] }).select('record_id name').lean();
+    if (!teacherDoc) throw Object.assign(new Error('Selected teacher does not exist or is not active.'), { status: 400 });
+  } else {
+    const matches = await TeacherModel.find({ name: teacherName, status: 'Active' }).select('record_id name').limit(2).lean();
+    if (matches.length > 1) throw Object.assign(new Error('Multiple active teachers have this name. Select the teacher by ID.'), { status: 409 });
+    if (matches.length === 0) throw Object.assign(new Error('Select an existing active teacher or choose Assigned Faculty.'), { status: 400 });
+    teacherDoc = matches[0];
+  }
+  return { id: String(teacherDoc.record_id || teacherDoc._id), name: String(teacherDoc.name || teacherName) };
+}
+
+async function getTimetableForTeacher(docs: any[], teacher: TeacherDto, assignments: any[]): Promise<ReturnType<typeof toTimetableDto>[]> {
+  const legacyNames = Array.from(new Set(docs.filter(doc => !doc.teacher_id && !isGenericPlaceholderTeacher(String(doc.teacher_name || ''))).map(doc => String(doc.teacher_name || '').trim()).filter(Boolean)));
+  const legacyTeachers = legacyNames.length ? await TeacherModel.find({ name: { $in: legacyNames } }).select('record_id name').lean() : [];
+  const legacyOwners = new Map<string, { count: number; id: string }>();
+  for (const candidate of legacyTeachers) {
+    const key = String(candidate.name || '').trim().toLowerCase();
+    const current = legacyOwners.get(key);
+    legacyOwners.set(key, { count: (current?.count || 0) + 1, id: String(candidate.record_id || candidate._id) });
+  }
+  return docs.filter(doc => {
+    const name = String(doc.teacher_name || '').trim();
+    const legacy = legacyOwners.get(name.toLowerCase());
+    const owner = doc.teacher_id ? String(doc.teacher_id) : (legacy?.count === 1 ? legacy.id : '');
+    return owner === teacher.id && isTeacherAssignedToClassSectionAndSubject(teacher, assignments, String(doc.class_name || ''), String(doc.section || 'A'), String(doc.subject || ''));
+  }).map(toTimetableDto);
+}
+
 async function validateClassAndSectionForRelation(
   rawClassName: unknown,
   rawSection?: unknown,
@@ -8698,7 +8736,7 @@ router.get('/timetable', async (req: Request, res: Response) => {
 router.post('/timetable', authenticateToken, requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res: Response) => {
   if (!ensureMongoReady(res)) return;
   try {
-    const { class_name, section, section_id, subject, subject_id, teacher_name, day, start_time, end_time, room } =
+    const { class_name, section, section_id, subject, subject_id, teacher_id, teacher_name, day, start_time, end_time, room } =
       req.body || {};
 
     const cleanClassInput = sanitizePlainText(class_name, 120);
@@ -8775,7 +8813,8 @@ router.post('/timetable', authenticateToken, requireRole(['super_admin', 'admin'
       });
     }
 
-    const cleanTeacher = sanitizePlainText(teacher_name, 120) || 'Assigned Faculty';
+    const selectedTeacher = await resolveTimetableTeacherSelection(teacher_id, teacher_name);
+    const cleanTeacher = selectedTeacher?.name || 'Assigned Faculty';
     const cleanRoom = sanitizePlainText(room, 80) || 'Main Hall';
 
     const sameDayEntries = await TimetableModel.find({ day: matchedDay }).lean();
@@ -8814,6 +8853,7 @@ router.post('/timetable', authenticateToken, requireRole(['super_admin', 'admin'
       section: cleanSection,
       subject: canonicalSubject,
       teacher_name: cleanTeacher,
+      ...(selectedTeacher ? { teacher_id: selectedTeacher.id } : {}),
       day: matchedDay,
       start_time: cleanStart,
       end_time: cleanEnd,
@@ -8830,6 +8870,7 @@ router.post('/timetable', authenticateToken, requireRole(['super_admin', 'admin'
     );
     return res.status(201).json(dto);
   } catch (err: any) {
+    if (err?.status) return res.status(err.status).json({ error: err.message });
     return res.status(500).json({ error: sanitizeErrorMessage(err?.message || 'Failed to create timetable entry') });
   }
 });
@@ -8915,10 +8956,11 @@ router.put('/timetable/:id', authenticateToken, requireRole(['super_admin', 'adm
       });
     }
 
-    const nextTeacher =
-      body.teacher_name !== undefined
-        ? sanitizePlainText(body.teacher_name, 120) || 'Assigned Faculty'
-        : existing.teacher_name;
+    const teacherSelectionChanged = body.teacher_id !== undefined || body.teacher_name !== undefined;
+    const selectedTeacher = teacherSelectionChanged
+      ? await resolveTimetableTeacherSelection(body.teacher_id, body.teacher_name ?? existing.teacher_name)
+      : (existing.teacher_id ? { id: String(existing.teacher_id), name: existing.teacher_name } : null);
+    const nextTeacher = selectedTeacher?.name || 'Assigned Faculty';
     const nextRoom = body.room !== undefined ? sanitizePlainText(body.room, 80) : existing.room;
 
     const sameDayEntries = await TimetableModel.find({
@@ -8958,6 +9000,7 @@ router.put('/timetable/:id', authenticateToken, requireRole(['super_admin', 'adm
     existing.section = nextSection;
     existing.subject = nextSubject;
     existing.teacher_name = nextTeacher;
+    existing.teacher_id = selectedTeacher?.id;
     existing.day = nextDay;
     existing.start_time = nextStart;
     existing.end_time = nextEnd;
@@ -8974,6 +9017,7 @@ router.put('/timetable/:id', authenticateToken, requireRole(['super_admin', 'adm
     );
     return res.json(dto);
   } catch (err: any) {
+    if (err?.status) return res.status(err.status).json({ error: err.message });
     return res.status(500).json({ error: sanitizeErrorMessage(err?.message || 'Failed to update timetable entry') });
   }
 });
@@ -12190,16 +12234,7 @@ router.get('/teacher/dashboard', authenticateToken, requireExactRole(['teacher']
     const todayDay = daysOfWeek[new Date().getDay()];
     const todayDate = new Date().toISOString().split('T')[0];
 
-    const teacherTimetable = allTtDocs.map(toTimetableDto).filter(t =>
-      String(t.teacher_name || '').trim().toLowerCase() === String(teacher.name || '').trim().toLowerCase() &&
-      isTeacherAssignedToClassSectionAndSubject(
-        teacher,
-        assignments,
-        String(t.class_name || ''),
-        String(t.section || 'A'),
-        String(t.subject || '')
-      )
-    );
+    const teacherTimetable = await getTimetableForTeacher(allTtDocs, teacher, assignments);
     const todayTimetable = teacherTimetable.filter(t => t.day.toLowerCase() === todayDay.toLowerCase());
 
     const assignedAttendance = allAttDocs
@@ -13136,16 +13171,7 @@ router.get('/teacher/timetable', authenticateToken, requireExactRole(['teacher']
     const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
     const ttDocs = await TimetableModel.find().sort({ created_at: 1, _id: 1 }).lean();
-    const timetable = ttDocs.map(toTimetableDto).filter(t =>
-      String(t.teacher_name || '').trim().toLowerCase() === String(teacher.name || '').trim().toLowerCase() &&
-      isTeacherAssignedToClassSectionAndSubject(
-        teacher,
-        assignmentScopes,
-        String(t.class_name || ''),
-        String(t.section || 'A'),
-        String(t.subject || '')
-      )
-    );
+    const timetable = await getTimetableForTeacher(ttDocs, teacher, assignmentScopes);
 
     const daysOfWeek = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     const todayDay = daysOfWeek[new Date().getDay()];
@@ -14049,20 +14075,13 @@ router.post('/teacher/ai/query', aiRateLimiter, authenticateToken, requireExactR
 
     if (lower.includes('timetable') || lower.includes('schedule') || lower.includes('period') || lower.includes('next class')) {
       const ttDocs = await TimetableModel.find({
-        teacher_name: {
-          $regex: new RegExp('^\\s*' + escapeRegexLiteral(teacher.name) + '\\s*$', 'i'),
-        },
+        $or: [
+          { teacher_id: teacher.id },
+          { teacher_name: { $regex: new RegExp('^\\s*' + escapeRegexLiteral(teacher.name) + '\\s*$', 'i') }, teacher_id: { $exists: false } },
+        ],
       }).sort({ created_at: 1, _id: 1 }).lean();
-      const teacherTimetable = ttDocs.map(toTimetableDto).filter(t =>
-        String(t.teacher_name || '').trim().toLowerCase() === String(teacher.name || '').trim().toLowerCase() &&
-        isTeacherAssignedToClassSectionAndSubject(
-          teacher,
-          assignmentScopes,
-          String(t.class_name || ''),
-          String(t.section || 'A'),
-          String(t.subject || '')
-        )
-      );
+      const teacherTimetable = await getTimetableForTeacher(ttDocs, teacher, assignmentScopes);
+
       let reply = `### 🕒 Weekly Teaching Schedule: ${teacher.name}\n`;
       if (teacherTimetable.length === 0) {
         reply += `No timetable periods currently assigned in the database.`;
@@ -15297,20 +15316,13 @@ router.post('/teacher/ai/query', aiRateLimiter, authenticateToken, requireExactR
 
     if (lower.includes('timetable') || lower.includes('schedule') || lower.includes('period') || lower.includes('next class')) {
       const ttDocs = await TimetableModel.find({
-        teacher_name: {
-          $regex: new RegExp('^\\s*' + escapeRegexLiteral(teacher.name) + '\\s*$', 'i'),
-        },
+        $or: [
+          { teacher_id: teacher.id },
+          { teacher_name: { $regex: new RegExp('^\\s*' + escapeRegexLiteral(teacher.name) + '\\s*$', 'i') }, teacher_id: { $exists: false } },
+        ],
       }).sort({ created_at: 1, _id: 1 }).lean();
-      const teacherTimetable = ttDocs.map(toTimetableDto).filter(t =>
-        String(t.teacher_name || '').trim().toLowerCase() === String(teacher.name || '').trim().toLowerCase() &&
-        isTeacherAssignedToClassSectionAndSubject(
-          teacher,
-          assignmentScopes,
-          String(t.class_name || ''),
-          String(t.section || 'A'),
-          String(t.subject || '')
-        )
-      );
+      const teacherTimetable = await getTimetableForTeacher(ttDocs, teacher, assignmentScopes);
+
       let reply = `### 🕒 Weekly Teaching Schedule: ${teacher.name}\n`;
       if (teacherTimetable.length === 0) {
         reply += `No timetable periods currently assigned in the database.`;
