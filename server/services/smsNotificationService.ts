@@ -73,9 +73,19 @@ export const DEFAULT_PAYMENT_SETTINGS = {
   },
 };
 
-export function enforceUnverifiedPaymentGatewaysDisabled(
-  gateways: typeof DEFAULT_PAYMENT_SETTINGS.gateways
-): typeof DEFAULT_PAYMENT_SETTINGS.gateways {
+export function enforceUnverifiedPaymentGatewaysDisabled<
+  T extends {
+    jazzcash_enabled: boolean;
+    easypaisa_enabled: boolean;
+    raast_enabled: boolean;
+  },
+>(
+  gateways: T
+): Omit<T, 'jazzcash_enabled' | 'easypaisa_enabled' | 'raast_enabled'> & {
+  jazzcash_enabled: false;
+  easypaisa_enabled: false;
+  raast_enabled: false;
+} {
   return {
     ...gateways,
     jazzcash_enabled: false,
