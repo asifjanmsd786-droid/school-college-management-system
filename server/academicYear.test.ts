@@ -38,3 +38,14 @@ test('admin settings exposes the configured academic year', () => {
   assert.match(adminDashboard, /settings\.current_academic_year/);
   assert.match(adminDashboard, /New teacher assignments/);
 });
+
+test('teacher assignment creation and updates use the configured year and serialize class-teacher changes', () => {
+  assert.match(routes, /async function promoteClassTeacher\(/);
+  assert.match(routes, /teacher_assignment_lock_version/);
+  assert.match(routes, /await promoteClassTeacher\(canonicalClassName, canonicalSection, sessionName, session\)/);
+  assert.match(routes, /await promoteClassTeacher\(classSecCheck\.className, classSecCheck\.sectionName, nextSession, session, current\._id\)/);
+  assert.match(routes, /const sessionName = academic_session !== undefined \? sanitizePlainText\(academic_session, 30\) : await getCurrentAcademicYear\(\)/);
+  assert.match(routes, /currentAcademicYear = await getCurrentAcademicYear\(\)/);
+  assert.match(routes, /'current_academic_year',/);
+  assert.match(routes, /isValidAcademicYear\(cleaned\)/);
+});
