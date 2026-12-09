@@ -12624,6 +12624,7 @@ router.get('/teacher/homework', authenticateToken, requireExactRole(['teacher'])
       return res.status(404).json({ error: 'Teacher profile not linked.' });
     }
     const { teacher, teacherIds } = teacherContext;
+    const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
     const filter: Record<string, any> = {
       teacher_id: { $in: teacherIds },
     };
