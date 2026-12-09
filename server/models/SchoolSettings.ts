@@ -30,6 +30,7 @@ export interface ISchoolTestimonialItem {
 export interface ISchoolSettings extends Document {
   singleton_key: string;
   current_academic_year: string;
+  teacher_assignment_lock_version?: number;
   school_name: string;
   short_name: string;
   slogan: string;
@@ -210,6 +211,7 @@ const INTERNAL_SETTINGS_KEYS = new Set([
   '_id',
   '__v',
   'singleton_key',
+  'teacher_assignment_lock_version',
   'created_at',
   'updated_at',
   '__proto__',
@@ -326,6 +328,7 @@ const SchoolSettingsSchema = new Schema<ISchoolSettings>(
       index: true,
     },
     current_academic_year: { type: String, default: DEFAULT_SCHOOL_SETTINGS.current_academic_year },
+    teacher_assignment_lock_version: { type: Number, default: 0 },
     school_name: { type: String, default: DEFAULT_SCHOOL_SETTINGS.school_name },
     short_name: { type: String, default: DEFAULT_SCHOOL_SETTINGS.short_name },
     slogan: { type: String, default: DEFAULT_SCHOOL_SETTINGS.slogan },
