@@ -120,8 +120,9 @@ export async function getPaymentSettings(): Promise<typeof DEFAULT_PAYMENT_SETTI
         },
       };
     }
-  } catch (err) {
-    console.warn('[smsNotificationService] Failed to read custom payment settings, using defaults:', err);
+  } catch {
+    console.warn('[smsNotificationService] Payment settings lookup unavailable.');
+    throw new Error('Payment settings are temporarily unavailable.');
   }
   return DEFAULT_PAYMENT_SETTINGS;
 }
@@ -148,6 +149,14 @@ export async function savePaymentSettings(newSettings: Partial<typeof DEFAULT_PA
   return merged;
 }
 
+async function getSmsSettingsOrNull(): Promise<typeof DEFAULT_PAYMENT_SETTINGS | null> {
+  try {
+    return await getPaymentSettings();
+  } catch {
+    return null;
+  }
+}
+
 export function buildSimulatedSmsResult(parentPhone: string | undefined, timestamp = new Date().toISOString()): SmsDispatchResult {
   return {
     sent: false,
@@ -166,8 +175,16 @@ export async function sendPaymentSubmissionSms(payment: {
   student_name?: string;
   class_name?: string;
 }): Promise<SmsDispatchResult> {
-  const settings = await getPaymentSettings();
+  const settings = await getSmsSettingsOrNull();
   const timestamp = new Date().toISOString();
+  if (!settings) {
+    return {
+      sent: false,
+      message: 'Payment settings are unavailable; no SMS was sent.',
+      status: 'Skipped',
+      timestamp,
+    };
+  }
 
   if (!settings.sms.enabled) {
     return {
@@ -201,8 +218,16 @@ export async function sendPaymentApprovalSms(payment: {
   student_name?: string;
   class_name?: string;
 }): Promise<SmsDispatchResult> {
-  const settings = await getPaymentSettings();
+  const settings = await getSmsSettingsOrNull();
   const timestamp = new Date().toISOString();
+  if (!settings) {
+    return {
+      sent: false,
+      message: 'Payment settings are unavailable; no SMS was sent.',
+      status: 'Skipped',
+      timestamp,
+    };
+  }
 
   if (!settings.sms.enabled) {
     return {
@@ -235,8 +260,16 @@ export async function sendPaymentRejectionSms(payment: {
   student_name?: string;
   class_name?: string;
 }, _reason: string): Promise<SmsDispatchResult> {
-  const settings = await getPaymentSettings();
+  const settings = await getSmsSettingsOrNull();
   const timestamp = new Date().toISOString();
+  if (!settings) {
+    return {
+      sent: false,
+      message: 'Payment settings are unavailable; no SMS was sent.',
+      status: 'Skipped',
+      timestamp,
+    };
+  }
 
   if (!settings.sms.enabled) {
     return {
