@@ -9,6 +9,7 @@ import { StudentModel } from './models/Student.ts';
 import { TeacherModel } from './models/Teacher.ts';
 import { TeacherAssignmentModel } from './models/TeacherAssignment.ts';
 import { AttendanceModel } from './models/Attendance.ts';
+import { TimetableModel } from './models/Timetable.ts';
 
 const BASE_DATABASE = 'school_management_integration_test';
 const TEST_DATABASE = `${BASE_DATABASE}_teacher_attendance_${process.pid}`;
@@ -56,7 +57,7 @@ before(async () => {
   await mongoose.connection.db!.dropDatabase();
   await Promise.all([
     UserModel.init(), StudentModel.init(), TeacherModel.init(),
-    TeacherAssignmentModel.init(), AttendanceModel.init(),
+    TeacherAssignmentModel.init(), AttendanceModel.init(), TimetableModel.init(),
   ]);
 
   await UserModel.create({
@@ -87,6 +88,58 @@ before(async () => {
     academic_session: '2026-2027',
     assigned_date: '2026-11-01',
   });
+
+  await UserModel.create({
+    record_id: 'ATTENDANCE-TEACHER-USER-2',
+    email: 'attendance-teacher-2@example.test',
+    password_hash: 'test-only',
+    name: 'Attendance Teacher',
+    role: 'teacher',
+    status: 'active',
+  });
+
+  // Same display name, but a distinct authenticated account and teacher record.
+  await TeacherModel.create({
+    record_id: 'ATTENDANCE-TEACHER-2',
+    user_id: 'ATTENDANCE-TEACHER-USER-2',
+    name: 'Attendance Teacher',
+    subject: 'Science',
+    classes: ['Class 6'],
+    status: 'Active',
+  });
+
+  await TeacherAssignmentModel.create({
+    teacher_id: 'ATTENDANCE-TEACHER-2',
+    teacher_name: 'Attendance Teacher',
+    class_name: 'Class 6',
+    section: 'A',
+    subject: 'Science',
+    academic_session: '2026-2027',
+    assigned_date: '2026-11-01',
+  });
+
+  await TimetableModel.create([
+    {
+      record_id: 'ATT-TT-TEACHER-1', teacher_id: 'ATTENDANCE-TEACHER',
+      teacher_name: 'Attendance Teacher', class_name: 'Class 5', section: 'A',
+      subject: 'Math', day: 'Monday', start_time: '08:00', end_time: '08:40', room: 'R5',
+    },
+    {
+      record_id: 'ATT-TT-TEACHER-2', teacher_id: 'ATTENDANCE-TEACHER-2',
+      teacher_name: 'Attendance Teacher', class_name: 'Class 6', section: 'A',
+      subject: 'Science', day: 'Monday', start_time: '08:00', end_time: '08:40', room: 'R6',
+    },
+    {
+      record_id: 'ATT-TT-LEGACY-1', teacher_name: 'Attendance Teacher',
+      class_name: 'Class 5', section: 'A', subject: 'Math',
+      day: 'Tuesday', start_time: '09:00', end_time: '09:40', room: 'Legacy 5',
+    },
+    {
+      record_id: 'ATT-TT-LEGACY-2', teacher_name: 'Attendance Teacher',
+      class_name: 'Class 6', section: 'A', subject: 'Science',
+      day: 'Tuesday', start_time: '09:00', end_time: '09:40', room: 'Legacy 6',
+    },
+  ]);
 
   await StudentModel.create([
     {
@@ -170,5 +223,27 @@ test('real MongoDB: teacher attendance reads are limited to assigned class and s
   assert.deepEqual(
     teacherList.body.records.map((row: any) => row.student_id),
     ['ATTENDANCE-STUDENT-5A'],
+  );
+});
+
+
+test('real MongoDB: same-name teachers see only ID-owned timetable rows and ambiguous legacy rows stay hidden', async () => {
+  const firstTeacher = token('ATTENDANCE-TEACHER-USER');
+  const secondTeacher = token('ATTENDANCE-TEACHER-USER-2');
+
+  const firstSchedule = await call('/teacher/timetable', firstTeacher);
+  assert.equal(firstSchedule.status, 200);
+  assert.deepEqual(
+    firstSchedule.body.timetable.map((row: any) => row.id),
+    ['ATT-TT-TEACHER-1'],
+    'First same-name teacher must see only their ID-owned timetable row; ambiguous legacy rows must stay hidden.',
+  );
+
+  const secondSchedule = await call('/teacher/timetable', secondTeacher);
+  assert.equal(secondSchedule.status, 200);
+  assert.deepEqual(
+    secondSchedule.body.timetable.map((row: any) => row.id),
+    ['ATT-TT-TEACHER-2'],
+    'Second same-name teacher must not see the first teacher or ambiguous legacy timetable rows.',
   );
 });
