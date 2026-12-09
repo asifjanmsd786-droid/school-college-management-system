@@ -12636,16 +12636,15 @@ router.get('/teacher/homework', authenticateToken, requireExactRole(['teacher'])
     }
 
     const docs = await HomeworkModel.find(filter).sort({ due_date: -1, created_at: -1 }).lean();
-    const authorizationChecks = await Promise.all(docs.map(doc =>
-      canAssignTeacherHomework(
+    const authorizedDocs = docs.filter(doc =>
+      isTeacherAssignedToClassSectionAndSubject(
         teacher,
-        teacherIds,
+        assignmentScopes,
         String(doc.class_name || ''),
         String(doc.section || 'A'),
         String(doc.subject || '')
       )
-    ));
-    const authorizedDocs = docs.filter((_doc, index) => authorizationChecks[index]);
+    );
     return res.json({ homework: authorizedDocs.map(toHomeworkDto) });
   } catch (err: any) {
     return sendRouteError(res, err, 'Failed to fetch homework');
