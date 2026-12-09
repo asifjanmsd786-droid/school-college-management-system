@@ -70,7 +70,7 @@ before(async () => {
   ]);
 
   await TeacherModel.create([
-    { record_id: 'RESULTS-MATH-TEACHER', user_id: 'RESULTS-MATH-USER', name: 'Math Teacher', subject: 'Math', classes: ['Class 5'], status: 'Active' },
+    { record_id: 'RESULTS-MATH-TEACHER', user_id: 'RESULTS-MATH-USER', name: 'Math Teacher', subject: 'Math', classes: ['Class 5', 'Class 6'], status: 'Active' },
     { record_id: 'RESULTS-SCIENCE-TEACHER', user_id: 'RESULTS-SCIENCE-USER', name: 'Science Teacher', subject: 'Science', classes: ['Class 5'], status: 'Active' },
   ]);
   await TeacherAssignmentModel.create([
@@ -81,6 +81,11 @@ before(async () => {
     record_id: 'RESULTS-EXAM-1', title: 'Mid Term Examination', term: 'Mid Term',
     academic_year: '2026-2027', start_date: '2026-11-20', end_date: '2026-11-30',
     classes: ['Class 5'], status: 'Completed', max_marks: 100, passing_marks: 40,
+  });
+  await ExamModel.create({
+    record_id: 'RESULTS-EXAM-CLASS-6', title: 'Class 6 Assessment', term: 'Monthly',
+    academic_year: '2026-2027', start_date: '2026-11-20', end_date: '2026-11-30',
+    classes: ['Class 6'], status: 'Completed', max_marks: 100, passing_marks: 40,
   });
 
   const app = express();
@@ -208,6 +213,14 @@ test('real MongoDB: results ownership, subject scope, publication and audit roll
   assert.equal(teacherMathSummary.status, 200);
   const teacherMixedMath = teacherMathSummary.body.results.find((row: any) => row.student_id === 'RESULTS-STUDENT-B');
   assert.deepEqual(teacherMixedMath.subjects.map((subject: any) => subject.subject_name), ['Math']);
+  const visibleTeacherExams = await call('/teacher/exams', mathTeacher);
+  assert.equal(visibleTeacherExams.status, 200);
+  assert.deepEqual(
+    visibleTeacherExams.body.map((exam: any) => exam.id),
+    ['RESULTS-EXAM-1'],
+    'Teacher exam listing must not trust a stale profile class outside current assignment rows.',
+  );
+
   const teacherScienceSummary = await call('/teacher/results', scienceTeacher);
   assert.equal(teacherScienceSummary.status, 200);
   const teacherMixedScience = teacherScienceSummary.body.results.find((row: any) => row.student_id === 'RESULTS-STUDENT-B');
