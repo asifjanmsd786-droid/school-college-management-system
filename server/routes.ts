@@ -4495,7 +4495,7 @@ router.post('/admin/teacher-requests/:id/approve', authenticateToken, requireRol
     return res.status(503).json({ error: 'Atomic teacher approval requires MongoDB replica-set or sharded-cluster transaction support.' });
   }
 
-  let approved: { userId: string; teacher: ReturnType<typeof toTeacherDto> } | null = null;
+  const approvalResult: { approved?: { userId: string; teacher: ReturnType<typeof toTeacherDto> } } = {};
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
@@ -4613,7 +4613,7 @@ router.post('/admin/teacher-requests/:id/approve', authenticateToken, requireRol
         `Approved ${teacherDto.name} (${teacherDto.email}). Status: ${resolvedStatus}, Classes: ${(teacherDoc.classes || []).join(', ')}`,
         session
       );
-      approved = { userId: transitionedUser.record_id || '', teacher: teacherDto };
+      approvalResult.approved = { userId: transitionedUser.record_id || '', teacher: teacherDto };
     });
   } catch (err: any) {
     if (err?.code === 'TEACHER_REQUEST_NOT_PENDING') return res.status(409).json({ error: err.message });
@@ -4623,6 +4623,7 @@ router.post('/admin/teacher-requests/:id/approve', authenticateToken, requireRol
     await session.endSession();
   }
 
+  const approved = approvalResult.approved;
   if (!approved) return res.status(500).json({ error: 'Teacher approval did not complete' });
   await NotificationModel.create({
     notification_id: `notif_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
