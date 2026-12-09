@@ -12876,11 +12876,22 @@ router.get('/teacher/exams', authenticateToken, requireExactRole(['teacher']), a
     }
 
     const assignedClasses = teacher.classes || [];
+    const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
+    const hasAnyCurrentAssignment = assignmentScopes.length > 0 || assignedClasses.length > 0;
+    const canAccessExamClass = (className: string) => {
+      if (assignmentScopes.length === 0) return isClassAssignedToTeacher(assignedClasses, className);
+      return assignmentScopes.some(scope =>
+        isTeacherAssignedToClassSection(assignedClasses, assignmentScopes, className, scope.section || 'A')
+      );
+    };
     const examDocs = await ExamModel.find().sort({ created_at: 1, _id: 1 }).lean();
     const teacherExams = examDocs.map(toExamDto).filter(ex =>
-      !ex.classes ||
-      ex.classes.includes('All Classes') ||
-      ex.classes.some((c: string) => isClassAssignedToTeacher(assignedClasses, c))
+      !ex.classes || ex.classes.length === 0
+        ? hasAnyCurrentAssignment
+        : ex.classes.includes('All Classes')
+          ? hasAnyCurrentAssignment
+          : ex.classes.some((c: string) => canAccessExamClass(c))
     );
 
     return res.json(teacherExams);
