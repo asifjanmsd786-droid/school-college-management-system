@@ -5655,11 +5655,6 @@ router.put('/admin/teacher-assignments/:id', authenticateToken, requireRole(['su
 
     const nextSession =
       body.academic_session !== undefined
-        ? sanitizePlainText(body.academic_session, 30) || existing.academic_session
-        : existing.academic_session;
-
-    const nextSession =
-      body.academic_session !== undefined
         ? sanitizePlainText(body.academic_session, 30)
         : existing.academic_session;
     if (!nextSession) {
@@ -5735,7 +5730,8 @@ router.put('/admin/teacher-assignments/:id', authenticateToken, requireRole(['su
       return res.status(404).json({ error: 'Teacher or assignment not found' });
     }
     return sendRouteError(res, err, 'Failed to update teacher assignment');
-  };
+  }
+});
 
 router.delete('/admin/teacher-assignments/:id', authenticateToken, requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res: Response) => {
   if (!isValidCmsIdParam(req.params.id)) {
