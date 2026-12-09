@@ -174,7 +174,7 @@ test('teacher AI query route restricts timetable responses to current assignment
   assert.equal(starts.length, 1, 'duplicate query route registration must be removed');
   const end = routes.indexOf("router.post('/teacher/ai/execute-action'", starts[0]);
   assert.ok(end > starts[0], 'AI execute-action route must follow query route');
-  assert.match(routes.slice(starts[0], end), /getTimetableForTeacher\\(ttDocs, teacher, assignmentScopes\\)/);
+  assert.ok(routes.slice(starts[0], end).includes('getTimetableForTeacher(ttDocs, teacher, assignmentScopes)'));
 });
 
 
@@ -196,11 +196,11 @@ test('legacy timetable rows are shown only when their teacher name maps to one u
 });
 
 test('teacher AI endpoints have one registration each and retain ID-based timetable scoping', () => {
-  assert.equal((routes.match(/router\\.post('\\/teacher\\/ai\\/query'/g) || []).length, 1);
-  assert.equal((routes.match(/router\\.post('\\/teacher\\/ai\\/execute-action'/g) || []).length, 1);
+  assert.equal(routes.split("router.post('/teacher/ai/query'").length - 1, 1);
+  assert.equal(routes.split("router.post('/teacher/ai/execute-action'").length - 1, 1);
   const queryStart = routes.indexOf("router.post('/teacher/ai/query'");
   const queryEnd = routes.indexOf("router.post('/teacher/ai/execute-action'", queryStart);
   assert.ok(queryStart >= 0 && queryEnd > queryStart);
-  assert.match(routes.slice(queryStart, queryEnd), /getTimetableForTeacher\\(ttDocs, teacher, assignmentScopes\\)/);
+  assert.ok(routes.slice(queryStart, queryEnd).includes('getTimetableForTeacher(ttDocs, teacher, assignmentScopes)'));
   assert.match(routes, /async function getTimetableForTeacher/);
 });
