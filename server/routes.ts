@@ -3728,7 +3728,10 @@ router.get('/students', authenticateToken, requireRole(['super_admin', 'admin', 
     // Object-level isolation for teachers (only assigned classes)
     if (req.user?.role === 'teacher') {
       const teacher = await getAuthenticatedTeacherMongo(req);
-      const assignedClasses = teacher?.classes || [];
+      if (!teacher) {
+        return res.status(404).json({ error: 'Teacher profile not linked.' });
+      }
+      const assignedClasses = teacher.classes || [];
       const teacherIds = teacher
         ? Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))))
         : [];
@@ -6655,6 +6658,8 @@ router.delete('/admissions/:id', authenticateToken, requireRole(['super_admin', 
 // ==========================================
 
 router.get('/attendance', authenticateToken, requireRole(['super_admin', 'admin', 'teacher', 'parent', 'student']), async (req: AuthenticatedRequest, res: Response) => {
+  res.set('Cache-Control', 'private, no-store, max-age=0');
+  res.set('Vary', 'Cookie, Authorization');
   if (!ensureMongoReady(res)) return;
   try {
     const { date, class_name, section, student_id } = req.query;
@@ -6666,6 +6671,7 @@ router.get('/attendance', authenticateToken, requireRole(['super_admin', 'admin'
         [
           ownDoc?.record_id,
           ownDoc?._id ? ownDoc._id.toString() : '',
+          ownDoc?.admission_no,
         ].filter(Boolean) as string[]
       );
       if (student_id && !ownIds.has(String(student_id))) {
@@ -6683,9 +6689,6 @@ router.get('/attendance', authenticateToken, requireRole(['super_admin', 'admin'
     // Parent object-level isolation: only linked children
     if (req.user?.role === 'parent') {
       const parentStudentIds = await getLinkedStudentIdsForParent(req.user);
-      if (student_id && !parentStudentIds.has(String(student_id))) {
-        return res.status(403).json({ error: 'Access denied: You may only view attendance for your linked child.' });
-      }
       let allowedIds = Array.from(parentStudentIds);
       if (student_id) {
         const targetChild = await findStudentByAnyId(String(student_id));
@@ -6694,9 +6697,14 @@ router.get('/attendance', authenticateToken, requireRole(['super_admin', 'admin'
             String(student_id),
             targetChild?.record_id,
             targetChild?._id ? targetChild._id.toString() : '',
+            targetChild?.admission_no,
           ].filter(Boolean) as string[]
         );
-        allowedIds = allowedIds.filter(id => childIds.has(id));
+        const isLinked = Boolean(targetChild) && Array.from(childIds).some(id => parentStudentIds.has(id));
+        if (!isLinked) {
+          return res.status(403).json({ error: 'Access denied: You may only view attendance for your linked child.' });
+        }
+        allowedIds = Array.from(childIds);
       }
       const docs = await AttendanceModel.find({
         student_id: { $in: allowedIds },
@@ -6710,17 +6718,14 @@ router.get('/attendance', authenticateToken, requireRole(['super_admin', 'admin'
     // Teacher object-level isolation: only assigned classes
     if (req.user?.role === 'teacher') {
       const teacher = await getAuthenticatedTeacherMongo(req);
-      const assignedClasses = teacher?.classes || [];
+      if (!teacher) {
+        return res.status(404).json({ error: 'Teacher profile not linked.' });
+      }
+      const assignedClasses = teacher.classes || [];
       const teacherIds = teacher
         ? Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))))
         : [];
       const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
-
-      if (class_name) {
-        if (!isClassAssignedToTeacher(assignedClasses, String(class_name))) {
-          return res.status(403).json({ error: 'Access denied: You may only view attendance for your assigned classes.' });
-        }
-      }
 
       let studentAliasIds: Set<string> | null = null;
       if (student_id) {
@@ -6731,7 +6736,7 @@ router.get('/attendance', authenticateToken, requireRole(['super_admin', 'admin'
           return res.status(403).json({ error: 'Access denied: You may only view attendance for students in your assigned class section.' });
         }
         studentAliasIds = new Set<string>(
-          [String(student_id), st.record_id, st._id ? st._id.toString() : ''].filter(Boolean) as string[]
+          [String(student_id), st.record_id, st._id ? st._id.toString() : '', st.admission_no].filter(Boolean) as string[]
         );
       }
 
@@ -6771,7 +6776,7 @@ router.get('/attendance', authenticateToken, requireRole(['super_admin', 'admin'
     if (student_id) {
       const st = await findStudentByAnyId(String(student_id));
       studentFilterIds = new Set<string>(
-        [String(student_id), st?.record_id, st?._id ? st._id.toString() : ''].filter(Boolean) as string[]
+        [String(student_id), st?.record_id, st?._id ? st._id.toString() : '', st?.admission_no].filter(Boolean) as string[]
       );
     }
 
@@ -6878,7 +6883,7 @@ router.post('/attendance/batch', authenticateToken, requireRole(['super_admin', 
       }
       seenStudentIds.add(canonicalStudentId);
       const candidateIds = Array.from(
-        new Set([canonicalStudentId, studentDoc._id.toString(), String(rec.student_id)].filter(Boolean))
+        new Set([canonicalStudentId, studentDoc._id.toString(), String(rec.student_id), String(studentDoc.admission_no || '')].filter(Boolean))
       );
       resolvedEntries.push({ rec, studentDoc, canonicalStudentId, candidateIds });
     }
@@ -6892,6 +6897,9 @@ router.post('/attendance/batch', authenticateToken, requireRole(['super_admin', 
       const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
       const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
       for (const { rec, studentDoc } of resolvedEntries) {
+        if (studentDoc.academic_status !== 'Active') {
+          return res.status(403).json({ error: 'Access denied: Teachers may only mark attendance for active students.' });
+        }
         const studentClass = String(studentDoc.class_name || '');
         const studentSection = String(studentDoc.section || 'A');
         const requestedClass = String(rec.class_name || studentClass);
@@ -6917,7 +6925,33 @@ router.post('/attendance/batch', authenticateToken, requireRole(['super_admin', 
     const session = await mongoose.startSession();
     try {
       await session.withTransaction(async () => {
+        let liveTeacher: TeacherDto | null = null;
+        let liveAssignmentScopes: any[] = [];
+        if (req.user?.role === 'teacher') {
+          liveTeacher = await getAuthenticatedTeacherMongo(req, session);
+          if (!liveTeacher) throw Object.assign(new Error('Teacher profile is no longer active.'), { status: 403 });
+          const liveTeacherIds = Array.from(new Set([liveTeacher.id, req.user!.id]));
+          liveAssignmentScopes = await getTeacherAssignmentScopes(liveTeacherIds, session);
+        }
         for (const { rec, studentDoc, canonicalStudentId, candidateIds } of resolvedEntries) {
+          let currentStudent = studentDoc;
+          if (req.user?.role === 'teacher') {
+            const liveStudent = await StudentModel.findOne({
+              _id: studentDoc._id,
+              academic_status: 'Active',
+            }).session(session).lean();
+            if (!liveStudent ||
+                String(liveStudent.class_name || '').toLowerCase() !== String(studentDoc.class_name || '').toLowerCase() ||
+                String(liveStudent.section || 'A').toLowerCase() !== String(studentDoc.section || 'A').toLowerCase()) {
+              throw Object.assign(new Error('Student is no longer active in the assigned class section. Refresh the register and try again.'), { status: 403 });
+            }
+            currentStudent = liveStudent;
+            if (!liveTeacher || !isTeacherAssignedToClassSection(
+              liveTeacher.classes || [], liveAssignmentScopes, currentStudent.class_name, currentStudent.section || 'A'
+            )) {
+              throw Object.assign(new Error('Teacher assignment changed before attendance could be saved.'), { status: 403 });
+            }
+          }
           const existing = await AttendanceModel.findOne({
             student_id: { $in: candidateIds },
             date: cleanDate,
@@ -6937,9 +6971,9 @@ router.post('/attendance/batch', authenticateToken, requireRole(['super_admin', 
                     existing.record_id ||
                     `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
                   student_id: canonicalStudentId,
-                  student_name: rec.student_name || studentDoc.full_name,
-                  class_name: rec.class_name || studentDoc.class_name,
-                  section: rec.section || studentDoc.section || 'A',
+                  student_name: rec.student_name || currentStudent.full_name,
+                  class_name: rec.class_name || currentStudent.class_name,
+                  section: rec.section || currentStudent.section || 'A',
                   date: cleanDate,
                   status: rec.status,
                   remarks: nextRemarks,
@@ -6954,9 +6988,9 @@ router.post('/attendance/batch', authenticateToken, requireRole(['super_admin', 
               {
                 $set: {
                   student_id: canonicalStudentId,
-                  student_name: rec.student_name || studentDoc.full_name,
-                  class_name: rec.class_name || studentDoc.class_name,
-                  section: rec.section || studentDoc.section || 'A',
+                  student_name: rec.student_name || currentStudent.full_name,
+                  class_name: rec.class_name || currentStudent.class_name,
+                  section: rec.section || currentStudent.section || 'A',
                   date: cleanDate,
                   status: rec.status,
                   remarks: rec.remarks ? String(rec.remarks) : '',
@@ -6991,6 +7025,8 @@ router.post('/attendance/batch', authenticateToken, requireRole(['super_admin', 
 });
 
 router.get('/attendance/student/:studentId', authenticateToken, requireRole(['super_admin', 'admin', 'teacher', 'parent', 'student']), async (req: AuthenticatedRequest, res: Response) => {
+  res.set('Cache-Control', 'private, no-store, max-age=0');
+  res.set('Vary', 'Cookie, Authorization');
   if (!ensureMongoReady(res)) return;
   try {
     const targetId = String(req.params.studentId || '').trim();
@@ -7000,6 +7036,7 @@ router.get('/attendance/student/:studentId', authenticateToken, requireRole(['su
         targetId,
         targetStudent?.record_id,
         targetStudent?._id ? targetStudent._id.toString() : '',
+        targetStudent?.admission_no,
       ].filter(Boolean) as string[]
     );
 
@@ -7010,6 +7047,7 @@ router.get('/attendance/student/:studentId', authenticateToken, requireRole(['su
         [
           ownDoc?.record_id,
           ownDoc?._id ? ownDoc._id.toString() : '',
+          ownDoc?.admission_no,
         ].filter(Boolean) as string[]
       );
       const isStudentSelf = Array.from(targetIds).some(tid => ownIds.has(tid));
@@ -12474,13 +12512,6 @@ router.get('/teacher/attendance', authenticateToken, requireExactRole(['teacher'
     const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
 
-    if (class_name) {
-      const isAssigned = isClassAssignedToTeacher(assignedClasses, String(class_name));
-      if (!isAssigned) {
-        return res.status(403).json({ error: `Access denied: You are not assigned to class "${class_name}".` });
-      }
-    }
-
     const allAttDocs = await AttendanceModel.find().sort({ date: -1, created_at: -1, _id: -1 }).lean();
     let records = allAttDocs
       .map(toAttendanceDto)
@@ -12598,8 +12629,6 @@ router.post('/teacher/attendance/qr-checkin', authenticateToken, requireExactRol
       return res.status(403).json({ error: 'This student does not belong to the selected assigned class and section.' });
     }
 
-    const canonicalStudentId = String(student.record_id || student._id);
-    const idAliases = Array.from(new Set([canonicalStudentId, String(student._id), String(student.admission_no || '')].filter(Boolean)));
     if (!(await doesMongoSupportTransactions())) {
       return res.status(503).json({
         error: 'Atomic QR attendance requires MongoDB replica-set or sharded-cluster transaction support.',
@@ -12610,6 +12639,24 @@ router.post('/teacher/attendance/qr-checkin', authenticateToken, requireExactRol
     let createdRecord: any = null;
 
     await session.withTransaction(async () => {
+      const liveTeacher = await getAuthenticatedTeacherMongo(req, session);
+      if (!liveTeacher) throw Object.assign(new Error('Teacher profile is no longer active.'), { status: 403 });
+      const liveTeacherIds = Array.from(new Set([liveTeacher.id, req.user!.id]));
+      const liveAssignmentScopes = await getTeacherAssignmentScopes(liveTeacherIds, session);
+      const currentStudent = await StudentModel.findOne({
+        _id: student._id,
+        academic_status: 'Active',
+      }).session(session).lean();
+      if (!currentStudent) throw Object.assign(new Error('Student is no longer active.'), { status: 404 });
+      const currentClass = String(currentStudent.class_name || '');
+      const currentSection = String(currentStudent.section || 'A');
+      if (currentClass.toLowerCase() !== className.toLowerCase() ||
+          currentSection.toLowerCase() !== section.toLowerCase() ||
+          !isTeacherAssignedToClassSection(liveTeacher.classes || [], liveAssignmentScopes, currentClass, currentSection)) {
+        throw Object.assign(new Error('Student or teacher assignment changed before check-in. Refresh and try again.'), { status: 403 });
+      }
+      const canonicalStudentId = String(currentStudent.record_id || currentStudent._id);
+      const idAliases = Array.from(new Set([canonicalStudentId, String(currentStudent._id), String(currentStudent.admission_no || '')].filter(Boolean)));
       const existing = await AttendanceModel.findOne({
         student_id: { $in: idAliases },
         date: cleanDate,
@@ -12638,17 +12685,17 @@ router.post('/teacher/attendance/qr-checkin', authenticateToken, requireExactRol
       const [record] = await AttendanceModel.create([{
         record_id: `att_qr_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
         student_id: canonicalStudentId,
-        student_name: student.full_name,
-        class_name: studentClass,
-        section: studentSection,
+        student_name: currentStudent.full_name,
+        class_name: currentClass,
+        section: currentSection,
         date: cleanDate,
         status: 'Present',
         remarks: isLiveQr ? 'One-time live QR check-in' : 'Teacher manual admission check-in',
-        marked_by: teacher.name,
+        marked_by: liveTeacher.name,
       }], { session });
       createdRecord = record;
       await recordMongoAudit(req.user!, isLiveQr ? 'Live QR Attendance Check-in' : 'Manual Attendance Check-in', 'Attendance', canonicalStudentId,
-        `Student: ${student.full_name}, Class: ${studentClass}, Section: ${studentSection}, Date: ${cleanDate}`, session ?? undefined);
+        `Student: ${currentStudent.full_name}, Class: ${currentClass}, Section: ${currentSection}, Date: ${cleanDate}`, session ?? undefined);
     });
 
     return res.status(201).json({ success: true, message: 'Attendance marked present.', record: toAttendanceDto(createdRecord) });
@@ -12682,7 +12729,13 @@ router.post('/teacher/attendance', authenticateToken, requireExactRole(['teacher
     const assignedClasses = teacher.classes || [];
     const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
-    const isAssigned = isClassAssignedToTeacher(assignedClasses, String(class_name));
+    const isAssigned = assignmentScopes.length === 0
+      ? isClassAssignedToTeacher(assignedClasses, String(class_name))
+      : assignmentScopes.some(scope =>
+          isTeacherAssignedToClassSection(
+            assignedClasses, assignmentScopes, String(class_name), scope.section || 'A'
+          )
+        );
     if (!isAssigned) {
       return res.status(403).json({ error: 'Access denied: You are not assigned to this class.' });
     }
@@ -12696,6 +12749,9 @@ router.post('/teacher/attendance', authenticateToken, requireExactRole(['teacher
       const studentDoc = await findStudentByAnyId(String(rec.student_id || ''));
       if (!studentDoc) {
         return res.status(403).json({ error: 'Access denied: Student is not in your assigned class.' });
+      }
+      if (studentDoc.academic_status !== 'Active') {
+        return res.status(403).json({ error: 'Access denied: Teachers may only mark attendance for active students.' });
       }
       const canonicalStudentId = String(studentDoc.record_id || studentDoc._id);
       if (seenStudentIds.has(canonicalStudentId)) {
@@ -12731,16 +12787,30 @@ router.post('/teacher/attendance', authenticateToken, requireExactRole(['teacher
     const session = await mongoose.startSession();
     try {
       await session.withTransaction(async () => {
+        const liveTeacher = await getAuthenticatedTeacherMongo(req, session);
+        if (!liveTeacher) throw Object.assign(new Error('Teacher profile is no longer active.'), { status: 403 });
+        const liveTeacherIds = Array.from(new Set([liveTeacher.id, req.user!.id]));
+        const liveAssignmentScopes = await getTeacherAssignmentScopes(liveTeacherIds, session);
         for (const { studentDoc, canonicalStudentId, rec } of resolvedEntries) {
+          const currentStudent = await StudentModel.findOne({
+            _id: studentDoc._id,
+            academic_status: 'Active',
+          }).session(session).lean();
+          if (!currentStudent ||
+              String(currentStudent.class_name || '').toLowerCase() !== String(studentDoc.class_name || '').toLowerCase() ||
+              String(currentStudent.section || 'A').toLowerCase() !== String(studentDoc.section || 'A').toLowerCase() ||
+              !isTeacherAssignedToClassSection(liveTeacher.classes || [], liveAssignmentScopes, currentStudent.class_name, currentStudent.section || 'A')) {
+            throw Object.assign(new Error('Student is no longer active in your assigned class section. Refresh the register and try again.'), { status: 403 });
+          }
           const idAliases = Array.from(
-            new Set([canonicalStudentId, studentDoc._id.toString(), String(rec.student_id || '').trim()].filter(Boolean))
+            new Set([canonicalStudentId, studentDoc._id.toString(), String(rec.student_id || '').trim(), String(studentDoc.admission_no || '')].filter(Boolean))
           );
           const existingAtt = await AttendanceModel.findOne({
             student_id: { $in: idAliases },
             date: cleanDate,
           }).session(session);
 
-          const resolvedSection = sanitizePlainText(section || rec.section || studentDoc.section || 'A', 60) || 'A';
+          const resolvedSection = sanitizePlainText(section || rec.section || currentStudent.section || 'A', 60) || 'A';
           const resolvedRemarks =
             rec.remarks !== undefined
               ? sanitizePlainText(rec.remarks, 500)
@@ -12751,8 +12821,8 @@ router.post('/teacher/attendance', authenticateToken, requireExactRole(['teacher
               existingAtt.record_id = `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
             }
             existingAtt.student_id = canonicalStudentId;
-            existingAtt.student_name = studentDoc.full_name;
-            existingAtt.class_name = studentDoc.class_name;
+            existingAtt.student_name = currentStudent.full_name;
+            existingAtt.class_name = currentStudent.class_name;
             existingAtt.section = resolvedSection;
             existingAtt.status = rec.status;
             existingAtt.remarks = resolvedRemarks;
@@ -12762,13 +12832,13 @@ router.post('/teacher/attendance', authenticateToken, requireExactRole(['teacher
             await AttendanceModel.create([{
               record_id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
               student_id: canonicalStudentId,
-              student_name: studentDoc.full_name,
-              class_name: studentDoc.class_name,
+              student_name: currentStudent.full_name,
+              class_name: currentStudent.class_name,
               section: resolvedSection,
               date: cleanDate,
               status: rec.status,
               remarks: resolvedRemarks,
-              marked_by: teacher.name,
+              marked_by: liveTeacher.name,
             }], { session });
           }
         }
