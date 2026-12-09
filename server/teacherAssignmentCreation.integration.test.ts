@@ -285,6 +285,8 @@ test('real MongoDB: assignment audit failure rolls back the deletion', async () 
   }
 
   assert.equal(await TeacherAssignmentModel.countDocuments({ record_id: created.body.id }), 1);
+  const savedTeacher = await TeacherModel.findOne({ record_id: teacher.record_id }).lean();
+  assert.deepEqual(savedTeacher?.classes, ['Class 7']);
   assert.equal(await AuditLogModel.countDocuments({
     action: 'Deleted Teacher Assignment', target_type: 'TeacherAssignment', target_id: created.body.id,
   }), 0);
