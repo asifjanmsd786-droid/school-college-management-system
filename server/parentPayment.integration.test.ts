@@ -1675,6 +1675,8 @@ test('real MongoDB: legacy payment DTOs and collection statistics agree', async 
   const existingPaid = await FeePaymentModel.find({ status: 'Paid' }).select('amount').lean();
   const expectedPaidTotal = existingPaid.reduce((sum, payment) => sum + Number(payment.amount || 0), 0) + 1234;
   const expectedPaidCount = existingPaid.length + 1;
+  const expectedPendingCount = await FeePaymentModel.countDocuments({ verification_status: 'Pending' }) + 1;
+  const expectedRejectedCount = await FeePaymentModel.countDocuments({ verification_status: 'Rejected' }) + 1;
   const now = new Date();
 
   await FeePaymentModel.collection.insertOne({
@@ -1698,11 +1700,24 @@ test('real MongoDB: legacy payment DTOs and collection statistics agree', async 
     created_at: now,
     updated_at: now,
   });
+  await FeePaymentModel.collection.insertOne({
+    fee_id: 'LEGACY-REJECTED-FEE',
+    student_id: 'LEGACY-REJECTED-STUDENT',
+    payment_reference: 'PAY-LEGACY-REJECTED-MISSING-STATUS',
+    date: '2026-11-14',
+    amount: 500,
+    method: 'Bank Deposit',
+    verification_status: 'Rejected',
+    created_at: now,
+    updated_at: now,
+  });
 
   const response = await request('/admin/payments', adminToken);
   assert.equal(response.status, 200, JSON.stringify(response.body));
   assert.equal(response.body.stats.total_collected, expectedPaidTotal);
   assert.equal(response.body.stats.total_successful, expectedPaidCount);
+  assert.equal(response.body.stats.pending_approvals_count, expectedPendingCount);
+  assert.equal(response.body.stats.rejected_count, expectedRejectedCount);
 
   const legacyVerified = response.body.payments.find((payment: any) => payment.payment_reference === 'PAY-LEGACY-VERIFIED-MISSING-STATUS');
   const legacyUnverified = response.body.payments.find((payment: any) => payment.payment_reference === 'PAY-LEGACY-UNVERIFIED-MISSING-STATUS');
@@ -1710,4 +1725,7 @@ test('real MongoDB: legacy payment DTOs and collection statistics agree', async 
   assert.equal(legacyVerified?.verification_status, 'Verified');
   assert.equal(legacyUnverified?.status, 'Pending Verification');
   assert.equal(legacyUnverified?.verification_status, 'Pending');
+  const legacyRejected = response.body.payments.find((payment: any) => payment.payment_reference === 'PAY-LEGACY-REJECTED-MISSING-STATUS');
+  assert.equal(legacyRejected?.status, 'Rejected');
+  assert.equal(legacyRejected?.verification_status, 'Rejected');
 });

@@ -7219,8 +7219,13 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
   } = req.body || {};
 
   const paymentAmount = Number(amount);
-  if (isNaN(paymentAmount) || !Number.isFinite(paymentAmount) || paymentAmount <= 0) {
-    return res.status(400).json({ error: 'Valid payment amount greater than zero is required' });
+  if (
+    isNaN(paymentAmount) ||
+    !Number.isFinite(paymentAmount) ||
+    paymentAmount < 1 ||
+    Math.abs(paymentAmount * 100 - Math.round(paymentAmount * 100)) > 1e-8
+  ) {
+    return res.status(400).json({ error: 'Payment amount must be at least PKR 1 and use no more than two decimal places.' });
   }
 
   const cleanFeeId = String(fee_id || '').trim();
@@ -7300,6 +7305,9 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
     }
 
     const cleanSlipRef = String(deposit_slip_ref || notes || '').trim();
+    if (!cleanSlipRef) {
+      return res.status(400).json({ error: 'Bank deposit slip reference or transaction ID is required.' });
+    }
     if (cleanSlipRef) {
       const [existingTxnDoc, existingEmbeddedTxn] = await Promise.all([
         FeePaymentModel.findOne({ transaction_id: cleanSlipRef }).lean(),
@@ -7521,8 +7529,18 @@ router.get('/admin/payments', authenticateToken, requireRole(['super_admin', 'ad
           { status: { $in: [null, ''] }, verification_status: 'Verified' },
         ],
       }).select('amount date').lean(),
-      FeePaymentModel.countDocuments({ verification_status: 'Pending' }),
-      FeePaymentModel.countDocuments({ verification_status: 'Rejected' }),
+      FeePaymentModel.countDocuments({
+        $or: [
+          { verification_status: 'Pending' },
+          { status: { $in: [null, 'Pending Verification'] }, verification_status: { $in: [null, ''] } },
+        ],
+      }),
+      FeePaymentModel.countDocuments({
+        $or: [
+          { verification_status: 'Rejected' },
+          { status: 'Rejected', verification_status: { $in: [null, ''] } },
+        ],
+      }),
       FeeModel.find({}).select('pending_amount paid_amount').lean(),
     ]);
 
