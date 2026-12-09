@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isTeacherAssignedToClassSection } from './teacherHomeworkAccess.ts';
+import { isTeacherAssignedToClassSection, isTeacherSubjectAssigned } from './teacherHomeworkAccess.ts';
 
 test('legacy teacher profiles without assignment rows continue to use their class list', () => {
   assert.equal(isTeacherAssignedToClassSection(['Class 7'], [], 'Grade 7', 'A'), true);
@@ -26,4 +26,15 @@ test('section-specific assignments do not grant access to another section', () =
 test('legacy class-level assignment rows without a section remain compatible', () => {
   const assignments = [{ class_name: 'Class 7', section: '', subject: 'Mathematics' }];
   assert.equal(isTeacherAssignedToClassSection(['Class 7'], assignments, 'Class 7', 'A'), true);
+});
+
+test('teacher subject access is restricted to an exact normalized assigned subject', () => {
+  assert.equal(isTeacherSubjectAssigned('', ['Mathematics'], ' mathematics '), true);
+  assert.equal(isTeacherSubjectAssigned('', ['Mathematics'], 'Physics'), false);
+  assert.equal(isTeacherSubjectAssigned('Science', [], 'Physics'), false);
+});
+
+test('legacy class-level assignment rows retain their subject scope across sections', () => {
+  assert.equal(isTeacherSubjectAssigned('', ['Computer Science'], 'Computer Science'), true);
+  assert.equal(isTeacherSubjectAssigned('', ['Computer Science'], 'Mathematics'), false);
 });
