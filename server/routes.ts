@@ -5500,63 +5500,90 @@ router.post('/admin/teacher-assignments', authenticateToken, requireRole(['super
       return res.status(400).json({ error: subjectCheck.error });
     }
     const canonicalSubject = subjectCheck.subjectName;
+    const sessionName = academic_session !== undefined
+      ? sanitizePlainText(academic_session, 30)
+      : '2026-2027';
+    if (!sessionName) {
+      return res.status(400).json({ error: 'Academic session cannot be empty' });
+    }
 
-    const session = academic_session ? sanitizePlainText(academic_session, 30) : '2026-2027';
-
-    const duplicate = await TeacherAssignmentModel.findOne({
-      teacher_id: canonicalTeacherId,
-      class_name: { $regex: new RegExp(`^${escapeRegexLiteral(canonicalClassName)}$`, 'i') },
-      section: { $regex: new RegExp(`^${escapeRegexLiteral(canonicalSection)}$`, 'i') },
-      subject: { $regex: new RegExp(`^${escapeRegexLiteral(canonicalSubject)}$`, 'i') },
-      academic_session: session,
-    }).lean();
-    if (duplicate) {
-      return res.status(409).json({
-        error:
-          'Duplicate assignment: This teacher is already assigned to this class, section, and subject in this session',
+    if (!(await doesMongoSupportTransactions())) {
+      return res.status(503).json({
+        error: 'Database transaction support is required to create a teacher assignment safely.',
       });
     }
 
     const recordId = `asg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const assignedDate = new Date().toISOString().split('T')[0];
+    const session = await mongoose.startSession();
+    let created: any = null;
 
-    const created = await TeacherAssignmentModel.create({
-      record_id: recordId,
-      teacher_id: canonicalTeacherId,
-      teacher_name: teacherDoc.name,
-      class_name: canonicalClassName,
-      section: canonicalSection,
-      subject: canonicalSubject,
-      academic_session: session,
-      assigned_date: assignedDate,
-      is_class_teacher: Boolean(is_class_teacher),
-    });
+    try {
+      await session.withTransaction(async () => {
+        const currentTeacher = await TeacherModel.findById(teacherDoc._id).session(session);
+        if (!currentTeacher) {
+          throw new Error('TEACHER_NOT_FOUND');
+        }
 
-    // Ensure class is present in teacherDoc.classes array
-    const existingClasses: string[] = Array.isArray(teacherDoc.classes) ? [...teacherDoc.classes] : [];
-    if (!existingClasses.some(c => c.toLowerCase() === canonicalClassName.toLowerCase())) {
-      existingClasses.push(canonicalClassName);
-      teacherDoc.classes = existingClasses;
-      await teacherDoc.save();
+        const duplicate = await TeacherAssignmentModel.findOne({
+          teacher_id: canonicalTeacherId,
+          class_name: canonicalClassName,
+          section: canonicalSection,
+          subject: canonicalSubject,
+          academic_session: sessionName,
+        }).session(session);
+        if (duplicate) {
+          throw new Error('TEACHER_ASSIGNMENT_DUPLICATE');
+        }
+
+        const [assignment] = await TeacherAssignmentModel.create([{
+          record_id: recordId,
+          teacher_id: canonicalTeacherId,
+          teacher_name: currentTeacher.name,
+          class_name: canonicalClassName,
+          section: canonicalSection,
+          subject: canonicalSubject,
+          academic_session: sessionName,
+          assigned_date: assignedDate,
+          is_class_teacher: Boolean(is_class_teacher),
+        }], { session });
+
+        const existingClasses: string[] = Array.isArray(currentTeacher.classes) ? [...currentTeacher.classes] : [];
+        if (!existingClasses.some(c => c.toLowerCase() === canonicalClassName.toLowerCase())) {
+          existingClasses.push(canonicalClassName);
+          currentTeacher.classes = existingClasses;
+          await currentTeacher.save({ session });
+        }
+
+        await recordMongoAudit(
+          req.user!,
+          'Created Teacher Assignment',
+          'TeacherAssignment',
+          recordId,
+          `${currentTeacher.name} -> ${canonicalClassName} (${canonicalSection}) ${canonicalSubject}`,
+          session
+        );
+        created = assignment;
+      });
+    } finally {
+      await session.endSession();
     }
 
-    const dto = toTeacherAssignmentDto(created);
-    await recordMongoAudit(
-      req.user!,
-      'Created Teacher Assignment',
-      'TeacherAssignment',
-      dto.id,
-      `${teacherDoc.name} -> ${canonicalClassName} (${canonicalSection}) ${canonicalSubject}`
-    );
-    return res.status(201).json(dto);
+    if (!created) {
+      return res.status(500).json({ error: 'Teacher assignment transaction did not produce a result' });
+    }
+    return res.status(201).json(toTeacherAssignmentDto(created));
   } catch (err: any) {
-    if (err?.code === 11000) {
+    if (err?.code === 11000 || err?.message === 'TEACHER_ASSIGNMENT_DUPLICATE') {
       return res.status(409).json({
         error:
           'Duplicate assignment: This teacher is already assigned to this class, section, and subject in this session',
       });
     }
-    return res.status(500).json({ error: sanitizeErrorMessage(err?.message || 'Failed to create teacher assignment') });
+    if (err?.message === 'TEACHER_NOT_FOUND') {
+      return res.status(404).json({ error: 'Teacher not found' });
+    }
+    return sendRouteError(res, err, 'Failed to create teacher assignment');
   }
 });
 
