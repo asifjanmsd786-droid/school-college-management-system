@@ -181,9 +181,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const [showPayModal, setShowPayModal] = useState<boolean>(false);
   const [payingFee, setPayingFee] = useState<FeeRecord | null>(null);
   const [payAmount, setPayAmount] = useState<number | string>('');
-  const [payMethod, setPayMethod] = useState<'Online Gateway' | 'Bank Deposit'>('Online Gateway');
+  const [payMethod, setPayMethod] = useState<'Online Gateway' | 'Bank Deposit'>('Bank Deposit');
   const [payGatewayProvider, setPayGatewayProvider] = useState<'JazzCash' | 'Easypaisa' | 'Raast'>('JazzCash');
-  const [payBankName, setPayBankName] = useState<string>('Askari Bank Limited');
+  const [payBankName, setPayBankName] = useState<string>('');
   const [payDepositDate, setPayDepositDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [payDepositSlipRef, setPayDepositSlipRef] = useState<string>('');
   const [paySlipAttachmentUrl, setPaySlipAttachmentUrl] = useState<string>('');
@@ -3133,15 +3133,12 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => setPayMethod('Online Gateway')}
-                    className={`py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                      payMethod === 'Online Gateway'
-                        ? 'bg-emerald-900 text-white border-emerald-900 shadow-xs'
-                        : 'bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-50'
-                    }`}
+                    disabled
+                    title="Online gateways are unavailable until verified provider integration is configured."
+                    className="py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 bg-neutral-100 text-neutral-400 border-neutral-200 cursor-not-allowed"
                   >
                     <DollarSign className="w-3.5 h-3.5" />
-                    <span>Online Gateway (Instant)</span>
+                    <span>Online Gateway (Unavailable)</span>
                   </button>
                   <button
                     type="button"
@@ -3158,63 +3155,31 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                 </div>
               </div>
 
-              {/* Option A: Online Gateway Mode */}
+              {/* Online gateways remain unavailable until verified provider callbacks are implemented. */}
               {payMethod === 'Online Gateway' && (
-                <div className="space-y-3 p-3.5 bg-emerald-50/50 rounded-xl border border-emerald-200 text-xs">
-                  <span className="font-bold text-emerald-950 block">Select Mobile Wallet / FinTech Provider:</span>
-                  <div className="grid grid-cols-3 gap-2">
-                    {(['JazzCash', 'Easypaisa', 'Raast'] as const).map(gw => (
-                      <button
-                        key={gw}
-                        type="button"
-                        onClick={() => setPayGatewayProvider(gw)}
-                        className={`py-2 px-2 text-center rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
-                          payGatewayProvider === gw
-                            ? 'bg-emerald-800 text-white border-emerald-800'
-                            : 'bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-50'
-                        }`}
-                      >
-                        {gw}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="space-y-1 pt-1">
-                    <label className="text-[11px] font-semibold text-neutral-700 block">
-                      {payGatewayProvider} Mobile Account Number:
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. 0300 1234567"
-                      defaultValue={user?.phone || '03001234567'}
-                      className="w-full py-2 px-3 rounded-lg border border-neutral-300 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-emerald-700 bg-white"
-                      required
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-1.5 text-[11px] text-emerald-900 pt-1">
-                    <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
-                    <span>Instant sandbox verification active &middot; Automated official receipt issued</span>
-                  </div>
+                <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50 text-xs text-amber-900">
+                  JazzCash, Easypaisa, and Raast payments are currently unavailable. Please use bank deposit and wait for manual school verification. No instant payment or automatic receipt is claimed.
                 </div>
               )}
 
               {/* Option B: Bank Deposit Mode */}
               {payMethod === 'Bank Deposit' && (
                 <div className="space-y-3 text-xs">
-                  {/* Official School Bank Accounts */}
-                  <div className="p-3 bg-neutral-50 rounded-xl border border-neutral-200 space-y-1.5 text-[11px]">
+                  {/* Bank instructions come from the admin-configured public payment settings. */}
+                  <div className="p-3 bg-neutral-50 rounded-xl border border-neutral-200 space-y-2 text-[11px]">
                     <span className="font-bold text-neutral-900 block border-b border-neutral-200 pb-1">
                       Official School Collection Accounts:
                     </span>
-                    <div>
-                      <strong className="text-neutral-900">Askari Bank Ltd:</strong> 0142100897654 (Paharpur Branch)
-                      <span className="block font-mono text-neutral-500">IBAN: PK45ASCM0142100897654001</span>
-                    </div>
-                    <div>
-                      <strong className="text-neutral-900">The Bank of Khyber:</strong> 0015002008741 (D.I. Khan)
-                      <span className="block font-mono text-neutral-500">IBAN: PK12BOKH0015002008741001</span>
-                    </div>
+                    {paymentSettings?.bank_accounts?.filter(account => account.active).map(account => (
+                      <div key={account.bank_name + account.account_number}>
+                        <strong className="text-neutral-900">{account.bank_name}:</strong> {account.account_number} ({account.branch})
+                        <span className="block text-neutral-600">{account.account_title}</span>
+                        {account.iban && <span className="block font-mono text-neutral-500">IBAN: {account.iban}</span>}
+                      </div>
+                    ))}
+                    {!paymentSettings?.bank_accounts?.some(account => account.active) && (
+                      <p className="text-amber-800">No active bank accounts are configured. Please contact the school accounts office before depositing.</p>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -3223,11 +3188,13 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                       <select
                         value={payBankName}
                         onChange={e => setPayBankName(e.target.value)}
+                        required
                         className="w-full py-2 px-3 rounded-lg border border-neutral-300 text-xs bg-white"
                       >
-                        <option value="Askari Bank Limited">Askari Bank Limited</option>
-                        <option value="The Bank of Khyber">The Bank of Khyber</option>
-                        <option value="Habib Bank Limited (HBL)">Habib Bank Limited</option>
+                        <option value="">Select deposited bank</option>
+                        {paymentSettings?.bank_accounts?.filter(account => account.active).map(account => (
+                          <option key={account.bank_name} value={account.bank_name}>{account.bank_name}</option>
+                        ))}
                         <option value="Other Bank / Online Transfer">Other Bank / Transfer</option>
                       </select>
                     </div>

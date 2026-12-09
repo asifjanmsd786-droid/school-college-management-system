@@ -7370,7 +7370,7 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
         class_name: feeDoc.class_name,
       });
 
-      if (smsResult.sent) {
+      if (smsResult.status !== 'Pending') {
         await FeePaymentModel.updateOne(
           { _id: paymentDoc._id },
           {
@@ -7636,7 +7636,7 @@ router.post('/admin/payments/:id/approve', authenticateToken, requireRole(['supe
       class_name: approvedPayment.class_name || feeDoc.class_name,
     });
 
-    if (smsResult.sent) {
+    if (smsResult.status !== 'Pending') {
       await FeePaymentModel.updateOne(
         { _id: approvedPayment._id },
         {
@@ -7732,7 +7732,7 @@ router.post('/admin/payments/:id/reject', authenticateToken, requireRole(['super
       cleanReason
     );
 
-    if (smsResult.sent) {
+    if (smsResult.status !== 'Pending') {
       await FeePaymentModel.updateOne(
         { _id: paymentDoc._id },
         {

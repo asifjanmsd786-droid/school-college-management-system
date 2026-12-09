@@ -3259,7 +3259,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           FinTech Online Payment Gateways
                         </h3>
                         <p className="text-xs text-neutral-500">
-                          Enable direct instant online student fee collection via mobile wallets.
+                          Online gateways are disabled until real provider APIs, signed callbacks, and verification are implemented.
                         </p>
                       </div>
                       <div className="text-xs font-mono">
@@ -3276,12 +3276,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <input
                           type="checkbox"
                           checked={adminPaymentSettings.gateways.jazzcash_enabled}
-                          onChange={e =>
-                            setAdminPaymentSettings({
-                              ...adminPaymentSettings,
-                              gateways: { ...adminPaymentSettings.gateways, jazzcash_enabled: e.target.checked },
-                            })
-                          }
+                          disabled
+                          aria-label={"JazzCash unavailable until verified integration"}
                           className="w-4 h-4 rounded text-emerald-700 focus:ring-emerald-700"
                         />
                       </label>
@@ -3294,12 +3290,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <input
                           type="checkbox"
                           checked={adminPaymentSettings.gateways.easypaisa_enabled}
-                          onChange={e =>
-                            setAdminPaymentSettings({
-                              ...adminPaymentSettings,
-                              gateways: { ...adminPaymentSettings.gateways, easypaisa_enabled: e.target.checked },
-                            })
-                          }
+                          disabled
+                          aria-label={"Easypaisa unavailable until verified integration"}
                           className="w-4 h-4 rounded text-emerald-700 focus:ring-emerald-700"
                         />
                       </label>
@@ -3312,12 +3304,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <input
                           type="checkbox"
                           checked={adminPaymentSettings.gateways.raast_enabled}
-                          onChange={e =>
-                            setAdminPaymentSettings({
-                              ...adminPaymentSettings,
-                              gateways: { ...adminPaymentSettings.gateways, raast_enabled: e.target.checked },
-                            })
-                          }
+                          disabled
+                          aria-label={"Raast Instant Pay unavailable until verified integration"}
                           className="w-4 h-4 rounded text-emerald-700 focus:ring-emerald-700"
                         />
                       </label>
@@ -3474,7 +3462,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           Parent Automated SMS Confirmation Engine
                         </h3>
                         <p className="text-xs text-neutral-500">
-                          Configure automated text message alerts sent to parent mobile phones upon submission, verification, and rejection.
+                          SMS is currently simulated. No text messages are sent until a provider is configured and verified.
                         </p>
                       </div>
                       <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-neutral-900">

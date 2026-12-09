@@ -43,7 +43,7 @@ export interface IFeePayment extends Document {
   verified_by_name?: string;
   verified_at?: string;
   rejection_reason?: string;
-  sms_status?: 'Pending' | 'Delivered' | 'Failed' | 'Skipped';
+  sms_status?: 'Pending' | 'Delivered' | 'Failed' | 'Skipped' | 'Simulated';
   sms_message?: string;
   sms_sent_at?: string;
   created_at: Date;
@@ -228,7 +228,7 @@ const FeePaymentSchema = new Schema<IFeePayment>(
     },
     sms_status: {
       type: String,
-      enum: ['Pending', 'Delivered', 'Failed', 'Skipped'],
+      enum: ['Pending', 'Delivered', 'Failed', 'Skipped', 'Simulated'],
       default: 'Pending',
     },
     sms_message: {
