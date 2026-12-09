@@ -168,7 +168,7 @@ test('real MongoDB: teacher attendance reads are limited to assigned class and s
   const teacherList = await call('/teacher/attendance?class_name=Class%205&section=A', teacher);
   assert.equal(teacherList.status, 200);
   assert.deepEqual(
-    teacherList.body.map((row: any) => row.student_id),
+    teacherList.body.records.map((row: any) => row.student_id),
     ['ATTENDANCE-STUDENT-5A'],
   );
 });
