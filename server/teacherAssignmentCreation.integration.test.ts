@@ -242,6 +242,34 @@ test('real MongoDB: assignment deletion commits with exactly one audit event', a
   }), 1);
 });
 
+test('real MongoDB: deleting the final class assignment removes its stale teacher class projection', async () => {
+  const teacher = await createActiveTeacher('DELETE-CLASS-CLEANUP');
+  const created = await request(payload(teacher.record_id!));
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+
+  const before = await TeacherModel.findById(teacher._id).lean();
+  assert.deepEqual(before?.classes, ['Class 7']);
+
+  const removed = await request(undefined, 'DELETE', `/admin/teacher-assignments/${created.body.id}`);
+  assert.equal(removed.status, 200, JSON.stringify(removed.body));
+
+  const afterDelete = await TeacherModel.findById(teacher._id).lean();
+  assert.deepEqual(afterDelete?.classes, []);
+});
+
+test('real MongoDB: deleting one assignment keeps the class projection while another section remains assigned', async () => {
+  const teacher = await createActiveTeacher('DELETE-CLASS-RETAIN');
+  const first = await request(payload(teacher.record_id!));
+  assert.equal(first.status, 201, JSON.stringify(first.body));
+  const second = await request({ ...payload(teacher.record_id!), section: 'B' });
+  assert.equal(second.status, 201, JSON.stringify(second.body));
+
+  const removed = await request(undefined, 'DELETE', `/admin/teacher-assignments/${first.body.id}`);
+  assert.equal(removed.status, 200, JSON.stringify(removed.body));
+  const savedTeacher = await TeacherModel.findById(teacher._id).lean();
+  assert.deepEqual(savedTeacher?.classes, ['Class 7']);
+});
+
 test('real MongoDB: assignment audit failure rolls back the deletion', async () => {
   const teacher = await createActiveTeacher('DELETE-ROLLBACK');
   const created = await request(payload(teacher.record_id!));
