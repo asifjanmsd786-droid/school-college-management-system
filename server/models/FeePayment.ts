@@ -250,6 +250,20 @@ FeePaymentSchema.index({ transaction_id: 1 }, { unique: true, sparse: true });
 FeePaymentSchema.index({ receipt_no: 1 }, { sparse: true });
 FeePaymentSchema.index({ status: 1, created_at: -1 });
 
+export function resolveFeePaymentLifecycleStatus(doc: any): PaymentLifecycleStatus {
+  if (doc.status) return doc.status as PaymentLifecycleStatus;
+  if (doc.verification_status === 'Verified') return 'Paid';
+  if (doc.verification_status === 'Rejected') return 'Rejected';
+  return 'Pending Verification';
+}
+
+export function resolveFeePaymentVerificationStatus(doc: any): PaymentVerificationStatus {
+  if (doc.verification_status) return doc.verification_status as PaymentVerificationStatus;
+  if (doc.status === 'Paid') return 'Verified';
+  if (doc.status === 'Rejected') return 'Rejected';
+  return 'Pending';
+}
+
 export function toFeePaymentDto(doc: any): FeePaymentDto {
   return {
     id: String(doc._id ? doc._id.toString() : ''),
@@ -261,8 +275,8 @@ export function toFeePaymentDto(doc: any): FeePaymentDto {
     date: String(doc.date || ''),
     amount: Number(doc.amount || 0),
     method: (doc.method || 'Cash') as FeePaymentMethod,
-    status: (doc.status || (doc.verification_status === 'Pending' ? 'Pending Verification' : 'Paid')) as PaymentLifecycleStatus,
-    verification_status: (doc.verification_status || (doc.status === 'Paid' ? 'Verified' : 'Pending')) as PaymentVerificationStatus,
+    status: resolveFeePaymentLifecycleStatus(doc),
+    verification_status: resolveFeePaymentVerificationStatus(doc),
     parent_user_id: doc.parent_user_id ? String(doc.parent_user_id) : undefined,
     parent_name: doc.parent_name ? String(doc.parent_name) : undefined,
     parent_phone: doc.parent_phone ? String(doc.parent_phone) : undefined,

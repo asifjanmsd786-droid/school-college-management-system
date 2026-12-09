@@ -7482,7 +7482,12 @@ router.get('/admin/payments', authenticateToken, requireRole(['super_admin', 'ad
         .limit(Math.min(200, Math.max(1, parseInt(String(limit), 10) || 100)))
         .lean(),
       FeePaymentModel.countDocuments(filter),
-      FeePaymentModel.find({ status: 'Paid' }).select('amount date').lean(),
+      FeePaymentModel.find({
+        $or: [
+          { status: 'Paid' },
+          { status: { $in: [null, ''] }, verification_status: 'Verified' },
+        ],
+      }).select('amount date').lean(),
       FeePaymentModel.countDocuments({ verification_status: 'Pending' }),
       FeePaymentModel.countDocuments({ verification_status: 'Rejected' }),
       FeeModel.find({}).select('pending_amount paid_amount').lean(),
@@ -7523,6 +7528,9 @@ router.get('/admin/payments', authenticateToken, requireRole(['super_admin', 'ad
 router.post('/admin/payments/:id/approve', authenticateToken, requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res: Response) => {
   if (!ensureMongoReady(res)) return;
   const paymentId = String(req.params.id || '').trim();
+  if (!isValidObjectId(paymentId)) {
+    return res.status(400).json({ error: 'Invalid payment ID format.' });
+  }
   let paymentLocked = false;
   let feeBalanceApplied = false;
 
@@ -7690,6 +7698,9 @@ router.post('/admin/payments/:id/approve', authenticateToken, requireRole(['supe
 router.post('/admin/payments/:id/reject', authenticateToken, requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res: Response) => {
   if (!ensureMongoReady(res)) return;
   const paymentId = String(req.params.id || '').trim();
+  if (!isValidObjectId(paymentId)) {
+    return res.status(400).json({ error: 'Invalid payment ID format.' });
+  }
   const { reason } = req.body || {};
 
   const cleanReason = String(reason || '').trim();
