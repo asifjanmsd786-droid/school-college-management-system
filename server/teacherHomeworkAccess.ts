@@ -62,6 +62,30 @@ export function isTeacherAssignedToClassSection(
   );
 }
 
+export function isTeacherAssignedToClassSectionAndSubject(
+  teacher: { classes: string[]; subject: string },
+  assignments: TeacherAssignmentScope[],
+  className: string,
+  section: string,
+  subject: string
+): boolean {
+  if (!isTeacherAssignedToClassSection(teacher.classes || [], assignments, className, section)) {
+    return false;
+  }
+  const matchingAssignments = assignments.filter(assignment =>
+    isClassAssignedToTeacher([assignment.class_name], className) &&
+    (!normalizeSectionLabel(assignment.section) ||
+      normalizeSectionLabel(assignment.section) === normalizeSectionLabel(section))
+  );
+  // Assignment rows are authoritative once present. The profile-level subject
+  // is retained only for legacy teachers who have no assignment records.
+  return isTeacherSubjectAssigned(
+    assignments.length === 0 ? teacher.subject : '',
+    matchingAssignments.map(assignment => assignment.subject),
+    subject
+  );
+}
+
 export function isTeacherSubjectAssigned(
   teacherSubject: unknown,
   assignmentSubjects: unknown[],
@@ -85,19 +109,5 @@ export async function canAssignTeacherHomework(
   session?: ClientSession
 ): Promise<boolean> {
   const assignments = await getTeacherAssignmentScopes(teacherIds, session);
-  if (!isTeacherAssignedToClassSection(teacher.classes || [], assignments, className, section)) {
-    return false;
-  }
-  const matchingAssignments = assignments.filter(assignment =>
-    isClassAssignedToTeacher([assignment.class_name], className) &&
-    (!normalizeSectionLabel(assignment.section) ||
-      normalizeSectionLabel(assignment.section) === normalizeSectionLabel(section))
-  );
-  // Assignment rows are authoritative once present. The profile-level subject
-  // is retained only for legacy teachers who have no assignment records.
-  return isTeacherSubjectAssigned(
-    assignments.length === 0 ? teacher.subject : '',
-    matchingAssignments.map(assignment => assignment.subject),
-    subject
-  );
+  return isTeacherAssignedToClassSectionAndSubject(teacher, assignments, className, section, subject);
 }
