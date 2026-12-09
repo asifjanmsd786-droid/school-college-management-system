@@ -129,3 +129,17 @@ test('teacher exam visibility uses current assignment scopes instead of stale pr
   assert.match(route, /hasAnyCurrentAssignment/);
   assert.doesNotMatch(route, /ex\.classes\.some\(\(c: string\) => isClassAssignedToTeacher\(assignedClasses, c\)\)/);
 });
+
+
+test('teacher timetable visibility requires a matching live class, section and subject assignment', () => {
+  const start = routes.indexOf("router.get('/teacher/timetable'");
+  const end = routes.indexOf('// 20.71 Teacher Tasks & Responsibilities', start);
+  assert.ok(start >= 0 && end > start, 'teacher timetable route must exist');
+  const route = routes.slice(start, end);
+  assert.match(route, /getTeacherAssignmentScopes\(teacherIds\)/);
+  assert.match(route, /isTeacherAssignedToClassSectionAndSubject/);
+  assert.match(route, /t\.class_name/);
+  assert.match(route, /t\.section/);
+  assert.match(route, /t\.subject/);
+  assert.match(route, /t\.teacher_name/);
+});
