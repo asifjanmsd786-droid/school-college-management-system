@@ -12898,7 +12898,6 @@ router.get('/teacher/results', authenticateToken, requireExactRole(['teacher']),
     }
 
     const { exam_id, class_name, subject } = req.query;
-    const assignedClasses = teacher.classes || [];
     const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
 
