@@ -12191,7 +12191,14 @@ router.get('/teacher/dashboard', authenticateToken, requireExactRole(['teacher']
     const todayDate = new Date().toISOString().split('T')[0];
 
     const teacherTimetable = allTtDocs.map(toTimetableDto).filter(t =>
-      String(t.teacher_name || '').trim().toLowerCase() === String(teacher.name || '').trim().toLowerCase()
+      String(t.teacher_name || '').trim().toLowerCase() === String(teacher.name || '').trim().toLowerCase() &&
+      isTeacherAssignedToClassSectionAndSubject(
+        teacher,
+        assignments,
+        String(t.class_name || ''),
+        String(t.section || 'A'),
+        String(t.subject || '')
+      )
     );
     const todayTimetable = teacherTimetable.filter(t => t.day.toLowerCase() === todayDay.toLowerCase());
 
@@ -14047,7 +14054,14 @@ router.post('/teacher/ai/query', aiRateLimiter, authenticateToken, requireExactR
         },
       }).sort({ created_at: 1, _id: 1 }).lean();
       const teacherTimetable = ttDocs.map(toTimetableDto).filter(t =>
-        String(t.teacher_name || '').trim().toLowerCase() === String(teacher.name || '').trim().toLowerCase()
+        String(t.teacher_name || '').trim().toLowerCase() === String(teacher.name || '').trim().toLowerCase() &&
+        isTeacherAssignedToClassSectionAndSubject(
+          teacher,
+          assignmentScopes,
+          String(t.class_name || ''),
+          String(t.section || 'A'),
+          String(t.subject || '')
+        )
       );
       let reply = `### 🕒 Weekly Teaching Schedule: ${teacher.name}\n`;
       if (teacherTimetable.length === 0) {
@@ -15288,7 +15302,14 @@ router.post('/teacher/ai/query', aiRateLimiter, authenticateToken, requireExactR
         },
       }).sort({ created_at: 1, _id: 1 }).lean();
       const teacherTimetable = ttDocs.map(toTimetableDto).filter(t =>
-        String(t.teacher_name || '').trim().toLowerCase() === String(teacher.name || '').trim().toLowerCase()
+        String(t.teacher_name || '').trim().toLowerCase() === String(teacher.name || '').trim().toLowerCase() &&
+        isTeacherAssignedToClassSectionAndSubject(
+          teacher,
+          assignmentScopes,
+          String(t.class_name || ''),
+          String(t.section || 'A'),
+          String(t.subject || '')
+        )
       );
       let reply = `### 🕒 Weekly Teaching Schedule: ${teacher.name}\n`;
       if (teacherTimetable.length === 0) {
