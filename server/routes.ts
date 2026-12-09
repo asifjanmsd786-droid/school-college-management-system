@@ -10399,8 +10399,8 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
   if (buffer.length === 0) {
     return res.status(400).json({ error: 'Uploaded file payload cannot be empty.' });
   }
-  if (buffer.length > 5 * 1024 * 1024) {
-    return res.status(400).json({ error: 'File size exceeds maximum 5MB limit.' });
+  if (buffer.length > 3 * 1024 * 1024) {
+    return res.status(413).json({ error: 'File size exceeds maximum 3MB limit.' });
   }
 
   const isCallerAdmin = req.user?.role === 'super_admin' || req.user?.role === 'admin';
@@ -10451,56 +10451,83 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
     }
   }
 
+  const useMongoStorage = process.env.VERCEL === '1';
   const baseUploadsDir = getUploadsBaseDir();
   const targetDir = isPrivateDocument ? getPrivateUploadsDir() : baseUploadsDir;
-  if (!fs.existsSync(targetDir)) {
-    fs.mkdirSync(targetDir, { recursive: true, ...(isPrivateDocument ? { mode: 0o700 } : {}) });
+
+  if (!useMongoStorage) {
+    if (!fs.existsSync(targetDir)) {
+      fs.mkdirSync(targetDir, { recursive: true, ...(isPrivateDocument ? { mode: 0o700 } : {}) });
+    }
+    fs.writeFileSync(
+      path.resolve(targetDir, uniqueName),
+      buffer,
+      isPrivateDocument ? { mode: 0o600 } : undefined
+    );
   }
 
-  const rawExt = path.extname(String(filename));
-  const safeBaseName =
-    path.basename(String(filename), rawExt).replace(/[^a-zA-Z0-9_-]/g, '_').substring(0, 40) || 'upload';
-  const uniqueName = `${safeBaseName}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}${safeExt}`;
-  const targetPath = path.resolve(targetDir, uniqueName);
-
-  fs.writeFileSync(targetPath, buffer, isPrivateDocument ? { mode: 0o600 } : undefined);
-
-  if (mongoose.connection.readyState === 1) {
-    try {
-      await StoredDocumentModel.create({
-        filename: uniqueName,
-        original_name: path.basename(String(filename)).slice(0, 120),
-        mime_type: mimeType,
-        size_bytes: buffer.length,
-        visibility: resolvedVisibility,
-        category: resolvedCategory,
-        uploaded_by_user_id: req.user!.id,
-        uploaded_by_role: req.user!.role,
-        student_id: cleanStudentId,
-        application_no: typeof application_no === 'string' ? application_no.trim().toUpperCase() : '',
-        storage_backend: 'local_fs',
-        relative_path: isPrivateDocument ? `private/${uniqueName}` : uniqueName,
-      });
-    } catch (metaErr: any) {
-      if (isPrivateDocument) {
-        try {
-          fs.unlinkSync(targetPath);
-        } catch {}
-        return res.status(500).json({
-          error: `Failed to register private document metadata: ${sanitizeErrorMessage(metaErr?.message || 'Database write error')}`,
-        });
-      }
+  try {
+    await StoredDocumentModel.create({
+      filename: uniqueName,
+      original_name: path.basename(String(filename)).slice(0, 120),
+      mime_type: mimeType,
+      size_bytes: buffer.length,
+      visibility: resolvedVisibility,
+      category: resolvedCategory,
+      uploaded_by_user_id: req.user!.id,
+      uploaded_by_role: req.user!.role,
+      student_id: cleanStudentId,
+      application_no: typeof application_no === 'string' ? application_no.trim().toUpperCase() : '',
+      storage_backend: useMongoStorage ? 'mongodb' : 'local_fs',
+      relative_path: useMongoStorage ? '' : (isPrivateDocument ? `private/${uniqueName}` : uniqueName),
+      ...(useMongoStorage ? { data: buffer } : {}),
+    });
+  } catch (metaErr: any) {
+    if (!useMongoStorage) {
+      try {
+        fs.unlinkSync(path.resolve(targetDir, uniqueName));
+      } catch {}
     }
+    return res.status(500).json({
+      error: `Failed to register uploaded document metadata: ${sanitizeErrorMessage(metaErr?.message || 'Database write error')}`,
+    });
   }
 
   res.status(201).json({
-    url: isPrivateDocument ? `/api/documents/${uniqueName}` : `/uploads/${uniqueName}`,
+    url: isPrivateDocument ? `/api/documents/${uniqueName}` : (useMongoStorage ? `/api/public-media/${uniqueName}` : `/uploads/${uniqueName}`),
     filename: uniqueName,
     size: buffer.length,
     mimeType,
     visibility: resolvedVisibility,
     category: resolvedCategory,
   });
+});
+
+router.get('/public-media/:filename', async (req: Request, res: Response) => {
+  const rawParam = String(req.params.filename || '');
+  const safeFilename = path.basename(rawParam);
+  if (!safeFilename || safeFilename !== rawParam || safeFilename.includes('..')) {
+    return res.status(400).json({ error: 'Invalid media filename.' });
+  }
+  try {
+    const media = await StoredDocumentModel.findOne({
+      filename: safeFilename,
+      storage_backend: 'mongodb',
+      visibility: 'public',
+      category: 'school_media',
+    }).select('+data').lean();
+    if (!media?.data) return res.status(404).json({ error: 'Public media not found.' });
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(media.mime_type)) {
+      return res.status(403).json({ error: 'Unsupported public media type.' });
+    }
+    res.setHeader('Content-Type', media.mime_type);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
+    res.setHeader('Content-Disposition', `inline; filename="${safeFilename}"`);
+    return res.status(200).send(media.data);
+  } catch (err: any) {
+    return res.status(500).json({ error: sanitizeErrorMessage(err?.message || 'Failed to retrieve public media') });
+  }
 });
 
 router.get('/documents/:filename', sensitiveActionRateLimiter, authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
@@ -10555,6 +10582,18 @@ router.get('/documents/:filename', sensitiveActionRateLimiter, authenticateToken
       return res.status(403).json({
         error: 'Access denied. You do not have permission to access this private document.',
       });
+    }
+
+    if (docMeta.storage_backend === 'mongodb') {
+      const storedData = await StoredDocumentModel.findOne({ filename: safeFilename }).select('+data').lean();
+      if (!storedData?.data) {
+        return res.status(404).json({ error: 'Document file not found on storage.' });
+      }
+      res.setHeader('Content-Type', docMeta.mime_type || 'application/octet-stream');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+      res.setHeader('Content-Disposition', `inline; filename="${safeFilename}"`);
+      return res.status(200).send(storedData.data);
     }
 
     const privateDir = getPrivateUploadsDir();
