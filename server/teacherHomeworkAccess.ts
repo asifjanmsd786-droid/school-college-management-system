@@ -43,9 +43,10 @@ export function isTeacherAssignedToClassSection(
   const classAssignments = assignments.filter(assignment =>
     isClassAssignedToTeacher([assignment.class_name], className)
   );
-  // Legacy profiles without any assignment rows still rely on their class list.
-  // Once assignment rows exist, they are authoritative and stale profile classes
-  // cannot restore access to a class with no matching assignment.
+
+  // Legacy teacher profiles without any assignment rows still rely on the
+  // profile class list. Once assignment rows exist, those rows are authoritative:
+  // a stale class-list entry must not restore access to a class with no assignment.
   if (assignments.length === 0) {
     return isClassAssignedToTeacher(teacherClasses || [], className);
   }
@@ -61,6 +62,30 @@ export function isTeacherAssignedToClassSection(
   );
 }
 
+export function isTeacherAssignedToClassSectionAndSubject(
+  teacher: { classes: string[]; subject: string },
+  assignments: TeacherAssignmentScope[],
+  className: string,
+  section: string,
+  subject: string
+): boolean {
+  if (!isTeacherAssignedToClassSection(teacher.classes || [], assignments, className, section)) {
+    return false;
+  }
+  const matchingAssignments = assignments.filter(assignment =>
+    isClassAssignedToTeacher([assignment.class_name], className) &&
+    (!normalizeSectionLabel(assignment.section) ||
+      normalizeSectionLabel(assignment.section) === normalizeSectionLabel(section))
+  );
+  // Assignment rows are authoritative once present. The profile-level subject
+  // is retained only for legacy teachers who have no assignment records.
+  return isTeacherSubjectAssigned(
+    assignments.length === 0 ? teacher.subject : '',
+    matchingAssignments.map(assignment => assignment.subject),
+    subject
+  );
+}
+
 export function isTeacherSubjectAssigned(
   teacherSubject: unknown,
   assignmentSubjects: unknown[],
@@ -73,31 +98,6 @@ export function isTeacherSubjectAssigned(
     .map(normalizeSubjectLabel)
     .filter(Boolean);
   return allowed.includes(requested);
-}
-
-export function isTeacherAssignedToClassSectionAndSubject(
-  teacher: { classes: string[]; subject: string },
-  assignments: TeacherAssignmentScope[],
-  className: string,
-  section: string,
-  subject: string
-): boolean {
-  if (!isTeacherAssignedToClassSection(teacher.classes || [], assignments, className, section)) {
-    return false;
-  }
-  const targetSection = normalizeSectionLabel(section);
-  const matchingAssignments = assignments.filter(assignment => {
-    const assignedSection = normalizeSectionLabel(assignment.section);
-    return isClassAssignedToTeacher([assignment.class_name], className) &&
-      (!assignedSection || assignedSection === targetSection);
-  });
-  // Profile subject is a legacy fallback only. Assignment records become
-  // authoritative as soon as the teacher has any assignment rows.
-  return isTeacherSubjectAssigned(
-    assignments.length === 0 ? teacher.subject : '',
-    matchingAssignments.map(assignment => assignment.subject),
-    subject
-  );
 }
 
 export async function canAssignTeacherHomework(
