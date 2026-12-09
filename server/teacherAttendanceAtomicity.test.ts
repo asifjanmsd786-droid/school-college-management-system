@@ -156,3 +156,28 @@ test('teacher task progress updates enforce ownership and validate submitted fie
   assert.match(route, /completion_notes\.trim\(\)\.slice\(0, 2000\)/);
   assert.match(route, /recordMongoAudit/);
 });
+
+
+test('teacher dashboard timetable is restricted to current class, section and subject assignments', () => {
+  const start = routes.indexOf("router.get('/teacher/dashboard'");
+  const end = routes.indexOf('// 20.2', start);
+  assert.ok(start >= 0 && end > start, 'teacher dashboard route must exist');
+  const route = routes.slice(start, end);
+  assert.match(route, /isTeacherAssignedToClassSectionAndSubject\([\s\S]*assignments[\s\S]*t\.class_name[\s\S]*t\.section[\s\S]*t\.subject/);
+});
+
+test('both teacher AI query handlers restrict timetable responses to current assignments', () => {
+  const starts: number[] = [];
+  let cursor = 0;
+  while ((cursor = routes.indexOf("router.post('/teacher/ai/query'", cursor)) >= 0) {
+    starts.push(cursor + 1);
+    cursor += 1;
+  }
+  assert.equal(starts.length, 2, 'both registered teacher AI query handlers must be reviewed');
+  for (const start of starts) {
+    const end = routes.indexOf("if (lower.includes('how many student')", start);
+    assert.ok(end > start, 'AI timetable response branch must exist');
+    const branch = routes.slice(start, end);
+    assert.match(branch, /isTeacherAssignedToClassSectionAndSubject\([\s\S]*assignmentScopes[\s\S]*t\.class_name[\s\S]*t\.section[\s\S]*t\.subject/);
+  }
+});
