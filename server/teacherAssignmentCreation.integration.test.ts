@@ -138,12 +138,16 @@ test('real MongoDB: assignment, teacher class projection, and audit commit toget
   assert.equal(await AuditLogModel.countDocuments({ action: 'Created Teacher Assignment', target_type: 'TeacherAssignment', target_id: result.body.id }), 1);
 });
 
-test('real MongoDB: audit failure rolls back assignment and teacher class projection', async () => {
+test('real MongoDB: audit failure rolls back assignment, teacher projection, and previous class-teacher demotion', async () => {
+  const previousTeacher = await createActiveTeacher('ROLLBACK-PREVIOUS');
   const teacher = await createActiveTeacher('ROLLBACK');
+  const previous = await request({ ...payload(previousTeacher.record_id!), is_class_teacher: true });
+  assert.equal(previous.status, 201, JSON.stringify(previous.body));
+
   const originalCreate = AuditLogModel.create.bind(AuditLogModel);
   try {
     (AuditLogModel as any).create = async () => { throw new Error('simulated teacher assignment audit failure'); };
-    const result = await request(payload(teacher.record_id!));
+    const result = await request({ ...payload(teacher.record_id!), is_class_teacher: true });
     assert.equal(result.status, 500, JSON.stringify(result.body));
   } finally {
     (AuditLogModel as any).create = originalCreate;
@@ -152,6 +156,7 @@ test('real MongoDB: audit failure rolls back assignment and teacher class projec
   const savedTeacher = await TeacherModel.findById(teacher._id).lean();
   assert.deepEqual(savedTeacher?.classes, []);
   assert.equal(await TeacherAssignmentModel.countDocuments({ teacher_id: teacher.record_id }), 0);
+  assert.equal(await TeacherAssignmentModel.countDocuments({ teacher_id: previousTeacher.record_id, is_class_teacher: true }), 1);
   assert.equal(await AuditLogModel.countDocuments({ action: 'Created Teacher Assignment', details: /Assignment Teacher ROLLBACK/ }), 0);
 });
 
