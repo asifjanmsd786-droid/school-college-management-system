@@ -154,6 +154,19 @@ test('real MongoDB: audit failure rolls back assignment and teacher class projec
   assert.equal(await AuditLogModel.countDocuments({ action: 'Created Teacher Assignment', details: /Assignment Teacher ROLLBACK/ }), 0);
 });
 
+test('real MongoDB: duplicate assignment detection remains case-insensitive', async () => {
+  const teacher = await createActiveTeacher('CASE');
+  const first = await request(payload(teacher.record_id!));
+  assert.equal(first.status, 201, JSON.stringify(first.body));
+  const caseVariant = await request({
+    ...payload(teacher.record_id!),
+    section: 'a',
+    subject: 'mathematics',
+  });
+  assert.equal(caseVariant.status, 409, JSON.stringify(caseVariant.body));
+  assert.equal(await TeacherAssignmentModel.countDocuments({ teacher_id: teacher.record_id }), 1);
+});
+
 test('real MongoDB: concurrent duplicate assignment requests create one record and one audit', async () => {
   const teacher = await createActiveTeacher('CONCURRENT');
   const body = payload(teacher.record_id!);
