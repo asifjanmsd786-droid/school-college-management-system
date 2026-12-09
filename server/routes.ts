@@ -7370,7 +7370,7 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
         class_name: feeDoc.class_name,
       });
 
-      if (smsResult.status !== 'Pending') {
+      if (smsResult.status) {
         await FeePaymentModel.updateOne(
           { _id: paymentDoc._id },
           {
@@ -7381,6 +7381,9 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
             },
           }
         );
+        paymentDoc.sms_status = smsResult.status;
+        paymentDoc.sms_message = smsResult.message;
+        paymentDoc.sms_sent_at = smsResult.timestamp;
       }
 
       // Notify Admin Dashboard
@@ -7636,7 +7639,7 @@ router.post('/admin/payments/:id/approve', authenticateToken, requireRole(['supe
       class_name: approvedPayment.class_name || feeDoc.class_name,
     });
 
-    if (smsResult.status !== 'Pending') {
+    if (smsResult.status) {
       await FeePaymentModel.updateOne(
         { _id: approvedPayment._id },
         {
@@ -7647,6 +7650,9 @@ router.post('/admin/payments/:id/approve', authenticateToken, requireRole(['supe
           },
         }
       );
+      approvedPayment.sms_status = smsResult.status;
+      approvedPayment.sms_message = smsResult.message;
+      approvedPayment.sms_sent_at = smsResult.timestamp;
     }
 
     // Notify Parent in-app
@@ -7732,7 +7738,7 @@ router.post('/admin/payments/:id/reject', authenticateToken, requireRole(['super
       cleanReason
     );
 
-    if (smsResult.status !== 'Pending') {
+    if (smsResult.status) {
       await FeePaymentModel.updateOne(
         { _id: paymentDoc._id },
         {
@@ -7743,6 +7749,9 @@ router.post('/admin/payments/:id/reject', authenticateToken, requireRole(['super
           },
         }
       );
+      paymentDoc.sms_status = smsResult.status;
+      paymentDoc.sms_message = smsResult.message;
+      paymentDoc.sms_sent_at = smsResult.timestamp;
     }
 
     if (paymentDoc.parent_user_id) {

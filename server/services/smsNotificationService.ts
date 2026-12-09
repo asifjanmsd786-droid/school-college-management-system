@@ -73,20 +73,27 @@ export const DEFAULT_PAYMENT_SETTINGS = {
   },
 };
 
+export function enforceUnverifiedPaymentGatewaysDisabled(
+  gateways: typeof DEFAULT_PAYMENT_SETTINGS.gateways
+): typeof DEFAULT_PAYMENT_SETTINGS.gateways {
+  return {
+    ...gateways,
+    jazzcash_enabled: false,
+    easypaisa_enabled: false,
+    raast_enabled: false,
+  };
+}
+
 export async function getPaymentSettings(): Promise<typeof DEFAULT_PAYMENT_SETTINGS> {
   try {
     const doc = await SchoolSettingsModel.findOne({ singleton_key: 'default' }).lean();
     if (doc && (doc as any).payment_settings) {
       const stored = (doc as any).payment_settings;
       return {
-        gateways: {
+        gateways: enforceUnverifiedPaymentGatewaysDisabled({
           ...DEFAULT_PAYMENT_SETTINGS.gateways,
           ...(stored.gateways || {}),
-          // No verified provider callbacks/signatures are implemented yet.
-          jazzcash_enabled: false,
-          easypaisa_enabled: false,
-          raast_enabled: false,
-        },
+        }),
         bank_accounts: Array.isArray(stored.bank_accounts) && stored.bank_accounts.length > 0
           ? stored.bank_accounts
           : DEFAULT_PAYMENT_SETTINGS.bank_accounts,
@@ -112,14 +119,10 @@ export async function getPaymentSettings(): Promise<typeof DEFAULT_PAYMENT_SETTI
 export async function savePaymentSettings(newSettings: Partial<typeof DEFAULT_PAYMENT_SETTINGS>): Promise<typeof DEFAULT_PAYMENT_SETTINGS> {
   const current = await getPaymentSettings();
   const merged = {
-    gateways: {
+    gateways: enforceUnverifiedPaymentGatewaysDisabled({
       ...current.gateways,
       ...(newSettings.gateways || {}),
-      // Admin settings cannot enable gateways before verified integrations exist.
-      jazzcash_enabled: false,
-      easypaisa_enabled: false,
-      raast_enabled: false,
-    },
+    }),
     bank_accounts: newSettings.bank_accounts || current.bank_accounts,
     wallets: newSettings.wallets || current.wallets,
     policies: { ...current.policies, ...(newSettings.policies || {}) },

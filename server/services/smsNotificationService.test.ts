@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   DEFAULT_PAYMENT_SETTINGS,
   buildSimulatedSmsResult,
+  enforceUnverifiedPaymentGatewaysDisabled,
 } from './smsNotificationService.ts';
 
 test('unverified mobile-wallet gateways are disabled by default', () => {
@@ -25,4 +26,19 @@ test('simulated SMS result does not expose a destination when none is provided',
   assert.equal(result.sent, false);
   assert.equal(result.status, 'Simulated');
   assert.equal('destination_phone' in result, false);
+});
+
+test('saved admin settings cannot turn unverified gateways back on', () => {
+  const safe = enforceUnverifiedPaymentGatewaysDisabled({
+    jazzcash_enabled: true,
+    easypaisa_enabled: true,
+    raast_enabled: true,
+    mode: 'Live',
+  });
+  assert.deepEqual(safe, {
+    jazzcash_enabled: false,
+    easypaisa_enabled: false,
+    raast_enabled: false,
+    mode: 'Live',
+  });
 });
