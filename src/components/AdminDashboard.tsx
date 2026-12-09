@@ -458,7 +458,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setSlipZoomImageUrl(preview.objectUrl);
       setSlipZoomMimeType(preview.mimeType);
     } catch (err: any) {
-      showError(err.message || 'Unable to open private deposit slip.');
+      setErrorMsg(err.message || 'Unable to open private deposit slip.');
     }
   };
 
