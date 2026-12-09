@@ -210,6 +210,7 @@ export interface TimetableEntry {
   section: string;
   subject: string;
   teacher_name: string;
+  teacher_id?: string;
   day: 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday';
   start_time: string;
   end_time: string;
