@@ -1,4 +1,5 @@
 import express, { type Request, type Response } from 'express';
+import { normalizeAcademicYear } from './academicYear.ts';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jsonwebtoken from 'jsonwebtoken';
@@ -754,6 +755,40 @@ async function recordMongoAudit(
   const entry={user_id:user.id||'system',user_name:user.name||'System',user_role:user.role||'admin',action,target_type,target_id:target_id||'',details:details||'',timestamp:new Date().toISOString()};
   if(session)await AuditLogModel.create([entry],{session});
   else await AuditLogModel.create(entry);
+}
+
+async function getCurrentAcademicYear(): Promise<string> {
+  const settings =
+    (await SchoolSettingsModel.findOne({ singleton_key: 'default' }).select('current_academic_year').lean()) ||
+    (await SchoolSettingsModel.findOne({}).select('current_academic_year').lean());
+  return normalizeAcademicYear(settings?.current_academic_year);
+}
+
+async function acquireTeacherAssignmentMutationLock(session: mongoose.ClientSession): Promise<void> {
+  const locked = await SchoolSettingsModel.findOneAndUpdate(
+    { singleton_key: 'default' },
+    { $inc: { teacher_assignment_lock_version: 1 } },
+    { upsert: true, new: true, session, setDefaultsOnInsert: true }
+  );
+  if (!locked) throw new Error('TEACHER_ASSIGNMENT_LOCK_UNAVAILABLE');
+}
+
+async function promoteClassTeacher(
+  className: string,
+  sectionName: string,
+  academicSession: string,
+  session: mongoose.ClientSession,
+  keepAssignmentId?: mongoose.Types.ObjectId
+): Promise<void> {
+  await acquireTeacherAssignmentMutationLock(session);
+  const filter: Record<string, any> = {
+    class_name: { $regex: new RegExp(`^${escapeRegexLiteral(className)}$`, 'i') },
+    section: { $regex: new RegExp(`^${escapeRegexLiteral(sectionName)}$`, 'i') },
+    academic_session: academicSession,
+    is_class_teacher: true,
+  };
+  if (keepAssignmentId) filter._id = { $ne: keepAssignmentId };
+  await TeacherAssignmentModel.updateMany(filter, { $set: { is_class_teacher: false } }, { session });
 }
 
 async function doesMongoSupportTransactions(): Promise<boolean> {
@@ -4550,26 +4585,43 @@ router.post('/admin/teacher-requests/:id/approve', authenticateToken, requireRol
       if (subject && String(subject).trim()) teacherDoc.subject = String(subject).trim();
       await teacherDoc.save({ session });
       const teacherDto = toTeacherDto(teacherDoc);
+      const currentAcademicYear = await getCurrentAcademicYear();
 
       if (Array.isArray(assignments) && assignments.length > 0) {
         for (const asg of assignments) {
           if (!asg?.class_name || !asg?.section || !asg?.subject) continue;
+          const className = String(asg.class_name).trim();
+          const sectionName = String(asg.section).trim();
+          const subjectName = String(asg.subject).trim();
+          const assignmentSession = asg.academic_session
+            ? sanitizePlainText(asg.academic_session, 30)
+            : currentAcademicYear;
+          if (!assignmentSession) throw new Error('Academic session cannot be empty');
           const exists = await TeacherAssignmentModel.findOne({
             teacher_id: teacherDto.id,
-            class_name: String(asg.class_name).trim(),
-            section: String(asg.section).trim(),
-            subject: String(asg.subject).trim(),
+            class_name: { $regex: new RegExp(`^${escapeRegexLiteral(className)}$`, 'i') },
+            section: { $regex: new RegExp(`^${escapeRegexLiteral(sectionName)}$`, 'i') },
+            subject: { $regex: new RegExp(`^${escapeRegexLiteral(subjectName)}$`, 'i') },
+            academic_session: assignmentSession,
           }).session(session);
-          if (!exists) {
+          if (Boolean(asg.is_class_teacher)) {
+            await promoteClassTeacher(className, sectionName, assignmentSession, session, exists?._id);
+          }
+          if (exists) {
+            if (Boolean(asg.is_class_teacher)) {
+              exists.is_class_teacher = true;
+              await exists.save({ session });
+            }
+          } else {
             const randSuffix = Math.random().toString(36).slice(2, 6);
             await TeacherAssignmentModel.create([{
               record_id: `asg_${Date.now()}_${randSuffix}`,
               teacher_id: teacherDto.id,
               teacher_name: teacherDto.name,
-              class_name: String(asg.class_name).trim(),
-              section: String(asg.section).trim(),
-              subject: String(asg.subject).trim(),
-              academic_session: '2026-2027',
+              class_name: className,
+              section: sectionName,
+              subject: subjectName,
+              academic_session: assignmentSession,
               assigned_date: new Date().toISOString().split('T')[0],
               is_class_teacher: Boolean(asg.is_class_teacher),
             }], { session });
@@ -4578,17 +4630,17 @@ router.post('/admin/teacher-requests/:id/approve', authenticateToken, requireRol
       } else if (is_class_teacher && class_teacher_for?.class_name && class_teacher_for?.section) {
         const className = String(class_teacher_for.class_name).trim();
         const section = String(class_teacher_for.section).trim();
+        const assignmentSession = currentAcademicYear;
         const exists = await TeacherAssignmentModel.findOne({
           teacher_id: teacherDto.id,
-          class_name: className,
-          section,
+          class_name: { $regex: new RegExp(`^${escapeRegexLiteral(className)}$`, 'i') },
+          section: { $regex: new RegExp(`^${escapeRegexLiteral(section)}$`, 'i') },
+          academic_session: assignmentSession,
         }).session(session);
+        await promoteClassTeacher(className, section, assignmentSession, session, exists?._id);
         if (exists) {
-          await TeacherAssignmentModel.updateOne(
-            { _id: exists._id },
-            { $set: { is_class_teacher: true } },
-            { session }
-          );
+          exists.is_class_teacher = true;
+          await exists.save({ session });
         } else {
           const randSuffix = Math.random().toString(36).slice(2, 6);
           await TeacherAssignmentModel.create([{
@@ -4598,7 +4650,7 @@ router.post('/admin/teacher-requests/:id/approve', authenticateToken, requireRol
             class_name: className,
             section,
             subject: teacherDto.subject || 'All',
-            academic_session: '2026-2027',
+            academic_session: assignmentSession,
             assigned_date: new Date().toISOString().split('T')[0],
             is_class_teacher: true,
           }], { session });
@@ -5487,7 +5539,7 @@ router.post('/admin/teacher-assignments', authenticateToken, requireRole(['super
     const subjectCheck = await validateSubjectForTeacherAssignment(canonicalClassName, subject, subject_id, teacherDoc.subject);
     if (subjectCheck.valid === false) return res.status(400).json({ error: subjectCheck.error });
     const canonicalSubject = subjectCheck.subjectName;
-    const sessionName = academic_session !== undefined ? sanitizePlainText(academic_session, 30) : '2026-2027';
+    const sessionName = academic_session !== undefined ? sanitizePlainText(academic_session, 30) : await getCurrentAcademicYear();
     if (!sessionName) return res.status(400).json({ error: 'Academic session cannot be empty' });
 
     if (!(await doesMongoSupportTransactions())) {
@@ -5511,6 +5563,10 @@ router.post('/admin/teacher-assignments', authenticateToken, requireRole(['super
           academic_session: sessionName,
         }).session(session);
         if (duplicate) throw new Error('TEACHER_ASSIGNMENT_DUPLICATE');
+
+        if (Boolean(is_class_teacher)) {
+          await promoteClassTeacher(canonicalClassName, canonicalSection, sessionName, session);
+        }
 
         const [assignment] = await TeacherAssignmentModel.create([{
           record_id: recordId,
