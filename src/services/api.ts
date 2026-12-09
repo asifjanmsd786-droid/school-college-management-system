@@ -1342,7 +1342,7 @@ export const api = {
 // Transport management (administrator-only API)
   getStudentAttendanceQrToken: (student_id: string) =>
     request<{ qr_value: string; expires_at: string; expires_in_seconds: number }>('/student/resources/qr-token', { method: 'POST', body: JSON.stringify({ student_id }) }),
-  getMyStudentResources: () => request<{ students: Array<{id:string;full_name:string;admission_no:string;class_name:string;section:string;academic_status:string}>; loans: Array<{loan_id:string;book_title:string;issued_at:string;due_date:string;returned_at?:string;status:'Issued'|'Returned'}>; transport: Array<{assignment_id:string;route_name:string;pickup_point:string;status:string}> }>('/student/resources'),
+  getMyStudentResources: () => request<{ students: Array<{id:string;full_name:string;admission_no:string;class_name:string;section:string;academic_status:string}>; loans: Array<{loan_id:string;student_id:string;book_title:string;issued_at:string;due_date:string;returned_at?:string;status:'Issued'|'Returned'}>; transport: Array<{assignment_id:string;route_name:string;pickup_point:string;status:string}> }>('/student/resources'),
   getTransportOverview: () => request<TransportOverview>('/transport/overview'),
   createTransportVehicle: (data: Omit<TransportVehicle, 'vehicle_id'|'active'>) =>
     request<TransportVehicle>('/transport/vehicles', { method:'POST', body:JSON.stringify(data) }),
