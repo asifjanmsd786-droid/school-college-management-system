@@ -7304,7 +7304,7 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
       verifiedAttachmentUrl = `/api/documents/${attachmentMatch[1]}`;
     }
 
-    const cleanSlipRef = String(deposit_slip_ref || notes || '').trim();
+    const cleanSlipRef = String(deposit_slip_ref || '').trim();
     if (!cleanSlipRef) {
       return res.status(400).json({ error: 'Bank deposit slip reference or transaction ID is required.' });
     }

@@ -3299,7 +3299,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
               {/* Parent Phone for SMS */}
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-neutral-700 block">
-                  Parent Mobile Phone (for Instant SMS Notification):
+                  Parent Mobile Phone (Optional; SMS delivery is not configured):
                 </label>
                 <input
                   type="text"
@@ -3307,7 +3307,6 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                   onChange={e => setPayParentPhone(e.target.value)}
                   placeholder="+92 300 0000000"
                   className="w-full py-2 px-3 rounded-lg border border-neutral-300 font-mono text-xs text-neutral-900 bg-white"
-                  required
                 />
               </div>
 
