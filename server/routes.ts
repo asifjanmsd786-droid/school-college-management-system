@@ -1,5 +1,5 @@
 import express, { type Request, type Response } from 'express';
-import { normalizeAcademicYear } from './academicYear.ts';
+import { isValidAcademicYear, normalizeAcademicYear } from './academicYear.ts';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jsonwebtoken from 'jsonwebtoken';
@@ -3279,6 +3279,7 @@ router.get('/dashboard/stats', authenticateToken, requireRole(['super_admin', 'a
 // ==========================================
 
 const SETTINGS_STRING_KEYS = new Set([
+  'current_academic_year',
   'school_name',
   'short_name',
   'slogan',
@@ -3353,6 +3354,9 @@ router.put('/settings', authenticateToken, requireRole(['super_admin', 'admin'])
         return res.status(400).json({ error: `Field "${key}" must be a string` });
       }
       const cleaned = sanitizePlainText(rawVal, 6000);
+      if (key === 'current_academic_year' && !isValidAcademicYear(cleaned)) {
+        return res.status(400).json({ error: 'current_academic_year must use a valid consecutive YYYY-YYYY range, for example 2026-2027' });
+      }
       if (key === 'school_name' && !cleaned) {
         return res.status(400).json({ error: 'school_name cannot be empty' });
       }
