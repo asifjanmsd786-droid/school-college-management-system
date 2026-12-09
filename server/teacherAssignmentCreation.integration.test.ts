@@ -9,6 +9,7 @@ import { TeacherModel } from './models/Teacher.ts';
 import { TeacherAssignmentModel } from './models/TeacherAssignment.ts';
 import { ClassModel } from './models/Class.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
+import { SchoolSettingsModel } from './models/SchoolSettings.ts';
 
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
 const TEST_DATABASE_NAME = `school_mgmt_it_teacher_assignment_${process.pid}`;
@@ -17,9 +18,9 @@ let server: any;
 let baseUrl = '';
 let adminToken = '';
 
-async function request(body: unknown) {
-  const response = await fetch(`${baseUrl}/admin/teacher-assignments`, {
-    method: 'POST',
+async function request(body: unknown, method = 'POST', path = '/admin/teacher-assignments') {
+  const response = await fetch(`${baseUrl}${path}`, {
+    method,
     headers: {
       Authorization: `Bearer ${adminToken}`,
       'Content-Type': 'application/json',
@@ -165,6 +166,61 @@ test('real MongoDB: duplicate assignment detection remains case-insensitive', as
   });
   assert.equal(caseVariant.status, 409, JSON.stringify(caseVariant.body));
   assert.equal(await TeacherAssignmentModel.countDocuments({ teacher_id: teacher.record_id }), 1);
+});
+
+test('real MongoDB: omitted assignment session uses the configured school academic year', async () => {
+  await SchoolSettingsModel.findOneAndUpdate(
+    { singleton_key: 'default' },
+    { $set: { current_academic_year: '2027-2028' } },
+    { upsert: true, new: true }
+  );
+  const teacher = await createActiveTeacher('CURRENT-YEAR');
+  const { academic_session: _ignored, ...body } = payload(teacher.record_id!);
+  const result = await request(body);
+  assert.equal(result.status, 201, JSON.stringify(result.body));
+  assert.equal(result.body.academic_session, '2027-2028');
+});
+
+test('real MongoDB: promoting a class teacher replaces the previous teacher only for the same class, section, and year', async () => {
+  await SchoolSettingsModel.findOneAndUpdate(
+    { singleton_key: 'default' },
+    { $set: { current_academic_year: '2027-2028' } },
+    { upsert: true, new: true }
+  );
+  const firstTeacher = await createActiveTeacher('HOMEROOM-ONE');
+  const secondTeacher = await createActiveTeacher('HOMEROOM-TWO');
+
+  const first = await request({ ...payload(firstTeacher.record_id!), is_class_teacher: true, academic_session: '2027-2028' });
+  assert.equal(first.status, 201, JSON.stringify(first.body));
+  const second = await request({ ...payload(secondTeacher.record_id!), is_class_teacher: true, academic_session: '2027-2028' });
+  assert.equal(second.status, 201, JSON.stringify(second.body));
+
+  assert.equal(await TeacherAssignmentModel.countDocuments({
+    class_name: 'Class 7', section: 'A', academic_session: '2027-2028', is_class_teacher: true,
+  }), 1);
+  assert.equal(await TeacherAssignmentModel.countDocuments({ teacher_id: firstTeacher.record_id, is_class_teacher: true }), 0);
+  assert.equal(await TeacherAssignmentModel.countDocuments({ teacher_id: secondTeacher.record_id, is_class_teacher: true }), 1);
+});
+
+test('real MongoDB: updating an assignment to class teacher is atomic and replaces the previous class teacher', async () => {
+  const firstTeacher = await createActiveTeacher('UPDATE-ONE');
+  const secondTeacher = await createActiveTeacher('UPDATE-TWO');
+  const first = await request({ ...payload(firstTeacher.record_id!), is_class_teacher: true });
+  assert.equal(first.status, 201, JSON.stringify(first.body));
+  const second = await request(payload(secondTeacher.record_id!));
+  assert.equal(second.status, 201, JSON.stringify(second.body));
+
+  const promoted = await request(
+    { is_class_teacher: true },
+    'PUT',
+    `/admin/teacher-assignments/${second.body.id}`
+  );
+  assert.equal(promoted.status, 200, JSON.stringify(promoted.body));
+  assert.equal(await TeacherAssignmentModel.countDocuments({
+    class_name: 'Class 7', section: 'A', academic_session: '2026-2027', is_class_teacher: true,
+  }), 1);
+  assert.equal(await TeacherAssignmentModel.countDocuments({ teacher_id: firstTeacher.record_id, is_class_teacher: true }), 0);
+  assert.equal(await TeacherAssignmentModel.countDocuments({ teacher_id: secondTeacher.record_id, is_class_teacher: true }), 1);
 });
 
 test('real MongoDB: concurrent duplicate assignment requests create one record and one audit', async () => {
