@@ -419,6 +419,8 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
   assert.equal(intruderSlipRead.status, 403);
   const parentSlipRead = await request(`/documents/${slipUpload.body.filename}`, parentToken);
   assert.equal(parentSlipRead.status, 200);
+  const adminSlipRead = await request(`/documents/${slipUpload.body.filename}`, adminToken);
+  assert.equal(adminSlipRead.status, 200);
 
   // A still-linked child can submit a manual deposit, but the voucher is not credited before admin approval.
   const submitted = await request('/parent/payments/initiate', parentToken, {
@@ -1647,4 +1649,61 @@ test('real MongoDB: finance reports, expense CRUD, and idempotent payroll paymen
   const concurrentStored = await PayrollModel.findOne({ record_id: concurrentId }).lean();
   assert.equal(concurrentStored?.paid_amount, 6000);
   assert.equal(concurrentStored?.payment_history.length, 1);
+});
+
+
+test('real MongoDB: legacy payment DTOs and collection statistics agree', async () => {
+  const admin = await UserModel.create({
+    record_id: 'LEGACY-PAYMENT-STATS-ADMIN',
+    email: 'legacy.payment.stats.admin@example.test',
+    password_hash: 'integration-only-hash',
+    name: 'Legacy Payment Stats Admin',
+    role: 'super_admin',
+    status: 'active',
+  });
+  const adminToken = authToken({
+    id: admin.record_id!,
+    email: admin.email,
+    role: 'super_admin',
+    name: admin.name,
+  });
+
+  const existingPaid = await FeePaymentModel.find({ status: 'Paid' }).select('amount').lean();
+  const expectedPaidTotal = existingPaid.reduce((sum, payment) => sum + Number(payment.amount || 0), 0) + 1234;
+  const expectedPaidCount = existingPaid.length + 1;
+  const now = new Date();
+
+  await FeePaymentModel.collection.insertOne({
+    fee_id: 'LEGACY-VERIFIED-FEE',
+    student_id: 'LEGACY-VERIFIED-STUDENT',
+    payment_reference: 'PAY-LEGACY-VERIFIED-MISSING-STATUS',
+    date: '2026-11-14',
+    amount: 1234,
+    method: 'Bank Deposit',
+    verification_status: 'Verified',
+    created_at: now,
+    updated_at: now,
+  });
+  await FeePaymentModel.collection.insertOne({
+    fee_id: 'LEGACY-UNVERIFIED-FEE',
+    student_id: 'LEGACY-UNVERIFIED-STUDENT',
+    payment_reference: 'PAY-LEGACY-UNVERIFIED-MISSING-STATUS',
+    date: '2026-11-14',
+    amount: 9876,
+    method: 'Bank Deposit',
+    created_at: now,
+    updated_at: now,
+  });
+
+  const response = await request('/admin/payments', adminToken);
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  assert.equal(response.body.stats.total_collected, expectedPaidTotal);
+  assert.equal(response.body.stats.total_successful, expectedPaidCount);
+
+  const legacyVerified = response.body.payments.find((payment: any) => payment.payment_reference === 'PAY-LEGACY-VERIFIED-MISSING-STATUS');
+  const legacyUnverified = response.body.payments.find((payment: any) => payment.payment_reference === 'PAY-LEGACY-UNVERIFIED-MISSING-STATUS');
+  assert.equal(legacyVerified?.status, 'Paid');
+  assert.equal(legacyVerified?.verification_status, 'Verified');
+  assert.equal(legacyUnverified?.status, 'Pending Verification');
+  assert.equal(legacyUnverified?.verification_status, 'Pending');
 });
