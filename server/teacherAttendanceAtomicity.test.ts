@@ -143,3 +143,16 @@ test('teacher timetable visibility requires a matching live class, section and s
   assert.match(route, /t\.subject/);
   assert.match(route, /t\.teacher_name/);
 });
+
+
+test('teacher task progress updates enforce ownership and validate submitted fields', () => {
+  const start = routes.indexOf("router.patch('/teacher/tasks/:id'");
+  const end = routes.indexOf('// 20.72 Teacher Homework Management', start);
+  assert.ok(start >= 0 && end > start, 'teacher task update route must exist');
+  const route = routes.slice(start, end);
+  assert.match(route, /teacher_id:\s*\{\s*\$in:\s*teacherIds\s*\}/);
+  assert.match(route, /Invalid task status/);
+  assert.match(route, /Completion notes must be text/);
+  assert.match(route, /completion_notes\.trim\(\)\.slice\(0, 2000\)/);
+  assert.match(route, /recordMongoAudit/);
+});
