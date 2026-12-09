@@ -441,6 +441,7 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
   assert.equal(submitted.body.payment.verification_status, 'Pending');
   assert.equal(submitted.body.payment.sms_status, 'Simulated');
   assert.equal(submitted.body.payment.receipt_attachment_url, slipUpload.body.url);
+  assert.equal((await FeePaymentModel.findById(submitted.body.payment.id).lean())?.sms_status, 'Simulated');
   let feeB = await FeeModel.findOne({ voucher_id: 'VCH-INTEGRATION-B' }).lean();
   assert.equal(feeB?.paid_amount, 0);
   assert.equal(feeB?.pending_amount, 3000);
@@ -463,6 +464,7 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
   assert.equal(approved.body.payment.status, 'Paid');
   assert.equal(approved.body.payment.verification_status, 'Verified');
   assert.equal(approved.body.payment.sms_status, 'Simulated');
+  assert.equal((await FeePaymentModel.findById(submitted.body.payment.id).lean())?.sms_status, 'Simulated');
   assert.ok(approved.body.receipt_no);
   feeB = await FeeModel.findOne({ voucher_id: 'VCH-INTEGRATION-B' }).lean();
   assert.equal(feeB?.paid_amount, 1000);
@@ -504,6 +506,7 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
   assert.equal(rejected.body.payment.status, 'Rejected');
   assert.equal(rejected.body.payment.verification_status, 'Rejected');
   assert.equal(rejected.body.payment.sms_status, 'Simulated');
+  assert.equal((await FeePaymentModel.findById(rejectedSubmission.body.payment.id).lean())?.sms_status, 'Simulated');
 
   const duplicateRejection = await request(`/admin/payments/${rejectedSubmission.body.payment.id}/reject`, adminToken, {
     method: 'POST',
