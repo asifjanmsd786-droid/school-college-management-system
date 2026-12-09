@@ -4536,10 +4536,11 @@ router.post('/admin/teacher-requests/:id/approve', authenticateToken, requireRol
     return res.status(503).json({ error: 'Atomic teacher approval requires MongoDB replica-set or sharded-cluster transaction support.' });
   }
 
-  const currentAcademicYear = await getCurrentAcademicYear();
+  let currentAcademicYear = '2026-2027';
   const approvalResult: { approved?: { userId: string; teacher: ReturnType<typeof toTeacherDto> } } = {};
   const session = await mongoose.startSession();
   try {
+    currentAcademicYear = await getCurrentAcademicYear();
     await session.withTransaction(async () => {
       const userQuery: any = {
         $or: [
