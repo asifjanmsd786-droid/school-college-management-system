@@ -589,7 +589,6 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         student_id: payingFee.student_id,
         amount: amt,
         method: payMethod,
-        gateway_provider: payMethod === 'Online Gateway' ? payGatewayProvider : undefined,
         bank_name: payMethod === 'Bank Deposit' ? payBankName : undefined,
         deposit_date: payMethod === 'Bank Deposit' ? payDepositDate : undefined,
         deposit_slip_ref: payMethod === 'Bank Deposit' ? payDepositSlipRef : undefined,
