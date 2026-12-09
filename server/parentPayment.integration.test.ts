@@ -1,4 +1,6 @@
 import test, { before, after } from 'node:test';
+import fs from 'node:fs';
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import express from 'express';
 import mongoose from 'mongoose';
@@ -22,6 +24,7 @@ const TEST_DATABASE_NAME = 'school_management_integration_test';
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
+const uploadedPrivateFiles: string[] = [];
 
 function authToken(user: { id: string; email: string; role: 'parent' | 'super_admin' | 'teacher'; name: string; linked_id?: string; linked_student_ids?: string[] }) {
   return generateToken({ ...user, linked_student_ids: user.linked_student_ids || [] });
@@ -76,6 +79,14 @@ after(async () => {
     await mongoose.connection.db!.dropDatabase();
   }
   await mongoose.disconnect();
+  const uploadRoot = process.env.UPLOAD_STORAGE_DIR
+    ? path.resolve(process.env.UPLOAD_STORAGE_DIR)
+    : path.resolve(process.cwd(), 'data', 'uploads');
+  for (const filename of uploadedPrivateFiles) {
+    try {
+      fs.unlinkSync(path.join(uploadRoot, 'private', filename));
+    } catch {}
+  }
 });
 
 test('real MongoDB: stale parent session loses unlinked-child access and payment workflows remain isolated', async () => {
@@ -402,6 +413,7 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
   assert.equal(slipUpload.status, 201, JSON.stringify(slipUpload.body));
   assert.equal(slipUpload.body.visibility, 'private');
   assert.equal(slipUpload.body.category, 'payment_slip');
+  uploadedPrivateFiles.push(slipUpload.body.filename);
 
   const intruderSlipRead = await request(`/documents/${slipUpload.body.filename}`, intruderToken);
   assert.equal(intruderSlipRead.status, 403);
