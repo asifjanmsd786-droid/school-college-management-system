@@ -12386,13 +12386,6 @@ router.get('/teacher/students', authenticateToken, requireExactRole(['teacher'])
     const teacherIds = Array.from(new Set([teacher.id, req.user?.id].filter((id): id is string => Boolean(id))));
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
 
-    if (class_name) {
-      const isAssigned = isClassAssignedToTeacher(assignedClasses, String(class_name));
-      if (!isAssigned) {
-        return res.status(403).json({ error: `Access denied: You are not assigned to class "${class_name}".` });
-      }
-    }
-
     const allStudentDocs = await StudentModel.find().sort({ created_at: 1, _id: 1 }).lean();
     let matchedDocs = allStudentDocs.filter(doc =>
       isTeacherAssignedToClassSection(
