@@ -146,6 +146,21 @@ test('real MongoDB: transport access, vehicle/route setup, active-student assign
     method: 'PATCH', body: { pickup_points: ['School Gate'] },
   });
   assert.equal(removeUsedPickup.status, 409, 'A pickup point used by an active student cannot be removed.');
+  const originalAuditCreateForRename = (AuditLogModel as any).create;
+  (AuditLogModel as any).create = async () => { throw new Error('simulated route rename audit failure'); };
+  try {
+    const failedRename = await request('/transport/routes/' + routeId, adminToken, {
+      method: 'PATCH', body: { name: 'Rejected Route Rename' },
+    });
+    assert.equal(failedRename.status, 500);
+  } finally {
+    (AuditLogModel as any).create = originalAuditCreateForRename;
+  }
+  const routeAfterFailedRename = await TransportRouteModel.findOne({ route_id: routeId }).lean();
+  assert.equal(routeAfterFailedRename?.name, 'Main City Route', 'A failed rename audit must roll back the route name.');
+  const assignmentAfterFailedRename = await TransportAssignmentModel.findOne({ assignment_id: firstAssignmentId }).lean();
+  assert.equal(assignmentAfterFailedRename?.route_name, 'Main City Route', 'A failed rename audit must roll back active assignment snapshots.');
+
   const editedRoute = await request('/transport/routes/' + routeId, adminToken, {
     method: 'PATCH', body: { name: 'Main City Route Revised', monthly_fee: 2600, pickup_points: ['Main Chowk', 'School Gate', 'North Stop'] },
   });
@@ -252,6 +267,12 @@ test('real MongoDB: transport access, vehicle/route setup, active-student assign
   const cancelFifth = await request('/transport/assignments/' + afterCapacityRelease.body.assignment_id + '/cancel', adminToken, { method: 'POST' });
   assert.equal(cancelFifth.status, 200);
   assert.equal(await TransportAssignmentModel.countDocuments({ route_id: { $in: [routeId, secondRouteId] }, status: 'Active' }), 0);
+  const renameAfterAllCancellations = await request('/transport/routes/' + routeId, adminToken, {
+    method: 'PATCH', body: { name: 'Main City Route Final' },
+  });
+  assert.equal(renameAfterAllCancellations.status, 200);
+  const preservedHistory = await TransportAssignmentModel.findOne({ assignment_id: firstAssignmentId }).lean();
+  assert.equal(preservedHistory?.route_name, 'Main City Route Revised', 'Renames must not rewrite cancelled assignment history.');
 
   const archiveFirstRoute = await request('/transport/routes/' + routeId, adminToken, { method: 'DELETE' });
   assert.equal(archiveFirstRoute.status, 200);
