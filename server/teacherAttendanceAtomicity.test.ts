@@ -106,3 +106,13 @@ test('teacher attendance batch class gate respects assignment rows even when pro
   assert.match(route, /assignmentScopes\.length === 0/);
   assert.match(route, /assignmentScopes\.some\(scope =>[\s\S]*isTeacherAssignedToClassSection/);
 });
+
+test('shared attendance endpoint applies teacher assignment filtering without legacy class-list gate', () => {
+  const start = routes.indexOf("router.get('/attendance'");
+  const end = routes.indexOf("router.get('/attendance/student/:studentId'", start);
+  assert.ok(start >= 0 && end > start, 'shared attendance route must exist');
+  const route = routes.slice(start, end);
+  assert.match(route, /getTeacherAssignmentScopes\(teacherIds\)/);
+  assert.match(route, /isTeacherAssignedToClassSection\([\s\S]*assignmentScopes/);
+  assert.doesNotMatch(route, /isClassAssignedToTeacher\(assignedClasses, String\(class_name\)\)/);
+});
