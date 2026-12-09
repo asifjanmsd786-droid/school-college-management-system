@@ -175,7 +175,8 @@ test('real MongoDB: omitted assignment session uses the configured school academ
     { upsert: true, new: true }
   );
   const teacher = await createActiveTeacher('CURRENT-YEAR');
-  const { academic_session: _ignored, ...body } = payload(teacher.record_id!);
+  const body = payload(teacher.record_id!);
+  delete body.academic_session;
   const result = await request(body);
   assert.equal(result.status, 201, JSON.stringify(result.body));
   assert.equal(result.body.academic_session, '2027-2028');
