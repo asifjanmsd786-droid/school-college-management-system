@@ -245,6 +245,23 @@ test('real MongoDB: library authorization, catalogue, copy accounting, issue/ret
   storedBook = await LibraryBookModel.findOne({ book_id: bookId }).lean();
   assert.equal(storedBook?.available_copies, 3, 'A repeated return must not inflate stock.');
 
+  const concurrentReturnBook = await request('/library/books', adminToken, {
+    method: 'POST', body: { title: 'Concurrent Return Test', author: 'Test Author', category: 'Testing', total_copies: 1 },
+  });
+  assert.equal(concurrentReturnBook.status, 201);
+  const concurrentReturnIssue = await request('/library/loans', adminToken, {
+    method: 'POST', body: { book_id: concurrentReturnBook.body.book_id, student_id: activeStudent.record_id, due_date: futureSchoolDate(20) },
+  });
+  assert.equal(concurrentReturnIssue.status, 201, JSON.stringify(concurrentReturnIssue.body));
+  const concurrentReturns = await Promise.all([
+    request('/library/loans/' + concurrentReturnIssue.body.loan_id + '/return', adminToken, { method: 'POST' }),
+    request('/library/loans/' + concurrentReturnIssue.body.loan_id + '/return', adminToken, { method: 'POST' }),
+  ]);
+  assert.deepEqual(concurrentReturns.map(result => result.status).sort(), [200, 404], 'Two concurrent returns must commit exactly once.');
+  const concurrentReturnStock = await LibraryBookModel.findOne({ book_id: concurrentReturnBook.body.book_id }).lean();
+  assert.equal(concurrentReturnStock?.available_copies, 1, 'Concurrent returns must not inflate available stock.');
+  assert.equal(await AuditLogModel.countDocuments({ target_id: concurrentReturnIssue.body.loan_id, action: 'LIBRARY_BOOK_RETURNED' }), 1, 'Concurrent returns must produce exactly one return audit event.');
+
   const archived = await request('/library/books/' + bookId, adminToken, { method: 'DELETE' });
   assert.equal(archived.status, 200);
   const activeBooks = await request('/library/books', adminToken);
