@@ -758,9 +758,11 @@ async function recordMongoAudit(
 }
 
 async function getCurrentAcademicYear(): Promise<string> {
-  const settings =
-    (await SchoolSettingsModel.findOne({ singleton_key: 'default' }).select('current_academic_year').lean()) ||
-    (await SchoolSettingsModel.findOne({}).select('current_academic_year').lean());
+  const settings = await SchoolSettingsModel.findOneAndUpdate(
+    { singleton_key: 'default' },
+    { $setOnInsert: { singleton_key: 'default' } },
+    { upsert: true, new: true, setDefaultsOnInsert: true }
+  ).select('current_academic_year').lean();
   return normalizeAcademicYear(settings?.current_academic_year);
 }
 
@@ -768,7 +770,7 @@ async function acquireTeacherAssignmentMutationLock(session: mongoose.ClientSess
   const locked = await SchoolSettingsModel.findOneAndUpdate(
     { singleton_key: 'default' },
     { $inc: { teacher_assignment_lock_version: 1 } },
-    { upsert: true, new: true, session, setDefaultsOnInsert: true }
+    { new: true, session }
   );
   if (!locked) throw new Error('TEACHER_ASSIGNMENT_LOCK_UNAVAILABLE');
 }
@@ -4534,6 +4536,7 @@ router.post('/admin/teacher-requests/:id/approve', authenticateToken, requireRol
     return res.status(503).json({ error: 'Atomic teacher approval requires MongoDB replica-set or sharded-cluster transaction support.' });
   }
 
+  const currentAcademicYear = await getCurrentAcademicYear();
   const approvalResult: { approved?: { userId: string; teacher: ReturnType<typeof toTeacherDto> } } = {};
   const session = await mongoose.startSession();
   try {
@@ -4589,7 +4592,6 @@ router.post('/admin/teacher-requests/:id/approve', authenticateToken, requireRol
       if (subject && String(subject).trim()) teacherDoc.subject = String(subject).trim();
       await teacherDoc.save({ session });
       const teacherDto = toTeacherDto(teacherDoc);
-      const currentAcademicYear = await getCurrentAcademicYear();
 
       if (Array.isArray(assignments) && assignments.length > 0) {
         for (const asg of assignments) {
@@ -5664,6 +5666,8 @@ router.put('/admin/teacher-assignments/:id', authenticateToken, requireRole(['su
     if (!(await doesMongoSupportTransactions())) {
       return res.status(503).json({ error: 'Database transaction support is required to update teacher assignments safely.' });
     }
+
+    await getCurrentAcademicYear();
 
     const session = await mongoose.startSession();
     let updated: any = null;
