@@ -271,6 +271,9 @@ test('real MongoDB: results ownership, subject scope, publication and audit roll
   const parentResultsByAdmission = await call('/results?student_id=RES-ADM-A', parentA);
   assert.equal(parentResultsByAdmission.status, 200);
   assert.equal(parentResultsByAdmission.body.length, 1, 'A linked parent must be able to filter their child result by admission number.');
+  const parentResultsByLowercaseAdmission = await call('/results?student_id=res-adm-a', parentA);
+  assert.equal(parentResultsByLowercaseAdmission.status, 200);
+  assert.equal(parentResultsByLowercaseAdmission.body.length, 1, 'Admission-number lookup is case-insensitive while linked-child authorization remains canonical.');
 
   const originalAuditCreate = (AuditLogModel as any).create;
   (AuditLogModel as any).create = async () => { throw new Error('simulated result audit failure'); };
