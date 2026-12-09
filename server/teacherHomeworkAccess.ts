@@ -93,8 +93,10 @@ export async function canAssignTeacherHomework(
     (!normalizeSectionLabel(assignment.section) ||
       normalizeSectionLabel(assignment.section) === normalizeSectionLabel(section))
   );
+  // Assignment rows are authoritative once present. The profile-level subject
+  // is retained only for legacy teachers who have no assignment records.
   return isTeacherSubjectAssigned(
-    teacher.subject,
+    assignments.length === 0 ? teacher.subject : '',
     matchingAssignments.map(assignment => assignment.subject),
     subject
   );
