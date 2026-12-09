@@ -761,6 +761,9 @@ export const api = {
       }),
     }),
   fetchPrivateDocumentPreview: async (documentUrl: string) => {
+    if (!/^\\/api\\/documents\\/[a-zA-Z0-9_-]+\\.(?:jpg|png|webp|pdf)$/.test(documentUrl)) {
+      throw new Error('Only private school document URLs can be previewed here.');
+    }
     const token = getStoredToken();
     const response = await fetch(resolveBackendUrl(documentUrl), {
       credentials: 'include',

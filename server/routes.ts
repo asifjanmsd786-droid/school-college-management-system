@@ -7271,6 +7271,7 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
     }
 
     const attachmentUrl = String(receipt_attachment_url || '').trim();
+    let verifiedAttachmentUrl = '';
     if (attachmentUrl) {
       let attachmentPath = attachmentUrl;
       if (/^https?:\/\//i.test(attachmentUrl)) {
@@ -7294,6 +7295,8 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
       if (!slipMetadata) {
         return res.status(403).json({ error: 'Deposit slip upload is not owned by this account or student.' });
       }
+      // Persist only the canonical same-origin document path, never a client-supplied host.
+      verifiedAttachmentUrl = `/api/documents/${attachmentMatch[1]}`;
     }
 
     const cleanSlipRef = String(deposit_slip_ref || notes || '').trim();
@@ -7381,7 +7384,7 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
         account_number: account_number || '',
         deposit_date: deposit_date || new Date().toISOString().split('T')[0],
         deposit_slip_ref: cleanSlipRef,
-        receipt_attachment_url: receipt_attachment_url || '',
+        receipt_attachment_url: verifiedAttachmentUrl,
         notes: notes || 'Bank deposit submitted by parent, awaiting verification',
         received_by: 'Accounts Office (Pending Review)',
       });

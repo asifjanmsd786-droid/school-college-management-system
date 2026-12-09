@@ -447,6 +447,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   const handleViewPaymentSlip = async (documentUrl: string) => {
+    if (!documentUrl.startsWith('/api/documents/')) {
+      // Older records may contain external links; preview them without forwarding session credentials.
+      setSlipZoomImageUrl(documentUrl);
+      setSlipZoomMimeType('');
+      return;
+    }
     try {
       const preview = await api.fetchPrivateDocumentPreview(documentUrl);
       setSlipZoomImageUrl(preview.objectUrl);
