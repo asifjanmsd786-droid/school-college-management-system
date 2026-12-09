@@ -26,7 +26,7 @@ let server: any;
 let baseUrl = '';
 const uploadedPrivateFiles: string[] = [];
 
-function authToken(user: { id: string; email: string; role: 'parent' | 'super_admin' | 'teacher'; name: string; linked_id?: string; linked_student_ids?: string[] }) {
+function authToken(user: { id: string; email: string; role: 'parent' | 'student' | 'super_admin' | 'teacher'; name: string; linked_id?: string; linked_student_ids?: string[] }) {
   return generateToken({ ...user, linked_student_ids: user.linked_student_ids || [] });
 }
 
@@ -90,6 +90,14 @@ after(async () => {
 });
 
 test('real MongoDB: stale parent session loses unlinked-child access and payment workflows remain isolated', async () => {
+  const studentUser = await UserModel.create({
+    record_id: 'STUDENT-INTEGRATION-USER-A',
+    email: 'student.integration@example.test',
+    password_hash: 'integration-only-hash',
+    name: 'Integration Student A',
+    role: 'student',
+    status: 'active',
+  });
   const parent = await UserModel.create({
     record_id: 'PARENT-INTEGRATION-1',
     email: 'parent.integration@example.test',
@@ -121,6 +129,7 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
   await StudentModel.create([
     {
       record_id: 'STU-INTEGRATION-A',
+      user_id: studentUser.record_id,
       admission_no: 'ADM-INTEGRATION-A',
       roll_no: '01',
       full_name: 'Integration Student A',
@@ -219,6 +228,12 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
     email: 'admin.integration@example.test',
     role: 'super_admin',
     name: 'Integration Admin',
+  });
+  const studentToken = authToken({
+    id: studentUser.record_id!,
+    email: studentUser.email,
+    role: 'student',
+    name: studentUser.name,
   });
 
   const invalidApprovalId = await request('/admin/payments/not-a-valid-id/approve', adminToken, { method: 'POST', body: {} });
@@ -327,6 +342,24 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
   assert.deepEqual(
     new Set(initialHistory.body.map((payment: any) => payment.student_id)),
     new Set(['STU-INTEGRATION-A', 'STU-INTEGRATION-B'])
+  );
+
+  // Older payments may store the student's admission number instead of the canonical record ID.
+  await FeePaymentModel.create({
+    fee_id: 'VCH-INTEGRATION-A',
+    student_id: 'ADM-INTEGRATION-A',
+    payment_reference: 'PAY-INTEGRATION-LEGACY-ADMISSION-A',
+    date: '2026-11-03',
+    amount: 125,
+    method: 'Bank Deposit',
+    status: 'Pending Verification',
+    verification_status: 'Pending',
+  });
+  const studentHistory = await request('/parent/payments/history', studentToken);
+  assert.equal(studentHistory.status, 200, JSON.stringify(studentHistory.body));
+  assert.ok(
+    studentHistory.body.some((payment: any) => payment.payment_reference === 'PAY-INTEGRATION-LEGACY-ADMISSION-A'),
+    'student payment history must include legacy rows keyed by admission number'
   );
 
   const unlink = await request('/parents/unlink-child', parentToken, {
