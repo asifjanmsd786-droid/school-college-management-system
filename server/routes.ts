@@ -29,6 +29,7 @@ import {
   clearSessionCookie,
 } from './auth.ts';
 import { buildStudentParentClaimFilter } from './parentAccess.ts';
+import { normalizeAcademicYear } from './academicYear.ts';
 import { isClassAssignedToTeacher, normalizeClassAccessLabel } from './classAccess.ts';
 import { canAssignTeacherHomework, getTeacherAssignmentScopes, isTeacherAssignedToClassSection, isTeacherSubjectAssigned } from './teacherHomeworkAccess.ts';
 import {
@@ -190,6 +191,13 @@ function ensureMongoReady(res: Response): boolean {
     return false;
   }
   return true;
+}
+
+async function getCurrentAcademicYear(): Promise<string> {
+  const settings =
+    (await SchoolSettingsModel.findOne({ singleton_key: 'default' }).select('current_academic_year').lean()) ||
+    (await SchoolSettingsModel.findOne({}).select('current_academic_year').lean());
+  return normalizeAcademicYear(settings?.current_academic_year);
 }
 
 function isMongoUnavailableError(err: any): boolean {
@@ -1608,7 +1616,7 @@ router.post('/auth/register-student', authRateLimiter, async (req: Request, res:
     const cleanAddress = address ? sanitizePlainText(address, 300) : 'Paharpur, Dera Ismail Khan';
     const normalizedGender: 'Male' | 'Female' | 'Other' =
       gender === 'Female' ? 'Female' : gender === 'Other' ? 'Other' : 'Male';
-    const academicYear = '2026-2027';
+    const academicYear = await getCurrentAcademicYear();
 
     if (!(await doesMongoSupportTransactions())) {
       return res.status(503).json({
