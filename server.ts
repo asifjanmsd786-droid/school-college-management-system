@@ -183,7 +183,7 @@ async function startServer() {
     }
   } catch (storageErr: any) {
     console.warn(
-      `[Storage Warning] Upload directory "${uploadsDir}" could not be initialized (${sanitizeErrorMessage(storageErr?.message || 'permission error')}). Verify UPLOAD_STORAGE_DIR and attached Railway Volume permissions.`
+      `[Storage Warning] Upload directory "${uploadsDir}" could not be initialized (${sanitizeErrorMessage(storageErr?.message || 'permission error')}). Verify UPLOAD_STORAGE_DIR and writable persistent storage for local/Railway deployments; Vercel uses MongoDB-backed uploads.`
     );
   }
   const publicMediaExts = new Set(['.jpg', '.jpeg', '.png', '.webp']);
