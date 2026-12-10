@@ -45,6 +45,7 @@ Vercel supplies `VERCEL=1` and the port automatically. Do not add a `PORT` varia
 
 - Vercel runtime uploads are stored in MongoDB, not the ephemeral function filesystem.
 - Vercel upload maximum is 3 MiB to stay below the standard request-body ceiling for Base64 JSON uploads.
+- Upload handling verifies JPEG, PNG, WebP, and PDF file signatures against the declared MIME type before storage.
 - Existing Railway/local upload behavior remains local-filesystem based with its 5 MiB limit.
 - Private document reads still require authentication and the existing student/parent/teacher ownership checks.
 - Public media retrieval is limited to public school-media JPEG, PNG, and WebP files.
@@ -55,8 +56,8 @@ Vercel supplies `VERCEL=1` and the port automatically. Do not add a `PORT` varia
 1. Deploy this branch to a Vercel preview with target `staging`/preview only.
 2. Owner adds the required environment variables manually in the Vercel dashboard.
 3. Verify the health endpoint, database connectivity, login/logout, each role's permissions, uploads, private documents, public media, and frontend deep links.
-4. Run unit tests, real MongoDB integration tests, TypeScript check, and frontend build; record exact successful results.
-5. Resolve the dependency lockfile issue and investigate all reported dependency vulnerabilities before calling the project production-ready.
+4. Run unit tests, real MongoDB integration tests, TypeScript check, and frontend build; record exact successful results. The Vercel staging build command now runs a dependency audit summary, unit tests, TypeScript check, and integrated frontend build. GitHub Actions separately runs the real MongoDB integration test.
+5. Resolve the dependency lockfile issue and investigate all reported dependency vulnerabilities before calling the project production-ready. A build-time audit summary script reports vulnerable package names/severities on the next available Vercel build.
 6. Only after all checks pass, the owner may attach the chosen public domain to this integrated project. No separate frontend API origin is required because the app and API share one origin.
 7. Keep the existing live frontend, Railway service, and production database unchanged until the owner explicitly approves cutover.
 
