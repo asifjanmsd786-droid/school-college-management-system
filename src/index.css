@@ -189,3 +189,103 @@
   .ssc-role-nav-item { font-size:11px; }
   .ssc-module-card { padding:11px; }
 }
+
+/* Shared school loader — restrained Prompt Motion-inspired shape movement */
+.ssc-loading-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  min-height: 100vh;
+  min-height: 100dvh;
+  width: 100%;
+  place-items: center;
+  overflow: hidden;
+  padding: 28px 20px;
+  color: #14212b;
+  background: #f5f7f8;
+}
+.ssc-loading-content {
+  display: flex;
+  width: min(100%, 440px);
+  align-items: center;
+  flex-direction: column;
+  gap: 20px;
+  text-align: center;
+}
+.ssc-loading-mark {
+  position: relative;
+  display: grid;
+  width: 112px;
+  height: 112px;
+  place-items: center;
+}
+.ssc-loading-orbit {
+  position: absolute;
+  inset: 3px;
+  border: 1.5px solid #d8e2e5;
+  border-top-color: #0f766e;
+  border-right-color: #0f766e;
+  border-radius: 50%;
+}
+.ssc-loading-core {
+  display: grid;
+  width: 68px;
+  height: 68px;
+  place-items: center;
+  border-radius: 22px;
+  color: #fff;
+  background: #0f766e;
+}
+.ssc-loading-copy {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 7px;
+}
+.ssc-loading-eyebrow {
+  margin: 0;
+  color: #647782;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .18em;
+}
+.ssc-loading-title {
+  margin: 0;
+  color: #14212b;
+  font-size: clamp(20px, 4vw, 25px);
+  font-weight: 750;
+  letter-spacing: -.025em;
+}
+.ssc-loading-message {
+  margin: 0;
+  color: #647782;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.ssc-loading-progress {
+  width: min(220px, 70vw);
+  height: 3px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #dce5e7;
+}
+.ssc-loading-progress span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: #0f766e;
+  transform-origin: left center;
+}
+.ssc-loading-tag {
+  margin: 0;
+  color: #8a9ba2;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .22em;
+}
+.ssc-loading-tag span {
+  padding: 0 4px;
+  color: #0f766e;
+}
