@@ -3980,11 +3980,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </label>
                   <input
                     type="text"
-                    value={settings.current_academic_year || '2026-2027'}
-                    onChange={e => setSettings({ ...settings, current_academic_year: e.target.value })}
+                    value={settings?.current_academic_year || '2026-2027'}
+                    onChange={e => setSettings(previous => previous ? { ...previous, current_academic_year: e.target.value } : previous)}
                     className="w-full text-xs py-2 px-3 border border-neutral-300 rounded-lg font-mono"
                     placeholder="2026-2027"
-                    pattern="\\d{4}-\\d{4}"
+                    pattern="[0-9]{4}-[0-9]{4}"
                     title="Use consecutive years, for example 2026-2027"
                     required
                   />
