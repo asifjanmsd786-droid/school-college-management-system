@@ -7974,7 +7974,7 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
         class_name: feeDoc.class_name,
         fee_month: feeDoc.fee_month,
         year: feeDoc.year,
-        bank_name: bank_name || '',
+        bank_name: sanitizePlainText(bank_name, 120),
         account_number: account_number || '',
         deposit_date: deposit_date || new Date().toISOString().split('T')[0],
         deposit_slip_ref: cleanSlipRef,
