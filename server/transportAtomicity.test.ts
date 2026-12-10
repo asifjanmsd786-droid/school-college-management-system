@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 
 const routes = readFileSync(new URL('./transportRoutes.ts', import.meta.url), 'utf8');
 const models = readFileSync(new URL('./models/Transport.ts', import.meta.url), 'utf8');
+const adminUi = readFileSync(new URL('../src/components/AdminTransportManagement.tsx', import.meta.url), 'utf8');
 
 test('transport endpoints require an authenticated administrator', () => {
   assert.match(routes, /transportRouter\.use\(authenticateToken,\s*requireRole\(\['super_admin',\s*'admin'\]\)\)/);
@@ -58,4 +59,57 @@ test('transport cancellation serializes through the same vehicle lock and reconc
   assert.match(route, /TransportAssignmentModel\.countDocuments\(\{[\s\S]*status:'Active'/);
   assert.match(route, /active_assignments_count:routeActiveCount/);
   assert.match(route, /await audit\(session,req,'TRANSPORT_ASSIGNMENT_CANCELLED'/);
+});
+
+
+test('transport admin UI exposes refresh and reports unassigned vehicles', () => {
+  assert.match(adminUi, /Vehicle register/);
+  assert.match(adminUi, /Refresh records/);
+  assert.match(adminUi, /assignedRoute\?\.name/);
+});
+
+test('transport assignment UI filters routes that have reached vehicle seat capacity', () => {
+  assert.match(adminUi, /availableRoutes\s*=\s*data\.routes\.filter/);
+  assert.match(adminUi, /active_assignments_count/);
+  assert.match(adminUi, /No routes have available seats/);
+});
+
+test('route update validates fields and commits route plus audit entry in one transaction', () => {
+  const start = routes.indexOf("transportRouter.put('/routes/:id'");
+  const end = routes.indexOf("transportRouter.post('/assignments'", start);
+  assert.ok(start >= 0 && end > start, 'route update endpoint must exist');
+  const route = routes.slice(start, end);
+  assert.match(route, /Number\.isFinite\(fee\)\s*\|\|\s*fee\s*<\s*0/);
+  assert.match(route, /pickup_points:\s*points/);
+  assert.match(route, /runValidators:\s*true,\s*session/);
+  assert.match(route, /session\.withTransaction/);
+  assert.match(route, /TRANSPORT_ROUTE_UPDATED/);
+});
+
+test('transport API and admin UI expose route editing', () => {
+  const api = readFileSync(new URL('../src/services/api.ts', import.meta.url), 'utf8');
+  assert.match(api, /updateTransportRoute/);
+  assert.match(adminUi, /Edit route/);
+  assert.match(adminUi, /Save route changes/);
+  assert.match(adminUi, /api\.updateTransportRoute/);
+});
+
+test('vehicle capacity edits serialize with assignments and write an audit entry', () => {
+  const start = routes.indexOf("transportRouter.put('/vehicles/:id'");
+  const end = routes.indexOf("transportRouter.put('/routes/:id'", start);
+  assert.ok(start >= 0 && end > start, 'vehicle update endpoint must exist');
+  const route = routes.slice(start, end);
+  assert.match(route, /Number\.isInteger\(capacity\)/);
+  assert.match(route, /occupied\s*>\s*capacity/);
+  assert.match(route, /capacity_revision/);
+  assert.match(route, /runValidators:\s*true,\s*session/);
+  assert.match(route, /TRANSPORT_VEHICLE_UPDATED/);
+});
+
+test('transport API and admin UI expose vehicle editing', () => {
+  const api = readFileSync(new URL('../src/services/api.ts', import.meta.url), 'utf8');
+  assert.match(api, /updateTransportVehicle/);
+  assert.match(adminUi, /Edit vehicle/);
+  assert.match(adminUi, /Save vehicle changes/);
+  assert.match(adminUi, /api\.updateTransportVehicle/);
 });
