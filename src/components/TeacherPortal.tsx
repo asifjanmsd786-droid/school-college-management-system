@@ -1531,10 +1531,14 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
                         <td className="py-3 px-4">
                           <span
                             className={`font-mono font-bold ${
-                              s.attendance_percentage >= 75 ? 'text-emerald-800' : 'text-rose-700'
+                              s.total_days === 0
+                                ? 'text-neutral-500'
+                                : s.attendance_percentage >= 75 ? 'text-emerald-800' : 'text-rose-700'
                             }`}
                           >
-                            {s.attendance_percentage}% ({s.presents}/{s.total_days} days)
+                            {s.total_days > 0
+                              ? `${s.attendance_percentage}% (${s.presents}/${s.total_days} days)`
+                              : 'No attendance records'}
                           </span>
                         </td>
                         <td className="py-3 px-4">
@@ -1692,7 +1696,9 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
                   </div>
                   <div className="p-3 rounded-xl bg-blue-50 border border-blue-200">
                     <span className="text-xs text-blue-800 font-medium block">Rate</span>
-                    <span className="text-xl font-bold font-mono text-blue-950">{attendanceSummary.percentage}%</span>
+                    <span className="text-xl font-bold font-mono text-blue-950">
+                      {attendanceSummary.total > 0 ? `${attendanceSummary.percentage}%` : 'No records'}
+                    </span>
                   </div>
                 </div>
               )}
