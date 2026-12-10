@@ -49,6 +49,10 @@ export const AdminTransportManagement: React.FC = () => {
   }, [refresh]);
 
   const selectedRoute = data.routes.find(item => item.route_id === assignment.route_id);
+  const availableRoutes = data.routes.filter(route => {
+    const vehicle = data.vehicles.find(item => item.vehicle_id === route.vehicle_id);
+    return !!vehicle && (route.active_assignments_count || 0) < vehicle.capacity;
+  });
   const counts = useMemo(() => ({
     vehicles: data.vehicles.length,
     routes: data.routes.length,
@@ -236,7 +240,8 @@ export const AdminTransportManagement: React.FC = () => {
             <label className="text-xs text-slate-600">Route *
               <select required value={assignment.route_id} onChange={e => setAssignment(v => ({ ...v, route_id: e.target.value, pickup_point: '' }))} className="mt-1 w-full rounded-lg border p-2 text-sm">
                 <option value="">Select route</option>
-                {data.routes.map(item => <option key={item.route_id} value={item.route_id}>{item.name} · PKR {item.monthly_fee}/month</option>)}
+                {availableRoutes.map(item => <option key={item.route_id} value={item.route_id}>{item.name} · {item.active_assignments_count || 0}/{data.vehicles.find(vehicle => vehicle.vehicle_id === item.vehicle_id)?.capacity || '—'} seats · PKR {item.monthly_fee}/month</option>)}
+                {!availableRoutes.length && <option disabled value="">No routes have available seats</option>}
               </select>
             </label>
             <label className="text-xs text-slate-600">Pickup point *
@@ -246,7 +251,7 @@ export const AdminTransportManagement: React.FC = () => {
               </select>
             </label>
           </div>
-          <button disabled={saving || !data.routes.length || !students.length} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Assign transport</button>
+          <button disabled={saving || !availableRoutes.length || !students.length} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Assign transport</button>
         </form>
 
         <section className="overflow-hidden rounded-xl border bg-white">
