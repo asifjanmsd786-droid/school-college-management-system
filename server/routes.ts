@@ -11571,6 +11571,34 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
   });
 });
 
+router.get('/public-media/:filename', async (req: Request, res: Response) => {
+  if (!ensureMongoReady(res)) return;
+  const rawParam = String(req.params.filename || '');
+  const safeFilename = path.basename(rawParam);
+  if (!safeFilename || safeFilename !== rawParam || safeFilename.includes('..')) {
+    return res.status(400).json({ error: 'Invalid media filename.' });
+  }
+  try {
+    const media = await StoredDocumentModel.findOne({
+      filename: safeFilename,
+      storage_backend: 'mongodb',
+      visibility: 'public',
+      category: 'school_media',
+    }).select('+data').lean();
+    if (!media?.data) return res.status(404).json({ error: 'Public media not found.' });
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(media.mime_type)) {
+      return res.status(403).json({ error: 'Unsupported public media type.' });
+    }
+    res.setHeader('Content-Type', media.mime_type);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
+    res.setHeader('Content-Disposition', `inline; filename="${safeFilename}"`);
+    return res.status(200).send(media.data);
+  } catch (err: any) {
+    return res.status(500).json({ error: sanitizeErrorMessage(err?.message || 'Failed to retrieve public media') });
+  }
+});
+
 router.get('/documents/:filename', sensitiveActionRateLimiter, authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   if (!ensureMongoReady(res)) {
     return;
@@ -11620,6 +11648,18 @@ router.get('/documents/:filename', sensitiveActionRateLimiter, authenticateToken
       return res.status(403).json({
         error: 'Access denied. You do not have permission to access this private document.',
       });
+    }
+
+    if (docMeta.storage_backend === 'mongodb') {
+      const storedData = await StoredDocumentModel.findOne({ filename: safeFilename }).select('+data').lean();
+      if (!storedData?.data) {
+        return res.status(404).json({ error: 'Document file not found on storage.' });
+      }
+      res.setHeader('Content-Type', docMeta.mime_type || 'application/octet-stream');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+      res.setHeader('Content-Disposition', `inline; filename="${safeFilename}"`);
+      return res.status(200).send(storedData.data);
     }
 
     const privateDir = getPrivateUploadsDir();
