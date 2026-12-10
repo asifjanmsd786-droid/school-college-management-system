@@ -317,7 +317,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [showAddExamModal, setShowAddExamModal] = useState(false);
   const [newExam, setNewExam] = useState<Partial<Exam>>({
     term: 'First Term',
-    academic_year: '2026-2027',
+    academic_year: settings?.current_academic_year || '2026-2027',
   });
   const [editingResultId, setEditingResultId] = useState<string | null>(null);
   const [showRecordResultModal, setShowRecordResultModal] = useState(false);
@@ -1007,7 +1007,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       }
       setShowAddExamModal(false);
       setEditingExamId(null);
-      setNewExam({ term: 'First Term', academic_year: '2026-2027' });
+      setNewExam({ term: 'First Term', academic_year: settings?.current_academic_year || '2026-2027' });
     } catch (err: any) {
       showError(err.message || 'Failed to save exam');
     }
@@ -3976,6 +3976,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-neutral-700 mb-1">
+                    Current Academic Year
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.current_academic_year || '2026-2027'}
+                    onChange={e => setSettings({ ...settings, current_academic_year: e.target.value })}
+                    className="w-full text-xs py-2 px-3 border border-neutral-300 rounded-lg font-mono"
+                    placeholder="2026-2027"
+                    pattern="\\d{4}-\\d{4}"
+                    title="Use consecutive years, for example 2026-2027"
+                    required
+                  />
+                  <p className="mt-1 text-[11px] text-neutral-500">
+                    New student enrollments, teacher assignments, and exams use this year by default.
+                  </p>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-700 mb-1">
                     Verified Location / Address
                   </label>
                   <input
@@ -5786,7 +5804,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       setNewExam({
                         title: '',
                         term: 'First Term',
-                        academic_year: '2026-2027',
+                        academic_year: settings?.current_academic_year || '2026-2027',
                         start_date: new Date().toISOString().split('T')[0],
                         end_date: '',
                         classes: ['All Classes'],
@@ -8203,10 +8221,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <label className="block text-xs font-semibold text-neutral-700 mb-1">Academic Year</label>
                   <input
                     type="text"
-                    value={newExam.academic_year || '2026-2027'}
+                    value={newExam.academic_year || settings?.current_academic_year || '2026-2027'}
                     onChange={e => setNewExam({ ...newExam, academic_year: e.target.value })}
                     className="w-full text-xs py-2 px-3 border border-neutral-300 rounded-lg font-mono"
-                    placeholder="2026-2027"
+                    placeholder={settings?.current_academic_year || '2026-2027'}
                   />
                 </div>
               </div>
