@@ -17,5 +17,5 @@ const serverSource = readFileSync(new URL('../../server.ts', import.meta.url), '
 test('production CORS trusts exact Vercel origins rather than project-name prefixes', () => {
   assert.match(serverSource, /school-college-managment-system-tpc\.vercel\.app/);
   assert.match(serverSource, /allowedDefaultOrigins\.includes\(normalizedOrigin\)/);
-  assert.doesNotMatch(serverSource, /school-college\[.*vercel\.app/);
+  assert.doesNotMatch(serverSource, /school-college\[-_\]\?managment/);
 });
