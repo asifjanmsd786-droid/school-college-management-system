@@ -12,7 +12,7 @@ test('teacher homework creation commits the assignment and audit event together'
   assert.match(route, /doesMongoSupportTransactions\(\)/);
   assert.match(route, /session\.withTransaction\(async \(\) =>/);
   assert.match(route, /getLiveHomeworkTeacherContext\(req, session\)/);
-  assert.match(route, /canAssignTeacherHomework\([\s\S]*session\)/);
+  assert.match(route, /canAssignTeacherHomework\([\s\S]*session\s*\)/);
   assert.match(route, /HomeworkModel\.create\(\[[\s\S]*\], \{ session \}\)/);
   assert.match(route, /recordMongoAudit\([\s\S]*'Created Homework Assignment'[\s\S]*session\s*\)/);
   assert.match(route, /dueDateIsValid/);
@@ -28,7 +28,7 @@ test('teacher homework deletion commits the delete and audit event together', ()
   assert.match(route, /doesMongoSupportTransactions\(\)/);
   assert.match(route, /session\.withTransaction\(async \(\) =>/);
   assert.match(route, /getLiveHomeworkTeacherContext\(req, session\)/);
-  assert.match(route, /canAssignTeacherHomework\([\s\S]*session\)/);
+  assert.match(route, /canAssignTeacherHomework\([\s\S]*session\s*\)/);
   assert.match(route, /HomeworkModel\.findOneAndDelete\([\s\S]*\{ session \}\)/);
   assert.match(route, /recordMongoAudit\([\s\S]*'Deleted Homework Assignment'[\s\S]*session\s*\)/);
   assert.match(route, /HomeworkSubmissionModel\.exists\([\s\S]*homework_id:[\s\S]*\)\.session\(session\)/);
