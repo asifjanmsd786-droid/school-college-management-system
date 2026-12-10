@@ -5,6 +5,7 @@ import {
   buildSimulatedSmsResult,
   enforceUnverifiedPaymentGatewaysDisabled,
   sanitizeConfiguredBankAccounts,
+  sanitizePaymentInstructions,
 } from './smsNotificationService.ts';
 
 test('unverified mobile-wallet gateways are disabled by default', () => {
@@ -18,6 +19,14 @@ test('payment settings never publish placeholder bank or mobile-wallet account d
   assert.deepEqual(DEFAULT_PAYMENT_SETTINGS.wallets, []);
   assert.match(DEFAULT_PAYMENT_SETTINGS.policies.payment_instructions, /must configure and verify/i);
   assert.doesNotMatch(DEFAULT_PAYMENT_SETTINGS.policies.payment_instructions, /Askari Bank|Bank of Khyber/);
+});
+
+test('legacy fabricated payment instructions are replaced but owner-written instructions are retained', () => {
+  assert.equal(
+    sanitizePaymentInstructions('Please deposit the fee into our official Askari Bank or Bank of Khyber account. After deposit, upload or submit the deposit slip / transaction ID via this portal. Your receipt will be verified and stamped within 24 business hours.'),
+    DEFAULT_PAYMENT_SETTINGS.policies.payment_instructions
+  );
+  assert.equal(sanitizePaymentInstructions('Visit the accounts office for verified payment instructions.'), 'Visit the accounts office for verified payment instructions.');
 });
 
 test('legacy placeholder bank accounts are filtered while complete owner-configured accounts remain', () => {
