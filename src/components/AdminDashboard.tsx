@@ -171,6 +171,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [paymentActionLoading, setPaymentActionLoading] = useState<boolean>(false);
   const [paymentReceiptViewing, setPaymentReceiptViewing] = useState<PaymentTransaction | null>(null);
   const [slipZoomImageUrl, setSlipZoomImageUrl] = useState<string | null>(null);
+  const [slipZoomMimeType, setSlipZoomMimeType] = useState<string>('');
+  const [slipPreviewLoading, setSlipPreviewLoading] = useState<boolean>(false);
   const [paymentSettingsSaving, setPaymentSettingsSaving] = useState<boolean>(false);
   const [paymentSettingsSuccess, setPaymentSettingsSuccess] = useState<string | null>(null);
 
@@ -462,6 +464,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setAdminPaymentSettings(s);
     } catch (err: any) {
       console.warn('Failed to load payment settings:', err);
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (slipZoomImageUrl?.startsWith('blob:')) URL.revokeObjectURL(slipZoomImageUrl);
+    };
+  }, [slipZoomImageUrl]);
+
+  const handleViewPaymentSlip = async (documentUrl: string) => {
+    if (!documentUrl) return;
+    setSlipPreviewLoading(true);
+    try {
+      const preview = await api.fetchPrivateDocumentPreview(documentUrl);
+      setSlipZoomImageUrl(preview.objectUrl);
+      setSlipZoomMimeType(preview.mimeType);
+    } catch (error: any) {
+      showError(error.message || 'Unable to load the private payment slip.');
+    } finally {
+      setSlipPreviewLoading(false);
     }
   };
 
@@ -3742,11 +3764,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 {p.receipt_attachment_url ? (
                                   <button
                                     type="button"
-                                    onClick={() => setSlipZoomImageUrl(p.receipt_attachment_url || null)}
+                                    onClick={() => void handleViewPaymentSlip(p.receipt_attachment_url || '')}
                                     className="text-[11px] text-emerald-800 underline hover:text-emerald-900 font-semibold inline-flex items-center gap-1 cursor-pointer mt-0.5"
                                   >
                                     <Eye className="w-3 h-3" />
-                                    <span>View Slip Proof</span>
+                                    <span>{slipPreviewLoading ? 'Loading Slip…' : 'View Slip Proof'}</span>
                                   </button>
                                 ) : null}
                               </td>
@@ -3903,28 +3925,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
               {/* Slip Proof Zoom Modal */}
               {slipZoomImageUrl && (
-                <div className="fixed inset-0 z-50 bg-neutral-950/80 backdrop-blur-xs flex items-center justify-center p-4">
-                  <div className="relative max-w-2xl w-full bg-white rounded-2xl overflow-hidden p-4 space-y-3">
+                <div className="fixed inset-0 z-50 bg-neutral-950/80 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => { setSlipZoomImageUrl(null); setSlipZoomMimeType(''); }}>
+                  <div className="relative max-w-5xl w-full bg-white rounded-2xl overflow-hidden p-4 space-y-3" onClick={e => e.stopPropagation()}>
                     <div className="flex justify-between items-center pb-2 border-b border-neutral-200">
-                      <span className="text-xs font-bold text-neutral-900">Deposit Slip Document Proof</span>
-                      <button
-                        type="button"
-                        onClick={() => setSlipZoomImageUrl(null)}
-                        className="p-1 text-neutral-400 hover:text-neutral-700"
-                      >
+                      <span className="text-xs font-bold text-neutral-900">Private Deposit Slip Proof</span>
+                      <button type="button" onClick={() => { setSlipZoomImageUrl(null); setSlipZoomMimeType(''); }} className="p-1 text-neutral-400 hover:text-neutral-700">
                         <X className="w-4 h-4" />
                       </button>
                     </div>
-                    <div className="max-h-[70vh] overflow-auto flex items-center justify-center bg-neutral-50 rounded-xl p-2">
-                      <img
-                        src={slipZoomImageUrl}
-                        alt="Bank Deposit Slip Proof"
-                        className="max-w-full max-h-[65vh] object-contain rounded-lg"
-                        onError={(e: any) => {
-                          e.currentTarget.src = '';
-                          e.currentTarget.alt = 'Deposit slip document preview not available as an image file.';
-                        }}
-                      />
+                    <div className="max-h-[80vh] overflow-auto flex items-center justify-center bg-neutral-50 rounded-xl p-2">
+                      {slipZoomMimeType === 'application/pdf' ? (
+                        <iframe title="Private payment slip PDF" src={slipZoomImageUrl} className="w-full h-[75vh] bg-white" />
+                      ) : (
+                        <img src={slipZoomImageUrl} alt="Private Bank Deposit Slip Proof" className="max-w-full max-h-[75vh] object-contain rounded-lg" />
+                      )}
                     </div>
                   </div>
                 </div>
