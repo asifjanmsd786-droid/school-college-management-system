@@ -172,6 +172,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [paymentActionLoading, setPaymentActionLoading] = useState<boolean>(false);
   const [paymentReceiptViewing, setPaymentReceiptViewing] = useState<PaymentTransaction | null>(null);
   const [slipZoomImageUrl, setSlipZoomImageUrl] = useState<string | null>(null);
+  const [slipZoomMimeType, setSlipZoomMimeType] = useState<string>('');
   const [paymentSettingsSaving, setPaymentSettingsSaving] = useState<boolean>(false);
   const [paymentSettingsSuccess, setPaymentSettingsSuccess] = useState<string | null>(null);
 
@@ -463,6 +464,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setAdminPaymentSettings(s);
     } catch (err: any) {
       console.warn('Failed to load payment settings:', err);
+    }
+  };
+
+  const handleViewPaymentSlip = async (documentUrl: string) => {
+    if (!documentUrl.startsWith('/api/documents/')) {
+      setSlipZoomImageUrl(documentUrl);
+      setSlipZoomMimeType('');
+      return;
+    }
+    try {
+      const preview = await api.fetchPrivateDocumentPreview(documentUrl);
+      setSlipZoomImageUrl(preview.objectUrl);
+      setSlipZoomMimeType(preview.mimeType);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Unable to open private deposit slip.');
     }
   };
 
@@ -3137,7 +3153,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     Fee Payments &amp; Verification Console
                   </h2>
                   <p className="text-xs text-neutral-500 mt-1">
-                    Verify student deposit slips, approve collections, issue official numbered receipts, and manage SMS notifications.
+                    Verify student deposit slips, approve collections, issue official numbered receipts, and review simulated SMS status.
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -3338,11 +3354,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           FinTech Online Payment Gateways
                         </h3>
                         <p className="text-xs text-neutral-500">
-                          Enable direct instant online student fee collection via mobile wallets.
+                          Online gateways are disabled until real provider APIs, signed callbacks, and verification are implemented.
                         </p>
                       </div>
                       <div className="text-xs font-mono">
-                        Mode: <strong className="text-emerald-700">{adminPaymentSettings.gateways.mode}</strong>
+                        Provider integration: <strong className="text-neutral-700">Not configured</strong>
                       </div>
                     </div>
 
@@ -3553,7 +3569,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           Parent Automated SMS Confirmation Engine
                         </h3>
                         <p className="text-xs text-neutral-500">
-                          Configure automated text message alerts sent to parent mobile phones upon submission, verification, and rejection.
+                          SMS is currently simulated. No text messages are sent until a provider is configured and verified.
                         </p>
                       </div>
                       <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-neutral-900">
@@ -3568,7 +3584,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           }
                           className="w-4 h-4 rounded text-emerald-700"
                         />
-                        <span>Enable SMS Gateway</span>
+                        <span>Enable simulated SMS status tracking</span>
                       </label>
                     </div>
 
@@ -3736,7 +3752,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 {p.receipt_attachment_url ? (
                                   <button
                                     type="button"
-                                    onClick={() => setSlipZoomImageUrl(p.receipt_attachment_url || null)}
+                                    onClick={() => void handleViewPaymentSlip(p.receipt_attachment_url || '')}
                                     className="text-[11px] text-emerald-800 underline hover:text-emerald-900 font-semibold inline-flex items-center gap-1 cursor-pointer mt-0.5"
                                   >
                                     <Eye className="w-3 h-3" />
@@ -3903,22 +3919,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <span className="text-xs font-bold text-neutral-900">Deposit Slip Document Proof</span>
                       <button
                         type="button"
-                        onClick={() => setSlipZoomImageUrl(null)}
+                        onClick={() => {
+                          if (slipZoomImageUrl?.startsWith('blob:')) URL.revokeObjectURL(slipZoomImageUrl);
+                          setSlipZoomImageUrl(null);
+                          setSlipZoomMimeType('');
+                        }}
                         className="p-1 text-neutral-400 hover:text-neutral-700"
                       >
                         <X className="w-4 h-4" />
                       </button>
                     </div>
                     <div className="max-h-[70vh] overflow-auto flex items-center justify-center bg-neutral-50 rounded-xl p-2">
-                      <img
-                        src={slipZoomImageUrl}
-                        alt="Bank Deposit Slip Proof"
-                        className="max-w-full max-h-[65vh] object-contain rounded-lg"
-                        onError={(e: any) => {
-                          e.currentTarget.src = '';
-                          e.currentTarget.alt = 'Deposit slip document preview not available as an image file.';
-                        }}
-                      />
+                      {slipZoomMimeType === 'application/pdf' ? (
+                        <iframe src={slipZoomImageUrl} title="Bank Deposit Slip PDF" className="w-full h-[65vh] rounded-lg" />
+                      ) : (
+                        <img src={slipZoomImageUrl} alt="Bank Deposit Slip Proof" className="max-w-full max-h-[65vh] object-contain rounded-lg" />
+                      )}
                     </div>
                   </div>
                 </div>
