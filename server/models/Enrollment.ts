@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { DEFAULT_ACADEMIC_YEAR, normalizeAcademicYear } from '../academicYear.ts';
 
 export type EnrollmentStatus = 'Active' | 'Transferred' | 'Completed' | 'Dropped';
 
@@ -75,7 +76,7 @@ const EnrollmentSchema = new Schema<IEnrollment>(
     academic_year: {
       type: String,
       trim: true,
-      default: '2026-2027',
+      default: DEFAULT_ACADEMIC_YEAR,
       index: true,
     },
     roll_no: {
@@ -119,7 +120,7 @@ export function toEnrollmentDto(doc: any): EnrollmentDto {
     student_name: String(doc?.student_name || ''),
     class_name: String(doc?.class_name || ''),
     section: String(doc?.section || 'A'),
-    academic_year: String(doc?.academic_year || '2026-2027'),
+    academic_year: normalizeAcademicYear(doc?.academic_year),
     roll_no: String(doc?.roll_no || ''),
     enrollment_date: String(doc?.enrollment_date || ''),
     status: (doc?.status || 'Active') as EnrollmentStatus,
