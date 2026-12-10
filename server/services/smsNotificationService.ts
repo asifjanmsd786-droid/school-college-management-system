@@ -3,16 +3,16 @@ import { SchoolSettingsModel } from '../models/SchoolSettings.ts';
 export interface SmsDispatchResult {
   sent: boolean;
   message: string;
-  status: 'Delivered' | 'Failed' | 'Skipped';
+  status: 'Delivered' | 'Failed' | 'Skipped' | 'Simulated';
   destination_phone?: string;
   timestamp: string;
 }
 
 export const DEFAULT_PAYMENT_SETTINGS = {
   gateways: {
-    jazzcash_enabled: true,
-    easypaisa_enabled: true,
-    raast_enabled: true,
+    jazzcash_enabled: false,
+    easypaisa_enabled: false,
+    raast_enabled: false,
     mode: 'Sandbox' as const,
   },
   bank_accounts: [
@@ -133,6 +133,22 @@ function interpolate(template: string, vars: Record<string, string | number>): s
   return result;
 }
 
+export function buildSimulatedSmsResult(
+  parentPhone: string | undefined,
+  timestamp = new Date().toISOString(),
+  previewMessage = ''
+): SmsDispatchResult {
+  return {
+    sent: false,
+    message: previewMessage
+      ? `SMS provider is simulated; no SMS was sent. Preview: ${previewMessage}`
+      : 'SMS provider is simulated; no SMS was sent.',
+    status: 'Simulated',
+    ...(parentPhone?.trim() ? { destination_phone: parentPhone.trim() } : {}),
+    timestamp,
+  };
+}
+
 export async function sendPaymentSubmissionSms(payment: {
   payment_reference: string;
   amount: number;
@@ -174,15 +190,7 @@ export async function sendPaymentSubmissionSms(payment: {
   });
 
   // Simulated SMS transmission with telecom audit logging
-  console.log(`[SMS-GATEWAY] [OUTBOUND-SUBMISSION] To: ${parentPhone} | Message: "${messageText}"`);
-
-  return {
-    sent: true,
-    message: messageText,
-    status: 'Delivered',
-    destination_phone: parentPhone,
-    timestamp,
-  };
+  return buildSimulatedSmsResult(parentPhone, timestamp, messageText);
 }
 
 export async function sendPaymentApprovalSms(payment: {
@@ -227,15 +235,7 @@ export async function sendPaymentApprovalSms(payment: {
     school_name: 'Shawan School & College',
   });
 
-  console.log(`[SMS-GATEWAY] [OUTBOUND-CONFIRMATION] To: ${parentPhone} | Message: "${messageText}"`);
-
-  return {
-    sent: true,
-    message: messageText,
-    status: 'Delivered',
-    destination_phone: parentPhone,
-    timestamp,
-  };
+  return buildSimulatedSmsResult(parentPhone, timestamp, messageText);
 }
 
 export async function sendPaymentRejectionSms(payment: {
@@ -279,13 +279,5 @@ export async function sendPaymentRejectionSms(payment: {
     school_name: 'Shawan School & College',
   });
 
-  console.log(`[SMS-GATEWAY] [OUTBOUND-REJECTION] To: ${parentPhone} | Message: "${messageText}"`);
-
-  return {
-    sent: true,
-    message: messageText,
-    status: 'Delivered',
-    destination_phone: parentPhone,
-    timestamp,
-  };
+  return buildSimulatedSmsResult(parentPhone, timestamp, messageText);
 }
