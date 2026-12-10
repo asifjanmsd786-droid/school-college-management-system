@@ -267,9 +267,20 @@ transportRouter.put('/routes/:id',async(req:AuthenticatedRequest,res)=>{
   await session.withTransaction(async()=>{
    const current=await TransportRouteModel.findOne({route_id:routeId,active:true}).session(session).lean();
    if(!current)throw new TransportOperationError(404,'Active route not found.');
+
+   // Serialize route edits with assignment creation/cancellation through the shared vehicle lock.
+   // Without this lock, a concurrent assignment could commit after the pickup-point check.
+   const vehicle=await TransportVehicleModel.findOneAndUpdate(
+    {vehicle_id:current.vehicle_id,active:true},
+    {$inc:{capacity_lock:1}},
+    {new:true,session}
+   ).lean();
+   if(!vehicle)throw new TransportOperationError(409,'Route vehicle is inactive.');
+
    const activeAssignments=await TransportAssignmentModel.find({route_id:routeId,status:'Active'}).select('pickup_point').session(session).lean();
-   const usedPoints=new Set(activeAssignments.map((assignment:any)=>String(assignment.pickup_point||'')));
-   const removedPoints=[...usedPoints].filter(point=>point&&!points.includes(point));
+   const usedPoints=new Set(activeAssignments.map((assignment:any)=>String(assignment.pickup_point||'').toLowerCase()));
+   const allowedPoints=new Set(points.map(point=>point.toLowerCase()));
+   const removedPoints=[...usedPoints].filter(point=>point&&!allowedPoints.has(point));
    if(removedPoints.length)throw new TransportOperationError(409,'Pickup points cannot be removed while active students are assigned to them: '+removedPoints.join(', ')+'.');
    row=await TransportRouteModel.findOneAndUpdate(
     {route_id:routeId,active:true},
