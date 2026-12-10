@@ -59,5 +59,5 @@ test('student registration integration suite uses an isolated local database wit
   assert.match(integration, /parsed\.pathname = '\/' \+ TEST_DATABASE_NAME/);
   assert.match(integration, /const hello = await mongoose\.connection\.db!\.admin\(\)\.command\(\{ hello: 1 \}\)/);
   assert.match(integration, /if \(!hello\?\.setName && hello\?\.msg !== 'isdbgrid'\)/);
-  assert.doesNotMatch(integration, /dropDatabase\\(\\)/);
+  assert.doesNotMatch(integration, /dropDatabase\(\)/);
 });
