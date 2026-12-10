@@ -55,6 +55,7 @@ import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { AdminAiAssistant } from './AdminAiAssistant';
 import { ModernAdminOverview } from './ModernAdminOverview';
+import { SchoolLoadingScreen } from './SchoolLoadingScreen';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { PaymentReceiptModal } from './ui/PaymentReceiptModal';
 import { FinanceReports } from './FinanceReports';
@@ -1532,14 +1533,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   }
 
   if (loading && !students.length && !teachers.length) {
-    return (
-      <div className="min-h-screen bg-neutral-900 flex items-center justify-center p-4">
-        <div className="text-center space-y-3">
-          <div className="w-10 h-10 border-3 border-emerald-500 border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-xs font-semibold text-neutral-400">Loading Management System...</p>
-        </div>
-      </div>
-    );
+    return <SchoolLoadingScreen message="Loading management dashboard and records" />;
   }
 
   const allNavItems = [
