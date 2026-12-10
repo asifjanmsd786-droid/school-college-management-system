@@ -47,8 +47,10 @@ jobs:
         run: npm run test:integration
       - name: Type-check
         run: npm run lint
-      - name: Build frontend
-        run: npm run build
+      - name: Build integrated Vercel website and API static assets
+        run: npm run build:vercel
+      - name: Verify integrated static output
+        run: test -s public/index.html && test -d public/assets
       - name: Enforce dependency audit
         run: node scripts/audit-dependencies.mjs
 
