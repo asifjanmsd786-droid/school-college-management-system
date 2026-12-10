@@ -5,6 +5,7 @@ import jsonwebtoken from 'jsonwebtoken';
 import fs from 'fs';
 import path from 'path';
 import { hasValidUploadSignature } from './fileValidation.ts';
+import { isValidAcademicYear, normalizeAcademicYear } from './academicYear.ts';
 import {
   generateToken,
   getJwtSecret,
@@ -197,6 +198,11 @@ function ensureMongoReady(res: Response): boolean {
     return false;
   }
   return true;
+}
+
+async function getCurrentAcademicYear(): Promise<string> {
+  const settings = await SchoolSettingsModel.findOne({ singleton_key: 'default' }).lean();
+  return normalizeAcademicYear(settings?.current_academic_year);
 }
 
 function isMongoUnavailableError(err: any): boolean {
@@ -1643,7 +1649,7 @@ router.post('/auth/register-student', authRateLimiter, async (req: Request, res:
     const cleanAddress = address ? sanitizePlainText(address, 300) : 'Paharpur, Dera Ismail Khan';
     const normalizedGender: 'Male' | 'Female' | 'Other' =
       gender === 'Female' ? 'Female' : gender === 'Other' ? 'Other' : 'Male';
-    const academicYear = '2026-2027';
+    const academicYear = await getCurrentAcademicYear();
 
     if (!(await doesMongoSupportTransactions())) {
       return res.status(503).json({
@@ -3507,6 +3513,7 @@ router.get('/dashboard/stats', authenticateToken, requireRole(['super_admin', 'a
 // ==========================================
 
 const SETTINGS_STRING_KEYS = new Set([
+  'current_academic_year',
   'school_name',
   'short_name',
   'slogan',
@@ -3581,6 +3588,9 @@ router.put('/settings', authenticateToken, requireRole(['super_admin', 'admin'])
         return res.status(400).json({ error: `Field "${key}" must be a string` });
       }
       const cleaned = sanitizePlainText(rawVal, 6000);
+      if (key === 'current_academic_year' && !isValidAcademicYear(cleaned)) {
+        return res.status(400).json({ error: 'current_academic_year must use a valid YYYY-YYYY academic year.' });
+      }
       if (key === 'school_name' && !cleaned) {
         return res.status(400).json({ error: 'school_name cannot be empty' });
       }
@@ -4129,7 +4139,7 @@ router.post('/students', authenticateToken, requireRole(['super_admin', 'admin']
       throw studentCreateErr;
     }
 
-    const academicYear = '2026-2027';
+    const academicYear = await getCurrentAcademicYear();
     if (resolvedAcademicStatus === 'Active') {
       await EnrollmentModel.create({
         record_id: `enr_${ts}_${randSuffix}`,
@@ -4851,7 +4861,7 @@ router.post('/admin/teacher-requests/:id/approve', authenticateToken, requireRol
             class_name: asg.class_name,
             section: asg.section,
             subject: asg.subject,
-            academic_session: '2026-2027',
+            academic_session: await getCurrentAcademicYear(),
             assigned_date: new Date().toISOString().split('T')[0],
             is_class_teacher: Boolean(asg.is_class_teacher),
           });
@@ -4876,7 +4886,7 @@ router.post('/admin/teacher-requests/:id/approve', authenticateToken, requireRol
           class_name: class_teacher_for.class_name,
           section: class_teacher_for.section,
           subject: teacherDto.subject || 'All',
-          academic_session: '2026-2027',
+          academic_session: await getCurrentAcademicYear(),
           assigned_date: new Date().toISOString().split('T')[0],
           is_class_teacher: true,
         });
@@ -5792,7 +5802,7 @@ router.post('/admin/teacher-assignments', authenticateToken, requireRole(['super
     }
     const canonicalSubject = subjectCheck.subjectName;
 
-    const session = academic_session ? sanitizePlainText(academic_session, 30) : '2026-2027';
+    const session = normalizeAcademicYear(academic_session || await getCurrentAcademicYear());
 
     const duplicate = await TeacherAssignmentModel.findOne({
       teacher_id: canonicalTeacherId,
@@ -6057,7 +6067,7 @@ router.post('/admin/enrollments', authenticateToken, requireRole(['super_admin',
       return res.status(400).json({ error: classSecCheck.error });
     }
 
-    const year = academic_year ? sanitizePlainText(academic_year, 30) : '2026-2027';
+    const year = normalizeAcademicYear(academic_year || await getCurrentAcademicYear());
     const activeKey = computeActiveEnrollmentKey(canonicalStudentId, year, 'Active');
 
     const existingActive = await EnrollmentModel.findOne({
@@ -6148,7 +6158,7 @@ router.post('/admin/enrollments/transfer', authenticateToken, requireRole(['supe
       return res.status(400).json({ error: classSecCheck.error });
     }
 
-    const year = academic_year ? sanitizePlainText(academic_year, 30) : '2026-2027';
+    const year = normalizeAcademicYear(academic_year || await getCurrentAcademicYear());
     const cleanReason = reason ? sanitizePlainText(reason, 300) : 'Administrative re-allocation';
 
     // Mark any previous Active enrollment(s) for this student as Transferred and unset active_enrollment_key
@@ -6629,11 +6639,11 @@ router.put('/admissions/:id/status', authenticateToken, requireRole(['super_admi
           student_name: appDto.student_name,
           class_name: appDto.class_applying,
           section: 'A',
-          academic_year: '2026-2027',
+          academic_year: await getCurrentAcademicYear(),
           roll_no: rollNo,
           enrolled_date: admissionDate,
           status: 'Active',
-          active_enrollment_key: computeActiveEnrollmentKey(newStudentId, '2026-2027', 'Active'),
+          active_enrollment_key: computeActiveEnrollmentKey(newStudentId, await getCurrentAcademicYear(), 'Active'),
         }).catch(() => {});
       }
     }
@@ -9159,7 +9169,7 @@ router.post('/exams', authenticateToken, requireRole(['super_admin', 'admin']), 
       return res.status(400).json({ error: 'Title and term are required' });
     }
 
-    const cleanYear = sanitizePlainText(academic_year, 30) || '2026-2027';
+    const cleanYear = normalizeAcademicYear(academic_year || await getCurrentAcademicYear());
 
     const cleanStart =
       start_date !== undefined && start_date !== ''
