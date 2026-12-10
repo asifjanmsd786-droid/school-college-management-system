@@ -264,6 +264,23 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
       approval_status: 'Pending',
       disbursement_status: 'Not Ready',
     },
+    {
+      refund_reference: 'REF-INTEGRATION-PARENT-LEGACY-A',
+      idempotency_key: 'parent-history-legacy-a',
+      payment_id: 'PAYMENT-DOC-INTEGRATION-LEGACY-A',
+      payment_reference: 'PAY-INTEGRATION-LEGACY-A',
+      original_receipt_no: 'REC-INTEGRATION-LEGACY-A',
+      fee_id: 'VCH-INTEGRATION-A',
+      student_id: 'ADM-INTEGRATION-A',
+      refund_amount: 25,
+      currency: 'PKR',
+      reason: 'Legacy admission-number refund record',
+      requested_by_id: parent.record_id,
+      requested_by_name: parent.name,
+      requested_by_role: 'admin',
+      approval_status: 'Pending',
+      disbursement_status: 'Not Ready',
+    },
   ]);
 
   // This token deliberately carries both child IDs. Authentication must reload the live user from MongoDB.
@@ -411,21 +428,24 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
 
   const studentRefundHistory = await request('/parent/refunds/history', studentToken);
   assert.equal(studentRefundHistory.status, 200);
-  assert.deepEqual(new Set(studentRefundHistory.body.map((refund: any) => refund.student_id)), new Set(['STU-INTEGRATION-A']));
-  assert.equal(studentRefundHistory.body[0]?.refund_reference, 'REF-INTEGRATION-PARENT-A');
-  assert.equal(studentRefundHistory.body[0]?.original_receipt_no, 'REC-INTEGRATION-OLD-A');
-  assert.equal(studentRefundHistory.body[0]?.approval_status, 'Approved');
-  assert.equal(studentRefundHistory.body[0]?.disbursement_status, 'Completed');
-  assert.equal(studentRefundHistory.body[0]?.disbursement_reference, 'BANK-REF-INTEGRATION-A');
+  assert.deepEqual(new Set(studentRefundHistory.body.map((refund: any) => refund.student_id)), new Set(['STU-INTEGRATION-A', 'ADM-INTEGRATION-A']));
+  const canonicalStudentRefund = studentRefundHistory.body.find((refund: any) => refund.refund_reference === 'REF-INTEGRATION-PARENT-A');
+  assert.ok(canonicalStudentRefund);
+  assert.ok(studentRefundHistory.body.some((refund: any) => refund.refund_reference === 'REF-INTEGRATION-PARENT-LEGACY-A'));
+  assert.equal(canonicalStudentRefund.original_receipt_no, 'REC-INTEGRATION-OLD-A');
+  assert.equal(canonicalStudentRefund.approval_status, 'Approved');
+  assert.equal(canonicalStudentRefund.disbursement_status, 'Completed');
+  assert.equal(canonicalStudentRefund.disbursement_reference, 'BANK-REF-INTEGRATION-A');
 
   const initialRefundHistory = await request('/parent/refunds/history', parentToken);
   assert.equal(initialRefundHistory.status, 200);
   assert.match(initialRefundHistory.cacheControl, /no-store/i);
   assert.deepEqual(
     new Set(initialRefundHistory.body.map((refund: any) => refund.student_id)),
-    new Set(['STU-INTEGRATION-A', 'STU-INTEGRATION-B'])
+    new Set(['STU-INTEGRATION-A', 'STU-INTEGRATION-B', 'ADM-INTEGRATION-A'])
   );
   assert.equal(initialRefundHistory.body.find((refund: any) => refund.student_id === 'STU-INTEGRATION-A')?.disbursement_reference, 'BANK-REF-INTEGRATION-A');
+  assert.ok(initialRefundHistory.body.some((refund: any) => refund.refund_reference === 'REF-INTEGRATION-PARENT-LEGACY-A'));
 
   const intruderRefundHistory = await request('/parent/refunds/history', intruderToken);
   assert.equal(intruderRefundHistory.status, 200);
