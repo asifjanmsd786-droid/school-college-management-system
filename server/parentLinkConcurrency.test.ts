@@ -131,7 +131,7 @@ test('private notifications are scoped to their user and admin broadcasts stay a
   assert.ok(helperStart >= 0 && routeStart > helperStart && routeEnd > routeStart);
   const notificationCode = routes.slice(helperStart, routeEnd);
   assert.match(notificationCode, /\{ user_id: \{ \$in: allowedUserIds \} \}/);
-  assert.match(notificationCode, /\{ role: 'all' \}/);
+  assert.ok(notificationCode.includes("{ role: 'all', title: { $not: /SEND_SMS_ABSENT/i } }"));
   assert.match(notificationCode, /userRole === 'super_admin' \|\| userRole === 'admin'/);
   assert.doesNotMatch(notificationCode, /\{ role: userRole \}/);
   assert.match(notificationCode, /findOneAndUpdate\([\s\S]*buildNotificationVisibilityFilter/);
@@ -247,20 +247,22 @@ test('legacy class-level teacher assignment remains compatible when no section a
   assert.equal(isTeacherAssignedToClassSection(['Grade 2'], [], '3', 'B'), false);
 });
 
-test('teacher portal read and write routes enforce section-level assignment checks', () => {
-  const routesToCheck = [
-    "router.get('/teacher/students'",
-    "router.get('/teacher/attendance'",
-    "router.get('/teacher/results'",
-    "router.post('/teacher/attendance'",
-    "router.post('/teacher/results'",
-    "router.get('/teacher/dashboard'",
+test('teacher portal read and write routes enforce current assignment scopes', () => {
+  const routesToCheck: Array<{ marker: string; pattern: RegExp }> = [
+    { marker: "router.get('/teacher/students'", pattern: /isTeacherAssignedToClassSection/ },
+    { marker: "router.get('/teacher/attendance'", pattern: /isTeacherAssignedToClassSection/ },
+    { marker: "router.get('/teacher/results'", pattern: /toTeacherScopedResultDto/ },
+    { marker: "router.post('/teacher/attendance'", pattern: /isTeacherAssignedToClassSection/ },
+    { marker: "router.post('/teacher/results'", pattern: /isTeacherAssignedToClassSectionAndSubject/ },
+    { marker: "router.get('/teacher/dashboard'", pattern: /getTimetableForTeacher[\s\S]*isTeacherAssignedToClassSection/ },
   ];
-  for (const marker of routesToCheck) {
+  for (const { marker, pattern } of routesToCheck) {
     const start = routes.indexOf(marker);
     const end = routes.indexOf('\n});', start) + 4;
     assert.ok(start >= 0 && end > start, marker);
-    assert.match(routes.slice(start, end), /isTeacherAssignedToClassSection/);
+    const route = routes.slice(start, end);
+    assert.match(route, pattern, marker);
+    assert.match(route, /getTeacherAssignmentScopes\(teacherIds\)/);
   }
 });
 
@@ -275,13 +277,15 @@ test('teacher class overview only counts and lists assigned sections', () => {
   assert.match(route, /todayAttendanceMarked[\s\S]*isTeacherAssignedToClassSection/);
 });
 
-test('teacher timetable uses exact owner matching rather than partial name matching', () => {
-  const start = routes.indexOf("router.get('/teacher/timetable'");
-  const end = routes.indexOf('\n});', start) + 4;
-  assert.ok(start >= 0 && end > start);
-  const route = routes.slice(start, end);
-  assert.match(route, /=== String\(teacher\.name \|\| ''\)\.trim\(\)\.toLowerCase\(\)/);
-  assert.doesNotMatch(route, /\.includes\(teacher\.name/);
+test('teacher timetable resolves an exact unique legacy owner and enforces subject scope', () => {
+  const helperStart = routes.indexOf('async function getTimetableForTeacher');
+  const helperEnd = routes.indexOf('async function validateClassAndSectionForRelation', helperStart);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart);
+  const helper = routes.slice(helperStart, helperEnd);
+  assert.match(helper, /legacy\?\.count === 1/);
+  assert.match(helper, /owner === teacher\.id/);
+  assert.match(helper, /isTeacherAssignedToClassSectionAndSubject/);
+  assert.doesNotMatch(helper, /\.includes\(teacher\.name/);
 });
 
 test('teacher AI query scopes student, attendance, and result data to assigned sections', () => {
@@ -333,14 +337,14 @@ test('teacher homework read and delete routes revalidate current assignment scop
   assert.ok(readStart >= 0 && readEnd > readStart);
   const readRoute = routes.slice(readStart, readEnd);
   assert.match(readRoute, /getTeacherAssignmentScopes\(teacherIds\)/);
-  assert.match(readRoute, /authorizedDocs = docs\.filter[\s\S]*isTeacherAssignedToClassSection/);
+  assert.match(readRoute, /authorizedDocs = docs\.filter[\s\S]*isTeacherAssignedToClassSectionAndSubject/);
 
   const deleteStart = routes.indexOf("router.delete('/teacher/homework/:id'");
   const deleteEnd = routes.indexOf('\n});', deleteStart) + 4;
   assert.ok(deleteStart >= 0 && deleteEnd > deleteStart);
   const deleteRoute = routes.slice(deleteStart, deleteEnd);
   assert.match(deleteRoute, /ownedHomework = await HomeworkModel\.findOne/);
-  assert.match(deleteRoute, /isTeacherAssignedToClassSection/);
+  assert.match(deleteRoute, /canAssignTeacherHomework/);
   assert.match(deleteRoute, /findOneAndDelete\([\s\S]*ownedHomework\._id/);
 });
 
@@ -391,7 +395,8 @@ test('results list endpoint limits teacher records to assigned class sections', 
   const route = routes.slice(start, end);
   assert.match(route, /requireRole\(\['super_admin', 'admin', 'teacher', 'parent', 'student'\]\)/);
   assert.match(route, /getTeacherAssignmentScopes\(teacherIds\)/);
-  assert.match(route, /filter\(r => isTeacherAssignedToClassSection/);
+  assert.match(route, /map\(row => toTeacherScopedResultDto\(row, teacher, assignmentScopes\)\)/);
+  assert.match(route, /filter\(\(row\): row is ReturnType<typeof toResultDto> => row !== null\)/);
 });
 
 test('fee list endpoint rejects roles outside the declared school roles', () => {
@@ -468,8 +473,9 @@ test('teacher dashboard timetable uses exact teacher-name matching', () => {
   const end = routes.indexOf('\n});', start) + 4;
   assert.ok(start >= 0 && end > start);
   const route = routes.slice(start, end);
-  assert.match(route, /teacherTimetable = allTtDocs/);
-  assert.match(route, /=== String\(teacher\.name/);
+  assert.match(route, /teacherTimetable = await getTimetableForTeacher\(allTtDocs, teacher, assignments\)/);
+  assert.match(route, /assignedStudents[\s\S]*isTeacherAssignedToClassSection/);
+  assert.match(route, /recentResults[\s\S]*toTeacherScopedResultDto/);
   assert.doesNotMatch(route, /teacher_name\.toLowerCase\(\)\.includes/);
 });
 
@@ -635,7 +641,7 @@ test('parent attendance, published results, and homework feeds authorize only cu
   assert.ok(attendanceStart >= 0 && attendanceEnd > attendanceStart);
   const attendanceRoute = routes.slice(attendanceStart, attendanceEnd);
   assert.match(attendanceRoute, /getLinkedStudentIdsForParent\(req\.user\)/);
-  assert.match(attendanceRoute, /parentStudentIds\.has\(String\(student_id\)\)/);
+  assert.match(attendanceRoute, /Array\.from\(childIds\)\.some\(id => parentStudentIds\.has\(id\)\)/);
   assert.match(attendanceRoute, /student_id:\s*\{\s*\$in:\s*allowedIds\s*\}/);
 
   const studentAttendanceStart = routes.indexOf("router.get('/attendance/student/:studentId'");
