@@ -157,15 +157,16 @@ Never commit `.env`, database credentials, JWT secrets, SMTP passwords, or API k
 
 - Integrated draft branch: `integration/fyp-final-vercel`
 - Draft PR: [#168 — integrated FYP and Vercel preparation](https://github.com/asifgul21704-arch/school-college_managment-system/pull/168)
-- Current branch contains 28 unit-test files and 29 MongoDB integration-test files.
-- GitHub Actions currently fails before runner assignment (`runner_id: 0`, no steps); this is an infrastructure blocker, not a passing test run.
-- A previous Vercel staging build on an older commit passed 51 unit tests, TypeScript checking, and frontend build. It does not verify the current branch.
-- A fresh staging build is also pending because of the Vercel Free daily deployment quota.
-- The lockfile root metadata has been aligned with package.json, but clean `npm ci` and the current dependency audit still need successful verification.
-- Runtime checks require the owner to enter `MONGODB_URI` and `JWT_SECRET` directly in Vercel.
+- Current branch contains 34 unit-test files and 29 MongoDB integration-test files.
+- Latest completed exact-branch unit/static run before the newest test-helper changes: 207/207 passed.
+- Latest completed MongoDB integration run: 72/100 passed; 28 failed. Subsequent fixes cover isolated refund-fixture cleanup, acknowledgement DB connection, parent conflict assertions, inactive-account assertions and refund-adjusted collection expectations; these changes still need a successful rerun.
+- The latest Actions attempts fail before runner assignment (`steps: null`, no logs URL). A rerun was attempted; no runner was allocated. The account/repository-specific cause is not yet confirmed.
+- TypeScript, integrated Vercel build, static output verification and dependency audit have not been verified on the latest head. The workflow now attempts these independent checks even when integration tests fail.
+- A previous Vercel staging build on an older commit passed 51 unit tests, TypeScript checking and frontend build. It does not verify the current branch.
+- The current branch removes `data/db.json`; the default `main` branch still contains it until the Draft PR is reviewed and merged. Repository visibility is currently Private.
+- The owner must enter `MONGODB_URI`, `JWT_SECRET`, SMTP and optional AI provider credentials directly into the local/hosting environment. No credential values are stored in this branch.
 
 The project remains draft-only. No production database, secret values, billing settings, custom domains, or live deployment are changed by this branch.
-
 
 ## Final-year project materials
 
