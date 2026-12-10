@@ -3,6 +3,26 @@ const jsonwebtoken = require('jsonwebtoken');
 const mongoose = require('mongoose');
 require('dotenv').config();
 
+function assertLocalTestDatabaseUri(uri) {
+  if (!uri) {
+    throw new Error('Set MONGODB_URI to a local, isolated test database before running runtime verification.');
+  }
+  let parsed;
+  try {
+    parsed = new URL(uri);
+  } catch {
+    throw new Error('Runtime verification requires a valid local MongoDB URI.');
+  }
+  const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  const localHosts = new Set(['localhost', '127.0.0.1', '::1']);
+  const databaseName = parsed.pathname.replace(/^\//, '').split('/')[0];
+  if (parsed.protocol !== 'mongodb:' || !localHosts.has(host) || !/(^|[_-])test([_-]|$)/i.test(databaseName)) {
+    throw new Error('Safety guard: runtime verification may use only a loopback MongoDB database whose name includes "test". Atlas and other remote databases are blocked.');
+  }
+}
+
+assertLocalTestDatabaseUri(process.env.MONGODB_URI);
+
 const JWT_SECRET = String(process.env.JWT_SECRET || '').trim();
 if (JWT_SECRET.length < 32) {
   throw new Error('Set JWT_SECRET in your local environment (minimum 32 characters) before running runtime verification.');
@@ -92,6 +112,12 @@ async function main() {
   console.log('Collections Count:', dbStatus.data?.collectionsCount);
   console.log('Host (safe):', dbStatus.data?.host);
   console.log('\n');
+
+  const reportedHost = String(dbStatus.data?.host || '').replace(/^\[|\]$/g, '').toLowerCase();
+  const localHosts = new Set(['localhost', '127.0.0.1', '::1']);
+  if (!dbStatus.data?.connected || dbStatus.data?.isAtlas || !localHosts.has(reportedHost)) {
+    throw new Error('Safety guard: localhost API is not connected to a verified local test database. No further runtime checks will be sent.');
+  }
 
   // ----------------------------------------------------
   // TEST 5: ADMIN AUTHORIZATION
