@@ -3,16 +3,16 @@ import { SchoolSettingsModel } from '../models/SchoolSettings.ts';
 export interface SmsDispatchResult {
   sent: boolean;
   message: string;
-  status: 'Delivered' | 'Failed' | 'Skipped';
+  status: 'Delivered' | 'Failed' | 'Skipped' | 'Simulated';
   destination_phone?: string;
   timestamp: string;
 }
 
 export const DEFAULT_PAYMENT_SETTINGS = {
   gateways: {
-    jazzcash_enabled: true,
-    easypaisa_enabled: true,
-    raast_enabled: true,
+    jazzcash_enabled: false,
+    easypaisa_enabled: false,
+    raast_enabled: false,
     mode: 'Sandbox' as const,
   },
   bank_accounts: [
@@ -73,16 +73,37 @@ export const DEFAULT_PAYMENT_SETTINGS = {
   },
 };
 
+export function enforceUnverifiedPaymentGatewaysDisabled<
+  T extends {
+    jazzcash_enabled: boolean;
+    easypaisa_enabled: boolean;
+    raast_enabled: boolean;
+  },
+>(
+  gateways: T
+): Omit<T, 'jazzcash_enabled' | 'easypaisa_enabled' | 'raast_enabled'> & {
+  jazzcash_enabled: false;
+  easypaisa_enabled: false;
+  raast_enabled: false;
+} {
+  return {
+    ...gateways,
+    jazzcash_enabled: false,
+    easypaisa_enabled: false,
+    raast_enabled: false,
+  };
+}
+
 export async function getPaymentSettings(): Promise<typeof DEFAULT_PAYMENT_SETTINGS> {
   try {
     const doc = await SchoolSettingsModel.findOne({ singleton_key: 'default' }).lean();
     if (doc && (doc as any).payment_settings) {
       const stored = (doc as any).payment_settings;
       return {
-        gateways: {
+        gateways: enforceUnverifiedPaymentGatewaysDisabled({
           ...DEFAULT_PAYMENT_SETTINGS.gateways,
           ...(stored.gateways || {}),
-        },
+        }),
         bank_accounts: Array.isArray(stored.bank_accounts) && stored.bank_accounts.length > 0
           ? stored.bank_accounts
           : DEFAULT_PAYMENT_SETTINGS.bank_accounts,
@@ -99,8 +120,9 @@ export async function getPaymentSettings(): Promise<typeof DEFAULT_PAYMENT_SETTI
         },
       };
     }
-  } catch (err) {
-    console.warn('[smsNotificationService] Failed to read custom payment settings, using defaults:', err);
+  } catch {
+    console.warn('[smsNotificationService] Payment settings lookup unavailable.');
+    throw new Error('Payment settings are temporarily unavailable.');
   }
   return DEFAULT_PAYMENT_SETTINGS;
 }
@@ -108,7 +130,10 @@ export async function getPaymentSettings(): Promise<typeof DEFAULT_PAYMENT_SETTI
 export async function savePaymentSettings(newSettings: Partial<typeof DEFAULT_PAYMENT_SETTINGS>): Promise<typeof DEFAULT_PAYMENT_SETTINGS> {
   const current = await getPaymentSettings();
   const merged = {
-    gateways: { ...current.gateways, ...(newSettings.gateways || {}) },
+    gateways: enforceUnverifiedPaymentGatewaysDisabled({
+      ...current.gateways,
+      ...(newSettings.gateways || {}),
+    }),
     bank_accounts: newSettings.bank_accounts || current.bank_accounts,
     wallets: newSettings.wallets || current.wallets,
     policies: { ...current.policies, ...(newSettings.policies || {}) },
@@ -122,6 +147,24 @@ export async function savePaymentSettings(newSettings: Partial<typeof DEFAULT_PA
   );
 
   return merged;
+}
+
+async function getSmsSettingsOrNull(): Promise<typeof DEFAULT_PAYMENT_SETTINGS | null> {
+  try {
+    return await getPaymentSettings();
+  } catch {
+    return null;
+  }
+}
+
+export function buildSimulatedSmsResult(parentPhone: string | undefined, timestamp = new Date().toISOString()): SmsDispatchResult {
+  return {
+    sent: false,
+    message: 'SMS provider is simulated; no SMS was sent.',
+    status: 'Simulated',
+    ...(parentPhone?.trim() ? { destination_phone: parentPhone.trim() } : {}),
+    timestamp,
+  };
 }
 
 function interpolate(template: string, vars: Record<string, string | number>): string {
@@ -141,8 +184,16 @@ export async function sendPaymentSubmissionSms(payment: {
   student_name?: string;
   class_name?: string;
 }): Promise<SmsDispatchResult> {
-  const settings = await getPaymentSettings();
+  const settings = await getSmsSettingsOrNull();
   const timestamp = new Date().toISOString();
+  if (!settings) {
+    return {
+      sent: false,
+      message: 'Payment settings are unavailable; no SMS was sent.',
+      status: 'Skipped',
+      timestamp,
+    };
+  }
 
   if (!settings.sms.enabled) {
     return {
@@ -164,25 +215,7 @@ export async function sendPaymentSubmissionSms(payment: {
     };
   }
 
-  const messageText = interpolate(settings.sms.template_submission, {
-    parent_name: payment.parent_name || 'Parent/Guardian',
-    student_name: payment.student_name || 'Student',
-    class_name: payment.class_name || 'Class',
-    amount: payment.amount.toLocaleString(),
-    ref: payment.payment_reference,
-    school_name: 'Shawan School & College',
-  });
-
-  // Simulated SMS transmission with telecom audit logging
-  console.log(`[SMS-GATEWAY] [OUTBOUND-SUBMISSION] To: ${parentPhone} | Message: "${messageText}"`);
-
-  return {
-    sent: true,
-    message: messageText,
-    status: 'Delivered',
-    destination_phone: parentPhone,
-    timestamp,
-  };
+  return buildSimulatedSmsResult(parentPhone, timestamp);
 }
 
 export async function sendPaymentApprovalSms(payment: {
@@ -194,8 +227,16 @@ export async function sendPaymentApprovalSms(payment: {
   student_name?: string;
   class_name?: string;
 }): Promise<SmsDispatchResult> {
-  const settings = await getPaymentSettings();
+  const settings = await getSmsSettingsOrNull();
   const timestamp = new Date().toISOString();
+  if (!settings) {
+    return {
+      sent: false,
+      message: 'Payment settings are unavailable; no SMS was sent.',
+      status: 'Skipped',
+      timestamp,
+    };
+  }
 
   if (!settings.sms.enabled) {
     return {
@@ -217,25 +258,7 @@ export async function sendPaymentApprovalSms(payment: {
     };
   }
 
-  const messageText = interpolate(settings.sms.template_approved, {
-    parent_name: payment.parent_name || 'Parent/Guardian',
-    student_name: payment.student_name || 'Student',
-    class_name: payment.class_name || 'Class',
-    amount: payment.amount.toLocaleString(),
-    ref: payment.payment_reference,
-    receipt_no: payment.receipt_no,
-    school_name: 'Shawan School & College',
-  });
-
-  console.log(`[SMS-GATEWAY] [OUTBOUND-CONFIRMATION] To: ${parentPhone} | Message: "${messageText}"`);
-
-  return {
-    sent: true,
-    message: messageText,
-    status: 'Delivered',
-    destination_phone: parentPhone,
-    timestamp,
-  };
+  return buildSimulatedSmsResult(parentPhone, timestamp);
 }
 
 export async function sendPaymentRejectionSms(payment: {
@@ -245,9 +268,17 @@ export async function sendPaymentRejectionSms(payment: {
   parent_phone?: string;
   student_name?: string;
   class_name?: string;
-}, reason: string): Promise<SmsDispatchResult> {
-  const settings = await getPaymentSettings();
+}, _reason: string): Promise<SmsDispatchResult> {
+  const settings = await getSmsSettingsOrNull();
   const timestamp = new Date().toISOString();
+  if (!settings) {
+    return {
+      sent: false,
+      message: 'Payment settings are unavailable; no SMS was sent.',
+      status: 'Skipped',
+      timestamp,
+    };
+  }
 
   if (!settings.sms.enabled) {
     return {
@@ -269,23 +300,5 @@ export async function sendPaymentRejectionSms(payment: {
     };
   }
 
-  const messageText = interpolate(settings.sms.template_rejected, {
-    parent_name: payment.parent_name || 'Parent/Guardian',
-    student_name: payment.student_name || 'Student',
-    class_name: payment.class_name || 'Class',
-    amount: payment.amount.toLocaleString(),
-    ref: payment.payment_reference,
-    reason: reason || 'Slip details not matching account statement',
-    school_name: 'Shawan School & College',
-  });
-
-  console.log(`[SMS-GATEWAY] [OUTBOUND-REJECTION] To: ${parentPhone} | Message: "${messageText}"`);
-
-  return {
-    sent: true,
-    message: messageText,
-    status: 'Delivered',
-    destination_phone: parentPhone,
-    timestamp,
-  };
+  return buildSimulatedSmsResult(parentPhone, timestamp);
 }
