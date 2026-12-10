@@ -6707,6 +6707,7 @@ router.get('/attendance', authenticateToken, requireRole(['super_admin', 'admin'
           ownDoc?.record_id,
           ownDoc?._id ? ownDoc._id.toString() : '',
           ownDoc?.admission_no,
+          ownDoc?.admission_no,
         ].filter(Boolean) as string[]
       );
       if (student_id && !ownIds.has(String(student_id))) {
@@ -7727,6 +7728,7 @@ router.get('/parent/fees/summary', authenticateToken, requireRole(['parent', 'st
 
 // 2. Get Public Payment Settings (Gateways, Bank Accounts, Wallets, Policies)
 router.get('/payments/settings', async (_req: Request, res: Response) => {
+  if (!ensureMongoReady(res)) return;
   try {
     const settings = await getPaymentSettings();
     return res.json({
@@ -7762,8 +7764,13 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
   } = req.body || {};
 
   const paymentAmount = Number(amount);
-  if (isNaN(paymentAmount) || !Number.isFinite(paymentAmount) || paymentAmount <= 0) {
-    return res.status(400).json({ error: 'Valid payment amount greater than zero is required' });
+  if (
+    isNaN(paymentAmount) ||
+    !Number.isFinite(paymentAmount) ||
+    paymentAmount < 1 ||
+    Math.abs(paymentAmount * 100 - Math.round(paymentAmount * 100)) > 1e-8
+  ) {
+    return res.status(400).json({ error: 'Payment amount must be at least PKR 1 and use no more than two decimal places.' });
   }
 
   const cleanFeeId = String(fee_id || '').trim();
@@ -7840,17 +7847,46 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
       }
     }
 
-    const cleanSlipRef = String(deposit_slip_ref || notes || '').trim();
-    if (cleanSlipRef) {
-      const [existingTxnDoc, existingEmbeddedTxn] = await Promise.all([
-        FeePaymentModel.findOne({ transaction_id: cleanSlipRef }).lean(),
-        FeeModel.findOne({ 'payment_history.transaction_id': cleanSlipRef }).lean(),
-      ]);
-      if (existingTxnDoc || existingEmbeddedTxn) {
-        return res.status(409).json({
-          error: 'Duplicate payment rejected: This deposit slip or transaction reference has already been recorded.',
-        });
+    const attachmentUrl = String(receipt_attachment_url || '').trim();
+    let verifiedAttachmentUrl = '';
+    if (attachmentUrl) {
+      let attachmentPath = attachmentUrl;
+      if (/^https?:\/\//i.test(attachmentUrl)) {
+        try {
+          attachmentPath = new URL(attachmentUrl).pathname;
+        } catch {
+          return res.status(400).json({ error: 'Invalid deposit slip attachment URL.' });
+        }
       }
+      const attachmentMatch = /^\/api\/documents\/([a-zA-Z0-9_-]+\.(?:jpg|png|webp|pdf))$/.exec(attachmentPath);
+      if (!attachmentMatch) {
+        return res.status(400).json({ error: 'Deposit slip must be uploaded through the private document upload flow.' });
+      }
+      const slipMetadata = await StoredDocumentModel.findOne({
+        filename: attachmentMatch[1],
+        category: 'payment_slip',
+        visibility: 'private',
+        student_id: { $in: Array.from(authorizedStudentAliases) },
+        uploaded_by_user_id: user.id,
+      }).lean();
+      if (!slipMetadata) {
+        return res.status(403).json({ error: 'Deposit slip upload is not owned by this account or student.' });
+      }
+      verifiedAttachmentUrl = `/api/documents/${attachmentMatch[1]}`;
+    }
+
+    const cleanSlipRef = String(deposit_slip_ref || '').trim();
+    if (!cleanSlipRef) {
+      return res.status(400).json({ error: 'Bank deposit slip reference or transaction ID is required.' });
+    }
+    const [existingTxnDoc, existingEmbeddedTxn] = await Promise.all([
+      FeePaymentModel.findOne({ transaction_id: cleanSlipRef }).lean(),
+      FeeModel.findOne({ 'payment_history.transaction_id': cleanSlipRef }).lean(),
+    ]);
+    if (existingTxnDoc || existingEmbeddedTxn) {
+      return res.status(409).json({
+        error: 'Duplicate payment rejected: This deposit slip or transaction reference has already been recorded.',
+      });
     }
 
     const currentPending = Number(feeDoc.pending_amount) || 0;
@@ -7926,7 +7962,7 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
         account_number: account_number || '',
         deposit_date: deposit_date || new Date().toISOString().split('T')[0],
         deposit_slip_ref: cleanSlipRef,
-        receipt_attachment_url: receipt_attachment_url || '',
+        receipt_attachment_url: verifiedAttachmentUrl,
         notes: notes || 'Bank deposit submitted by parent, awaiting verification',
         received_by: 'Accounts Office (Pending Review)',
       });
@@ -8026,7 +8062,7 @@ router.get('/parent/payments/history', authenticateToken, async (req: Authentica
         $or: [{ user_id: user.id }, { email: user.email.toLowerCase() }],
       }).lean();
       const ownStudentIds = studentDoc
-        ? [studentDoc.record_id, studentDoc._id?.toString()].filter(Boolean)
+        ? [studentDoc.record_id, studentDoc._id?.toString(), studentDoc.admission_no].filter(Boolean)
         : [];
       query = { student_id: { $in: ownStudentIds } };
     } else {
@@ -8137,8 +8173,18 @@ router.get('/admin/payments', authenticateToken, requireRole(['super_admin', 'ad
       FeeRefundModel.find({ approval_status: 'Approved' })
         .select('refund_amount approval_status reviewed_at')
         .lean(),
-      FeePaymentModel.countDocuments({ verification_status: 'Pending' }),
-      FeePaymentModel.countDocuments({ verification_status: 'Rejected' }),
+      FeePaymentModel.countDocuments({
+        $or: [
+          { verification_status: 'Pending' },
+          { status: { $in: [null, 'Pending Verification'] }, verification_status: { $in: [null, ''] } },
+        ],
+      }),
+      FeePaymentModel.countDocuments({
+        $or: [
+          { verification_status: 'Rejected' },
+          { status: 'Rejected', verification_status: { $in: [null, ''] } },
+        ],
+      }),
       FeeModel.find({}).select('pending_amount paid_amount').lean(),
     ]);
 
@@ -8178,6 +8224,9 @@ router.get('/admin/payments', authenticateToken, requireRole(['super_admin', 'ad
 router.post('/admin/payments/:id/approve', authenticateToken, requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res: Response) => {
   if (!ensureMongoReady(res)) return;
   const paymentId = String(req.params.id || '').trim();
+  if (!mongoose.isValidObjectId(paymentId)) {
+    return res.status(400).json({ error: 'Invalid payment ID format.' });
+  }
   let paymentLocked = false;
   let feeBalanceApplied = false;
 
@@ -8401,6 +8450,9 @@ router.post('/admin/payments/:id/approve', authenticateToken, requireRole(['supe
 router.post('/admin/payments/:id/reject', authenticateToken, requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res: Response) => {
   if (!ensureMongoReady(res)) return;
   const paymentId = String(req.params.id || '').trim();
+  if (!mongoose.isValidObjectId(paymentId)) {
+    return res.status(400).json({ error: 'Invalid payment ID format.' });
+  }
   const { reason } = req.body || {};
 
   const cleanReason = String(reason || '').trim();
@@ -8674,6 +8726,7 @@ router.post('/admin/refunds/:id/disburse', authenticateToken, requireRole(['supe
 
 // 8. Admin Payment & SMS Configuration
 router.get('/admin/payments/settings', authenticateToken, requireRole(['super_admin', 'admin']), async (_req: AuthenticatedRequest, res: Response) => {
+  if (!ensureMongoReady(res)) return;
   try {
     const settings = await getPaymentSettings();
     return res.json(settings);
@@ -11418,7 +11471,7 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
 
   const isCallerAdmin = req.user?.role === 'super_admin' || req.user?.role === 'admin';
   const requestedCategory =
-    category === 'school_media' || category === 'student_document' || category === 'admission_document'
+    category === 'school_media' || category === 'student_document' || category === 'admission_document' || category === 'payment_slip'
       ? category
       : undefined;
 
@@ -11428,10 +11481,11 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
     !isCallerAdmin ||
     visibility === 'private' ||
     requestedCategory === 'student_document' ||
-    requestedCategory === 'admission_document';
+    requestedCategory === 'admission_document' ||
+    requestedCategory === 'payment_slip';
 
   const resolvedVisibility: 'public' | 'private' = isPrivateDocument ? 'private' : 'public';
-  const resolvedCategory: 'school_media' | 'student_document' | 'admission_document' =
+  const resolvedCategory: 'school_media' | 'student_document' | 'admission_document' | 'payment_slip' =
     requestedCategory || (isPrivateDocument ? 'student_document' : 'school_media');
 
   if (isPrivateDocument && !ensureMongoReady(res)) {
@@ -11440,6 +11494,14 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
 
   // Non-admin users uploading a student document for a student_id must own that student_id in MongoDB
   const cleanStudentId = typeof student_id === 'string' ? student_id.trim() : '';
+  if (requestedCategory === 'payment_slip') {
+    if (!['parent', 'student'].includes(req.user!.role)) {
+      return res.status(403).json({ error: 'Only a parent or student may upload a payment slip.' });
+    }
+    if (!cleanStudentId) {
+      return res.status(400).json({ error: 'A student ID is required for a payment slip.' });
+    }
+  }
   if (cleanStudentId && !isCallerAdmin) {
     if (!ensureMongoReady(res)) return;
     if (req.user?.role === 'student') {
