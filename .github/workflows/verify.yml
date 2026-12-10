@@ -40,17 +40,23 @@ jobs:
           node-version: 22
           cache: npm
       - name: Install dependencies
+        id: install
         run: npm install
       - name: Run unit and static regression tests
         run: npm test
       - name: Run real MongoDB integration tests
         run: npm run test:integration
       - name: Type-check
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run lint
       - name: Build integrated Vercel website and API static assets
+        id: build_vercel
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run build:vercel
       - name: Verify integrated static output
+        if: ${{ !cancelled() && steps.build_vercel.outcome == 'success' }}
         run: test -s public/index.html && test -d public/assets
       - name: Enforce dependency audit
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: node scripts/audit-dependencies.mjs
 
