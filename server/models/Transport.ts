@@ -6,7 +6,7 @@ export interface ITransportVehicle extends Document {
 }
 export interface ITransportRoute extends Document {
   route_id: string; name: string; area: string; pickup_points: string[]; monthly_fee: number;
-  vehicle_id: string; vehicle_label: string; active: boolean; active_assignments_count: number; created_at: Date; updated_at: Date;
+  vehicle_id: string; vehicle_label: string; active: boolean; active_assignments_count: number; capacity_revision: number; created_at: Date; updated_at: Date;
 }
 export interface ITransportAssignment extends Document {
   assignment_id: string; student_id: string; student_name: string; admission_no: string;
@@ -23,7 +23,7 @@ const RouteSchema = new Schema<ITransportRoute>({
   route_id:{type:String,required:true,unique:true,index:true}, name:{type:String,required:true,trim:true},
   area:{type:String,default:''}, pickup_points:{type:[String],default:[]}, monthly_fee:{type:Number,required:true,min:0},
   vehicle_id:{type:String,required:true,index:true}, vehicle_label:{type:String,required:true},
-  active:{type:Boolean,default:true,index:true}, active_assignments_count:{type:Number,required:true,min:0,default:0}
+  active:{type:Boolean,default:true,index:true}, active_assignments_count:{type:Number,required:true,min:0,default:0}, capacity_revision:{type:Number,default:0}
 },{timestamps:{createdAt:'created_at',updatedAt:'updated_at'},autoIndex:false});
 // A vehicle serves one active route so route-scoped capacity counters cannot oversubscribe it.
 // Multiple active routes may share a vehicle; assignments serialize through the vehicle capacity lock.
