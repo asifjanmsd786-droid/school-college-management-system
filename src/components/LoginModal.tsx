@@ -18,7 +18,6 @@ import {
   EyeOff,
   Briefcase,
   Award,
-  LoaderCircle,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api, establishAuthenticatedSession } from '../services/api';
