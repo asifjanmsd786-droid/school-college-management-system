@@ -25,6 +25,9 @@ test('normalizes invalid or missing settings to the legacy-compatible default', 
 const routes = readFileSync(new URL('./routes.ts', import.meta.url), 'utf8');
 const settingsModel = readFileSync(new URL('./models/SchoolSettings.ts', import.meta.url), 'utf8');
 const adminDashboard = readFileSync(new URL('../src/components/AdminDashboard.tsx', import.meta.url), 'utf8');
+const teacherAssignmentModel = readFileSync(new URL('./models/TeacherAssignment.ts', import.meta.url), 'utf8');
+const enrollmentModel = readFileSync(new URL('./models/Enrollment.ts', import.meta.url), 'utf8');
+const examModel = readFileSync(new URL('./models/Exam.ts', import.meta.url), 'utf8');
 
 test('school settings validates and persists the configured academic year', () => {
   assert.match(routes, /'current_academic_year'/);
@@ -39,4 +42,12 @@ test('admin settings exposes the current academic year and exam defaults use it'
   assert.match(adminDashboard, /Current Academic Year/);
   assert.match(adminDashboard, /settings\.current_academic_year/);
   assert.match(adminDashboard, /academic_year: settings\?\.current_academic_year/);
+});
+
+test('academic year model defaults and DTO fallbacks use the shared year policy', () => {
+  for (const model of [teacherAssignmentModel, enrollmentModel, examModel]) {
+    assert.match(model, /DEFAULT_ACADEMIC_YEAR/);
+    assert.match(model, /normalizeAcademicYear/);
+    assert.doesNotMatch(model, /2026-2027/);
+  }
 });
