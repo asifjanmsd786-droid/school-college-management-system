@@ -3371,12 +3371,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <input
                           type="checkbox"
                           checked={adminPaymentSettings.gateways.jazzcash_enabled}
-                          onChange={e =>
-                            setAdminPaymentSettings({
-                              ...adminPaymentSettings,
-                              gateways: { ...adminPaymentSettings.gateways, jazzcash_enabled: e.target.checked },
-                            })
-                          }
+                          disabled
+                          aria-label="JazzCash unavailable until verified integration"
                           className="w-4 h-4 rounded text-emerald-700 focus:ring-emerald-700"
                         />
                       </label>
@@ -3389,12 +3385,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <input
                           type="checkbox"
                           checked={adminPaymentSettings.gateways.easypaisa_enabled}
-                          onChange={e =>
-                            setAdminPaymentSettings({
-                              ...adminPaymentSettings,
-                              gateways: { ...adminPaymentSettings.gateways, easypaisa_enabled: e.target.checked },
-                            })
-                          }
+                          disabled
+                          aria-label="Easypaisa unavailable until verified integration"
                           className="w-4 h-4 rounded text-emerald-700 focus:ring-emerald-700"
                         />
                       </label>
@@ -3407,12 +3399,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <input
                           type="checkbox"
                           checked={adminPaymentSettings.gateways.raast_enabled}
-                          onChange={e =>
-                            setAdminPaymentSettings({
-                              ...adminPaymentSettings,
-                              gateways: { ...adminPaymentSettings.gateways, raast_enabled: e.target.checked },
-                            })
-                          }
+                          disabled
+                          aria-label="Raast Instant Pay unavailable until verified integration"
                           className="w-4 h-4 rounded text-emerald-700 focus:ring-emerald-700"
                         />
                       </label>
@@ -3759,6 +3747,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                     <span>View Slip Proof</span>
                                   </button>
                                 ) : null}
+                                {p.sms_status && (
+                                  <span className="block text-[10px] text-neutral-500 mt-1">SMS: {p.sms_status}</span>
+                                )}
                               </td>
 
                               <td className="py-3 px-4">
