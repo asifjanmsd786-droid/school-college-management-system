@@ -43,12 +43,37 @@ async function request(path: string, token: string, init: { method?: string; bod
 }
 
 before(async () => {
-  if (!mongoUri) throw new Error('MONGODB_TEST_URI is required for the real MongoDB integration suite.');
-  const parsed = new URL(mongoUri);
-  const databaseName = parsed.pathname.replace(/^\//, '');
-  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || databaseName !== TEST_DATABASE_NAME) {
-    throw new Error(`Integration tests may only use localhost database "${TEST_DATABASE_NAME}". Refusing to connect to any other database.`);
+  if (!mongoUri) {
+    throw new Error('MONGODB_TEST_URI is required. Configure it locally on the trusted self-hosted runner; never commit or share the URI.');
   }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(mongoUri);
+  } catch {
+    throw new Error('MONGODB_TEST_URI is not a valid MongoDB connection URI. The URI value is intentionally not printed.');
+  }
+
+  const databaseSegments = parsed.pathname.split('/').filter(Boolean);
+  const databaseName = databaseSegments[0] || '';
+  const isLocalHost = ['127.0.0.1', 'localhost'].includes(parsed.hostname);
+  const remoteOptIn = process.env.MONGODB_TEST_ALLOW_REMOTE_DATABASE === TEST_DATABASE_NAME;
+  const isApprovedAtlasHost =
+    parsed.protocol === 'mongodb+srv:' &&
+    parsed.hostname.endsWith('.mongodb.net') &&
+    Boolean(parsed.username && parsed.password) &&
+    remoteOptIn;
+
+  if (
+    databaseSegments.length !== 1 ||
+    databaseName !== TEST_DATABASE_NAME ||
+    (!isLocalHost && !isApprovedAtlasHost)
+  ) {
+    throw new Error(
+      `Integration tests may only use localhost or an explicitly approved Atlas URI for the dedicated "${TEST_DATABASE_NAME}" database. Refusing this connection without printing its URI.`
+    );
+  }
+
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
     throw new Error('A dedicated 32+ character test JWT_SECRET must be provided by CI.');
   }
