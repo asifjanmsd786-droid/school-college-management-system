@@ -27,12 +27,6 @@
       ]
     }
   ],
-  "rewrites": [
-    {
-      "source": "/((?!api(?:/|$)|assets/|src/assets/|favicon\\.ico).*)",
-      "destination": "/index.html"
-    }
-  ],
   "functions": {
     "server.ts": {
       "includeFiles": "public/index.html"
