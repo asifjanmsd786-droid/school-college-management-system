@@ -261,6 +261,19 @@ export const LoginModal: React.FC<LoginModalProps> = ({
       setError('Child date of birth is required when linking by admission number.');
       return;
     }
+    if (cleanChildAdmissionNo) {
+      const parsedChildDob = /^\\d{4}-\\d{2}-\\d{2}$/.test(cleanChildDob)
+        ? new Date(`${cleanChildDob}T00:00:00.000Z`)
+        : new Date(Number.NaN);
+      const isValidChildDob =
+        !Number.isNaN(parsedChildDob.getTime()) &&
+        parsedChildDob.toISOString().slice(0, 10) === cleanChildDob &&
+        parsedChildDob.getTime() <= Date.now();
+      if (!isValidChildDob) {
+        setError('Please enter a valid child date of birth that is not in the future.');
+        return;
+      }
+    }
 
     if (parPassword !== parConfirmPassword) {
       setError('Passwords do not match.');
