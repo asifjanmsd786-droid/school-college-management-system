@@ -13982,6 +13982,9 @@ router.post('/student/leave-requests', authenticateToken, requireExactRole(['stu
     pendingDayKeys.push(new Date(day).toISOString().slice(0, 10));
   }
 
+  if (!(await doesMongoSupportTransactions())) {
+    return res.status(503).json({ error: 'Leave request submission requires MongoDB transaction support; no changes were made.' });
+  }
   const session = await mongoose.startSession();
   try {
     let leaveRequest: any = null;
@@ -14071,6 +14074,9 @@ router.patch('/teacher/leave-requests/:id/review', authenticateToken, requireExa
   const reviewNote = typeof req.body?.review_note === 'string' ? req.body.review_note.trim() : '';
   if (!requestId || !['Approved', 'Rejected'].includes(status) || reviewNote.length > 1000) {
     return res.status(400).json({ error: 'A valid request ID, decision, and optional note are required.' });
+  }
+  if (!(await doesMongoSupportTransactions())) {
+    return res.status(503).json({ error: 'Leave request review requires MongoDB transaction support; no changes were made.' });
   }
   const session = await mongoose.startSession();
   try {
