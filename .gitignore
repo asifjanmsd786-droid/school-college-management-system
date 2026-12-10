@@ -20,6 +20,7 @@ server/models_bak_phase3/
 *.bak_*
 .shawan_*
 data/uploads/
+data/db.json
 uploads/
 data/*.tmp
 bun.lock
