@@ -35,6 +35,10 @@ export function getFrontendBaseUrl(): string {
   if (appPublicUrl) {
     return appPublicUrl;
   }
+  const vercelUrl = String(process.env.VERCEL_URL || '').trim().replace(/^https?:\\/\\//i, '').replace(/\\/+$/, '');
+  if (vercelUrl) {
+    return `https://${vercelUrl}`;
+  }
   const firstCorsOrigin = String(process.env.CORS_ORIGIN || '')
     .split(',')
     .map(s => s.trim().replace(/\/+$/, ''))
