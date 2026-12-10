@@ -7857,7 +7857,38 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
       }
     }
 
-    const cleanSlipRef = String(deposit_slip_ref || notes || '').trim();
+    const attachmentUrl = String(receipt_attachment_url || '').trim();
+    let verifiedAttachmentUrl = '';
+    if (attachmentUrl) {
+      let attachmentPath = attachmentUrl;
+      if (/^https?:\\/\\//i.test(attachmentUrl)) {
+        try {
+          attachmentPath = new URL(attachmentUrl).pathname;
+        } catch {
+          return res.status(400).json({ error: 'Invalid deposit slip attachment URL.' });
+        }
+      }
+      const attachmentMatch = /^\\/api\\/documents\\/([a-zA-Z0-9_-]+\\.(?:jpg|png|webp|pdf))$/.exec(attachmentPath);
+      if (!attachmentMatch) {
+        return res.status(400).json({ error: 'Deposit slip must be uploaded through the private document upload flow.' });
+      }
+      const slipMetadata = await StoredDocumentModel.findOne({
+        filename: attachmentMatch[1],
+        category: 'payment_slip',
+        visibility: 'private',
+        student_id: { $in: Array.from(authorizedStudentAliases) },
+        uploaded_by_user_id: user.id,
+      }).lean();
+      if (!slipMetadata) {
+        return res.status(403).json({ error: 'Deposit slip upload is not owned by this account or student.' });
+      }
+      verifiedAttachmentUrl = `/api/documents/${attachmentMatch[1]}`;
+    }
+
+    const cleanSlipRef = String(deposit_slip_ref || '').trim();
+    if (!cleanSlipRef) {
+      return res.status(400).json({ error: 'Bank deposit slip reference or transaction ID is required.' });
+    }
     if (cleanSlipRef) {
       const [existingTxnDoc, existingEmbeddedTxn] = await Promise.all([
         FeePaymentModel.findOne({ transaction_id: cleanSlipRef }).lean(),
@@ -7943,7 +7974,7 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
         account_number: account_number || '',
         deposit_date: deposit_date || new Date().toISOString().split('T')[0],
         deposit_slip_ref: cleanSlipRef,
-        receipt_attachment_url: receipt_attachment_url || '',
+        receipt_attachment_url: verifiedAttachmentUrl,
         notes: notes || 'Bank deposit submitted by parent, awaiting verification',
         received_by: 'Accounts Office (Pending Review)',
       });
@@ -11428,7 +11459,7 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
 
   const isCallerAdmin = req.user?.role === 'super_admin' || req.user?.role === 'admin';
   const requestedCategory =
-    category === 'school_media' || category === 'student_document' || category === 'admission_document'
+    category === 'school_media' || category === 'student_document' || category === 'admission_document' || category === 'payment_slip'
       ? category
       : undefined;
 
@@ -11438,10 +11469,11 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
     !isCallerAdmin ||
     visibility === 'private' ||
     requestedCategory === 'student_document' ||
-    requestedCategory === 'admission_document';
+    requestedCategory === 'admission_document' ||
+    requestedCategory === 'payment_slip';
 
   const resolvedVisibility: 'public' | 'private' = isPrivateDocument ? 'private' : 'public';
-  const resolvedCategory: 'school_media' | 'student_document' | 'admission_document' =
+  const resolvedCategory: 'school_media' | 'student_document' | 'admission_document' | 'payment_slip' =
     requestedCategory || (isPrivateDocument ? 'student_document' : 'school_media');
 
   if (isPrivateDocument && !ensureMongoReady(res)) {
