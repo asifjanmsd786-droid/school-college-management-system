@@ -135,18 +135,18 @@ function SchoolApp() {
           if (healthData.error) {
             const errStr = String(healthData.error).toLowerCase();
             if (errStr.includes('bad auth') || errStr.includes('authentication failed')) {
-              detailedMessage = `Database authentication failed (${healthData.error}). Please verify the MongoDB Atlas credentials in your hosting provider's environment settings and MongoDB Atlas Database Access. Do not share credential values in support messages.`;
+              detailedMessage = 'Database authentication failed. Check the configured database user and credentials in your hosting provider settings; never share credential values.';
             } else if (errStr.includes('timed out') || errStr.includes('whitelisted') || errStr.includes('network') || errStr.includes('enotfound')) {
-              detailedMessage = `MongoDB Atlas network unreachable (${healthData.error}). Please ensure the server IP is allowlisted in MongoDB Atlas Network Access (or allow 0.0.0.0/0 for cloud deployments).`;
+              detailedMessage = 'The database network is unreachable. Allowlist only the hosting provider outbound IP addresses in MongoDB Atlas; do not open database access to all IP addresses.';
             } else {
-              detailedMessage = `MongoDB Atlas connection error: ${healthData.error}. Please verify database configuration and retry.`;
+              detailedMessage = 'The database connection is unavailable. Verify the database configuration in your hosting provider and retry.';
             }
           } else {
             detailedMessage =
               'Database connection is currently unavailable or still initializing. Please verify MongoDB Atlas connectivity and retry.';
           }
         } else if (lastErr?.message) {
-          detailedMessage = String(lastErr.message);
+          detailedMessage = 'School data could not be loaded. Please retry; if the issue continues, review the hosting provider server logs.';
         }
       }
     } catch {
@@ -154,7 +154,7 @@ function SchoolApp() {
         detailedMessage =
           'Backend API endpoint not found (HTTP 404). This integrated deployment expects the Express API at the same origin under /api. Check that the backend function and API routes were included in the deployment; do not configure a separate VITE_API_BASE_URL for this setup.';
       } else if (lastErr?.message) {
-        detailedMessage = String(lastErr.message);
+        detailedMessage = 'School data could not be loaded. Please retry; if the issue continues, review the hosting provider server logs.';
       }
     }
 
@@ -163,7 +163,7 @@ function SchoolApp() {
         'Backend connection failed (Failed to fetch). The browser could not communicate with the integrated API at this site’s /api origin. Check the backend deployment and its runtime logs; this setup does not require a separate VITE_API_BASE_URL.';
     } else if (/not allowed to do action/i.test(detailedMessage)) {
       detailedMessage =
-        'MongoDB Atlas permission denied (user is not allowed to do action [find]). In MongoDB Atlas -> Security -> Database Access, click Edit on user "shawan_prod_app" and set Built-in Role to "Read and write to any database" (or "Atlas admin"), then click Update User.';
+        'MongoDB Atlas denied a database read operation. Check that the application database user has the minimum required read/write permissions on the school database only. Do not grant Atlas-wide administrator access.';
     }
 
     setLoadError(detailedMessage);
