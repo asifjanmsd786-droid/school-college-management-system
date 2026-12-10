@@ -1,5 +1,6 @@
 import net from 'net';
 import tls from 'tls';
+import { isProductionEnvironment } from '../config/runtime.ts';
 
 export class SmtpConfigurationError extends Error {
   constructor(message: string) {
@@ -65,6 +66,16 @@ export function getSmtpConfig(): SmtpConfig | null {
   const secure = secureEnv ? secureEnv === 'true' : port === 465;
 
   const publicAppUrl = getFrontendBaseUrl();
+  if (isProductionEnvironment()) {
+    try {
+      const parsedPublicUrl = new URL(publicAppUrl);
+      if (parsedPublicUrl.protocol !== 'https:' || ['localhost', '127.0.0.1', '::1'].includes(parsedPublicUrl.hostname)) {
+        return null;
+      }
+    } catch {
+      return null;
+    }
+  }
 
   return { host, port, secure, user, pass, from, publicAppUrl };
 }
