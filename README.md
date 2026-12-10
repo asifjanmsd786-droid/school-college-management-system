@@ -165,3 +165,13 @@ Never commit `.env`, database credentials, JWT secrets, SMTP passwords, or API k
 - Runtime checks require the owner to enter `MONGODB_URI` and `JWT_SECRET` directly in Vercel.
 
 The project remains draft-only. No production database, secret values, billing settings, custom domains, or live deployment are changed by this branch.
+
+
+## Final-year project materials
+
+- [FYP readiness checklist](docs/fyp/readiness-checklist.md)
+- [ER, use-case and data-flow diagrams](docs/fyp/architecture-diagrams.md)
+- [Five-minute role demo scripts](docs/fyp/demo-script.md)
+- [Local setup guide](docs/fyp/local-setup.md)
+- [Project report outline](docs/fyp/report-outline.md)
+- [Legacy verification scripts](tests/README.md)
