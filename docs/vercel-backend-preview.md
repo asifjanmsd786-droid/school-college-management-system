@@ -100,4 +100,4 @@ This preview is not a production release. Do not run production deployments, mig
 - The unit suite now also checks package-lock metadata and Vercel camera permissions.
 
 
-Current integrated tree audit: 27 unit-test files and 29 MongoDB integration-test files; the `test:integration` script includes all 29 with no missing or nonexistent paths.
+Current integrated tree audit: 28 unit-test files and 29 MongoDB integration-test files; the `test:integration` script includes all 29 with no missing or nonexistent paths.
