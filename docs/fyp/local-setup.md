@@ -7,6 +7,10 @@
 - A MongoDB Atlas cluster or a local MongoDB replica set for integration tests
 - Git
 
+## MongoDB Atlas access
+
+For a free local-development cluster, create an Atlas project/cluster and add only your current developer IP under **Network Access**. Do not use the broad `0.0.0.0/0` allowlist for production; use the hosting provider's documented outbound IP ranges or an approved private network.
+
 ## Install
 
 ```bash
