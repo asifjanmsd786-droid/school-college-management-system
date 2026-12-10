@@ -15,6 +15,9 @@ test('teacher homework creation commits the assignment and audit event together'
   assert.match(route, /canAssignTeacherHomework\([\s\S]*session\)/);
   assert.match(route, /HomeworkModel\.create\(\[[\s\S]*\], \{ session \}\)/);
   assert.match(route, /recordMongoAudit\([\s\S]*'Created Homework Assignment'[\s\S]*session\s*\)/);
+  assert.match(route, /dueDateIsValid/);
+  assert.match(route, /Total marks must be a positive number/);
+  assert.match(route, /instructions: sanitizePlainText\(instructions, 2000\)/);
 });
 
 test('teacher homework deletion commits the delete and audit event together', () => {
