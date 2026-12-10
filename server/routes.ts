@@ -12746,7 +12746,7 @@ router.get('/teacher/students', authenticateToken, requireExactRole(['teacher'])
       const studentAtt = attDocs.filter((a: any) => idSet.has(String(a.student_id)));
       const total = studentAtt.length;
       const presents = studentAtt.filter((a: any) => a.status === 'Present').length;
-      const attendancePercentage = total > 0 ? Math.round((presents / total) * 100) : 100;
+      const attendancePercentage = calculateAttendanceRate(presents, total);
 
       return {
         id: s.id,
@@ -12823,7 +12823,7 @@ router.get('/teacher/attendance', authenticateToken, requireExactRole(['teacher'
     const absent = records.filter(r => r.status === 'Absent').length;
     const late = records.filter(r => r.status === 'Late').length;
     const leave = records.filter(r => r.status === 'Leave').length;
-    const percentage = total > 0 ? Math.round((present / total) * 100) : 100;
+    const percentage = calculateAttendanceRate(present, total);
 
     return res.json({
       summary: {
