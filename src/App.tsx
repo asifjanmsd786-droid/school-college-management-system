@@ -128,14 +128,14 @@ function SchoolApp() {
       const healthRes = await fetch(buildApiUrl('/health'), { credentials: 'include' });
       if (healthRes.status === 404 || (lastErr as any)?.status === 404) {
         detailedMessage =
-          'Backend API endpoint not found (HTTP 404). If your frontend is hosted on Vercel, please add the VITE_API_BASE_URL environment variable pointing to your Railway backend URL (e.g. https://your-backend.up.railway.app) in Vercel Project Settings, then redeploy.';
+          'Backend API endpoint not found (HTTP 404). This integrated deployment expects the Express API at the same origin under /api. Check that the backend function and API routes were included in the deployment; do not configure a separate VITE_API_BASE_URL for this setup.';
       } else {
         const healthData = await healthRes.json().catch(() => null);
         if (healthData && healthData.connected === false) {
           if (healthData.error) {
             const errStr = String(healthData.error).toLowerCase();
             if (errStr.includes('bad auth') || errStr.includes('authentication failed')) {
-              detailedMessage = `Database authentication failed (${healthData.error}). Please verify the MongoDB Atlas username and password in Railway environment variables and MongoDB Atlas Database Access.`;
+              detailedMessage = `Database authentication failed (${healthData.error}). Please verify the MongoDB Atlas credentials in your hosting provider's environment settings and MongoDB Atlas Database Access. Do not share credential values in support messages.`;
             } else if (errStr.includes('timed out') || errStr.includes('whitelisted') || errStr.includes('network') || errStr.includes('enotfound')) {
               detailedMessage = `MongoDB Atlas network unreachable (${healthData.error}). Please ensure the server IP is allowlisted in MongoDB Atlas Network Access (or allow 0.0.0.0/0 for cloud deployments).`;
             } else {
@@ -152,7 +152,7 @@ function SchoolApp() {
     } catch {
       if ((lastErr as any)?.status === 404) {
         detailedMessage =
-          'Backend API endpoint not found (HTTP 404). If your frontend is hosted on Vercel, please add the VITE_API_BASE_URL environment variable pointing to your Railway backend URL (e.g. https://your-backend.up.railway.app) in Vercel Project Settings, then redeploy.';
+          'Backend API endpoint not found (HTTP 404). This integrated deployment expects the Express API at the same origin under /api. Check that the backend function and API routes were included in the deployment; do not configure a separate VITE_API_BASE_URL for this setup.';
       } else if (lastErr?.message) {
         detailedMessage = String(lastErr.message);
       }
@@ -160,7 +160,7 @@ function SchoolApp() {
 
     if (/failed to fetch|networkerror|load failed|network request failed/i.test(detailedMessage)) {
       detailedMessage =
-        'Backend connection failed (Failed to fetch). The browser could not communicate with the backend server. If using Vercel, please ensure VITE_API_BASE_URL is pointing to your active Railway backend URL (e.g. https://<service>.up.railway.app) and redeploy.';
+        'Backend connection failed (Failed to fetch). The browser could not communicate with the integrated API at this site’s /api origin. Check the backend deployment and its runtime logs; this setup does not require a separate VITE_API_BASE_URL.';
     } else if (/not allowed to do action/i.test(detailedMessage)) {
       detailedMessage =
         'MongoDB Atlas permission denied (user is not allowed to do action [find]). In MongoDB Atlas -> Security -> Database Access, click Edit on user "shawan_prod_app" and set Built-in Role to "Read and write to any database" (or "Atlas admin"), then click Update User.';
