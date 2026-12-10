@@ -19,6 +19,22 @@ function hashRawToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
+function cacheRevokedToken(key: string, expiryMs: number): void {
+  const now = Date.now();
+  if (!revokedTokenHashes.has(key) && revokedTokenHashes.size >= 5000) {
+    for (const [cachedKey, cachedExpiryMs] of revokedTokenHashes.entries()) {
+      if (cachedExpiryMs <= now) revokedTokenHashes.delete(cachedKey);
+    }
+    // MongoDB remains authoritative after local cache eviction.
+    while (revokedTokenHashes.size >= 5000) {
+      const oldestKey = revokedTokenHashes.keys().next().value;
+      if (!oldestKey) break;
+      revokedTokenHashes.delete(oldestKey);
+    }
+  }
+  revokedTokenHashes.set(key, expiryMs);
+}
+
 export async function revokeToken(
   token: string,
   expUnixSeconds?: number,
@@ -26,21 +42,9 @@ export async function revokeToken(
 ): Promise<void> {
   if (!token) return;
   const now = Date.now();
-  if (revokedTokenHashes.size >= 5000) {
-    for (const [k, expMs] of revokedTokenHashes.entries()) {
-      if (expMs <= now) revokedTokenHashes.delete(k);
-    }
-    // Keep the L1 cache strictly bounded. Evicted entries remain protected by
-    // MongoDB; if MongoDB is unavailable, authentication fails closed with 503.
-    while (revokedTokenHashes.size >= 5000) {
-      const oldestKey = revokedTokenHashes.keys().next().value;
-      if (!oldestKey) break;
-      revokedTokenHashes.delete(oldestKey);
-    }
-  }
   const expiryMs = expUnixSeconds ? expUnixSeconds * 1000 : now + SESSION_MAX_AGE_SECONDS * 1000;
   const key = hashRawToken(token);
-  revokedTokenHashes.set(key, expiryMs);
+  cacheRevokedToken(key, expiryMs);
 
   if (expiryMs <= now) return;
   if (mongoose.connection.readyState !== 1) {
@@ -94,7 +98,7 @@ export async function isTokenRevokedAsync(token: string): Promise<boolean> {
     .select({ expires_at: 1 })
     .lean();
   if (persisted?.expires_at) {
-    revokedTokenHashes.set(key, new Date(persisted.expires_at).getTime());
+    cacheRevokedToken(key, new Date(persisted.expires_at).getTime());
     return true;
   }
   return false;
