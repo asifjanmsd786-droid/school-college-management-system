@@ -9,9 +9,11 @@ This branch is prepared for a separate Vercel Express backend project. The exist
 - Root directory: repository root
 - Framework: Express
 - Node.js: 22.x
+- Install command: `npm install` (the current lockfile is missing several optional platform entries, so `npm ci` fails until the lockfile is regenerated)
 - Build command: `echo \"No separate frontend build is required for the API service\"` (prevents the root Vite build from becoming the Express output folder)
 - Output directory: leave blank / unset
 - Node.js runtime: 22.x
+- TypeScript compilation uses the repo's minimal `ImportMetaEnv.DEV` declaration instead of requiring `vite/client` in the backend build.
 - Do not attach the existing frontend custom domain to this backend project.
 
 ## Environment variables to add manually in Vercel
