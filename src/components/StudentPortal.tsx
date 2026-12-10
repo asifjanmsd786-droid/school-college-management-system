@@ -42,6 +42,7 @@ import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { AiResponseRenderer } from './ui/AiResponseRenderer';
 import { PaymentReceiptModal } from './ui/PaymentReceiptModal';
+import { SchoolLoadingScreen } from './SchoolLoadingScreen';
 import { StudentQrCode } from './StudentQrCode';
 import { LeaveRequestsPanel } from './LeaveRequestsPanel';
 import { MeetingScheduler } from './MeetingScheduler';
@@ -1122,14 +1123,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
   }
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-neutral-100 flex items-center justify-center p-4">
-        <div className="text-center space-y-3">
-          <div className="w-10 h-10 border-3 border-emerald-900 border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-xs font-semibold text-neutral-600">Loading Verified Institutional Academic Records...</p>
-        </div>
-      </div>
-    );
+    return <SchoolLoadingScreen message="Loading verified student and parent records" />;
   }
 
   // Printable DMC / Report Card View
