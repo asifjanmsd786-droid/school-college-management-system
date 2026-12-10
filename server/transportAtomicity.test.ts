@@ -84,6 +84,10 @@ test('route update validates fields and commits route plus audit entry in one tr
   assert.match(route, /pickup_points:\s*points/);
   assert.match(route, /runValidators:\s*true,\s*session/);
   assert.match(route, /session\.withTransaction/);
+  assert.match(route, /TransportVehicleModel\.findOneAndUpdate\([\s\S]*\$inc:\{capacity_lock:1\}/,
+    'PUT route edits must serialize with assignment creation through the shared vehicle lock');
+  assert.match(route, /usedPoints\.add|usedPoints=new Set\(activeAssignments\.map\([\s\S]*toLowerCase\(\)/,
+    'pickup point comparisons must be case-insensitive');
   assert.match(route, /TRANSPORT_ROUTE_UPDATED/);
 });
 
