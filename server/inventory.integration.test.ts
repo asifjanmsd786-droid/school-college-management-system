@@ -39,8 +39,7 @@ before(async () => {
   }
   parsed.pathname = '/' + TEST_DATABASE_NAME;
   await mongoose.connect(parsed.toString());
-  // Reset only this PID-scoped disposable database before creating test indexes.
-  await mongoose.connection.db!.dropDatabase();
+
   await Promise.all([UserModel.init(), InventoryItemModel.init(), InventoryMovementModel.init(), AuditLogModel.init()]);
   await Promise.all([InventoryItemModel.createIndexes(),InventoryMovementModel.createIndexes()]);
   const app = express();
@@ -57,8 +56,7 @@ before(async () => {
 after(async () => {
   if (server) await new Promise<void>((resolve, reject) => server.close((error: Error | undefined) => error ? reject(error) : resolve()));
   if (mongoose.connection.readyState === 1) {
-      // Drop only the PID-scoped database after the isolated test server has closed.
-      await mongoose.connection.db!.dropDatabase();
+
       await mongoose.disconnect();
   }
 });
