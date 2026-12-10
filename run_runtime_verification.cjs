@@ -7,9 +7,6 @@ const JWT_SECRET = String(process.env.JWT_SECRET || '').trim();
 if (JWT_SECRET.length < 32) {
   throw new Error('Set JWT_SECRET in your local environment (minimum 32 characters) before running runtime verification.');
 }
-if (JWT_SECRET.length < 32) {
-  throw new Error('Set JWT_SECRET in your local environment (minimum 32 characters) before running runtime verification.');
-}
 
 function makeToken(payload) {
   return jsonwebtoken.sign(payload, JWT_SECRET, { expiresIn: '1h' });
