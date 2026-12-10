@@ -76,3 +76,12 @@ This preview is not a production release. Do not run production deployments, mig
 - The configurable current academic year is maintained in Admin > School Settings and is used by new enrollment/assignment/exam flows.
 - The empty-attendance dashboard state is shown as unknown rather than 100%.
 - GitHub Actions runner allocation and Vercel Free daily deployment quota are external verification blockers; do not treat a source-only review as a successful build.
+
+
+## Latest integration review notes
+
+- The shared loader is imported by the application bootstrap and all role portals.
+- Public API diagnostics now describe the same-origin `/api` setup; they no longer instruct users to configure a separate Railway API URL.
+- The dependency audit helper fails closed when npm returns invalid/empty JSON or an audit-service error. It blocks high and critical findings while reporting lower severities.
+- The lockfile root metadata has been aligned with `package.json`; this is not a substitute for a clean `npm ci` run. Optional platform package entries still require validation on a real clean runner.
+- Latest source-only checks do not replace a successful CI run. GitHub Actions currently fails before runner assignment, so tests, type-check, and production build must be re-run on the exact final head.
