@@ -1882,7 +1882,7 @@ router.post('/auth/register-parent', authRateLimiter, async (req: Request, res: 
           error: 'Child date of birth is required when linking a student by admission number during registration',
         });
       }
-      const parsedChildDob = /^\\d{4}-\\d{2}-\\d{2}$/.test(signupChildDob)
+      const parsedChildDob = /^\d{4}-\d{2}-\d{2}$/.test(signupChildDob)
         ? new Date(`${signupChildDob}T00:00:00.000Z`)
         : new Date(Number.NaN);
       const isValidChildDob =
