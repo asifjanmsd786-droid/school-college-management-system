@@ -56,8 +56,8 @@ export function sanitizeConfiguredBankAccounts(value: unknown): Array<{
     const account_number = String(account.account_number || '').trim();
     const iban = String(account.iban || '').trim();
     const branch = String(account.branch || '').trim();
-    const compactNumber = account_number.replace(/\\s+/g, '');
-    const compactIban = iban.replace(/\\s+/g, '').toUpperCase();
+    const compactNumber = account_number.replace(/\s+/g, '');
+    const compactIban = iban.replace(/\s+/g, '').toUpperCase();
     if (
       !bank_name ||
       !account_title ||
