@@ -246,6 +246,9 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
       disbursement_method: 'Bank Transfer',
       disbursement_reference: 'BANK-REF-INTEGRATION-A',
       disbursed_at: new Date('2026-11-11T10:00:00.000Z'),
+      disbursed_by_id: 'ADMIN-INTEGRATION-1',
+      disbursed_by_name: 'Integration Admin',
+      disbursed_by_role: 'super_admin',
     },
     {
       refund_reference: 'REF-INTEGRATION-PARENT-B',
