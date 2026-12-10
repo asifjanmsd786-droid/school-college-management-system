@@ -3993,11 +3993,13 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
                       <select
                         value={payBankName}
                         onChange={e => setPayBankName(e.target.value)}
+                        required
                         className="w-full py-2 px-3 rounded-lg border border-neutral-300 text-xs bg-white"
                       >
-                        <option value="Askari Bank Limited">Askari Bank Limited</option>
-                        <option value="The Bank of Khyber">The Bank of Khyber</option>
-                        <option value="Habib Bank Limited (HBL)">Habib Bank Limited</option>
+                        <option value="">Select deposited bank</option>
+                        {paymentSettings?.bank_accounts?.filter(account => account.active).map(account => (
+                          <option key={account.bank_name} value={account.bank_name}>{account.bank_name}</option>
+                        ))}
                         <option value="Other Bank / Online Transfer">Other Bank / Transfer</option>
                       </select>
                     </div>
