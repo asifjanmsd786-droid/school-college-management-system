@@ -24,9 +24,9 @@ Required:
 - `DISABLE_AUTO_SEED=true`
 - `ALLOW_PRODUCTION_SEED=false`
 - `CORS_ORIGIN` (exact live frontend origin: `https://school-college-managment-system-tpc.vercel.app`)
-- `APP_PUBLIC_URL=https://school-college-managment-system-tpc.vercel.app` (public frontend URL)
-- `FRONTEND_URL=https://school-college-managment-system-tpc.vercel.app`
 - `TRUST_PROXY=1`
+- `MONGO_MAX_POOL_SIZE=5`
+- `MONGO_MIN_POOL_SIZE=0`
 
 Optional integrations:
 - `GEMINI_API_KEY`
@@ -48,7 +48,7 @@ Vercel supplies `VERCEL=1` and the port automatically. Do not add a `PORT` varia
 2. Create a separate backend project using the settings above and deploy this branch as a preview first.
 3. Add the environment variables manually in the Vercel dashboard.
 4. Test health, login, role permissions, private document access, public media, and upload size limits.
-5. Only after the preview passes, update the frontend project's `VITE_API_BASE_URL` manually to the backend URL and redeploy the frontend.
+5. Only after the preview passes, update the frontend project's `VITE_API_BASE_URL` manually to the backend project's origin (no `/api` suffix is required) and redeploy the frontend.
 6. Keep Railway and the current live frontend unchanged until the owner explicitly approves cutover.
 
 Do not migrate existing Railway-volume files automatically: they must be copied from the old storage volume or remain available from the old backend until separately migrated.
