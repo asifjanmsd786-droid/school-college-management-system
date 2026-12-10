@@ -5,8 +5,12 @@ import { isProductionEnvironment } from './runtime.ts';
 test('detects Railway production even when NODE_ENV is not production', () => {
   const previousNodeEnv = process.env.NODE_ENV;
   const previousRailwayEnv = process.env.RAILWAY_ENVIRONMENT_NAME;
+  const previousVercel = process.env.VERCEL;
+  const previousVercelEnv = process.env.VERCEL_ENV;
   try {
     process.env.NODE_ENV = 'test';
+    delete process.env.VERCEL;
+    delete process.env.VERCEL_ENV;
     process.env.RAILWAY_ENVIRONMENT_NAME = 'production';
     assert.equal(isProductionEnvironment(), true);
     process.env.RAILWAY_ENVIRONMENT_NAME = 'staging';
@@ -18,6 +22,10 @@ test('detects Railway production even when NODE_ENV is not production', () => {
     else process.env.NODE_ENV = previousNodeEnv;
     if (previousRailwayEnv === undefined) delete process.env.RAILWAY_ENVIRONMENT_NAME;
     else process.env.RAILWAY_ENVIRONMENT_NAME = previousRailwayEnv;
+    if (previousVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = previousVercel;
+    if (previousVercelEnv === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = previousVercelEnv;
   }
 });
 
