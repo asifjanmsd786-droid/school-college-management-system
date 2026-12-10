@@ -248,12 +248,12 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const [showPayModal, setShowPayModal] = useState<boolean>(false);
   const [payingFee, setPayingFee] = useState<FeeRecord | null>(null);
   const [payAmount, setPayAmount] = useState<number | string>('');
-  const [payMethod, setPayMethod] = useState<'Online Gateway' | 'Bank Deposit'>('Online Gateway');
-  const [payGatewayProvider, setPayGatewayProvider] = useState<'JazzCash' | 'Easypaisa' | 'Raast'>('JazzCash');
-  const [payBankName, setPayBankName] = useState<string>('Askari Bank Limited');
+  const [payMethod, setPayMethod] = useState<'Online Gateway' | 'Bank Deposit'>('Bank Deposit');
+  const [payBankName, setPayBankName] = useState<string>('');
   const [payDepositDate, setPayDepositDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [payDepositSlipRef, setPayDepositSlipRef] = useState<string>('');
   const [paySlipAttachmentUrl, setPaySlipAttachmentUrl] = useState<string>('');
+  const [paySlipUploading, setPaySlipUploading] = useState<boolean>(false);
   const [payParentPhone, setPayParentPhone] = useState<string>(user?.phone || '');
   const [payNotes, setPayNotes] = useState<string>('');
   const [payModalSubmitting, setPayModalSubmitting] = useState<boolean>(false);
@@ -890,7 +890,33 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
       setPayAmount(pendingVoucher ? pendingVoucher.pending_amount : (feeSummary?.total_outstanding || 0));
     }
     setPayDepositDate(new Date().toISOString().split('T')[0]);
+    setPaySlipAttachmentUrl('');
     setShowPayModal(true);
+  };
+
+  const handlePaymentSlipFile = async (file: File | undefined) => {
+    if (!file || !payingFee) return;
+    if (file.size <= 0 || file.size > 3 * 1024 * 1024) {
+      setPayModalError('Deposit slip must be a non-empty file no larger than 3MB.');
+      return;
+    }
+    setPaySlipUploading(true);
+    setPayModalError(null);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Unable to read selected file.'));
+        reader.onerror = () => reject(new Error('Unable to read selected file.'));
+        reader.readAsDataURL(file);
+      });
+      const uploaded = await api.uploadPaymentSlip(dataUrl, file.name, payingFee.student_id);
+      setPaySlipAttachmentUrl(uploaded.url);
+      setPayModalSuccess('Deposit slip uploaded securely.');
+    } catch (err: any) {
+      setPayModalError(err.message || 'Failed to upload deposit slip.');
+    } finally {
+      setPaySlipUploading(false);
+    }
   };
 
   const handleSubmitPayment = async (e: React.FormEvent) => {
@@ -905,8 +931,8 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
     }
 
     const amt = Number(payAmount);
-    if (!Number.isFinite(amt) || amt <= 0) {
-      setPayModalError('Please enter a valid payment amount greater than zero.');
+    if (!Number.isFinite(amt) || amt < 1 || Math.abs(amt * 100 - Math.round(amt * 100)) > 1e-8) {
+      setPayModalError('Enter an amount of at least PKR 1 with no more than two decimal places.');
       return;
     }
 
@@ -932,7 +958,6 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
         student_id: payingFee.student_id,
         amount: amt,
         method: payMethod,
-        gateway_provider: payMethod === 'Online Gateway' ? payGatewayProvider : undefined,
         bank_name: payMethod === 'Bank Deposit' ? payBankName : undefined,
         deposit_date: payMethod === 'Bank Deposit' ? payDepositDate : undefined,
         deposit_slip_ref: payMethod === 'Bank Deposit' ? payDepositSlipRef : undefined,
@@ -3913,15 +3938,12 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => setPayMethod('Online Gateway')}
-                    className={`py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                      payMethod === 'Online Gateway'
-                        ? 'bg-emerald-900 text-white border-emerald-900 shadow-xs'
-                        : 'bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-50'
-                    }`}
+                    disabled
+                    title="Online gateways are unavailable until verified provider integration is configured."
+                    className="py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 bg-neutral-100 text-neutral-400 border-neutral-200 cursor-not-allowed"
                   >
                     <DollarSign className="w-3.5 h-3.5" />
-                    <span>Online Gateway (Instant)</span>
+                    <span>Online Gateway (Unavailable)</span>
                   </button>
                   <button
                     type="button"
@@ -3940,61 +3962,29 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
 
               {/* Option A: Online Gateway Mode */}
               {payMethod === 'Online Gateway' && (
-                <div className="space-y-3 p-3.5 bg-emerald-50/50 rounded-xl border border-emerald-200 text-xs">
-                  <span className="font-bold text-emerald-950 block">Select Mobile Wallet / FinTech Provider:</span>
-                  <div className="grid grid-cols-3 gap-2">
-                    {(['JazzCash', 'Easypaisa', 'Raast'] as const).map(gw => (
-                      <button
-                        key={gw}
-                        type="button"
-                        onClick={() => setPayGatewayProvider(gw)}
-                        className={`py-2 px-2 text-center rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
-                          payGatewayProvider === gw
-                            ? 'bg-emerald-800 text-white border-emerald-800'
-                            : 'bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-50'
-                        }`}
-                      >
-                        {gw}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="space-y-1 pt-1">
-                    <label className="text-[11px] font-semibold text-neutral-700 block">
-                      {payGatewayProvider} Mobile Account Number:
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. 0300 1234567"
-                      defaultValue={user?.phone || '03001234567'}
-                      className="w-full py-2 px-3 rounded-lg border border-neutral-300 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-emerald-700 bg-white"
-                      required
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-1.5 text-[11px] text-emerald-900 pt-1">
-                    <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
-                    <span>Instant sandbox verification active &middot; Automated official receipt issued</span>
-                  </div>
+                <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50 text-xs text-amber-900">
+                  JazzCash, Easypaisa, and Raast payments are unavailable until verified provider APIs and signed callbacks are configured. Use bank deposit and wait for manual school verification.
                 </div>
               )}
 
-              {/* Option B: Bank Deposit Mode */}
+              /* Option B: Bank Deposit Mode */}
               {payMethod === 'Bank Deposit' && (
                 <div className="space-y-3 text-xs">
-                  {/* Official School Bank Accounts */}
-                  <div className="p-3 bg-neutral-50 rounded-xl border border-neutral-200 space-y-1.5 text-[11px]">
+                                    {/* Bank instructions are loaded from owner-configured payment settings. */}
+                  <div className="p-3 bg-neutral-50 rounded-xl border border-neutral-200 space-y-2 text-[11px]">
                     <span className="font-bold text-neutral-900 block border-b border-neutral-200 pb-1">
                       Official School Collection Accounts:
                     </span>
-                    <div>
-                      <strong className="text-neutral-900">Askari Bank Ltd:</strong> 0142100897654 (Paharpur Branch)
-                      <span className="block font-mono text-neutral-500">IBAN: PK45ASCM0142100897654001</span>
-                    </div>
-                    <div>
-                      <strong className="text-neutral-900">The Bank of Khyber:</strong> 0015002008741 (D.I. Khan)
-                      <span className="block font-mono text-neutral-500">IBAN: PK12BOKH0015002008741001</span>
-                    </div>
+                    {paymentSettings?.bank_accounts?.filter(account => account.active).map(account => (
+                      <div key={account.bank_name + account.account_number}>
+                        <strong className="text-neutral-900">{account.bank_name}:</strong> {account.account_number} ({account.branch})
+                        <span className="block text-neutral-600">{account.account_title}</span>
+                        {account.iban && <span className="block font-mono text-neutral-500">IBAN: {account.iban}</span>}
+                      </div>
+                    ))}
+                    {!paymentSettings?.bank_accounts?.some(account => account.active) && (
+                      <p className="text-amber-800">No active bank accounts are configured. Contact the school accounts office before depositing.</p>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -4040,15 +4030,24 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
 
                   <div className="space-y-1">
                     <label className="text-[11px] font-semibold text-neutral-700 block">
-                      Deposit Slip Document URL (Optional):
+                      Upload Deposit Slip (Optional, PDF/JPG/PNG/WebP, max 3MB):
                     </label>
                     <input
-                      type="text"
-                      value={paySlipAttachmentUrl}
-                      onChange={e => setPaySlipAttachmentUrl(e.target.value)}
-                      placeholder="https://... or slip reference photo URL"
-                      className="w-full py-2 px-3 rounded-lg border border-neutral-300 text-xs font-mono bg-white"
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
+                      disabled={paySlipUploading || payModalSubmitting}
+                      onChange={e => {
+                        const file = e.target.files?.[0];
+                        if (file) void handlePaymentSlipFile(file);
+                        e.currentTarget.value = '';
+                      }}
+                      className="w-full py-2 px-3 rounded-lg border border-neutral-300 text-xs bg-white disabled:opacity-50"
                     />
+                    {paySlipUploading && <span className="text-[11px] text-emerald-800">Uploading securely…</span>}
+                    {paySlipAttachmentUrl && !paySlipUploading && (
+                      <span className="text-[11px] text-emerald-800">Private slip attached and ready for verification.</span>
+                    )}
+                    <p className="text-[10px] text-neutral-500">Only the uploader, currently linked parent/student account, and authorized school administrators can view this private file.</p>
                   </div>
                 </div>
               )}
@@ -4078,7 +4077,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
               {/* Parent Phone for SMS */}
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-neutral-700 block">
-                  Parent Mobile Phone (for Instant SMS Notification):
+                  Parent Mobile Phone (Optional; SMS delivery is not configured):
                 </label>
                 <input
                   type="text"
@@ -4086,7 +4085,6 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
                   onChange={e => setPayParentPhone(e.target.value)}
                   placeholder="+92 300 0000000"
                   className="w-full py-2 px-3 rounded-lg border border-neutral-300 font-mono text-xs text-neutral-900 bg-white"
-                  required
                 />
               </div>
 
@@ -4102,7 +4100,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
                 </button>
                 <button
                   type="submit"
-                  disabled={payModalSubmitting}
+                  disabled={payModalSubmitting || paySlipUploading || !paymentSettings?.bank_accounts?.some(account => account.active)}
                   className="px-5 py-2 text-xs font-bold text-white bg-emerald-900 hover:bg-emerald-800 disabled:opacity-50 rounded-xl flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
                 >
                   {payModalSubmitting ? (
