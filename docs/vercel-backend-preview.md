@@ -50,6 +50,7 @@ Vercel supplies `VERCEL=1` and the port automatically. Do not add a `PORT` varia
 - Private document reads still require authentication and the existing student/parent/teacher ownership checks.
 - Public media retrieval is limited to public school-media JPEG, PNG, and WebP files.
 - Existing Railway-volume files are not migrated automatically. Any existing documents/media that must be retained need a separate owner-approved migration or an explicit legacy-file availability plan before cutover.
+- The tracked `data/db.json` export is removed from this draft branch and ignored by Git. Legacy migration data can only be loaded when the owner explicitly sets `DB_FILE_PATH` to an external local file; no bundled student/user dataset is loaded by default. The separate guarded `npm run seed:demo` workflow remains available for synthetic demo records.
 
 ## Verification and cutover checklist
 
@@ -57,7 +58,7 @@ Vercel supplies `VERCEL=1` and the port automatically. Do not add a `PORT` varia
 2. Owner adds the required environment variables manually in the Vercel dashboard.
 3. Verify the health endpoint, database connectivity, login/logout, each role's permissions, uploads, private documents, public media, and frontend deep links.
 4. Run unit tests, real MongoDB integration tests, TypeScript check, and frontend build; record exact successful results. The Vercel staging build command now runs a dependency audit summary, unit tests, TypeScript check, and integrated frontend build. GitHub Actions separately runs the real MongoDB integration test.
-5. Resolve the dependency lockfile issue and investigate all reported dependency vulnerabilities before calling the project production-ready. A build-time audit summary script reports vulnerable package names/severities on the next available Vercel build.
+5. Resolve the dependency lockfile issue and investigate all reported dependency vulnerabilities before calling the project production-ready. The legacy `data/db.json` export has been removed from this branch; the base branch still contains it until this draft is reviewed and merged. A build-time audit summary script reports vulnerable package names/severities on the next available Vercel build.
 6. Only after all checks pass, the owner may attach the chosen public domain to this integrated project. No separate frontend API origin is required because the app and API share one origin.
 7. Keep the existing live frontend, Railway service, and production database unchanged until the owner explicitly approves cutover.
 
