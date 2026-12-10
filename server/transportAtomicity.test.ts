@@ -65,7 +65,8 @@ test('transport cancellation serializes through the same vehicle lock and reconc
 test('transport admin UI exposes refresh and reports unassigned vehicles', () => {
   assert.match(adminUi, /Vehicle register/);
   assert.match(adminUi, /Refresh records/);
-  assert.match(adminUi, /assignedRoute\?\.name/);
+  assert.match(adminUi, /activeRoutes = data\.routes\.filter/);
+  assert.match(adminUi, /No active vehicles have been added/);
 });
 
 test('transport assignment UI filters routes that have reached vehicle seat capacity', () => {
