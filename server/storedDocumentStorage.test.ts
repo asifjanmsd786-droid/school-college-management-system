@@ -30,7 +30,7 @@ test('StoredDocument accepts MongoDB binary data and keeps the local filesystem 
   });
 
   assert.equal(doc.storage_backend, 'mongodb');
-  assert.deepEqual(doc.data, bytes);
+  assert.ok(Buffer.from(doc.data as Buffer).equals(bytes));
 
   const localDoc = new StoredDocumentModel({
     filename: 'local_test.png',
