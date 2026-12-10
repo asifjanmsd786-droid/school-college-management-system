@@ -83,5 +83,9 @@ This preview is not a production release. Do not run production deployments, mig
 - The shared loader is imported by the application bootstrap and all role portals.
 - Public API diagnostics now describe the same-origin `/api` setup; they no longer instruct users to configure a separate Railway API URL.
 - The dependency audit helper fails closed when npm returns invalid/empty JSON or an audit-service error. It blocks high and critical findings while reporting lower severities.
-- The lockfile root metadata has been aligned with `package.json`; this is not a substitute for a clean `npm ci` run. Optional platform package entries still require validation on a real clean runner.
+- The lockfile top-level and root package metadata now match `package.json`; this is not a substitute for a clean `npm ci` run. Optional platform package resolution still needs validation on a real clean runner.
 - Latest source-only checks do not replace a successful CI run. GitHub Actions currently fails before runner assignment, so tests, type-check, and production build must be re-run on the exact final head.
+
+- Transport vehicle capacity edits now lock the shared vehicle record and count active assignments across every route assigned to that vehicle, preventing concurrent reservations from exceeding the shared capacity.
+- The Vercel Permissions-Policy allows camera access only to the same origin so QR attendance can scan, while microphone and geolocation remain disabled.
+- The unit suite now also checks package-lock metadata and Vercel camera permissions.
