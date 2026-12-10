@@ -1082,11 +1082,13 @@ router.post('/auth/login', authRateLimiter, async (req: Request, res: Response) 
 router.post('/auth/logout', async (req: Request, res: Response) => {
   const rawTokens = extractAllTokensFromRequest(req);
   for (const rawToken of rawTokens) {
+    const decoded: any = jsonwebtoken.decode(rawToken);
     try {
-      const decoded: any = jsonwebtoken.decode(rawToken);
       await revokeToken(rawToken, typeof decoded?.exp === 'number' ? decoded.exp : undefined, 'logout');
     } catch {
-      await revokeToken(rawToken, undefined, 'logout');
+      return res.status(503).json({
+        error: 'Logout could not be completed because the session revocation store is unavailable. Please retry.',
+      });
     }
   }
   clearSessionCookie(req, res);
