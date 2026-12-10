@@ -8203,7 +8203,7 @@ router.get('/admin/payments', authenticateToken, requireRole(['super_admin', 'ad
       FeePaymentModel.countDocuments(filter),
       // Include fully Refunded records in gross receipts; their original receipt remains valid.
       FeePaymentModel.find({ status: { $in: ['Paid', 'Refunded'] }, verification_status: 'Verified' })
-        .select('amount refunded_amount date status')
+        .select('amount refunded_amount date status verification_status')
         .lean(),
       FeeRefundModel.find({ approval_status: 'Approved' })
         .select('refund_amount approval_status reviewed_at')
