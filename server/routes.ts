@@ -8640,15 +8640,26 @@ router.post('/admin/refunds', authenticateToken, requireRole(['super_admin', 'ad
     }).select('_id').lean();
     if (!voucher) return res.status(409).json({ error: 'Payment does not match a fee voucher for this student.' });
     const reference = 'REF-' + new mongoose.Types.ObjectId().toString().toUpperCase();
-    const [refund] = await FeeRefundModel.create([{
-      refund_reference: reference, idempotency_key: key, payment_id: String(payment._id),
-      payment_reference: payment.payment_reference, original_receipt_no: payment.receipt_no || '',
-      fee_id: payment.fee_id, student_id: payment.student_id, refund_amount: amount,
-      currency: 'PKR', reason, requested_by_id: req.user!.id, requested_by_name: req.user!.name,
-      requested_by_role: req.user!.role, approval_status: 'Pending', disbursement_status: 'Not Ready',
-    }]);
-    try { await recordMongoAudit(req.user!, 'Created Fee Refund Request', 'FeeRefund', String(refund._id), 'Created ' + reference); }
-    catch (auditError) { console.error('[Fee Refund] Request audit failed:', sanitizeErrorMessage((auditError as any)?.message || 'Audit failed')); }
+    const session = await mongoose.startSession();
+    let refund: any = null;
+    try {
+      await session.withTransaction(async () => {
+        const [created] = await FeeRefundModel.create([{
+          refund_reference: reference, idempotency_key: key, payment_id: String(payment._id),
+          payment_reference: payment.payment_reference, original_receipt_no: payment.receipt_no || '',
+          fee_id: payment.fee_id, student_id: payment.student_id, refund_amount: amount,
+          currency: 'PKR', reason, requested_by_id: req.user!.id, requested_by_name: req.user!.name,
+          requested_by_role: req.user!.role, approval_status: 'Pending', disbursement_status: 'Not Ready',
+        }], { session });
+        refund = created;
+        await recordMongoAudit(
+          req.user!, 'Created Fee Refund Request', 'FeeRefund', String(refund._id),
+          'Created ' + reference, session
+        );
+      });
+    } finally {
+      await session.endSession();
+    }
     return res.status(201).json({ message: 'Refund request created and awaits independent review.', refund: { id: String(refund._id), refund_reference: refund.refund_reference, approval_status: refund.approval_status, disbursement_status: refund.disbursement_status } });
   } catch (err: any) {
     if (err?.code === 11000) return res.status(409).json({ error: 'A refund request with this idempotency key already exists.' });
@@ -8671,10 +8682,11 @@ router.post('/admin/refunds/:id/approve', authenticateToken, requireRole(['super
       result = await approveRefundInTransaction(id, {
         id: req.user!.id, name: req.user!.name, role: req.user!.role as 'admin' | 'super_admin',
       }, session);
-
+      await recordMongoAudit(
+        req.user!, 'Approved Fee Refund Request', 'FeeRefund', id,
+        'Approved ' + result.refund.refund_reference, session
+      );
     });
-    try { await recordMongoAudit(req.user!, 'Approved Fee Refund Request', 'FeeRefund', id, 'Approved ' + result.refund.refund_reference); }
-    catch (auditError) { console.error('[Fee Refund] Approval audit failed:', sanitizeErrorMessage((auditError as any)?.message || 'Audit failed')); }
     return res.json({
       message: 'Refund approved. This is an accounting reversal, not confirmation of money disbursement.',
       refund: { id: String(result.refund._id), refund_reference: result.refund.refund_reference, approval_status: result.refund.approval_status, disbursement_status: result.refund.disbursement_status },
