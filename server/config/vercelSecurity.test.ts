@@ -11,3 +11,11 @@ test('same-origin QR attendance can request camera access without enabling micro
   assert.match(permissions, /microphone=\(\)/);
   assert.match(permissions, /geolocation=\(\)/);
 });
+
+const serverSource = readFileSync(new URL('../../server.ts', import.meta.url), 'utf8');
+
+test('production CORS trusts exact Vercel origins rather than project-name prefixes', () => {
+  assert.match(serverSource, /school-college-managment-system-tpc\.vercel\.app/);
+  assert.match(serverSource, /allowedDefaultOrigins\.includes\(normalizedOrigin\)/);
+  assert.doesNotMatch(serverSource, /school-college\[.*vercel\.app/);
+});
