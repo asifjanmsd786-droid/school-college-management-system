@@ -31,4 +31,6 @@ test('teacher homework deletion commits the delete and audit event together', ()
   assert.match(route, /canAssignTeacherHomework\([\s\S]*session\)/);
   assert.match(route, /HomeworkModel\.findOneAndDelete\([\s\S]*\{ session \}\)/);
   assert.match(route, /recordMongoAudit\([\s\S]*'Deleted Homework Assignment'[\s\S]*session\s*\)/);
+  assert.match(route, /HomeworkSubmissionModel\.exists\([\s\S]*homework_id:[\s\S]*\)\.session\(session\)/);
+  assert.match(route, /cannot be deleted\. Keep the record to preserve student work/);
 });
