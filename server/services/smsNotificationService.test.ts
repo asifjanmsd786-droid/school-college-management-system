@@ -12,6 +12,13 @@ test('unverified mobile-wallet gateways are disabled by default', () => {
   assert.equal(DEFAULT_PAYMENT_SETTINGS.gateways.raast_enabled, false);
 });
 
+test('payment settings never publish placeholder bank or mobile-wallet account details', () => {
+  assert.deepEqual(DEFAULT_PAYMENT_SETTINGS.bank_accounts, []);
+  assert.deepEqual(DEFAULT_PAYMENT_SETTINGS.wallets, []);
+  assert.match(DEFAULT_PAYMENT_SETTINGS.policies.payment_instructions, /must configure and verify/i);
+  assert.doesNotMatch(DEFAULT_PAYMENT_SETTINGS.policies.payment_instructions, /Askari Bank|Bank of Khyber/);
+});
+
 test('simulated SMS never reports delivery or a successful send', () => {
   const result = buildSimulatedSmsResult('  +923001234567  ', '2026-12-09T00:00:00.000Z');
   assert.equal(result.sent, false);
