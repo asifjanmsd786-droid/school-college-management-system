@@ -48,7 +48,7 @@ before(async () => {
   }
   parsed.pathname = '/' + TEST_DATABASE;
   await mongoose.connect(parsed.toString());
-  await mongoose.connection.db!.dropDatabase();
+  
   await Promise.all([
     UserModel.init(), StudentModel.init(), TeacherModel.init(), TeacherAssignmentModel.init(),
     ExamModel.init(), ResultModel.init(), AuditLogModel.init(),
