@@ -8705,21 +8705,39 @@ router.post('/admin/refunds/:id/reject', authenticateToken, requireRole(['super_
   const reason = sanitizePlainText(req.body?.rejection_reason, 1000);
   if (!mongoose.Types.ObjectId.isValid(id)) return res.status(400).json({ error: 'Invalid refund request ID.' });
   if (!reason || reason.length < 3) return res.status(400).json({ error: 'A rejection reason of at least 3 characters is required.' });
+  if (!(await doesMongoSupportTransactions())) {
+    return res.status(503).json({ error: 'Refund rejection requires MongoDB transaction support; no changes were made.' });
+  }
+
+  const session = await mongoose.startSession();
+  let rejected: any = null;
   try {
-    const pending = await FeeRefundModel.findOne({ _id: id, approval_status: 'Pending' }).select('requested_by_id').lean();
-    if (!pending) return res.status(409).json({ error: 'Pending refund request not found or already reviewed.' });
-    if (String(pending.requested_by_id) === String(req.user!.id)) return res.status(403).json({ error: 'Requester cannot reject their own refund request.' });
-    const rejected = await FeeRefundModel.findOneAndUpdate(
-      { _id: id, approval_status: 'Pending' },
-      { $set: { approval_status: 'Rejected', reviewed_by_id: req.user!.id, reviewed_by_name: req.user!.name,
-        reviewed_by_role: req.user!.role, reviewed_at: new Date(), rejection_reason: reason } },
-      { new: true, runValidators: true },
-    );
-    if (!rejected) return res.status(409).json({ error: 'Refund request was reviewed concurrently; refresh and retry.' });
-    try { await recordMongoAudit(req.user!, 'Rejected Fee Refund Request', 'FeeRefund', id, 'Rejected ' + rejected.refund_reference); }
-    catch (auditError) { console.error('[Fee Refund] Rejection audit failed:', sanitizeErrorMessage((auditError as any)?.message || 'Audit failed')); }
+    await session.withTransaction(async () => {
+      const pending = await FeeRefundModel.findOne({ _id: id, approval_status: 'Pending' })
+        .select('requested_by_id').session(session).lean();
+      if (!pending) throw Object.assign(new Error('Pending refund request not found or already reviewed.'), { status: 409 });
+      if (String(pending.requested_by_id) === String(req.user!.id)) {
+        throw Object.assign(new Error('Requester cannot reject their own refund request.'), { status: 403 });
+      }
+      rejected = await FeeRefundModel.findOneAndUpdate(
+        { _id: id, approval_status: 'Pending' },
+        { $set: { approval_status: 'Rejected', reviewed_by_id: req.user!.id, reviewed_by_name: req.user!.name,
+          reviewed_by_role: req.user!.role, reviewed_at: new Date(), rejection_reason: reason } },
+        { new: true, runValidators: true, session },
+      );
+      if (!rejected) throw Object.assign(new Error('Refund request was reviewed concurrently; refresh and retry.'), { status: 409 });
+      await recordMongoAudit(
+        req.user!, 'Rejected Fee Refund Request', 'FeeRefund', id,
+        'Rejected ' + rejected.refund_reference, session
+      );
+    });
     return res.json({ message: 'Refund request rejected. No payment or voucher balance was changed.', refund: { id: String(rejected._id), refund_reference: rejected.refund_reference, approval_status: rejected.approval_status, rejection_reason: rejected.rejection_reason } });
-  } catch (err: any) { return sendRouteError(res, err, 'Failed to reject refund request'); }
+  } catch (err: any) {
+    const status = Number(err?.status) || 500;
+    return res.status(status).json({ error: sanitizeErrorMessage(err?.message || 'Failed to reject refund request') });
+  } finally {
+    await session.endSession();
+  }
 });
 
 
@@ -8735,32 +8753,52 @@ router.post('/admin/refunds/:id/disburse', authenticateToken, requireRole(['supe
   if (!allowedMethods.includes(method) || !reference || reference.length < 3) {
     return res.status(400).json({ error: 'A valid disbursement method and external payment reference (3–160 characters) are required.' });
   }
+  if (!(await doesMongoSupportTransactions())) {
+    return res.status(503).json({ error: 'Refund disbursement recording requires MongoDB transaction support; no changes were made.' });
+  }
+
+  const session = await mongoose.startSession();
+  let completed: any = null;
   try {
-    const current = await FeeRefundModel.findById(id).select('approval_status disbursement_status requested_by_id reviewed_by_id').lean();
-    if (!current) return res.status(404).json({ error: 'Refund request not found.' });
-    if (current.approval_status !== 'Approved') return res.status(409).json({ error: 'Only an approved refund can be marked as disbursed.' });
-    if (String(current.requested_by_id) === String(req.user!.id) || String(current.reviewed_by_id) === String(req.user!.id)) {
-      return res.status(403).json({ error: 'The requester and approving reviewer cannot record the disbursement.' });
-    }
-    const completed = await FeeRefundModel.findOneAndUpdate(
-      { _id: id, approval_status: 'Approved', disbursement_status: { $in: ['Not Ready', 'Pending', 'Failed'] },
-        requested_by_id: { $ne: req.user!.id }, reviewed_by_id: { $ne: req.user!.id } },
-      { $set: { disbursement_status: 'Completed', disbursement_method: method,
-        disbursement_reference: reference, disbursed_at: new Date(), disbursed_by_id: req.user!.id,
-        disbursed_by_name: req.user!.name, disbursed_by_role: req.user!.role,
-        ...(note ? { disbursement_note: note } : {}) } },
-      { new: true, runValidators: true }
-    );
-    if (!completed) return res.status(409).json({ error: 'Refund disbursement was already completed or changed concurrently. Refresh the list.' });
-    try { await recordMongoAudit(req.user!, 'Recorded Fee Refund Disbursement', 'FeeRefund', id, 'Recorded completed disbursement ' + completed.refund_reference); }
-    catch (auditError) { console.error('[Fee Refund] Disbursement audit failed:', sanitizeErrorMessage((auditError as any)?.message || 'Audit failed')); }
+    await session.withTransaction(async () => {
+      const current = await FeeRefundModel.findById(id)
+        .select('approval_status disbursement_status requested_by_id reviewed_by_id').session(session).lean();
+      if (!current) throw Object.assign(new Error('Refund request not found.'), { status: 404 });
+      if (current.approval_status !== 'Approved') {
+        throw Object.assign(new Error('Only an approved refund can be marked as disbursed.'), { status: 409 });
+      }
+      if (String(current.requested_by_id) === String(req.user!.id) || String(current.reviewed_by_id) === String(req.user!.id)) {
+        throw Object.assign(new Error('The requester and approving reviewer cannot record the disbursement.'), { status: 403 });
+      }
+      completed = await FeeRefundModel.findOneAndUpdate(
+        { _id: id, approval_status: 'Approved', disbursement_status: { $in: ['Not Ready', 'Pending', 'Failed'] },
+          requested_by_id: { $ne: req.user!.id }, reviewed_by_id: { $ne: req.user!.id } },
+        { $set: { disbursement_status: 'Completed', disbursement_method: method,
+          disbursement_reference: reference, disbursed_at: new Date(), disbursed_by_id: req.user!.id,
+          disbursed_by_name: req.user!.name, disbursed_by_role: req.user!.role,
+          ...(note ? { disbursement_note: note } : {}) } },
+        { new: true, runValidators: true, session }
+      );
+      if (!completed) {
+        throw Object.assign(new Error('Refund disbursement was already completed or changed concurrently. Refresh the list.'), { status: 409 });
+      }
+      await recordMongoAudit(
+        req.user!, 'Recorded Fee Refund Disbursement', 'FeeRefund', id,
+        'Recorded completed disbursement ' + completed.refund_reference, session
+      );
+    });
     return res.json({ message: 'Disbursement recorded as completed. This records an administrator-confirmed external return; it does not initiate a transfer.', refund: {
       id: String(completed._id), refund_reference: completed.refund_reference, approval_status: completed.approval_status,
       disbursement_status: completed.disbursement_status, disbursement_method: completed.disbursement_method,
       disbursement_reference: completed.disbursement_reference, disbursed_at: completed.disbursed_at,
       disbursed_by_name: completed.disbursed_by_name,
     } });
-  } catch (err: any) { return sendRouteError(res, err, 'Failed to record refund disbursement'); }
+  } catch (err: any) {
+    const status = Number(err?.status) || 500;
+    return res.status(status).json({ error: sanitizeErrorMessage(err?.message || 'Failed to record refund disbursement') });
+  } finally {
+    await session.endSession();
+  }
 });
 
 // 8. Admin Payment & SMS Configuration
