@@ -98,3 +98,18 @@ test('student portal AI does not report 100 percent attendance when no records e
   assert.match(route, /rate === null \? 'No records yet'/);
   assert.match(route, /rate === null \? 'No attendance data has been recorded yet\.'/);
 });
+
+test('parent and teacher portal AI distinguish missing attendance from satisfactory attendance', () => {
+  const portalStart = routes.indexOf("router.post('/portal/ai/query'");
+  const teacherStart = routes.indexOf("router.post('/teacher/ai/query'");
+  assert.ok(portalStart >= 0 && teacherStart > portalStart);
+  const parentRoute = routes.slice(portalStart, teacherStart);
+  assert.match(parentRoute, /const rate = total > 0 \? Math\.round\(\(presents \/ total\) \* 100\) : null/);
+  assert.match(parentRoute, /No attendance records yet/);
+  assert.match(parentRoute, /Attendance compliance cannot be assessed/);
+
+  const teacherRoute = routes.slice(teacherStart);
+  assert.match(teacherRoute, /if \(total === 0\) \{\s*noRecordsCount\+\+/);
+  assert.match(teacherRoute, /Attendance could not be assessed/);
+  assert.match(teacherRoute, /const rate = total > 0 \? Math\.round\(\(presents\.length \/ total\) \* 100\) : null/);
+});
