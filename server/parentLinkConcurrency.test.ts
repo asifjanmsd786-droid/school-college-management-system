@@ -266,7 +266,7 @@ test('teacher portal read and write routes enforce current assignment scopes', (
       assert.match(route, /TeacherAssignmentModel\.find\(\{ teacher_id: \{ \$in: teacherIds \} \}\)/);
       assert.match(route, /recentResults[\s\S]*toTeacherScopedResultDto/);
     } else {
-      assert.match(route, /getTeacherAssignmentScopes\(teacherIds\)/);
+      assert.match(route, /getTeacherAssignmentScopes\(teacherIds(?:,\s*session)?\)/);
     }
   }
 });
