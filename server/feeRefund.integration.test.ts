@@ -34,7 +34,7 @@ const validRefund = (overrides: Record<string, unknown> = {}) => ({
 before(async () => {
   if (!mongoUri) throw new Error('MONGODB_TEST_URI is required for fee refund integration tests.');
   const parsed = new URL(mongoUri);
-  const databaseName = parsed.pathname.replace(/^\\//, '');
+  const databaseName = parsed.pathname.replace(/^\//, '');
   if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || databaseName !== BASE_TEST_DATABASE_NAME) {
     throw new Error(`Fee refund integration tests may only use localhost database "${BASE_TEST_DATABASE_NAME}". Refusing any other database.`);
   }
