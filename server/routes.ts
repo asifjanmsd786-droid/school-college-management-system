@@ -8348,7 +8348,7 @@ router.post('/admin/payments/:id/approve', authenticateToken, requireRole(['supe
         class_name: approvedPayment.class_name || feeDoc.class_name,
       });
 
-      if (smsResult.sent) {
+      if (smsResult.sent || smsResult.status === 'Simulated') {
         await FeePaymentModel.updateOne(
           { _id: approvedPayment._id, status: 'Paid', verification_status: 'Verified' },
           {
@@ -8492,7 +8492,7 @@ router.post('/admin/payments/:id/reject', authenticateToken, requireRole(['super
         },
         cleanReason
       );
-      if (smsResult.sent) {
+      if (smsResult.sent || smsResult.status === 'Simulated') {
         await FeePaymentModel.updateOne(
           { _id: paymentDoc._id, status: 'Rejected', verification_status: 'Rejected' },
           {
