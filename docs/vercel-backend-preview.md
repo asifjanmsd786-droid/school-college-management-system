@@ -77,6 +77,7 @@ This preview is not a production release. Do not run production deployments, mig
 - The configurable current academic year is maintained in Admin > School Settings and is used by new enrollment/assignment/exam flows.
 - Enrollment, teacher-assignment, and exam model defaults/DTO fallbacks now use the same shared academic-year policy rather than separate hardcoded year strings.
 - The empty-attendance dashboard state is shown as unknown rather than 100%.
+- Teacher-substitution assignment validates that the original teacher is not being assigned as their own substitute before checking the substitute's leave status; the MongoDB integration regression covers the self-substitution case.
 - GitHub Actions runner allocation and Vercel Free daily deployment quota are external verification blockers; do not treat a source-only review as a successful build.
 
 
