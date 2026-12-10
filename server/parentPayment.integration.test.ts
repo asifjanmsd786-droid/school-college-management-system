@@ -1,4 +1,6 @@
 import test, { before, after } from 'node:test';
+import fs from 'node:fs';
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import express from 'express';
 import mongoose from 'mongoose';
@@ -26,8 +28,9 @@ const TEST_DATABASE_NAME = `school_mgmt_it_parent_payment_${process.pid}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
+const uploadedPrivateFiles: string[] = [];
 
-function authToken(user: { id: string; email: string; role: 'parent' | 'super_admin' | 'teacher'; name: string; linked_id?: string; linked_student_ids?: string[] }) {
+function authToken(user: { id: string; email: string; role: 'parent' | 'student' | 'super_admin' | 'teacher'; name: string; linked_id?: string; linked_student_ids?: string[] }) {
   return generateToken({ ...user, linked_student_ids: user.linked_student_ids || [] });
 }
 
@@ -84,9 +87,25 @@ after(async () => {
     await mongoose.connection.db!.dropDatabase();
     await mongoose.disconnect();
   }
+  const uploadRoot = process.env.UPLOAD_STORAGE_DIR
+    ? path.resolve(process.env.UPLOAD_STORAGE_DIR)
+    : path.resolve(process.cwd(), 'data', 'uploads');
+  for (const filename of uploadedPrivateFiles) {
+    try {
+      fs.unlinkSync(path.join(uploadRoot, 'private', filename));
+    } catch {}
+  }
 });
 
 test('real MongoDB: stale parent session loses unlinked-child access and payment workflows remain isolated', async () => {
+  const studentUser = await UserModel.create({
+    record_id: 'STUDENT-INTEGRATION-USER-A',
+    email: 'student.integration@example.test',
+    password_hash: 'integration-only-hash',
+    name: 'Integration Student A',
+    role: 'student',
+    status: 'active',
+  });
   const parent = await UserModel.create({
     record_id: 'PARENT-INTEGRATION-1',
     email: 'parent.integration@example.test',
@@ -118,6 +137,7 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
   await StudentModel.create([
     {
       record_id: 'STU-INTEGRATION-A',
+      user_id: studentUser.record_id,
       admission_no: 'ADM-INTEGRATION-A',
       roll_no: '01',
       full_name: 'Integration Student A',
@@ -274,6 +294,29 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
     role: 'super_admin',
     name: 'Integration Admin',
   });
+  const studentToken = authToken({
+    id: studentUser.record_id!,
+    email: studentUser.email,
+    role: 'student',
+    name: studentUser.name,
+  });
+
+  const invalidApprovalId = await request('/admin/payments/not-a-valid-id/approve', adminToken, { method: 'POST', body: {} });
+  assert.equal(invalidApprovalId.status, 400);
+  const invalidRejectionId = await request('/admin/payments/not-a-valid-id/reject', adminToken, {
+    method: 'POST',
+    body: { reason: 'Invalid ID regression test' },
+  });
+  assert.equal(invalidRejectionId.status, 400);
+
+  const gatewaySettingsUpdate = await request('/admin/payments/settings', adminToken, {
+    method: 'PUT',
+    body: { gateways: { jazzcash_enabled: true, easypaisa_enabled: true, raast_enabled: true } },
+  });
+  assert.equal(gatewaySettingsUpdate.status, 200, JSON.stringify(gatewaySettingsUpdate.body));
+  assert.equal(gatewaySettingsUpdate.body.settings.gateways.jazzcash_enabled, false);
+  assert.equal(gatewaySettingsUpdate.body.settings.gateways.easypaisa_enabled, false);
+  assert.equal(gatewaySettingsUpdate.body.settings.gateways.raast_enabled, false);
   const intruder = await UserModel.create({
     record_id: 'PARENT-INTEGRATION-INTRUDER',
     email: 'parent.intruder@example.test',
@@ -288,6 +331,28 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
     role: 'parent',
     name: intruder.name,
   });
+
+  const missingSlipReference = await request('/parent/payments/initiate', parentToken, {
+    method: 'POST',
+    body: {
+      fee_id: 'VCH-INTEGRATION-B',
+      student_id: 'STU-INTEGRATION-B',
+      amount: 1000,
+      method: 'Bank Deposit',
+    },
+  });
+  assert.equal(missingSlipReference.status, 400);
+  const invalidPrecisionPayment = await request('/parent/payments/initiate', parentToken, {
+    method: 'POST',
+    body: {
+      fee_id: 'VCH-INTEGRATION-B',
+      student_id: 'STU-INTEGRATION-B',
+      amount: 1000.123,
+      method: 'Bank Deposit',
+      deposit_slip_ref: 'SLIP-INTEGRATION-INVALID-PRECISION',
+    },
+  });
+  assert.equal(invalidPrecisionPayment.status, 400);
   const intruderDiscovery = await request('/parents/find-child', intruderToken, {
     method: 'POST',
     body: {
@@ -373,6 +438,24 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
   assert.deepEqual(
     new Set(initialHistory.body.map((payment: any) => payment.student_id)),
     new Set(['STU-INTEGRATION-A', 'STU-INTEGRATION-B'])
+  );
+
+  // Older payments may store the student's admission number instead of the canonical record ID.
+  await FeePaymentModel.create({
+    fee_id: 'VCH-INTEGRATION-A',
+    student_id: 'ADM-INTEGRATION-A',
+    payment_reference: 'PAY-INTEGRATION-LEGACY-ADMISSION-A',
+    date: '2026-11-03',
+    amount: 125,
+    method: 'Bank Deposit',
+    status: 'Pending Verification',
+    verification_status: 'Pending',
+  });
+  const studentHistory = await request('/parent/payments/history', studentToken);
+  assert.equal(studentHistory.status, 200, JSON.stringify(studentHistory.body));
+  assert.ok(
+    studentHistory.body.some((payment: any) => payment.payment_reference === 'PAY-INTEGRATION-LEGACY-ADMISSION-A'),
+    'student payment history must include legacy rows keyed by admission number'
   );
 
   const unlink = await request('/parents/unlink-child', parentToken, {
@@ -514,6 +597,49 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
   });
   assert.equal(blockedPayment.status, 403);
 
+  const spoofedSlipUpload = await request('/upload', parentToken, {
+    method: 'POST',
+    body: {
+      dataUrl: 'data:application/pdf;base64,SGVsbG8=',
+      filename: 'spoofed.pdf',
+      category: 'payment_slip',
+      student_id: 'STU-INTEGRATION-B',
+    },
+  });
+  assert.equal(spoofedSlipUpload.status, 400);
+
+  const unauthorizedSlipUpload = await request('/upload', intruderToken, {
+    method: 'POST',
+    body: {
+      dataUrl: 'data:application/pdf;base64,JVBERi0xLjQK',
+      filename: 'unauthorized.pdf',
+      category: 'payment_slip',
+      student_id: 'STU-INTEGRATION-B',
+    },
+  });
+  assert.equal(unauthorizedSlipUpload.status, 403);
+
+  const slipUpload = await request('/upload', parentToken, {
+    method: 'POST',
+    body: {
+      dataUrl: 'data:application/pdf;base64,JVBERi0xLjQK',
+      filename: 'payment-slip.pdf',
+      category: 'payment_slip',
+      student_id: 'STU-INTEGRATION-B',
+    },
+  });
+  assert.equal(slipUpload.status, 201, JSON.stringify(slipUpload.body));
+  assert.equal(slipUpload.body.visibility, 'private');
+  assert.equal(slipUpload.body.category, 'payment_slip');
+  uploadedPrivateFiles.push(slipUpload.body.filename);
+
+  const intruderSlipRead = await request(`/documents/${slipUpload.body.filename}`, intruderToken);
+  assert.equal(intruderSlipRead.status, 403);
+  const parentSlipRead = await request(`/documents/${slipUpload.body.filename}`, parentToken);
+  assert.equal(parentSlipRead.status, 200);
+  const adminSlipRead = await request(`/documents/${slipUpload.body.filename}`, adminToken);
+  assert.equal(adminSlipRead.status, 200);
+
   // A still-linked child can submit a manual deposit, but the voucher is not credited before admin approval.
   const submitted = await request('/parent/payments/initiate', parentToken, {
     method: 'POST',
@@ -525,11 +651,15 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
       bank_name: 'Integration Test Bank',
       deposit_date: '2026-11-13',
       deposit_slip_ref: 'SLIP-INTEGRATION-APPROVE',
+      receipt_attachment_url: `https://untrusted.example${slipUpload.body.url}`,
     },
   });
   assert.equal(submitted.status, 201, JSON.stringify(submitted.body));
   assert.equal(submitted.body.payment.status, 'Pending Verification');
   assert.equal(submitted.body.payment.verification_status, 'Pending');
+  assert.equal(submitted.body.payment.sms_status, 'Simulated');
+  assert.equal(submitted.body.payment.receipt_attachment_url, slipUpload.body.url);
+  assert.equal((await FeePaymentModel.findById(submitted.body.payment.id).lean())?.sms_status, 'Simulated');
   let feeB = await FeeModel.findOne({ voucher_id: 'VCH-INTEGRATION-B' }).lean();
   assert.equal(feeB?.paid_amount, 0);
   assert.equal(feeB?.pending_amount, 3000);
@@ -560,6 +690,8 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
   assert.equal(approved.status, 200, JSON.stringify(approved.body));
   assert.equal(approved.body.payment.status, 'Paid');
   assert.equal(approved.body.payment.verification_status, 'Verified');
+  assert.equal(approved.body.payment.sms_status, 'Simulated');
+  assert.equal((await FeePaymentModel.findById(submitted.body.payment.id).lean())?.sms_status, 'Simulated');
   assert.ok(approved.body.receipt_no);
   feeB = await FeeModel.findOne({ voucher_id: 'VCH-INTEGRATION-B' }).lean();
   assert.equal(feeB?.paid_amount, 1000);
@@ -608,6 +740,8 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
   assert.equal(rejected.status, 200, JSON.stringify(rejected.body));
   assert.equal(rejected.body.payment.status, 'Rejected');
   assert.equal(rejected.body.payment.verification_status, 'Rejected');
+  assert.equal(rejected.body.payment.sms_status, 'Simulated');
+  assert.equal((await FeePaymentModel.findById(rejectedSubmission.body.payment.id).lean())?.sms_status, 'Simulated');
 
   const duplicateRejection = await request(`/admin/payments/${rejectedSubmission.body.payment.id}/reject`, adminToken, {
     method: 'POST',
@@ -2076,4 +2210,79 @@ test('real MongoDB: payment finalization failure rolls back the fee balance and 
   assert.equal(storedFee?.payment_history.length, 0);
   assert.equal(storedPayment?.status, 'Pending Verification');
   assert.equal(storedPayment?.verification_status, 'Pending');
+});
+
+
+test('real MongoDB: legacy payment DTOs and collection statistics agree', async () => {
+  const admin = await UserModel.create({
+    record_id: 'LEGACY-PAYMENT-STATS-ADMIN',
+    email: 'legacy.payment.stats.admin@example.test',
+    password_hash: 'integration-only-hash',
+    name: 'Legacy Payment Stats Admin',
+    role: 'super_admin',
+    status: 'active',
+  });
+  const adminToken = authToken({
+    id: admin.record_id!,
+    email: admin.email,
+    role: 'super_admin',
+    name: admin.name,
+  });
+
+  const existingPaid = await FeePaymentModel.find({ status: 'Paid' }).select('amount').lean();
+  const expectedPaidTotal = existingPaid.reduce((sum, payment) => sum + Number(payment.amount || 0), 0) + 1234;
+  const expectedPaidCount = existingPaid.length + 1;
+  const expectedPendingCount = await FeePaymentModel.countDocuments({ verification_status: 'Pending' }) + 1;
+  const expectedRejectedCount = await FeePaymentModel.countDocuments({ verification_status: 'Rejected' }) + 1;
+  const now = new Date();
+
+  await FeePaymentModel.collection.insertOne({
+    fee_id: 'LEGACY-VERIFIED-FEE',
+    student_id: 'LEGACY-VERIFIED-STUDENT',
+    payment_reference: 'PAY-LEGACY-VERIFIED-MISSING-STATUS',
+    date: '2026-11-14',
+    amount: 1234,
+    method: 'Bank Deposit',
+    verification_status: 'Verified',
+    created_at: now,
+    updated_at: now,
+  });
+  await FeePaymentModel.collection.insertOne({
+    fee_id: 'LEGACY-UNVERIFIED-FEE',
+    student_id: 'LEGACY-UNVERIFIED-STUDENT',
+    payment_reference: 'PAY-LEGACY-UNVERIFIED-MISSING-STATUS',
+    date: '2026-11-14',
+    amount: 9876,
+    method: 'Bank Deposit',
+    created_at: now,
+    updated_at: now,
+  });
+  await FeePaymentModel.collection.insertOne({
+    fee_id: 'LEGACY-REJECTED-FEE',
+    student_id: 'LEGACY-REJECTED-STUDENT',
+    payment_reference: 'PAY-LEGACY-REJECTED-MISSING-STATUS',
+    date: '2026-11-14',
+    amount: 500,
+    method: 'Bank Deposit',
+    verification_status: 'Rejected',
+    created_at: now,
+    updated_at: now,
+  });
+
+  const response = await request('/admin/payments', adminToken);
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  assert.equal(response.body.stats.total_collected, expectedPaidTotal);
+  assert.equal(response.body.stats.total_successful, expectedPaidCount);
+  assert.equal(response.body.stats.pending_approvals_count, expectedPendingCount);
+  assert.equal(response.body.stats.rejected_count, expectedRejectedCount);
+
+  const legacyVerified = response.body.payments.find((payment: any) => payment.payment_reference === 'PAY-LEGACY-VERIFIED-MISSING-STATUS');
+  const legacyUnverified = response.body.payments.find((payment: any) => payment.payment_reference === 'PAY-LEGACY-UNVERIFIED-MISSING-STATUS');
+  assert.equal(legacyVerified?.status, 'Paid');
+  assert.equal(legacyVerified?.verification_status, 'Verified');
+  assert.equal(legacyUnverified?.status, 'Pending Verification');
+  assert.equal(legacyUnverified?.verification_status, 'Pending');
+  const legacyRejected = response.body.payments.find((payment: any) => payment.payment_reference === 'PAY-LEGACY-REJECTED-MISSING-STATUS');
+  assert.equal(legacyRejected?.status, 'Rejected');
+  assert.equal(legacyRejected?.verification_status, 'Rejected');
 });
