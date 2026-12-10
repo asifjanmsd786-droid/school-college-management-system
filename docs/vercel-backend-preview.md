@@ -83,6 +83,9 @@ This preview is not a production release. Do not run production deployments, mig
 - The shared loader is imported by the application bootstrap and all role portals.
 - Public API diagnostics now describe the same-origin `/api` setup; they no longer instruct users to configure a separate Railway API URL.
 - The dependency audit helper fails closed when npm returns invalid/empty JSON or an audit-service error. It blocks high and critical findings while reporting lower severities.
+
+- Legacy fabricated bank-account numbers, wallet numbers, and the old sample bank-deposit instruction text are filtered from payment settings. Wallet payment details and unverified gateways remain disabled.
+- Admin > Payments > Settings now lets an administrator add/remove school-owned collection bank accounts, validates Pakistan IBAN format, and saves the configured accounts. Until a real account is added, the parent payment form blocks submission and tells the parent to contact the school office.
 - The lockfile top-level and root package metadata now match `package.json`; this is not a substitute for a clean `npm ci` run. Optional platform package resolution still needs validation on a real clean runner.
 - Latest source-only checks do not replace a successful CI run. GitHub Actions currently fails before runner assignment, so tests, type-check, and production build must be re-run on the exact final head.
 
