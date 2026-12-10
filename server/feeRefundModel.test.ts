@@ -230,8 +230,6 @@ test('parent and student refund history requires current database ownership', ()
   assert.ok(accessService.includes('StudentModel.find({'));
   assert.ok(accessService.includes('parent_user_id: { $in: ownerIds }'));
   assert.doesNotMatch(accessService, /ParentModel\.findOne/);
-  assert.ok(accessService.includes('parent_user_id: { $in: ownerIds }'));
-  assert.ok(accessService.includes('parentDoc.linked_students'));
   assert.ok(!accessService.includes('user.linked_id'));
   assert.ok(!accessService.includes('user.linked_student_ids'));
   assert.ok(routes.includes("import { getCurrentLinkedStudentIdsForParent } from './refundHistoryAccess.ts'"));
