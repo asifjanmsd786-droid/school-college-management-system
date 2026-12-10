@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isTeacherAssignedToClassSection, isTeacherSubjectAssigned } from './teacherHomeworkAccess.ts';
+import { isTeacherAssignedToClassSection, isTeacherSubjectAssigned, isTeacherAssignedToClassSectionAndSubject, type TeacherAssignmentScope } from './teacherHomeworkAccess.ts';
 
 test('legacy teacher profiles without assignment rows continue to use their class list', () => {
   assert.equal(isTeacherAssignedToClassSection(['Class 7'], [], 'Grade 7', 'A'), true);
