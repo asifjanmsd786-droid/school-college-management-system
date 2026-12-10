@@ -37,6 +37,17 @@ export const DEFAULT_PAYMENT_SETTINGS = {
   },
 };
 
+const LEGACY_PLACEHOLDER_PAYMENT_INSTRUCTIONS =
+  'Please deposit the fee into our official Askari Bank or Bank of Khyber account. After deposit, upload or submit the deposit slip / transaction ID via this portal. Your receipt will be verified and stamped within 24 business hours.';
+
+export function sanitizePaymentInstructions(value: unknown): string {
+  const instructions = typeof value === 'string' ? value.trim() : '';
+  if (!instructions || instructions === LEGACY_PLACEHOLDER_PAYMENT_INSTRUCTIONS) {
+    return DEFAULT_PAYMENT_SETTINGS.policies.payment_instructions;
+  }
+  return instructions;
+}
+
 const PLACEHOLDER_BANK_ACCOUNT_NUMBERS = new Set(['0142100897654', '0015002008741']);
 const PLACEHOLDER_BANK_IBANS = new Set(['PK45ASCM0142100897654001', 'PK12BOKH0015002008741001']);
 
@@ -110,6 +121,7 @@ export async function getPaymentSettings(): Promise<typeof DEFAULT_PAYMENT_SETTI
         policies: {
           ...DEFAULT_PAYMENT_SETTINGS.policies,
           ...(stored.policies || {}),
+          payment_instructions: sanitizePaymentInstructions(stored.policies?.payment_instructions),
         },
         sms: {
           ...DEFAULT_PAYMENT_SETTINGS.sms,
@@ -133,7 +145,11 @@ export async function savePaymentSettings(newSettings: Partial<typeof DEFAULT_PA
     }),
     bank_accounts: sanitizeConfiguredBankAccounts(newSettings.bank_accounts ?? current.bank_accounts),
     wallets: [],
-    policies: { ...current.policies, ...(newSettings.policies || {}) },
+    policies: {
+      ...current.policies,
+      ...(newSettings.policies || {}),
+      payment_instructions: sanitizePaymentInstructions(newSettings.policies?.payment_instructions ?? current.policies.payment_instructions),
+    },
     sms: { ...current.sms, ...(newSettings.sms || {}) },
   };
 
