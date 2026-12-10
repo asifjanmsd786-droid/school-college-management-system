@@ -8011,25 +8011,33 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
       paymentDoc.sms_message = smsResult.message;
       paymentDoc.sms_sent_at = smsResult.timestamp;
 
-      // Notify Admin Dashboard
-      await NotificationModel.create([
-        {
-          role: 'admin',
-          title: 'New Fee Payment Verification Required',
-          message: `Parent submitted Bank Deposit of PKR ${paymentAmount.toLocaleString()} for ${feeDoc.student_name} (${feeDoc.class_name}). Slip Ref: ${cleanSlipRef || paymentRef}.`,
-          link: '/admin',
-        },
-        {
-          user_id: user.id,
-          role: 'parent',
-          title: 'Payment Submission Received',
-          message: `Your payment voucher submission of PKR ${paymentAmount.toLocaleString()} (Ref: ${paymentRef}) has been received and is pending verification.`,
-          link: '/student-portal',
-        },
-      ]);
+      // Notification delivery is secondary to the persisted payment record. Never
+      // return a generic failure after the payment has already been created.
+      let notificationWarning = false;
+      try {
+        await NotificationModel.create([
+          {
+            role: 'admin',
+            title: 'New Fee Payment Verification Required',
+            message: `Parent submitted Bank Deposit of PKR ${paymentAmount.toLocaleString()} for ${feeDoc.student_name} (${feeDoc.class_name}). Slip Ref: ${cleanSlipRef || paymentRef}.`,
+            link: '/admin',
+          },
+          {
+            user_id: user.id,
+            role: 'parent',
+            title: 'Payment Submission Received',
+            message: `Your payment voucher submission of PKR ${paymentAmount.toLocaleString()} (Ref: ${paymentRef}) has been received and is pending verification.`,
+            link: '/student-portal',
+          },
+        ]);
+      } catch (notificationError: any) {
+        notificationWarning = true;
+        console.warn('[payments] Payment was saved but notification delivery failed:', sanitizeErrorMessage(notificationError?.message || 'Notification creation failed'));
+      }
 
       return res.status(201).json({
         message: 'Payment submitted for verification',
+        ...(notificationWarning ? { notification_warning: 'Payment was saved successfully, but one or more notifications could not be created. The payment is available for admin verification.' } : {}),
         payment: toFeePaymentDto(paymentDoc),
         fee: toFeeDto(feeDoc),
       });
@@ -8090,7 +8098,13 @@ router.get('/parent/payments/history', authenticateToken, async (req: Authentica
       return res.status(403).json({ error: 'Access denied: Payment history is available only to parents and students.' });
     }
 
-    const paymentDocs = await FeePaymentModel.find(query).sort({ created_at: -1 }).limit(100).lean();
+    const paymentQuery = FeePaymentModel.find(query);
+    // Student accounts need their own payment history, not the linked parent's
+    // contact details, internal user ID, or payer bank-account number.
+    if (user.role === 'student') {
+      paymentQuery.select('-parent_user_id -parent_name -parent_phone -account_number');
+    }
+    const paymentDocs = await paymentQuery.sort({ created_at: -1 }).limit(100).lean();
     return res.json(paymentDocs.map(toFeePaymentDto));
   } catch (err: any) {
     return sendRouteError(res, err, 'Failed to fetch payment history');
@@ -8819,14 +8833,24 @@ router.put('/admin/payments/settings', authenticateToken, requireRole(['super_ad
   if (!ensureMongoReady(res)) return;
   try {
     const updated = await savePaymentSettings(req.body || {});
-    await recordMongoAudit(
-      req.user!,
-      'Updated Payment & SMS Settings',
-      'SchoolSettings',
-      'default',
-      'Updated gateways, bank accounts, policies, or SMS templates'
-    );
-    return res.json({ message: 'Payment settings saved successfully', settings: updated });
+    let auditWarning = false;
+    try {
+      await recordMongoAudit(
+        req.user!,
+        'Updated Payment & SMS Settings',
+        'SchoolSettings',
+        'default',
+        'Updated gateways, bank accounts, policies, or SMS templates'
+      );
+    } catch (auditError: any) {
+      auditWarning = true;
+      console.warn('[payments] Settings were saved but audit logging failed:', sanitizeErrorMessage(auditError?.message || 'Audit logging failed'));
+    }
+    return res.json({
+      message: 'Payment settings saved successfully',
+      ...(auditWarning ? { audit_warning: 'Settings were saved, but the audit log could not be recorded. Do not resubmit the same change; contact the system administrator.' } : {}),
+      settings: updated,
+    });
   } catch (err: any) {
     return sendRouteError(res, err, 'Failed to update payment settings');
   }
