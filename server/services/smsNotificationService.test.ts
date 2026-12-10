@@ -47,6 +47,14 @@ test('legacy placeholder bank accounts are filtered while complete owner-configu
       branch: 'Paharpur Branch',
       active: true,
     },
+    {
+      bank_name: 'Example Bank',
+      account_title: 'Invalid Account',
+      account_number: '9999999999',
+      iban: 'NOT-A-VALID-IBAN',
+      branch: 'Paharpur Branch',
+      active: true,
+    },
   ]);
   assert.deepEqual(safe, [{
     bank_name: 'Example Bank',
