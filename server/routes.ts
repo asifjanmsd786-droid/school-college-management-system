@@ -2432,11 +2432,37 @@ router.post('/parents/find-child', sensitiveActionRateLimiter, authenticateToken
 
     const canonicalUserId = userDoc.record_id || userDoc._id.toString();
     const currentOwnerIds = [canonicalUserId, userDoc._id.toString()].filter((value, index, values) => value && values.indexOf(value) === index);
+
+    // Legacy parent profiles can own a child through Parent.linked_students even
+    // when the Student.parent_user_id field is empty or was not migrated.
+    // Exclude those aliases before returning any discovery result.
+    const otherParentProfiles = await ParentModel.find({
+      linked_students: { $exists: true, $ne: [] },
+    }).select('user_id linked_students').lean();
+    const legacyOwnedStudentIds = new Set<string>();
+    for (const profile of otherParentProfiles) {
+      const profileOwnerId = String(profile.user_id || '').trim();
+      if (currentOwnerIds.includes(profileOwnerId)) continue;
+      for (const linkedId of Array.isArray(profile.linked_students) ? profile.linked_students : []) {
+        const normalizedId = String(linkedId || '').trim();
+        if (normalizedId) legacyOwnedStudentIds.add(normalizedId);
+      }
+    }
+
     // Only discover unclaimed students or children already owned by this parent.
     // Never expose a student record that belongs to a different guardian.
     const eligibleStudents = (await StudentModel.find({
       parent_user_id: { $in: [null, '', ...currentOwnerIds] },
-    }).lean()).map(toStudentDto);
+    }).lean())
+      .filter(student => {
+        const ownerId = String(student.parent_user_id || '').trim();
+        if (ownerId && !currentOwnerIds.includes(ownerId)) return false;
+        const aliases = [student.record_id, student.admission_no, student._id?.toString()]
+          .map(value => String(value || '').trim())
+          .filter(Boolean);
+        return !aliases.some(id => legacyOwnedStudentIds.has(id));
+      })
+      .map(toStudentDto);
     const matches = eligibleStudents.filter(s => {
       if (!isStudentNameMatch(s.full_name, cleanStudent)) return false;
       if (!isStudentClassMatch(s.class_name, cleanClass)) return false;
