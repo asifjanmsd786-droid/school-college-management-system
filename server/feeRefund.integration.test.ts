@@ -45,7 +45,7 @@ before(async () => {
 
 beforeEach(async () => {
   await Promise.all([
-    FeeRefundModel.deleteMany({}),
+    FeeRefundModel.collection.deleteMany({}),
     FeePaymentModel.deleteMany({}),
     FeeModel.deleteMany({}),
     ParentModel.deleteMany({}),
