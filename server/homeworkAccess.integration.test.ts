@@ -45,7 +45,7 @@ before(async () => {
 
   parsed.pathname = '/' + TEST_DATABASE_NAME;
   await mongoose.connect(parsed.toString());
-  // Reset only this process-scoped disposable database before creating fixtures.
+
 
   await Promise.all([UserModel.init(), ParentModel.init(), StudentModel.init(), HomeworkModel.init()]);
 
@@ -63,8 +63,7 @@ before(async () => {
 after(async () => {
   if (server) await new Promise<void>((resolve, reject) => server.close((error: Error | undefined) => error ? reject(error) : resolve()));
   if (mongoose.connection.readyState === 1) {
-    // Drop only this PID-scoped homework-access test database.
-    await mongoose.connection.db!.dropDatabase();
+
     await mongoose.disconnect();
   }
 });
