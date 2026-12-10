@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import jsonwebtoken from 'jsonwebtoken';
 import fs from 'fs';
 import path from 'path';
+import { hasValidUploadSignature } from './fileValidation.ts';
 import {
   generateToken,
   getJwtSecret,
@@ -10398,6 +10399,9 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
   const buffer = Buffer.from(matches[2], 'base64');
   if (buffer.length === 0) {
     return res.status(400).json({ error: 'Uploaded file payload cannot be empty.' });
+  }
+  if (!hasValidUploadSignature(mimeType, buffer)) {
+    return res.status(400).json({ error: 'Uploaded file content does not match its declared file type.' });
   }
   const maxUploadBytes = process.env.VERCEL === '1' ? 3 * 1024 * 1024 : 5 * 1024 * 1024;
   if (buffer.length > maxUploadBytes) {
