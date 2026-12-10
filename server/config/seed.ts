@@ -1,6 +1,5 @@
 import fs from 'fs';
 import path from 'path';
-import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import {
   UserModel,
@@ -37,34 +36,6 @@ import { isProductionEnvironment } from './runtime.ts';
  * Seeds and migrates data from data/db.json into MongoDB Atlas collections.
  * Ensures the database is fully seeded with realistic and complete operational data.
  */
-export function isLocalSeedBlocked(): boolean {
-  const rawMongoUri = String(process.env.MONGODB_URI || '').trim();
-  const isAtlasClusterUri =
-    rawMongoUri.startsWith('mongodb+srv://') || rawMongoUri.includes('.mongodb.net');
-  const isProd = isProductionEnvironment();
-
-  // 1. MongoDB Atlas clusters NEVER seed from local db.json unless ALLOW_PRODUCTION_SEED === 'true'
-  if (isAtlasClusterUri) {
-    return process.env.ALLOW_PRODUCTION_SEED !== 'true';
-  }
-
-  // 2. Explicit disable always blocks
-  if (process.env.DISABLE_AUTO_SEED === 'true') {
-    return true;
-  }
-
-  // 3. Explicit opt-in on non-Atlas loopback test instances (e.g. MongoMemoryServer regression suites)
-  if (process.env.DISABLE_AUTO_SEED === 'false' || process.env.ALLOW_PRODUCTION_SEED === 'true') {
-    return false;
-  }
-
-  // 4. Fresh-Start default: block in production or whenever ALLOW_PRODUCTION_SEED === 'false'
-  if (isProd || process.env.ALLOW_PRODUCTION_SEED === 'false') {
-    return true;
-  }
-
-  return false;
-}
 
 export async function seedMongoFromLocal(): Promise<{ success: boolean; counts: Record<string, number> }> {
   if (isLocalSeedBlocked()) {
@@ -73,12 +44,12 @@ export async function seedMongoFromLocal(): Promise<{ success: boolean; counts: 
     );
   }
   const counts: Record<string, number> = {};
-  const dataPath = process.env.DB_FILE_PATH
-    ? path.resolve(process.env.DB_FILE_PATH)
-    : path.resolve(process.cwd(), 'data', 'db.json');
+  // Legacy migration input is opt-in and must be supplied outside the repository.
+  // Never load a tracked or bundled student/user dataset by default.
+  const dataPath = process.env.DB_FILE_PATH ? path.resolve(process.env.DB_FILE_PATH) : null;
 
   let localData: any = null;
-  if (fs.existsSync(dataPath)) {
+  if (dataPath && fs.existsSync(dataPath)) {
     try {
       const raw = fs.readFileSync(dataPath, 'utf-8');
       localData = JSON.parse(raw);
@@ -210,19 +181,6 @@ export async function seedMongoFromLocal(): Promise<{ success: boolean; counts: 
       newlyMigratedUsrs.push(migKey);
       migratedUsrSet.add(migKey);
     }
-  } else if (!usrMigrationDoc && (await UserModel.countDocuments()) === 0) {
-    const salt = bcrypt.genSaltSync(10);
-    const adminPass = bcrypt.hashSync('AdminPassword123!', salt);
-    await UserModel.create({
-      record_id: 'usr_super_admin',
-      email: 'admin@shawanschool.edu.pk',
-      password_hash: adminPass,
-      name: 'Principal & Chief Administrator',
-      role: 'super_admin',
-      phone: '+92 300 1234567',
-      status: 'active',
-    });
-    newlyMigratedUsrs.push('usr_super_admin');
   }
 
   if (newlyMigratedUsrs.length > 0) {
