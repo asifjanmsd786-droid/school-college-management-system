@@ -1,6 +1,5 @@
 import '../server/config/env.ts';
 import mongoose from 'mongoose';
-import bcrypt from 'bcryptjs';
 import {
   UserModel,
   StudentModel,
@@ -29,6 +28,7 @@ import {
 } from '../server/models/index.ts';
 import { connectDB, closeDB, sanitizeErrorMessage } from '../server/config/db.ts';
 import { isProductionEnvironment } from '../server/config/runtime.ts';
+import { createDemoSeedPasswordHashes } from '../server/config/demoSeedPasswords.ts';
 
 /**
  * Idempotent, safe demo database seed script for Shawan School & College.
@@ -68,10 +68,11 @@ export async function seedDemoDatabase(options: { force?: boolean } = {}): Promi
 
   const counts: Record<string, number> = {};
 
-  // Pre-generate standard secure password hashes (computed once for speed)
-  const defaultTeacherHash = bcrypt.hashSync('TeacherPassword123!', 10);
-  const defaultParentHash = bcrypt.hashSync('ParentPassword123!', 10);
-  const defaultStudentHash = bcrypt.hashSync('StudentPassword123!', 10);
+  // Each role needs a unique, owner-supplied local-only password; no built-in demo credentials.
+  const demoPasswordHashes = createDemoSeedPasswordHashes(process.env);
+  const teacherPasswordHash = demoPasswordHashes.teacher;
+  const parentPasswordHash = demoPasswordHashes.parent;
+  const studentPasswordHash = demoPasswordHashes.student;
 
   // ============================================================================
   // 1. CLASSES & SECTIONS
@@ -281,7 +282,7 @@ export async function seedDemoDatabase(options: { force?: boolean } = {}): Promi
           email: t.email,
           name: t.name,
           role: 'teacher',
-          password_hash: defaultTeacherHash,
+          password_hash: teacherPasswordHash,
           phone: t.contact_no,
           linked_id: t.record_id,
           status: 'active',
@@ -421,7 +422,7 @@ export async function seedDemoDatabase(options: { force?: boolean } = {}): Promi
           email: p.email,
           name: p.name,
           role: 'parent',
-          password_hash: defaultParentHash,
+          password_hash: parentPasswordHash,
           phone: p.phone,
           linked_id: p.record_id,
           linked_student_ids: [],
@@ -518,7 +519,7 @@ export async function seedDemoDatabase(options: { force?: boolean } = {}): Promi
           email: studentEmail,
           name: s.name,
           role: 'student',
-          password_hash: defaultStudentHash,
+          password_hash: studentPasswordHash,
           phone: parentObj.phone,
           linked_id: s.id,
           status: 'active',
