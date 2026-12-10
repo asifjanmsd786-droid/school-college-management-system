@@ -40,7 +40,7 @@ test('school settings validates and persists the configured academic year', () =
 
 test('admin settings exposes the current academic year and exam defaults use it', () => {
   assert.match(adminDashboard, /Current Academic Year/);
-  assert.match(adminDashboard, /settings\.current_academic_year/);
+  assert.match(adminDashboard, /settings\?\.current_academic_year/);
   assert.match(adminDashboard, /academic_year: settings\?\.current_academic_year/);
 });
 
