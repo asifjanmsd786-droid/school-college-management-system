@@ -72,12 +72,12 @@ export function sanitizeConfiguredBankAccounts(value: unknown): Array<{
     if (
       !bank_name ||
       !account_title ||
-      !account_number ||
-      !iban ||
+      !/^[0-9]{8,20}$/.test(compactNumber) ||
+      !/^PK[0-9]{2}[A-Z0-9]{20}$/.test(compactIban) ||
       !branch ||
-      !new RegExp('^PK[0-9]{2}[A-Z0-9]{20}
+      PLACEHOLDER_BANK_ACCOUNT_NUMBERS.has(compactNumber) ||
       PLACEHOLDER_BANK_IBANS.has(compactIban)
-    ) {
+    ){
       return [];
     }
     return [{ bank_name, account_title, account_number, iban: compactIban, branch, active: account.active === true }];
