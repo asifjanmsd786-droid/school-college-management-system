@@ -84,6 +84,30 @@ export function sanitizeConfiguredBankAccounts(value: unknown): Array<{
   });
 }
 
+export function validateBankDepositSettings(
+  settings: { bank_accounts: Array<{ bank_name: string; active: boolean }> },
+  bankName: unknown
+): { status: 400 | 503; error: string } | null {
+  const activeAccounts = settings.bank_accounts.filter(account => account.active);
+  if (activeAccounts.length === 0) {
+    return {
+      status: 503,
+      error: 'Bank deposit submissions are unavailable until the school configures an active official collection account.',
+    };
+  }
+  const selectedBank = typeof bankName === 'string' ? bankName.trim() : '';
+  if (!selectedBank) {
+    return { status: 400, error: 'Select the bank used for this deposit.' };
+  }
+  if (
+    selectedBank !== 'Other Bank / Online Transfer' &&
+    !activeAccounts.some(account => account.bank_name === selectedBank)
+  ) {
+    return { status: 400, error: 'The selected bank is not an active school collection account.' };
+  }
+  return null;
+}
+
 export function enforceUnverifiedPaymentGatewaysDisabled<
   T extends {
     jazzcash_enabled: boolean;
