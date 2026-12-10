@@ -466,7 +466,7 @@ test('real MongoDB: parent signup refuses a child already claimed by another par
     child_dob: '2011-01-09',
   });
 
-  assert.equal(result.status, 409, JSON.stringify(result.body));
+  assert.equal(result.status, 403, JSON.stringify(result.body));
   assert.equal(await UserModel.countDocuments({ email: 'parent-signup-conflict@example.test' }), 0);
   const student = await StudentModel.findOne({ record_id: 'PARENT-SIGNUP-CONFLICT-STUDENT' }).lean();
   assert.equal(student?.parent_user_id, owner.record_id);
@@ -1231,7 +1231,7 @@ test('real MongoDB HTTP: stale parent JWT cannot see child-targeted notification
     baseUrl + '/notifications/' + notification._id.toString() + '/read',
     { method: 'PUT', headers: { Authorization: 'Bearer ' + staleParentToken } },
   );
-  assert.equal(markFormerChildNotificationRead.status, 404);
+  assert.equal(markFormerChildNotificationRead.status, 403);
 });
 
 
@@ -1625,6 +1625,7 @@ test('real MongoDB HTTP: inactive and deleted parent sessions are denied all not
   ];
 
   for (const scenario of scenarios) {
+    const expectedStatus = scenario.key === 'DELETED' ? 401 : 403;
     const parent = await UserModel.create({
       record_id: `PARENT-NOTIF-REVOKED-${scenario.key}`,
       email: `parent-notif-revoked-${scenario.key.toLowerCase()}@example.test`,
@@ -1662,35 +1663,35 @@ test('real MongoDB HTTP: inactive and deleted parent sessions are denied all not
     const headers = { Authorization: 'Bearer ' + staleToken };
 
     const myStudents = await fetch(baseUrl + '/parents/my-students', { headers });
-    assert.equal(myStudents.status, 403, `${scenario.key}: revoked account must not read linked students`);
+    assert.equal(myStudents.status, expectedStatus, `${scenario.key}: revoked account must not read linked students`);
 
     const profile = await fetch(baseUrl + '/parents/' + parent.record_id, { headers });
-    assert.equal(profile.status, 403, `${scenario.key}: legacy profile must not restore access`);
+    assert.equal(profile.status, expectedStatus, `${scenario.key}: legacy profile must not restore access`);
 
     const updateProfile = await fetch(baseUrl + '/parents/' + parent.record_id, {
       method: 'PUT',
       headers: { ...headers, 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'Unauthorized Profile Update' }),
     });
-    assert.equal(updateProfile.status, 403, `${scenario.key}: revoked account must not update profile`);
+    assert.equal(updateProfile.status, expectedStatus, `${scenario.key}: revoked account must not update profile`);
 
     const list = await fetch(baseUrl + '/notifications', { headers });
-    assert.equal(list.status, 403, `${scenario.key}: notification list must reject revoked account`);
+    assert.equal(list.status, expectedStatus, `${scenario.key}: notification list must reject revoked account`);
 
     const unread = await fetch(baseUrl + '/notifications/unread-count', { headers });
-    assert.equal(unread.status, 403, `${scenario.key}: unread count must reject revoked account`);
+    assert.equal(unread.status, expectedStatus, `${scenario.key}: unread count must reject revoked account`);
 
     const markOne = await fetch(baseUrl + '/notifications/' + notification._id.toString() + '/read', {
       method: 'PUT',
       headers,
     });
-    assert.equal(markOne.status, 403, `${scenario.key}: marking one notification must reject revoked account`);
+    assert.equal(markOne.status, expectedStatus, `${scenario.key}: marking one notification must reject revoked account`);
 
     const markAll = await fetch(baseUrl + '/notifications/mark-all-read', {
       method: 'PUT',
       headers,
     });
-    assert.equal(markAll.status, 403, `${scenario.key}: mark-all-read must reject revoked account`);
+    assert.equal(markAll.status, expectedStatus, `${scenario.key}: mark-all-read must reject revoked account`);
 
     const persisted = await NotificationModel.findById(notification._id).lean();
     assert.equal(persisted?.read, false, `${scenario.key}: revoked account must not mutate notification state`);
