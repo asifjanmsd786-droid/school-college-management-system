@@ -49,7 +49,6 @@ teacherDailyAttendanceRouter.get('/teacher/daily-attendance',authenticateToken,r
 teacherDailyAttendanceRouter.post('/teacher/daily-attendance/check-in',authenticateToken,requireExactRole(['teacher']),async(req:AuthenticatedRequest,res:Response)=>{
  if(!ready(res))return;const note=clean(req.body?.note);
  if(!(await transactionsAvailable()))return res.status(503).json({error:'Teacher check-in requires MongoDB transaction support; no changes were made.'});
- if(!(await transactionsAvailable()))return res.status(503).json({error:'Recording teacher absence requires MongoDB transaction support; no changes were made.'});
  const session=await mongoose.startSession();try{let row:any=null;await session.withTransaction(async()=>{const t=await teacherFor(req,session);if(!t)throw new AttendanceError(403,'An active linked teacher profile is required.');const now=new Date(),day=dateKey(now);const leave=await TeacherLeaveRequestModel.findOne({teacher_id:t.id,status:'Approved',day_keys:day}).session(session).select('_id').lean();if(leave)throw new AttendanceError(409,'You have approved leave for today; check-in is disabled.');const mins=minutesInPakistan(now);const created=await TeacherDailyAttendanceModel.create([{attendance_id:'tatt_'+crypto.randomUUID(),teacher_id:t.id,teacher_user_id:t.userId,teacher_name:t.name,date_key:day,status:mins>LATE_AFTER_MINUTES?'Late':'Present',check_in_at:now,check_out_at:null,check_in_note:note}],{session});row=created[0];await audit(session,req,'Teacher checked in',row.attendance_id,day+' · '+row.status);});return res.status(201).json({success:true,attendance:row});}catch(e:any){return fail(res,e,'Unable to check in. No attendance change was committed.');}finally{await session.endSession();}
 });
 teacherDailyAttendanceRouter.post('/teacher/daily-attendance/check-out',authenticateToken,requireExactRole(['teacher']),async(req:AuthenticatedRequest,res:Response)=>{
@@ -60,6 +59,7 @@ teacherDailyAttendanceRouter.post('/admin/teacher-daily-attendance/absence',auth
  const valid=(v:string)=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
  if(!teacherId||!valid(day)||reason.length<8)return res.status(400).json({error:'Select a teacher and valid date, and provide an absence reason of at least 8 characters.'});
  if(day>dateKey()||(day===dateKey()&&minutesInPakistan(new Date())<17*60))return res.status(409).json({error:'An absence can only be recorded after 17:00 Pakistan time for today, or for a previous date.'});
+ if(!(await transactionsAvailable()))return res.status(503).json({error:'Recording teacher absence requires MongoDB transaction support; no changes were made.'});
  const session=await mongoose.startSession();try{let row:any=null;await session.withTransaction(async()=>{
   const admin=await liveUser(String(req.user?.id||''),['admin','super_admin'],session);if(!admin)throw new AttendanceError(403,'An active school administrator account is required.');
   const ids:Record<string,unknown>[]=[{record_id:teacherId}];if(/^[a-f\d]{24}$/i.test(teacherId))ids.push({_id:new mongoose.Types.ObjectId(teacherId)});
