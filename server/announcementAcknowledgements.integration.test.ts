@@ -39,7 +39,7 @@ before(async () => {
   }
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error('A dedicated test JWT_SECRET is required.');
   parsed.pathname = '/' + TEST_DATABASE_NAME;
-  
+  await mongoose.connect(parsed.toString());
   await AnnouncementAcknowledgementModel.createIndexes();
   const app = express();
   app.use(express.json());
