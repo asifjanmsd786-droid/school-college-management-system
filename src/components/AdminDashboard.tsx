@@ -96,6 +96,7 @@ import {
   TeacherTask,
   PaymentTransaction,
   PaymentSettings,
+  BankAccountSetting,
 } from '../types';
 
 interface AdminDashboardProps {
@@ -164,6 +165,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     total_outstanding: number;
   } | null>(null);
   const [adminPaymentSettings, setAdminPaymentSettings] = useState<PaymentSettings | null>(null);
+  const [bankAccountDraft, setBankAccountDraft] = useState<BankAccountSetting>({
+    bank_name: '', account_title: '', account_number: '', iban: '', branch: '', active: true,
+  });
   const [paymentTabFilter, setPaymentTabFilter] = useState<'all' | 'pending' | 'verified' | 'rejected' | 'settings'>('pending');
   const [paymentSearchQuery, setPaymentSearchQuery] = useState<string>('');
   const [paymentRejectModalItem, setPaymentRejectModalItem] = useState<PaymentTransaction | null>(null);
@@ -517,6 +521,45 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     } finally {
       setPaymentActionLoading(false);
     }
+  };
+
+  const handleAddBankAccount = () => {
+    if (!adminPaymentSettings) return;
+    const nextAccount = {
+      ...bankAccountDraft,
+      bank_name: bankAccountDraft.bank_name.trim(),
+      account_title: bankAccountDraft.account_title.trim(),
+      account_number: bankAccountDraft.account_number.trim(),
+      iban: bankAccountDraft.iban.trim().toUpperCase(),
+      branch: bankAccountDraft.branch.trim(),
+      active: true,
+    };
+    if (!nextAccount.bank_name || !nextAccount.account_title || !nextAccount.account_number || !nextAccount.iban || !nextAccount.branch) {
+      showError('Complete all bank account fields before adding the account.');
+      return;
+    }
+    const duplicate = adminPaymentSettings.bank_accounts.some(account =>
+      account.account_number.replace(/\\s+/g, '') === nextAccount.account_number.replace(/\\s+/g, '') ||
+      account.iban.replace(/\\s+/g, '').toUpperCase() === nextAccount.iban.replace(/\\s+/g, '')
+    );
+    if (duplicate) {
+      showError('This bank account number or IBAN is already listed.');
+      return;
+    }
+    setAdminPaymentSettings({
+      ...adminPaymentSettings,
+      bank_accounts: [...adminPaymentSettings.bank_accounts, nextAccount],
+    });
+    setBankAccountDraft({ bank_name: '', account_title: '', account_number: '', iban: '', branch: '', active: true });
+    setPaymentSettingsSuccess('Bank account added. Save Payment Settings to persist the changes.');
+  };
+
+  const handleRemoveBankAccount = (index: number) => {
+    if (!adminPaymentSettings) return;
+    setAdminPaymentSettings({
+      ...adminPaymentSettings,
+      bank_accounts: adminPaymentSettings.bank_accounts.filter((_, accountIndex) => accountIndex !== index),
+    });
   };
 
   const handleSavePaymentSettings = async (e: React.FormEvent) => {
@@ -3428,6 +3471,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             <th className="py-2.5 px-3">IBAN</th>
                             <th className="py-2.5 px-3">Branch</th>
                             <th className="py-2.5 px-3 text-center">Active</th>
+                            <th className="py-2.5 px-3 text-center">Action</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-neutral-200">
@@ -3454,6 +3498,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           ))}
                         </tbody>
                       </table>
+                    </div>
+                    {adminPaymentSettings.bank_accounts.length === 0 && (
+                      <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                        No official bank account is configured. Parent bank-deposit payments remain unavailable until the school adds and verifies its own collection account.
+                      </p>
+                    )}
+                    <div className="rounded-xl border border-dashed border-neutral-300 bg-neutral-50 p-4 space-y-3">
+                      <div>
+                        <h4 className="text-xs font-bold text-neutral-900">Add official school bank account</h4>
+                        <p className="text-[11px] text-neutral-500">Enter only a real school-owned account verified by the administration. It will be shown to parents after you save the settings.</p>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                        <input aria-label="Bank name" value={bankAccountDraft.bank_name} onChange={e => setBankAccountDraft({ ...bankAccountDraft, bank_name: e.target.value })} placeholder="Bank name" className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs" />
+                        <input aria-label="Account title" value={bankAccountDraft.account_title} onChange={e => setBankAccountDraft({ ...bankAccountDraft, account_title: e.target.value })} placeholder="Account title" className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs" />
+                        <input aria-label="Account number" value={bankAccountDraft.account_number} onChange={e => setBankAccountDraft({ ...bankAccountDraft, account_number: e.target.value })} placeholder="Account number" autoComplete="off" className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs font-mono" />
+                        <input aria-label="IBAN" value={bankAccountDraft.iban} onChange={e => setBankAccountDraft({ ...bankAccountDraft, iban: e.target.value.toUpperCase() })} placeholder="PK00..." autoComplete="off" className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs font-mono" />
+                        <input aria-label="Branch" value={bankAccountDraft.branch} onChange={e => setBankAccountDraft({ ...bankAccountDraft, branch: e.target.value })} placeholder="Branch / city" className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs" />
+                        <button type="button" onClick={handleAddBankAccount} className="inline-flex items-center justify-center gap-2 rounded-lg bg-neutral-900 px-4 py-2 text-xs font-bold text-white hover:bg-neutral-700">
+                          <Plus className="w-4 h-4" /> Add bank account
+                        </button>
+                      </div>
                     </div>
                   </div>
 
