@@ -81,7 +81,7 @@ async function startServer() {
       : 1;
   app.set('trust proxy', trustProxySetting);
 
-  app.use(express.json({ limit: '10mb' }));
+  app.use(express.json({ limit: process.env.VERCEL === '1' ? '4.4mb' : '10mb' }));
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
   // Security headers, CORS, and Preflight handling
@@ -240,18 +240,21 @@ async function startServer() {
       }
     });
   } else {
-    // In production, serve built static files from dist
-    const distPath = path.resolve(__dirname, 'dist');
-    if (fs.existsSync(distPath)) {
-      app.use(express.static(distPath));
+    // Vercel serves files from public/ through its CDN; local/Railway keeps using dist/.
+    const frontendOutputDir = process.env.VERCEL === '1'
+      ? path.resolve(__dirname, 'public')
+      : path.resolve(__dirname, 'dist');
+    if (fs.existsSync(frontendOutputDir)) {
+      // express.static remains useful for local/Railway; Vercel serves public assets before this function.
+      app.use(express.static(frontendOutputDir));
       app.get('*', (req, res) => {
         if (req.path.startsWith('/api')) {
           return res.status(404).json({ error: 'API endpoint not found' });
         }
-        res.sendFile(path.resolve(distPath, 'index.html'));
+        res.sendFile(path.resolve(frontendOutputDir, 'index.html'));
       });
     } else {
-      console.warn('Dist directory does not exist. Run "npm run build" first.');
+      console.warn(`Frontend output directory "${frontendOutputDir}" does not exist. Run the appropriate frontend build first.`);
     }
   }
 
