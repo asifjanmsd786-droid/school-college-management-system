@@ -8615,6 +8615,9 @@ router.get('/admin/refunds', authenticateToken, requireRole(['super_admin', 'adm
 
 router.post('/admin/refunds', authenticateToken, requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res: Response) => {
   if (!ensureMongoReady(res)) return;
+  if (!(await doesMongoSupportTransactions())) {
+    return res.status(503).json({ error: 'Refund request creation requires MongoDB transaction support; no changes were made.' });
+  }
   try {
     const paymentId = typeof req.body?.payment_id === 'string' ? req.body.payment_id.trim() : '';
     const key = typeof req.body?.idempotency_key === 'string' ? req.body.idempotency_key.trim() : '';
