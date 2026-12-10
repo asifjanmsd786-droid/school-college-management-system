@@ -33,6 +33,7 @@ Required:
 - `TRUST_PROXY=1`
 - `MONGO_MAX_POOL_SIZE=5`
 - `MONGO_MIN_POOL_SIZE=0`
+- `FRONTEND_URL` and `APP_PUBLIC_URL` set to the integrated app's exact origin for password-reset links.
 
 For same-origin frontend/API requests, `CORS_ORIGIN` and `VITE_API_BASE_URL` are not required. If a separate trusted origin is later used, set `CORS_ORIGIN` to that exact origin.
 
