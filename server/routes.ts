@@ -12486,9 +12486,12 @@ router.get('/teacher/dashboard', authenticateToken, requireExactRole(['teacher']
       .sort((a, b) => b.date.localeCompare(a.date))
       .slice(0, 5);
 
+    // Results include subject-level marks, so class/section scope alone is insufficient:
+    // retain only the subjects currently assigned to this teacher.
     const recentResults = allResDocs
       .map(toResultDto)
-      .filter(r => isTeacherAssignedToClassSection(mergedClasses, assignments, r.class_name, r.section))
+      .map(row => toTeacherScopedResultDto(row, teacher, assignments))
+      .filter((row): row is ReturnType<typeof toResultDto> => row !== null)
       .slice(0, 5);
 
     const tasks = taskDocs.map(toTeacherTaskDto);
