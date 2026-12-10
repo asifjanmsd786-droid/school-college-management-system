@@ -35,7 +35,7 @@ before(async () => {
   if (!mongoUri) throw new Error('MONGODB_TEST_URI is required for the real MongoDB library integration suite.');
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error('A dedicated 32+ character test JWT_SECRET is required.');
   const parsed = new URL(mongoUri);
-  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || parsed.pathname.replace(/^\\//, '') !== BASE_TEST_DATABASE_NAME) {
+  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || parsed.pathname.replace(/^\//, '') !== BASE_TEST_DATABASE_NAME) {
     throw new Error('Library tests may only use localhost and the isolated integration-test database.');
   }
   parsed.pathname = '/' + TEST_DATABASE_NAME;
