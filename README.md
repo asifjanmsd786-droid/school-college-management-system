@@ -175,4 +175,5 @@ The project remains draft-only. No production database, secret values, billing s
 - [Five-minute role demo scripts](docs/fyp/demo-script.md)
 - [Local setup guide](docs/fyp/local-setup.md)
 - [Project report outline](docs/fyp/report-outline.md)
+- [FYP defect and verification log](docs/fyp/bug-log.md)
 - [Legacy verification scripts](tests/README.md)
