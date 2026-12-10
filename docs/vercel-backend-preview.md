@@ -74,6 +74,7 @@ This preview is not a production release. Do not run production deployments, mig
 - Payment gateways remain disabled until the owner configures verified provider integrations. Default bank accounts are intentionally empty; the owner must enter real school collection accounts in Admin > Payment Settings.
 - Payment SMS results are explicitly marked `Simulated` until a real SMS provider is configured.
 - The configurable current academic year is maintained in Admin > School Settings and is used by new enrollment/assignment/exam flows.
+- Enrollment, teacher-assignment, and exam model defaults/DTO fallbacks now use the same shared academic-year policy rather than separate hardcoded year strings.
 - The empty-attendance dashboard state is shown as unknown rather than 100%.
 - GitHub Actions runner allocation and Vercel Free daily deployment quota are external verification blockers; do not treat a source-only review as a successful build.
 
