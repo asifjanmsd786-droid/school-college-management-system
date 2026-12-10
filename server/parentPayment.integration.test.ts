@@ -80,8 +80,7 @@ after(async () => {
     await new Promise<void>((resolve, reject) => server.close((err: Error | undefined) => err ? reject(err) : resolve()));
   }
   if (mongoose.connection.readyState === 1) {
-    // Drop only this PID-scoped parent-payment test database.
-    await mongoose.connection.db!.dropDatabase();
+
     await mongoose.disconnect();
   }
 });
