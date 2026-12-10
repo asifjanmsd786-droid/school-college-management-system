@@ -530,7 +530,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       bank_name: bankAccountDraft.bank_name.trim(),
       account_title: bankAccountDraft.account_title.trim(),
       account_number: bankAccountDraft.account_number.trim(),
-      iban: bankAccountDraft.iban.trim().toUpperCase(),
+      iban: bankAccountDraft.iban.replaceAll(' ', '').trim().toUpperCase(),
       branch: bankAccountDraft.branch.trim(),
       active: true,
     };
