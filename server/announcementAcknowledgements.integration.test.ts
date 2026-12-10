@@ -39,13 +39,7 @@ before(async () => {
   }
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error('A dedicated test JWT_SECRET is required.');
   parsed.pathname = '/' + TEST_DATABASE_NAME;
-  await mongoose.connect(parsed.toString());
-  // Each test run uses a PID-scoped disposable database; it is new for this process.
-  // Avoid dropDatabase() here: MongoDB may still be asynchronously dropping the DB
-  // when model.init() immediately attempts to create collections.
-  await Promise.all([
-    UserModel.init(), AnnouncementModel.init(), AnnouncementAcknowledgementModel.init(), AuditLogModel.init(),
-  ]);
+  
   await AnnouncementAcknowledgementModel.createIndexes();
   const app = express();
   app.use(express.json());
