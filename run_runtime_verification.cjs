@@ -3,7 +3,10 @@ const jsonwebtoken = require('jsonwebtoken');
 const mongoose = require('mongoose');
 require('dotenv').config();
 
-const JWT_SECRET = process.env.JWT_SECRET || 'shawan-school-and-college-secure-jwt-secret-2026-paharpur';
+const JWT_SECRET = String(process.env.JWT_SECRET || '').trim();
+if (JWT_SECRET.length < 32) {
+  throw new Error('Set JWT_SECRET in your local environment (minimum 32 characters) before running runtime verification.');
+}
 
 function makeToken(payload) {
   return jsonwebtoken.sign(payload, JWT_SECRET, { expiresIn: '1h' });
