@@ -11,6 +11,18 @@ const clean=(v:unknown,max=300)=>String(v??'').trim().slice(0,max);
 const dateKey=(d=new Date())=>new Intl.DateTimeFormat('en-CA',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit'}).format(d);
 const minutesInPakistan=(d:Date)=>{const p=new Intl.DateTimeFormat('en-GB',{timeZone:TZ,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(d);return Number(p.find(x=>x.type==='hour')?.value||0)*60+Number(p.find(x=>x.type==='minute')?.value||0);};
 const ready=(res:Response)=>{if(mongoose.connection.readyState===1)return true;res.status(503).json({error:'Teacher attendance service is temporarily unavailable.'});return false;};
+let transactionSupportCache: boolean | null = null;
+async function transactionsAvailable(): Promise<boolean> {
+ if (mongoose.connection.readyState !== 1 || !mongoose.connection.db) return false;
+ if (transactionSupportCache !== null) return transactionSupportCache;
+ try {
+  const hello = await mongoose.connection.db.admin().command({ hello: 1 });
+  transactionSupportCache = Boolean(hello?.setName || hello?.msg === 'isdbgrid');
+ } catch {
+  transactionSupportCache = false;
+ }
+ return transactionSupportCache;
+}
 class AttendanceError extends Error{constructor(public status:number,message:string){super(message);}}
 async function liveUser(id:string,roles:string[],session?:ClientSession){
  const ids:Record<string,unknown>[]=[{record_id:id}];if(/^[a-f\d]{24}$/i.test(id))ids.push({_id:new mongoose.Types.ObjectId(id)});
@@ -36,10 +48,12 @@ teacherDailyAttendanceRouter.get('/teacher/daily-attendance',authenticateToken,r
 });
 teacherDailyAttendanceRouter.post('/teacher/daily-attendance/check-in',authenticateToken,requireExactRole(['teacher']),async(req:AuthenticatedRequest,res:Response)=>{
  if(!ready(res))return;const note=clean(req.body?.note);
+ if(!(await transactionsAvailable()))return res.status(503).json({error:'Teacher check-in requires MongoDB transaction support; no changes were made.'});
+ if(!(await transactionsAvailable()))return res.status(503).json({error:'Recording teacher absence requires MongoDB transaction support; no changes were made.'});
  const session=await mongoose.startSession();try{let row:any=null;await session.withTransaction(async()=>{const t=await teacherFor(req,session);if(!t)throw new AttendanceError(403,'An active linked teacher profile is required.');const now=new Date(),day=dateKey(now);const leave=await TeacherLeaveRequestModel.findOne({teacher_id:t.id,status:'Approved',day_keys:day}).session(session).select('_id').lean();if(leave)throw new AttendanceError(409,'You have approved leave for today; check-in is disabled.');const mins=minutesInPakistan(now);const created=await TeacherDailyAttendanceModel.create([{attendance_id:'tatt_'+crypto.randomUUID(),teacher_id:t.id,teacher_user_id:t.userId,teacher_name:t.name,date_key:day,status:mins>LATE_AFTER_MINUTES?'Late':'Present',check_in_at:now,check_out_at:null,check_in_note:note}],{session});row=created[0];await audit(session,req,'Teacher checked in',row.attendance_id,day+' · '+row.status);});return res.status(201).json({success:true,attendance:row});}catch(e:any){return fail(res,e,'Unable to check in. No attendance change was committed.');}finally{await session.endSession();}
 });
 teacherDailyAttendanceRouter.post('/teacher/daily-attendance/check-out',authenticateToken,requireExactRole(['teacher']),async(req:AuthenticatedRequest,res:Response)=>{
- if(!ready(res))return;const note=clean(req.body?.note);const session=await mongoose.startSession();try{let row:any=null;await session.withTransaction(async()=>{const t=await teacherFor(req,session);if(!t)throw new AttendanceError(403,'An active linked teacher profile is required.');const day=dateKey();row=await TeacherDailyAttendanceModel.findOneAndUpdate({teacher_id:t.id,date_key:day,check_out_at:null,check_in_at:{$exists:true}},{$set:{check_out_at:new Date(),check_out_note:note}},{new:true,session,runValidators:true});if(!row)throw new AttendanceError(409,'Check in first; attendance may already be checked out.');await audit(session,req,'Teacher checked out',row.attendance_id,day);});return res.json({success:true,attendance:row});}catch(e:any){return fail(res,e,'Unable to check out. No attendance change was committed.');}finally{await session.endSession();}
+ if(!ready(res))return;const note=clean(req.body?.note);if(!(await transactionsAvailable()))return res.status(503).json({error:'Teacher check-out requires MongoDB transaction support; no changes were made.'});const session=await mongoose.startSession();try{let row:any=null;await session.withTransaction(async()=>{const t=await teacherFor(req,session);if(!t)throw new AttendanceError(403,'An active linked teacher profile is required.');const day=dateKey();row=await TeacherDailyAttendanceModel.findOneAndUpdate({teacher_id:t.id,date_key:day,check_out_at:null,check_in_at:{$exists:true}},{$set:{check_out_at:new Date(),check_out_note:note}},{new:true,session,runValidators:true});if(!row)throw new AttendanceError(409,'Check in first; attendance may already be checked out.');await audit(session,req,'Teacher checked out',row.attendance_id,day);});return res.json({success:true,attendance:row});}catch(e:any){return fail(res,e,'Unable to check out. No attendance change was committed.');}finally{await session.endSession();}
 });
 teacherDailyAttendanceRouter.post('/admin/teacher-daily-attendance/absence',authenticateToken,requireExactRole(['admin','super_admin']),async(req:AuthenticatedRequest,res:Response)=>{
  if(!ready(res))return;const teacherId=clean(req.body?.teacher_id,120),day=clean(req.body?.date_key,10),reason=clean(req.body?.reason,500);
