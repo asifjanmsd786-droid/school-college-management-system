@@ -7861,14 +7861,14 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
     let verifiedAttachmentUrl = '';
     if (attachmentUrl) {
       let attachmentPath = attachmentUrl;
-      if (/^https?:\\/\\//i.test(attachmentUrl)) {
+      if (/^https?:\/\//i.test(attachmentUrl)) {
         try {
           attachmentPath = new URL(attachmentUrl).pathname;
         } catch {
           return res.status(400).json({ error: 'Invalid deposit slip attachment URL.' });
         }
       }
-      const attachmentMatch = /^\\/api\\/documents\\/([a-zA-Z0-9_-]+\\.(?:jpg|png|webp|pdf))$/.exec(attachmentPath);
+      const attachmentMatch = /^\/api\/documents\/([a-zA-Z0-9_-]+\.(?:jpg|png|webp|pdf))$/.exec(attachmentPath);
       if (!attachmentMatch) {
         return res.status(400).json({ error: 'Deposit slip must be uploaded through the private document upload flow.' });
       }
