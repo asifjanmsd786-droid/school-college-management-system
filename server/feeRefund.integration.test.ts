@@ -269,7 +269,7 @@ test('query updates cannot bypass refund approval and disbursement validation', 
     FeeRefundModel.findByIdAndUpdate(
       refund._id,
       { $inc: { refund_amount: 1 } },
-      { new: true, updatePipeline: true }
+      { new: true }
     ),
     /Fee refund updates may only use \$set and \$unset operators/
   );
@@ -278,7 +278,7 @@ test('query updates cannot bypass refund approval and disbursement validation', 
     FeeRefundModel.findByIdAndUpdate(
       refund._id,
       [{ $set: { approval_status: 'Approved' } }],
-      { new: true }
+      { new: true, updatePipeline: true }
     ),
     /Fee refund updates must use a supported update document/
   );
