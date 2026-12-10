@@ -14,8 +14,10 @@ test('legacy seeding never creates a privileged account with a built-in password
   assert.doesNotMatch(seedSource, /bcryptjs/);
 });
 
-test('production and Atlas always block local seed import despite legacy overrides', () => {
-  assert.match(seedSource, /isProductionEnvironment\(\) \|\| isAtlasClusterUri/);
+test('production and remote MongoDB always block local seed import despite legacy overrides', () => {
+  assert.match(seedSource, /isProductionEnvironment\(\) \|\| !isLoopbackMongoUri/);
+  assert.match(seedSource, /parsedMongoUri\.protocol === 'mongodb:'/);
+  assert.match(seedSource, /\['localhost', '127\.0\.0\.1', '::1'\]\.includes\(host\)/);
   assert.match(seedSource, /DISABLE_AUTO_SEED === 'true'/);
 });
 
