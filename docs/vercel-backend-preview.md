@@ -33,7 +33,7 @@ Required:
 - `TRUST_PROXY=1`
 - `MONGO_MAX_POOL_SIZE=5`
 - `MONGO_MIN_POOL_SIZE=0`
-- `FRONTEND_URL` and `APP_PUBLIC_URL` set to the integrated app's exact HTTPS origin for password-reset links. Production SMTP refuses localhost or non-HTTPS reset URLs.
+- `FRONTEND_URL` and `APP_PUBLIC_URL` set to the integrated app's exact HTTPS origin for password-reset links. Production SMTP refuses localhost or non-HTTPS reset URLs; Vercel's `VERCEL_URL` is used as a safe preview fallback when no stable public URL is configured.
 
 For same-origin frontend/API requests, `CORS_ORIGIN` and `VITE_API_BASE_URL` are not required. If a separate trusted origin is later used, set `CORS_ORIGIN` to that exact origin.
 
