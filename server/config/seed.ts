@@ -39,11 +39,22 @@ import { isProductionEnvironment } from './runtime.ts';
 
 export function isLocalSeedBlocked(): boolean {
   const rawMongoUri = String(process.env.MONGODB_URI || '').trim();
-  const isAtlasClusterUri =
-    rawMongoUri.startsWith('mongodb+srv://') || rawMongoUri.includes('.mongodb.net');
+  let isLoopbackMongoUri = rawMongoUri.length === 0;
+  if (rawMongoUri) {
+    try {
+      const parsedMongoUri = new URL(rawMongoUri);
+      const host = parsedMongoUri.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+      isLoopbackMongoUri =
+        parsedMongoUri.protocol === 'mongodb:' &&
+        ['localhost', '127.0.0.1', '::1'].includes(host);
+    } catch {
+      isLoopbackMongoUri = false;
+    }
+  }
 
-  // Production and Atlas must never import local fixtures, even when legacy override flags are set.
-  if (isProductionEnvironment() || isAtlasClusterUri) {
+  // Local fixture imports must never target production or any remote database,
+  // even when legacy override flags are set.
+  if (isProductionEnvironment() || !isLoopbackMongoUri) {
     return true;
   }
   if (process.env.DISABLE_AUTO_SEED === 'true') {
