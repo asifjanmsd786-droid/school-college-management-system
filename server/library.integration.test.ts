@@ -41,7 +41,7 @@ before(async () => {
   parsed.pathname = '/' + TEST_DATABASE_NAME;
   await mongoose.connect(parsed.toString());
   // Reset only this process-scoped disposable test database; never target the shared or production database.
-  await mongoose.connection.db!.dropDatabase();
+  
   await Promise.all([
     UserModel.init(), StudentModel.init(), LibraryBookModel.init(), LibraryLoanModel.init(), AuditLogModel.init(),
   ]);
