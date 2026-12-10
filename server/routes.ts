@@ -431,8 +431,8 @@ async function tryResolveOptionalUser(req: Request): Promise<{ id: string; role:
   const token = extractTokenFromRequest(req);
   if (!token) return null;
   if (mongoose.connection.readyState !== 1) return null;
-  if (await isTokenRevokedAsync(token)) return null;
   try {
+    if (await isTokenRevokedAsync(token)) return null;
     const decoded = jsonwebtoken.verify(token, getJwtSecret()) as any;
     const liveUser = await resolveLiveUserFromDecoded(decoded);
     if (!liveUser || liveUser.status !== 'active') {
@@ -1073,13 +1073,18 @@ router.post('/auth/login', authRateLimiter, async (req: Request, res: Response) 
 // Logout endpoint: revokes all presented session tokens (HttpOnly cookie + Bearer fallback) and clears cookie
 router.post('/auth/logout', async (req: Request, res: Response) => {
   const rawTokens = extractAllTokensFromRequest(req);
-  for (const rawToken of rawTokens) {
-    try {
+  try {
+    for (const rawToken of rawTokens) {
       const decoded: any = jsonwebtoken.decode(rawToken);
       await revokeToken(rawToken, typeof decoded?.exp === 'number' ? decoded.exp : undefined, 'logout');
-    } catch {
-      await revokeToken(rawToken, undefined, 'logout');
     }
+  } catch {
+    // Clear the browser cookie even when durable revocation is unavailable, but do not
+    // claim success: another application instance may still accept the bearer token.
+    clearSessionCookie(req, res);
+    return res.status(503).json({
+      error: 'Logout could not be completed across all sessions. Please retry when the service is available.',
+    });
   }
   clearSessionCookie(req, res);
   return res.json({ message: 'Logged out successfully' });
