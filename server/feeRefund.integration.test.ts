@@ -45,8 +45,7 @@ before(async () => {
 
 after(async () => {
   if (mongoose.connection.readyState === 1) {
-    // Drop only this PID-scoped fee-refund integration-test database.
-    await mongoose.connection.db!.dropDatabase();
+
     await mongoose.disconnect();
   }
 });
