@@ -219,31 +219,34 @@ transportRouter.put('/vehicles/:id',async(req:AuthenticatedRequest,res)=>{
  try{
   let row:any=null;
   await session.withTransaction(async()=>{
-   const current=await TransportVehicleModel.findOne({vehicle_id:vehicleId,active:true}).session(session).lean();
-   if(!current)throw new TransportOperationError(404,'Active vehicle not found.');
-   const route=await TransportRouteModel.findOne({vehicle_id:vehicleId,active:true}).session(session).lean();
-   if(route){
-    const occupied=Number(route.active_assignments_count||0);
-    if(occupied>capacity)throw new TransportOperationError(409,'Capacity cannot be lower than the number of active student assignments.');
-    // Serialize capacity edits with assignment reservations, which also update this route document.
-    const capacityGuard=await TransportRouteModel.findOneAndUpdate(
-     {route_id:route.route_id,active:true,active_assignments_count:occupied},
-     {$inc:{capacity_revision:1}},
-     {new:true,session},
-    ).lean();
-    if(!capacityGuard)throw new TransportOperationError(409,'Student assignments changed during this update. Refresh and try again.');
-   }
-   row=await TransportVehicleModel.findOneAndUpdate(
+   // Lock the shared vehicle record exactly like assignment/cancellation flows do.
+   const vehicle=await TransportVehicleModel.findOneAndUpdate(
     {vehicle_id:vehicleId,active:true},
+    {$inc:{capacity_lock:1}},
+    {new:true,session}
+   ).lean();
+   if(!vehicle)throw new TransportOperationError(404,'Active vehicle not found.');
+
+   const vehicleRoutes=await TransportRouteModel.find({vehicle_id:vehicleId,active:true})
+    .select({route_id:1}).session(session).lean();
+   const routeIds=vehicleRoutes.map(item=>item.route_id);
+   const occupied=routeIds.length
+    ? await TransportAssignmentModel.countDocuments({route_id:{$in:routeIds},status:'Active'}).session(session)
+    : 0;
+   if(occupied>capacity)throw new TransportOperationError(409,'Capacity cannot be lower than the number of active student assignments across this vehicle.');
+
+   row=await TransportVehicleModel.findOneAndUpdate(
+    {vehicle_id:vehicleId,active:true,capacity_lock:vehicle.capacity_lock},
     {$set:{registration_no:registration,vehicle_type:type,driver_name:driver,driver_phone:phone,capacity}},
-    {new:true,runValidators:true,session},
+    {new:true,runValidators:true,session}
    );
-   if(!row)throw new TransportOperationError(404,'Active vehicle not found.');
-   if(route){
-    await TransportRouteModel.updateOne(
-     {route_id:route.route_id,active:true},
-     {$set:{vehicle_label:registration}},
-     {session},
+   if(!row)throw new TransportOperationError(409,'Vehicle changed during this update. Refresh and try again.');
+
+   if(routeIds.length){
+    await TransportRouteModel.updateMany(
+     {vehicle_id:vehicleId,active:true},
+     {$set:{vehicle_label:registration},$inc:{capacity_revision:1}},
+     {session}
     );
    }
    await audit(session,req,'TRANSPORT_VEHICLE_UPDATED','TransportVehicle','Updated vehicle '+registration+'.');
