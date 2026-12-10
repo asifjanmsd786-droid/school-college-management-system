@@ -28,6 +28,7 @@ import {
   AuditLogModel,
 } from '../server/models/index.ts';
 import { connectDB, closeDB, sanitizeErrorMessage } from '../server/config/db.ts';
+import { isProductionEnvironment } from '../server/config/runtime.ts';
 
 /**
  * Idempotent, safe demo database seed script for Shawan School & College.
@@ -37,6 +38,11 @@ export async function seedDemoDatabase(options: { force?: boolean } = {}): Promi
   success: boolean;
   counts: Record<string, number>;
 }> {
+  // Demo fixtures contain predictable test accounts and must never be written to production.
+  if (isProductionEnvironment()) {
+    throw new Error('[Demo Seed Guard] Demo data seeding is permanently disabled in production.');
+  }
+
   const isEnabled = process.env.ENABLE_DEMO_SEED === 'true' || options.force === true || process.argv.includes('--force');
 
   if (!isEnabled) {
@@ -1116,7 +1122,7 @@ export async function seedDemoDatabase(options: { force?: boolean } = {}): Promi
 
 // CLI entry point
 if (process.argv[1] && process.argv[1].endsWith('seed-demo-data.ts')) {
-  seedDemoDatabase({ force: true })
+  seedDemoDatabase()
     .then(res => {
       console.log('[CLI] Demo seeding completed successfully:', JSON.stringify(res.counts, null, 2));
       return closeDB();
