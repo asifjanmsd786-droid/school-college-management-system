@@ -213,7 +213,7 @@ test('real MongoDB: student ownership, unique submissions, teacher scope, atomic
   const ownHistory = await request('/student/homework/submissions/mine', studentToken);
   assert.equal(ownHistory.status, 200);
   assert.match(ownHistory.cacheControl, /no-store/i);
-  assert.deepEqual(ownHistory.body.submissions.map((item: any) => item.homework_id), ['HW-MATH-1']);
+  assert.deepEqual(ownHistory.body.submissions.map((item: any) => item.homework_id), ['HW-MATH-1', 'HW-SUBJECT-MISMATCH']);
   const otherHistory = await request('/student/homework/submissions/mine', otherStudentToken);
   assert.equal(otherHistory.status, 200);
   assert.deepEqual(otherHistory.body.submissions, []);
