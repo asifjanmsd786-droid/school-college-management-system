@@ -12000,11 +12000,11 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
         const total = attendance.length;
         const presents = attendance.filter(a => a.status === 'Present').length;
         const absents = attendance.filter(a => a.status === 'Absent');
-        const rate = total > 0 ? Math.round((presents / total) * 100) : 100;
+        const rate = total > 0 ? Math.round((presents / total) * 100) : null;
 
         let reply = `### 📊 Your Attendance Record: ${student.full_name}\n`;
-        reply += `* **Overall Attendance:** **${rate}%** (${presents} Present / ${absents.length} Absent out of ${total} recorded days)\n`;
-        reply += `* **Status:** ${rate >= 75 ? '✅ Satisfactory (meets institutional requirement)' : '⚠️ Warning: Below 75% minimum threshold'}\n`;
+        reply += `* **Overall Attendance:** **${rate === null ? 'No records yet' : rate + '%'}** (${presents} Present / ${absents.length} Absent out of ${total} recorded days)\n`;
+        reply += `* **Status:** ${rate === null ? 'No attendance data has been recorded yet.' : rate >= 75 ? '✅ Satisfactory (meets institutional requirement)' : '⚠️ Warning: Below 75% minimum threshold'}\n`;
         if (absents.length > 0) {
           reply += `\n**Recent Absence Dates:**\n`;
           absents.slice(0, 5).forEach(a => {
