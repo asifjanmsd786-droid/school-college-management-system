@@ -92,3 +92,6 @@ This preview is not a production release. Do not run production deployments, mig
 - Transport vehicle capacity edits now lock the shared vehicle record and count active assignments across every route assigned to that vehicle, preventing concurrent reservations from exceeding the shared capacity.
 - The Vercel Permissions-Policy allows camera access only to the same origin so QR attendance can scan, while microphone and geolocation remain disabled.
 - The unit suite now also checks package-lock metadata and Vercel camera permissions.
+
+
+Current integrated tree audit: 27 unit-test files and 29 MongoDB integration-test files; the `test:integration` script includes all 29 with no missing or nonexistent paths.
