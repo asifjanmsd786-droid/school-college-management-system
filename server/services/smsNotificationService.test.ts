@@ -68,6 +68,14 @@ test('legacy placeholder bank accounts are filtered while complete owner-configu
     },
     {
       bank_name: 'Example Bank',
+      account_title: 'Legacy Placeholder Number',
+      account_number: '0142100897654',
+      iban: 'PK00EXMP1234567890123456',
+      branch: 'Paharpur Branch',
+      active: true,
+    },
+    {
+      bank_name: 'Example Bank',
       account_title: 'Invalid Account',
       account_number: '9999999999',
       iban: 'NOT-A-VALID-IBAN',
