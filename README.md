@@ -176,4 +176,5 @@ The project remains draft-only. No production database, secret values, billing s
 - [Local setup guide](docs/fyp/local-setup.md)
 - [Project report outline](docs/fyp/report-outline.md)
 - [FYP defect and verification log](docs/fyp/bug-log.md)
+- [Manual role-based acceptance test record](docs/fyp/manual-acceptance-template.md)
 - [Legacy verification scripts](tests/README.md)
