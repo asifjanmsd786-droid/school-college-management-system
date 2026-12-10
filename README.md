@@ -157,7 +157,7 @@ Never commit `.env`, database credentials, JWT secrets, SMTP passwords, or API k
 
 - Integrated draft branch: `integration/fyp-final-vercel`
 - Draft PR: [#168 — integrated FYP and Vercel preparation](https://github.com/asifgul21704-arch/school-college_managment-system/pull/168)
-- Current branch contains 27 unit-test files and 29 MongoDB integration-test files.
+- Current branch contains 28 unit-test files and 29 MongoDB integration-test files.
 - GitHub Actions currently fails before runner assignment (`runner_id: 0`, no steps); this is an infrastructure blocker, not a passing test run.
 - A previous Vercel staging build on an older commit passed 51 unit tests, TypeScript checking, and frontend build. It does not verify the current branch.
 - A fresh staging build is also pending because of the Vercel Free daily deployment quota.
