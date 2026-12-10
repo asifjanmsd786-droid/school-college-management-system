@@ -19,3 +19,10 @@ test('production CORS trusts exact Vercel origins rather than project-name prefi
   assert.match(serverSource, /allowedDefaultOrigins\.includes\(normalizedOrigin\)/);
   assert.doesNotMatch(serverSource, /school-college\[-_\]\?managment/);
 });
+
+test('Vercel SPA deep links use the bundled public index while assets are served from the CDN', () => {
+  assert.match(serverSource, /process\.env\.VERCEL === '1'[\s\S]*path\.resolve\(__dirname, 'public'\)/);
+  assert.match(serverSource, /res\.sendFile\(path\.resolve\(frontendOutputDir, 'index\.html'\)\)/);
+  assert.match(serverSource, /app\.get\('\*'/);
+  assert.match(readFileSync(new URL('../../vercel.json', import.meta.url), 'utf8'), /"includeFiles": "public\/index\.html"/);
+});
