@@ -86,6 +86,7 @@ This preview is not a production release. Do not run production deployments, mig
 
 - Legacy fabricated bank-account numbers, wallet numbers, and the old sample bank-deposit instruction text are filtered from payment settings. Wallet payment details and unverified gateways remain disabled.
 - Admin > Payments > Settings now lets an administrator add/remove school-owned collection bank accounts, validates Pakistan IBAN format, and saves the configured accounts. Until a real account is added, the parent payment form blocks submission and tells the parent to contact the school office.
+- The payment API independently checks that at least one active official account exists and that the submitted bank selection is configured (or the explicit other-bank transfer option); frontend-only disabling is not relied on for enforcement.
 - The lockfile top-level and root package metadata now match `package.json`; this is not a substitute for a clean `npm ci` run. Optional platform package resolution still needs validation on a real clean runner.
 - Latest source-only checks do not replace a successful CI run. GitHub Actions currently fails before runner assignment, so tests, type-check, and production build must be re-run on the exact final head.
 
