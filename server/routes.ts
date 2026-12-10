@@ -13515,47 +13515,50 @@ router.post('/teacher/homework', authenticateToken, requireExactRole(['teacher']
     return res.status(400).json({ error: 'Title, description, class, section, subject, and due date are required' });
   }
   if (!ensureMongoReady(res)) return;
+  if (!(await doesMongoSupportTransactions())) {
+    return res.status(503).json({ error: 'Homework creation requires MongoDB transaction support; no changes were made.' });
+  }
 
+  const cleanClassName = sanitizePlainText(class_name, 120);
+  const cleanSection = sanitizePlainText(section, 60);
+  const cleanSubject = sanitizePlainText(subject, 120);
+  const homeworkId = 'hwk_' + crypto.randomUUID();
+  const assignedDate = new Date().toISOString().split('T')[0];
+  const session = await mongoose.startSession();
   try {
-    const teacherContext = await getLiveHomeworkTeacherContext(req);
-    if (!teacherContext) {
-      return res.status(404).json({ error: 'Teacher profile not linked.' });
-    }
-    const { teacher, teacherIds } = teacherContext;
+    let created: any = null;
+    await session.withTransaction(async () => {
+      const teacherContext = await getLiveHomeworkTeacherContext(req, session);
+      if (!teacherContext) throw Object.assign(new Error('Teacher profile not linked.'), { status: 404 });
+      const { teacher, teacherIds } = teacherContext;
+      const authorizedScope = await canAssignTeacherHomework(
+        teacher, teacherIds, cleanClassName, cleanSection, cleanSubject, session
+      );
+      if (!authorizedScope) {
+        throw Object.assign(new Error('Access denied: Homework must match your assigned class, section, and subject.'), { status: 403 });
+      }
 
-    const cleanClassName = sanitizePlainText(class_name, 120);
-    const cleanSection = sanitizePlainText(section, 60);
-    const cleanSubject = sanitizePlainText(subject, 120);
-    const authorizedScope = await canAssignTeacherHomework(
-      teacher, teacherIds, cleanClassName, cleanSection, cleanSubject
-    );
-    if (!authorizedScope) {
-      return res.status(403).json({ error: 'Access denied: Homework must match your assigned class, section, and subject.' });
-    }
-
-    const homeworkId = `hwk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const created = await HomeworkModel.create({
-      homework_id: homeworkId,
-      title: sanitizePlainText(title, 180),
-      description: sanitizePlainText(description, 4000),
-      class_name: cleanClassName,
-      section: cleanSection,
-      subject: cleanSubject,
-      teacher_id: teacher.id,
-      teacher_name: teacher.name,
-      assigned_date: new Date().toISOString().split('T')[0],
-      due_date: String(due_date).trim(),
-      total_marks: Number(total_marks) || 10,
-      instructions: instructions ? String(instructions).trim() : '',
+      const [homework] = await HomeworkModel.create([{
+        homework_id: homeworkId,
+        title: sanitizePlainText(title, 180),
+        description: sanitizePlainText(description, 4000),
+        class_name: cleanClassName,
+        section: cleanSection,
+        subject: cleanSubject,
+        teacher_id: teacher.id,
+        teacher_name: teacher.name,
+        assigned_date: assignedDate,
+        due_date: String(due_date).trim(),
+        total_marks: Number(total_marks) || 10,
+        instructions: instructions ? String(instructions).trim() : '',
+      }], { session });
+      created = homework;
+      await recordMongoAudit(
+        req.user!, 'Created Homework Assignment', 'Homework', homeworkId,
+        'Class: ' + cleanClassName + '-' + cleanSection + ', Subject: ' + cleanSubject + ', Title: ' + sanitizePlainText(title, 180),
+        session
+      );
     });
-
-    await recordMongoAudit(
-      req.user!,
-      'Created Homework Assignment',
-      'Homework',
-      homeworkId,
-      `Class: ${class_name}-${section}, Subject: ${subject}, Title: ${title}`
-    );
 
     return res.status(201).json({
       success: true,
@@ -13563,49 +13566,58 @@ router.post('/teacher/homework', authenticateToken, requireExactRole(['teacher']
       homework: toHomeworkDto(created),
     });
   } catch (err: any) {
-    return sendRouteError(res, err, 'Failed to create homework');
+    if (err?.status) return res.status(err.status).json({ error: err.message });
+    return sendRouteError(res, err, 'Failed to create homework. No changes were committed.');
+  } finally {
+    await session.endSession();
   }
 });
-
 router.delete('/teacher/homework/:id', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
-  const hwId = req.params.id;
+  const hwId = String(req.params.id || '').trim();
   if (!ensureMongoReady(res)) return;
+  if (!(await doesMongoSupportTransactions())) {
+    return res.status(503).json({ error: 'Homework deletion requires MongoDB transaction support; no changes were made.' });
+  }
 
+  const session = await mongoose.startSession();
   try {
-    const teacherContext = await getLiveHomeworkTeacherContext(req);
-    if (!teacherContext) {
-      return res.status(404).json({ error: 'Teacher profile not linked.' });
-    }
-    const { teacher, teacherIds } = teacherContext;
-    const ownedHomework = await HomeworkModel.findOne({
-      $or: [{ homework_id: hwId }, ...(isValidObjectId(hwId) ? [{ _id: hwId }] : [])],
-      teacher_id: { $in: teacherIds },
-    }).lean();
+    let deleted: any = null;
+    await session.withTransaction(async () => {
+      const teacherContext = await getLiveHomeworkTeacherContext(req, session);
+      if (!teacherContext) throw Object.assign(new Error('Teacher profile not linked.'), { status: 404 });
+      const { teacher, teacherIds } = teacherContext;
+      const ownedHomework = await HomeworkModel.findOne({
+        $or: [{ homework_id: hwId }, ...(isValidObjectId(hwId) ? [{ _id: hwId }] : [])],
+        teacher_id: { $in: teacherIds },
+      }).session(session).lean();
 
-    if (!ownedHomework || !await canAssignTeacherHomework(
-      teacher,
-      teacherIds,
-      String(ownedHomework.class_name || ''),
-      String(ownedHomework.section || 'A'),
-      String(ownedHomework.subject || '')
-    )) {
-      return res.status(404).json({ error: 'Homework not found or unauthorized' });
-    }
+      if (!ownedHomework || !await canAssignTeacherHomework(
+        teacher, teacherIds, String(ownedHomework.class_name || ''),
+        String(ownedHomework.section || 'A'), String(ownedHomework.subject || ''), session
+      )) {
+        throw Object.assign(new Error('Homework not found or unauthorized.'), { status: 404 });
+      }
 
-    const deleted = await HomeworkModel.findOneAndDelete({
-      _id: ownedHomework._id,
-      teacher_id: { $in: teacherIds },
+      deleted = await HomeworkModel.findOneAndDelete({
+        _id: ownedHomework._id,
+        teacher_id: { $in: teacherIds },
+      }, { session });
+      if (!deleted) throw Object.assign(new Error('Homework not found or unauthorized.'), { status: 404 });
+      await recordMongoAudit(
+        req.user!, 'Deleted Homework Assignment', 'Homework', String(deleted.homework_id || deleted._id),
+        'Class: ' + String(deleted.class_name || '') + '-' + String(deleted.section || 'A') +
+          ', Subject: ' + String(deleted.subject || '') + ', Title: ' + String(deleted.title || ''),
+        session
+      );
     });
-    if (!deleted) {
-      return res.status(404).json({ error: 'Homework not found or unauthorized' });
-    }
-
     return res.json({ success: true, message: 'Homework assignment deleted' });
   } catch (err: any) {
-    return sendRouteError(res, err, 'Failed to delete homework');
+    if (err?.status) return res.status(err.status).json({ error: err.message });
+    return sendRouteError(res, err, 'Failed to delete homework. No changes were committed.');
+  } finally {
+    await session.endSession();
   }
 });
-
 // Private student/parent homework feed. Never trust client-supplied class or section filters.
 router.get('/homework', authenticateToken, requireExactRole(['student', 'parent']), async (req: AuthenticatedRequest, res: Response) => {
   res.setHeader('Cache-Control', 'private, no-store, max-age=0');
