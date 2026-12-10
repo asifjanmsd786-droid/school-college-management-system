@@ -97,6 +97,7 @@ async function startServer() {
     if (isProd) {
       // Allow configured origins, known Vercel institutional domains, and project preview URLs
       const allowedDefaultOrigins = [
+        'https://school-college-managment-system-tpc.vercel.app',
         'https://school-college-managment-system.vercel.app',
         'https://school-college_managment-system.vercel.app',
         'https://school-collegemanagment-system.vercel.app',
@@ -108,10 +109,10 @@ async function startServer() {
         : [];
 
       const normalizedOrigin = origin ? origin.trim().replace(/\/+$/, '').toLowerCase() : '';
+      // Trust only explicitly listed project origins. A prefix wildcard would also
+      // trust unrelated Vercel projects whose names merely begin with this project name.
       const isAllowedVercelOrigin =
-        Boolean(normalizedOrigin) &&
-        (/^https:\/\/school-college[-_]?managment[-_]?system.*\.vercel\.app$/i.test(normalizedOrigin) ||
-          allowedDefaultOrigins.includes(normalizedOrigin));
+        Boolean(normalizedOrigin) && allowedDefaultOrigins.includes(normalizedOrigin);
 
       const isExplicitOrigin =
         Boolean(normalizedOrigin) && configuredOrigins.includes(normalizedOrigin);
