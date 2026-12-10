@@ -26,33 +26,35 @@ export async function revokeToken(
 ): Promise<void> {
   if (!token) return;
   const now = Date.now();
-  if (revokedTokenHashes.size > 5000) {
+  if (revokedTokenHashes.size >= 5000) {
     for (const [k, expMs] of revokedTokenHashes.entries()) {
       if (expMs <= now) revokedTokenHashes.delete(k);
+    }
+    while (revokedTokenHashes.size >= 5000) {
+      const oldestKey = revokedTokenHashes.keys().next().value as string | undefined;
+      if (!oldestKey) break;
+      revokedTokenHashes.delete(oldestKey);
     }
   }
   const expiryMs = expUnixSeconds ? expUnixSeconds * 1000 : now + SESSION_MAX_AGE_SECONDS * 1000;
   const key = hashRawToken(token);
   revokedTokenHashes.set(key, expiryMs);
-
-  if (mongoose.connection.readyState === 1 && expiryMs > now) {
-    try {
-      await RevokedTokenModel.updateOne(
-        { token_hash: key },
-        {
-          $set: {
-            token_hash: key,
-            expires_at: new Date(expiryMs),
-            revoked_at: new Date(now),
-            reason,
-          },
-        },
-        { upsert: true }
-      );
-    } catch {
-      // L1 memory revocation remains active even if MongoDB experiences a transient write hiccup
-    }
+  if (expiryMs <= now) return;
+  if (mongoose.connection.readyState !== 1) {
+    throw new Error('Session revocation store is unavailable.');
   }
+  await RevokedTokenModel.updateOne(
+    { token_hash: key },
+    {
+      $set: {
+        token_hash: key,
+        expires_at: new Date(expiryMs),
+        revoked_at: new Date(now),
+        reason,
+      },
+    },
+    { upsert: true }
+  );
 }
 
 export function clearLocalRevokedTokenCache(): void {
@@ -74,22 +76,19 @@ export function isTokenRevoked(token: string): boolean {
 export async function isTokenRevokedAsync(token: string): Promise<boolean> {
   if (!token) return false;
   if (isTokenRevoked(token)) return true;
-  if (mongoose.connection.readyState !== 1) return false;
-
+  if (mongoose.connection.readyState !== 1) {
+    throw new Error('Session revocation store is unavailable.');
+  }
   const key = hashRawToken(token);
-  try {
-    const persisted = await RevokedTokenModel.findOne({
-      token_hash: key,
-      expires_at: { $gt: new Date() },
-    })
-      .select({ expires_at: 1 })
-      .lean();
-    if (persisted?.expires_at) {
-      revokedTokenHashes.set(key, new Date(persisted.expires_at).getTime());
-      return true;
-    }
-  } catch {
-    // Defer to downstream readyState / liveUser verification if DB query fails
+  const persisted = await RevokedTokenModel.findOne({
+    token_hash: key,
+    expires_at: { $gt: new Date() },
+  })
+    .select({ expires_at: 1 })
+    .lean();
+  if (persisted?.expires_at) {
+    revokedTokenHashes.set(key, new Date(persisted.expires_at).getTime());
+    return true;
   }
   return false;
 }
@@ -445,8 +444,14 @@ export async function authenticateToken(req: AuthenticatedRequest, res: Response
     return res.status(401).json({ error: 'Authentication required. Token missing.' });
   }
 
-  if (await isTokenRevokedAsync(token)) {
-    return res.status(401).json({ error: 'Session has been logged out or revoked. Please sign in again.' });
+  try {
+    if (await isTokenRevokedAsync(token)) {
+      return res.status(401).json({ error: 'Session has been logged out or revoked. Please sign in again.' });
+    }
+  } catch {
+    return res.status(503).json({
+      error: 'Session verification is temporarily unavailable. Please retry.',
+    });
   }
 
   let decoded: any;
@@ -511,24 +516,39 @@ export async function authenticateToken(req: AuthenticatedRequest, res: Response
 export async function authenticateOptionalToken(req: AuthenticatedRequest, _res: Response, next: NextFunction) {
   const token = extractTokenFromRequest(req);
   if (!token) return next();
-  if (await isTokenRevokedAsync(token)) return next();
   try {
+    if (await isTokenRevokedAsync(token)) return next();
     const decoded: any = jsonwebtoken.verify(token, getJwtSecret());
     if (mongoose.connection.readyState === 1) {
       const liveUser = await resolveLiveUserFromDecoded(decoded);
-      if (liveUser) {
-        req.user = {
-          id: String(liveUser.record_id || liveUser._id),
-          email: String(liveUser.email),
-          role: String(liveUser.role) as any,
-          name: String(liveUser.name),
-          phone: liveUser.phone,
-          linked_id: liveUser.linked_id,
-          linked_student_ids: liveUser.linked_student_ids,
-        };
+      if (liveUser && (!liveUser.status || liveUser.status === 'active')) {
+        const changedAtMs = liveUser.password_changed_at
+          ? new Date(liveUser.password_changed_at).getTime()
+          : 0;
+        const tokenIssuedMs =
+          typeof decoded.iat_ms === 'number'
+            ? decoded.iat_ms
+            : typeof decoded.iat === 'number'
+              ? decoded.iat * 1000
+              : 0;
+        const passwordSessionIsStale =
+          Number.isFinite(changedAtMs) && changedAtMs > 0 && tokenIssuedMs < changedAtMs;
+        if (!passwordSessionIsStale) {
+          req.user = {
+            id: String(liveUser.record_id || liveUser._id),
+            email: String(liveUser.email),
+            role: String(liveUser.role) as any,
+            name: String(liveUser.name),
+            phone: liveUser.phone,
+            linked_id: liveUser.linked_id,
+            linked_student_ids: liveUser.linked_student_ids,
+          };
+        }
       }
     }
-  } catch {}
+  } catch {
+    // Optional auth never grants an identity when token or revocation checks fail.
+  }
   next();
 }
 
