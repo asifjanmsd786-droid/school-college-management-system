@@ -6,7 +6,7 @@ export interface IStoredDocument extends Document {
   mime_type: string;
   size_bytes: number;
   visibility: 'public' | 'private';
-  category: 'school_media' | 'student_document' | 'admission_document';
+  category: 'school_media' | 'student_document' | 'admission_document' | 'payment_slip';
   uploaded_by_user_id: string;
   uploaded_by_role: string;
   student_id?: string;
@@ -51,7 +51,7 @@ const StoredDocumentSchema = new Schema<IStoredDocument>(
     },
     category: {
       type: String,
-      enum: ['school_media', 'student_document', 'admission_document'],
+      enum: ['school_media', 'student_document', 'admission_document', 'payment_slip'],
       default: 'student_document',
       index: true,
     },
