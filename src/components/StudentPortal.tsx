@@ -247,12 +247,13 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const [showPayModal, setShowPayModal] = useState<boolean>(false);
   const [payingFee, setPayingFee] = useState<FeeRecord | null>(null);
   const [payAmount, setPayAmount] = useState<number | string>('');
-  const [payMethod, setPayMethod] = useState<'Online Gateway' | 'Bank Deposit'>('Online Gateway');
+  const [payMethod, setPayMethod] = useState<'Online Gateway' | 'Bank Deposit'>('Bank Deposit');
   const [payGatewayProvider, setPayGatewayProvider] = useState<'JazzCash' | 'Easypaisa' | 'Raast'>('JazzCash');
   const [payBankName, setPayBankName] = useState<string>('Askari Bank Limited');
   const [payDepositDate, setPayDepositDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [payDepositSlipRef, setPayDepositSlipRef] = useState<string>('');
   const [paySlipAttachmentUrl, setPaySlipAttachmentUrl] = useState<string>('');
+  const [paySlipUploading, setPaySlipUploading] = useState<boolean>(false);
   const [payParentPhone, setPayParentPhone] = useState<string>(user?.phone || '');
   const [payNotes, setPayNotes] = useState<string>('');
   const [payModalSubmitting, setPayModalSubmitting] = useState<boolean>(false);
@@ -880,6 +881,8 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
   const handleOpenPayModal = (targetFee?: FeeRecord) => {
     setPayModalError(null);
     setPayModalSuccess(null);
+    setPaySlipAttachmentUrl('');
+    setPaySlipUploading(false);
     if (targetFee) {
       setPayingFee(targetFee);
       setPayAmount(targetFee.pending_amount);
@@ -892,10 +895,49 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
     setShowPayModal(true);
   };
 
+  const handlePaymentSlipFile = async (file?: File) => {
+    if (!file) return;
+    if (!payingFee) {
+      setPayModalError('Please select a fee voucher before uploading a deposit slip.');
+      return;
+    }
+    const allowedTypes = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
+    if (!allowedTypes.includes(file.type)) {
+      setPayModalError('Please upload a PDF, JPG, PNG, or WebP deposit slip.');
+      return;
+    }
+    if (file.size > 3 * 1024 * 1024) {
+      setPayModalError('Deposit slip must be 3 MB or smaller.');
+      return;
+    }
+    setPaySlipUploading(true);
+    setPayModalError(null);
+    setPayModalSuccess(null);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Unable to read the selected deposit slip.'));
+        reader.readAsDataURL(file);
+      });
+      const uploaded = await api.uploadPaymentSlip(dataUrl, file.name, payingFee.student_id);
+      setPaySlipAttachmentUrl(uploaded.url);
+      setPayModalSuccess('Deposit slip uploaded securely. You can now submit the payment request.');
+    } catch (error: any) {
+      setPayModalError(error.message || 'Unable to upload the deposit slip.');
+    } finally {
+      setPaySlipUploading(false);
+    }
+  };
+
   const handleSubmitPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (paymentSubmissionLockRef.current || payModalSubmitting) {
       setPayModalError('A previous payment request is still processing. Please wait before submitting another payment.');
+      return;
+    }
+    if (paySlipUploading) {
+      setPayModalError('Please wait for the deposit slip upload to finish.');
       return;
     }
     if (!payingFee) {
@@ -3919,15 +3961,12 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => setPayMethod('Online Gateway')}
-                    className={`py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                      payMethod === 'Online Gateway'
-                        ? 'bg-emerald-900 text-white border-emerald-900 shadow-xs'
-                        : 'bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-50'
-                    }`}
+                    disabled
+                    title="Online payment gateways are disabled until verified provider credentials are configured"
+                    className="py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 text-neutral-400 border-neutral-200 bg-neutral-100 cursor-not-allowed"
                   >
                     <DollarSign className="w-3.5 h-3.5" />
-                    <span>Online Gateway (Instant)</span>
+                    <span>Online Gateway (Not Configured)</span>
                   </button>
                   <button
                     type="button"
@@ -4046,15 +4085,18 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
 
                   <div className="space-y-1">
                     <label className="text-[11px] font-semibold text-neutral-700 block">
-                      Deposit Slip Document URL (Optional):
+                      Deposit Slip Attachment (Optional):
                     </label>
                     <input
-                      type="text"
-                      value={paySlipAttachmentUrl}
-                      onChange={e => setPaySlipAttachmentUrl(e.target.value)}
-                      placeholder="https://... or slip reference photo URL"
-                      className="w-full py-2 px-3 rounded-lg border border-neutral-300 text-xs font-mono bg-white"
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
+                      disabled={paySlipUploading}
+                      onChange={e => handlePaymentSlipFile(e.target.files?.[0])}
+                      className="w-full py-2 px-3 rounded-lg border border-neutral-300 text-xs bg-white"
                     />
+                    <p className="text-[10px] text-neutral-500">PDF, JPG, PNG, or WebP · maximum 3 MB · stored privately.</p>
+                    {paySlipUploading && <p className="text-xs font-semibold text-blue-700">Uploading deposit slip…</p>}
+                    {paySlipAttachmentUrl && !paySlipUploading && <p className="text-xs font-semibold text-emerald-700">Deposit slip attached securely.</p>}
                   </div>
                 </div>
               )}
