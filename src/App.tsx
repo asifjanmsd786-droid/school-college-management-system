@@ -24,6 +24,7 @@ import { NewsEventsSection } from './components/NewsEventsSection';
 import { GallerySection } from './components/GallerySection';
 import { ContactLocationSection } from './components/ContactLocationSection';
 import { Footer } from './components/Footer';
+import { SchoolLoadingScreen } from './components/SchoolLoadingScreen';
 const LoginModal = lazy(async () => ({
   default: (await import('./components/LoginModal')).LoginModal,
 }));
