@@ -7977,7 +7977,7 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
         class_name: feeDoc.class_name,
       });
 
-      if (smsResult.sent) {
+      try {
         await FeePaymentModel.updateOne(
           { _id: paymentDoc._id },
           {
@@ -7988,7 +7988,12 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
             },
           }
         );
+      } catch (smsPersistError: any) {
+        console.warn('[payments] Could not persist SMS status:', sanitizeErrorMessage(smsPersistError?.message || 'SMS status update failed'));
       }
+      paymentDoc.sms_status = smsResult.status;
+      paymentDoc.sms_message = smsResult.message;
+      paymentDoc.sms_sent_at = smsResult.timestamp;
 
       // Notify Admin Dashboard
       await NotificationModel.create([
@@ -8382,7 +8387,7 @@ router.post('/admin/payments/:id/approve', authenticateToken, requireRole(['supe
         class_name: approvedPayment.class_name || feeDoc.class_name,
       });
 
-      if (smsResult.sent) {
+      try {
         await FeePaymentModel.updateOne(
           { _id: approvedPayment._id, status: 'Paid', verification_status: 'Verified' },
           {
@@ -8393,9 +8398,12 @@ router.post('/admin/payments/:id/approve', authenticateToken, requireRole(['supe
             },
           }
         );
-      } else if (smsResult.status !== 'Skipped') {
-        sideEffectWarnings.push('Approval SMS was not delivered.');
+      } catch (smsPersistError: any) {
+        console.warn('[payments] Could not persist SMS status:', sanitizeErrorMessage(smsPersistError?.message || 'SMS status update failed'));
       }
+      approvedPayment.sms_status = smsResult.status;
+      approvedPayment.sms_message = smsResult.message;
+      approvedPayment.sms_sent_at = smsResult.timestamp;
     } catch (smsError) {
       sideEffectWarnings.push('Approval SMS could not be sent; administrator follow-up is required.');
       console.error('[Fee Payment Approval] SMS dispatch failed:', sanitizeErrorMessage((smsError as any)?.message || 'SMS dispatch failed'));
@@ -8529,7 +8537,7 @@ router.post('/admin/payments/:id/reject', authenticateToken, requireRole(['super
         },
         cleanReason
       );
-      if (smsResult.sent) {
+      try {
         await FeePaymentModel.updateOne(
           { _id: paymentDoc._id, status: 'Rejected', verification_status: 'Rejected' },
           {
@@ -8540,9 +8548,12 @@ router.post('/admin/payments/:id/reject', authenticateToken, requireRole(['super
             },
           }
         );
-      } else if (smsResult.status !== 'Skipped') {
-        sideEffectWarnings.push('Rejection SMS was not delivered.');
+      } catch (smsPersistError: any) {
+        console.warn('[payments] Could not persist SMS status:', sanitizeErrorMessage(smsPersistError?.message || 'SMS status update failed'));
       }
+      paymentDoc.sms_status = smsResult.status;
+      paymentDoc.sms_message = smsResult.message;
+      paymentDoc.sms_sent_at = smsResult.timestamp;
     } catch (smsError) {
       sideEffectWarnings.push('Rejection SMS could not be sent; administrator follow-up is required.');
       console.error('[Fee Payment Rejection] SMS dispatch failed:', sanitizeErrorMessage((smsError as any)?.message || 'SMS dispatch failed'));
