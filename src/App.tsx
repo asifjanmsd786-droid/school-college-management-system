@@ -219,6 +219,18 @@ function SchoolApp() {
     return () => window.clearInterval(pollTimer);
   }, [settings, loading, loadError]);
 
+  useEffect(() => {
+    // Restore the authenticated user's role portal on refresh and after session changes.
+    if (!user) {
+      setCurrentView('public');
+      return;
+    }
+    if (['super_admin', 'admin'].includes(user.role)) setCurrentView('admin');
+    else if (user.role === 'teacher') setCurrentView('teacher');
+    else if (user.role === 'student' || user.role === 'parent') setCurrentView('portal');
+    else setCurrentView('public');
+  }, [user]);
+
   const scrollToSection = (sectionId: string) => {
     setCurrentView('public');
     setTimeout(() => {
@@ -240,51 +252,7 @@ function SchoolApp() {
     scrollToSection(sectionId);
   };
 
-  if (loading && !settings) {
-    return (
-      <div
-        role="status"
-        aria-live="polite"
-        className="min-h-screen bg-neutral-950 flex items-center justify-center p-4"
-      >
-        <div className="text-center space-y-3">
-          <div className="w-10 h-10 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin mx-auto" />
-          <h1 className="text-white text-lg font-bold font-display tracking-tight">
-            School &amp; College Management System with AI Assistant
-          </h1>
-          <p className="text-neutral-400 text-xs">Paharpur, Dera Ismail Khan, Pakistan</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (!settings) {
-    return (
-      <div className="min-h-screen bg-neutral-50 flex items-center justify-center p-4">
-        <div className="bg-white rounded-2xl border border-neutral-200 shadow-sm p-6 sm:p-8 max-w-md w-full text-center space-y-4">
-          <div className="w-11 h-11 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 flex items-center justify-center mx-auto">
-            <AlertCircle className="w-5 h-5" />
-          </div>
-          <div>
-            <h1 className="text-lg font-bold text-neutral-900 font-display">School &amp; College Management System with AI Assistant</h1>
-            <p className="text-xs text-neutral-600 mt-1 leading-relaxed">
-              {loadError || 'Unable to connect to the institutional server.'}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={fetchPublicData}
-            className="min-h-[40px] px-5 py-2.5 bg-emerald-900 hover:bg-emerald-800 text-white text-xs font-semibold rounded-xl inline-flex items-center gap-2 transition-colors cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Retry Connection</span>
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  // Render Student / Parent Portal View
+// Render Student / Parent Portal View
   if (currentView === 'portal') {
     return (
       <Suspense fallback={<PortalLoadingState />}>
@@ -311,6 +279,37 @@ function SchoolApp() {
       <Suspense fallback={<PortalLoadingState />}>
         <TeacherPortal onBackToWebsite={() => setCurrentView('public')} />
       </Suspense>
+    );
+  }
+
+  
+  if (loading && !settings) {
+    return <SchoolLoadingScreen message="Preparing your school workspace" />;
+  }
+
+  if (!settings) {
+    return (
+      <div className="min-h-screen bg-neutral-50 flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl border border-neutral-200 shadow-sm p-6 sm:p-8 max-w-md w-full text-center space-y-4">
+          <div className="w-11 h-11 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 flex items-center justify-center mx-auto">
+            <AlertCircle className="w-5 h-5" />
+          </div>
+          <div>
+            <h1 className="text-lg font-bold text-neutral-900 font-display">School &amp; College Management System with AI Assistant</h1>
+            <p className="text-xs text-neutral-600 mt-1 leading-relaxed">
+              {loadError || 'Unable to connect to the institutional server.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={fetchPublicData}
+            className="min-h-[40px] px-5 py-2.5 bg-emerald-900 hover:bg-emerald-800 text-white text-xs font-semibold rounded-xl inline-flex items-center gap-2 transition-colors cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Retry Connection</span>
+          </button>
+        </div>
+      </div>
     );
   }
 
