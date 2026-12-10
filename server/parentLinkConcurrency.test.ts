@@ -304,6 +304,8 @@ test('teacher AI query scopes student, attendance, and result data to assigned s
   assert.match(route, /StudentModel\.find\(teacherScopeFilter\)/);
   assert.match(route, /AttendanceModel\.find\(teacherScopeFilter\)/);
   assert.match(route, /ResultModel\.find\(teacherScopeFilter\)/);
+  assert.match(route, /map\(row => toTeacherScopedResultDto\(row, teacher, assignmentScopes\)\)/);
+  assert.match(route, /filter\(\(row\): row is ReturnType<typeof toResultDto> => row !== null\)/);
   assert.match(route, /TimetableModel\.find\(\{[\s\S]*teacher_name:[\s\S]*escapeRegexLiteral\(teacher\.name\)/);
   assert.doesNotMatch(route, /TimetableModel\.find\(\)/);
   assert.doesNotMatch(route, /StudentModel\.find\(\)\.lean\(\)/);
