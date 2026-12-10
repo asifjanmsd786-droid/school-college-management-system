@@ -36,7 +36,7 @@ test('capacity reservations count occupancy across every active route sharing th
   assert.match(route, /occupied>=vehicle\.capacity/);
   assert.match(route, /TransportAssignmentModel\.create\(\[[\s\S]*\],\{session\}\)/);
   assert.match(route, /await audit\(session,req,'TRANSPORT_STUDENT_ASSIGNED'/);
-  assert.match(route, /finally\{await session\.endSession\(\)\}/);
+  assert.match(route, /finally\s*\{\s*await session\.endSession\(\);?\s*\}/);
 });
 
 test('multiple active routes may share a vehicle and one student has at most one active assignment', () => {
