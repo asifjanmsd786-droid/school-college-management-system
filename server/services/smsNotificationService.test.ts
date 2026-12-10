@@ -4,6 +4,7 @@ import {
   DEFAULT_PAYMENT_SETTINGS,
   buildSimulatedSmsResult,
   enforceUnverifiedPaymentGatewaysDisabled,
+  sanitizeConfiguredBankAccounts,
 } from './smsNotificationService.ts';
 
 test('unverified mobile-wallet gateways are disabled by default', () => {
@@ -17,6 +18,35 @@ test('payment settings never publish placeholder bank or mobile-wallet account d
   assert.deepEqual(DEFAULT_PAYMENT_SETTINGS.wallets, []);
   assert.match(DEFAULT_PAYMENT_SETTINGS.policies.payment_instructions, /must configure and verify/i);
   assert.doesNotMatch(DEFAULT_PAYMENT_SETTINGS.policies.payment_instructions, /Askari Bank|Bank of Khyber/);
+});
+
+test('legacy placeholder bank accounts are filtered while complete owner-configured accounts remain', () => {
+  const safe = sanitizeConfiguredBankAccounts([
+    {
+      bank_name: 'Askari Bank Limited',
+      account_title: 'Shawan School & College Paharpur',
+      account_number: '0142100897654',
+      iban: 'PK45ASCM0142100897654001',
+      branch: 'Paharpur Branch',
+      active: true,
+    },
+    {
+      bank_name: 'Example Bank',
+      account_title: 'School Collection Account',
+      account_number: '1234567890',
+      iban: 'PK00EXAMPLE1234567890',
+      branch: 'Paharpur Branch',
+      active: true,
+    },
+  ]);
+  assert.deepEqual(safe, [{
+    bank_name: 'Example Bank',
+    account_title: 'School Collection Account',
+    account_number: '1234567890',
+    iban: 'PK00EXAMPLE1234567890',
+    branch: 'Paharpur Branch',
+    active: true,
+  }]);
 });
 
 test('simulated SMS never reports delivery or a successful send', () => {
