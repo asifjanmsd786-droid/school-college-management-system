@@ -11,8 +11,9 @@ export interface IStoredDocument extends Document {
   uploaded_by_role: string;
   student_id?: string;
   application_no?: string;
-  storage_backend: 'local_fs';
-  relative_path: string;
+  storage_backend: 'local_fs' | 'mongodb';
+  relative_path?: string;
+  data?: Buffer;
   created_at: Date;
   updated_at: Date;
 }
@@ -75,12 +76,18 @@ const StoredDocumentSchema = new Schema<IStoredDocument>(
     },
     storage_backend: {
       type: String,
-      enum: ['local_fs'],
+      enum: ['local_fs', 'mongodb'],
       default: 'local_fs',
     },
     relative_path: {
       type: String,
-      required: true,
+      required: false,
+      default: '',
+    },
+    data: {
+      type: Buffer,
+      required: false,
+      select: false,
     },
   },
   {
