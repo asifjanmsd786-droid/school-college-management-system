@@ -16,7 +16,7 @@ export const DEFAULT_PAYMENT_SETTINGS = {
     mode: 'Sandbox' as const,
   },
   bank_accounts: [],
-  wallets: [],,
+  wallets: [],
   policies: {
     allow_partial: true,
     min_partial_amount: 1000,
@@ -71,9 +71,8 @@ export async function getPaymentSettings(): Promise<typeof DEFAULT_PAYMENT_SETTI
         bank_accounts: Array.isArray(stored.bank_accounts) && stored.bank_accounts.length > 0
           ? stored.bank_accounts
           : DEFAULT_PAYMENT_SETTINGS.bank_accounts,
-        wallets: Array.isArray(stored.wallets) && stored.wallets.length > 0
-          ? stored.wallets
-          : DEFAULT_PAYMENT_SETTINGS.wallets,
+        // Unverified mobile-wallet payment details are never exposed or accepted.
+        wallets: [],
         policies: {
           ...DEFAULT_PAYMENT_SETTINGS.policies,
           ...(stored.policies || {}),
@@ -99,7 +98,7 @@ export async function savePaymentSettings(newSettings: Partial<typeof DEFAULT_PA
       ...(newSettings.gateways || {}),
     }),
     bank_accounts: newSettings.bank_accounts || current.bank_accounts,
-    wallets: newSettings.wallets || current.wallets,
+    wallets: [],
     policies: { ...current.policies, ...(newSettings.policies || {}) },
     sms: { ...current.sms, ...(newSettings.sms || {}) },
   };
