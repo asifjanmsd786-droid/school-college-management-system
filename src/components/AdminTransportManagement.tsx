@@ -49,9 +49,12 @@ export const AdminTransportManagement: React.FC = () => {
   }, [refresh]);
 
   const selectedRoute = data.routes.find(item => item.route_id === assignment.route_id);
+  const getVehicleOccupancy = (vehicleId: string) => data.routes
+    .filter(route => route.vehicle_id === vehicleId)
+    .reduce((total, route) => total + (route.active_assignments_count || 0), 0);
   const availableRoutes = data.routes.filter(route => {
     const vehicle = data.vehicles.find(item => item.vehicle_id === route.vehicle_id);
-    return !!vehicle && (route.active_assignments_count || 0) < vehicle.capacity;
+    return !!vehicle && getVehicleOccupancy(vehicle.vehicle_id) < vehicle.capacity;
   });
   const counts = useMemo(() => ({
     vehicles: data.vehicles.length,
@@ -240,7 +243,7 @@ export const AdminTransportManagement: React.FC = () => {
             <label className="text-xs text-slate-600">Route *
               <select required value={assignment.route_id} onChange={e => setAssignment(v => ({ ...v, route_id: e.target.value, pickup_point: '' }))} className="mt-1 w-full rounded-lg border p-2 text-sm">
                 <option value="">Select route</option>
-                {availableRoutes.map(item => <option key={item.route_id} value={item.route_id}>{item.name} · {item.active_assignments_count || 0}/{data.vehicles.find(vehicle => vehicle.vehicle_id === item.vehicle_id)?.capacity || '—'} seats · PKR {item.monthly_fee}/month</option>)}
+                {availableRoutes.map(item => <option key={item.route_id} value={item.route_id}>{item.name} · {getVehicleOccupancy(item.vehicle_id)}/{data.vehicles.find(vehicle => vehicle.vehicle_id === item.vehicle_id)?.capacity || '—'} seats · PKR {item.monthly_fee}/month</option>)}
                 {!availableRoutes.length && <option disabled value="">No routes have available seats</option>}
               </select>
             </label>
