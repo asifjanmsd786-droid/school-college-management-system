@@ -8128,9 +8128,9 @@ router.get('/parent/refunds/history', authenticateToken, async (req: Authenticat
           { user_id: user.id },
           { user_id: { $in: [null, ''] }, email: user.email.toLowerCase() },
         ],
-      }).select('record_id _id').lean();
+      }).select('record_id admission_no _id').lean();
       studentIds = studentDoc
-        ? [studentDoc.record_id, studentDoc._id?.toString()].filter((value): value is string => Boolean(value))
+        ? [studentDoc.record_id, studentDoc.admission_no, studentDoc._id?.toString()].filter((value): value is string => Boolean(value))
         : [];
     } else {
       return res.status(403).json({ error: 'Access denied: Refund history is available only to parents and students.' });
