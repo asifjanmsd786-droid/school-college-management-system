@@ -45,6 +45,7 @@ import {
 import {
   getPaymentSettings,
   savePaymentSettings,
+  validateBankDepositSettings,
   sendPaymentSubmissionSms,
   sendPaymentApprovalSms,
   sendPaymentRejectionSms,
@@ -7915,6 +7916,10 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
     }
 
     const settings = await getPaymentSettings();
+    const bankDepositValidation = validateBankDepositSettings(settings, bank_name);
+    if (bankDepositValidation) {
+      return res.status(bankDepositValidation.status).json({ error: bankDepositValidation.error });
+    }
     if (paymentAmount < currentPending) {
       if (!settings.policies.allow_partial) {
         return res.status(400).json({ error: 'Partial fee payments are currently disabled by school policy.' });
