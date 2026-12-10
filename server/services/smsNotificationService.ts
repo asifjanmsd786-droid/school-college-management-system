@@ -15,24 +15,7 @@ export const DEFAULT_PAYMENT_SETTINGS = {
     raast_enabled: false,
     mode: 'Sandbox' as const,
   },
-  bank_accounts: [
-    {
-      bank_name: 'Askari Bank Limited',
-      account_title: 'Shawan School & College Paharpur',
-      account_number: '0142100897654',
-      iban: 'PK45ASCM0142100897654001',
-      branch: 'Paharpur Branch, D.I. Khan (Branch Code: 0142)',
-      active: true,
-    },
-    {
-      bank_name: 'The Bank of Khyber',
-      account_title: 'Shawan Educational Complex',
-      account_number: '0015002008741',
-      iban: 'PK12BOKH0015002008741001',
-      branch: 'Main Circular Road, Dera Ismail Khan',
-      active: true,
-    },
-  ],
+  bank_accounts: [],
   wallets: [
     {
       provider: 'JazzCash' as const,
