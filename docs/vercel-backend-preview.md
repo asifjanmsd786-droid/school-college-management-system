@@ -50,7 +50,9 @@ Vercel supplies `VERCEL=1` and the port automatically. Do not add a `PORT` varia
 - Private document reads still require authentication and the existing student/parent/teacher ownership checks.
 - Public media retrieval is limited to public school-media JPEG, PNG, and WebP files.
 - Existing Railway-volume files are not migrated automatically. Any existing documents/media that must be retained need a separate owner-approved migration or an explicit legacy-file availability plan before cutover.
-- The tracked `data/db.json` export is removed from this draft branch and ignored by Git. Legacy migration data can only be loaded when the owner explicitly sets `DB_FILE_PATH` to an external local file; no bundled student/user dataset is loaded by default. The separate guarded `npm run seed:demo` workflow remains available for synthetic demo records.
+- The tracked `data/db.json` export is removed from this draft branch and ignored by Git. Legacy migration data can only be loaded when the owner explicitly sets `DB_FILE_PATH` to an external local file; no bundled student/user dataset is loaded by default. Production and MongoDB Atlas always block legacy local imports, regardless of override flags.
+- Demo seeding is blocked in production before opening a database connection, and the CLI no longer bypasses its explicit local opt-in. The guarded `npm run seed:demo` workflow remains available for local synthetic demo records.
+- Legacy seeding no longer creates a privileged administrator with a hardcoded default password, and the login route no longer accepts a hardcoded demo-parent password bypass. Super-admin provisioning remains through the separate bootstrap workflow.
 
 ## Verification and cutover checklist
 
