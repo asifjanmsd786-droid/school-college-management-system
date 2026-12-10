@@ -538,6 +538,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       showError('Complete all bank account fields before adding the account.');
       return;
     }
+    if (!/^PK\\d{2}[A-Z0-9]{20}$/.test(nextAccount.iban.replace(/\\s+/g, ''))) {
+      showError('Enter a valid Pakistan IBAN (PK followed by 22 letters or digits).');
+      return;
+    }
     const duplicate = adminPaymentSettings.bank_accounts.some(account =>
       account.account_number.replace(/\\s+/g, '') === nextAccount.account_number.replace(/\\s+/g, '') ||
       account.iban.replace(/\\s+/g, '').toUpperCase() === nextAccount.iban.replace(/\\s+/g, '')
