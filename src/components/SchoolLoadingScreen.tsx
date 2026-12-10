@@ -30,7 +30,7 @@ export const SchoolLoadingScreen: React.FC<SchoolLoadingScreenProps> = ({
         </div>
 
         <div className="ssc-loading-copy">
-          <p className="ssc-loading-eyebrow">SHAWAN SCHOOL &amp; COLLEGE</p>
+          <p className="ssc-loading-eyebrow">SCHOOL &amp; COLLEGE MANAGEMENT SYSTEM</p>
           <h1 className="ssc-loading-title">Preparing your workspace</h1>
           <p className="ssc-loading-message">{message}</p>
         </div>
