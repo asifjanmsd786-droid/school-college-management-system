@@ -91,7 +91,7 @@ test('transport API and admin UI expose route editing', () => {
   const api = readFileSync(new URL('../src/services/api.ts', import.meta.url), 'utf8');
   assert.match(api, /updateTransportRoute/);
   assert.match(adminUi, /Edit route/);
-  assert.match(adminUi, /Save route changes/);
+  assert.match(adminUi, /Update route/);
   assert.match(adminUi, /api\.updateTransportRoute/);
 });
 
@@ -114,6 +114,6 @@ test('transport API and admin UI expose vehicle editing', () => {
   const api = readFileSync(new URL('../src/services/api.ts', import.meta.url), 'utf8');
   assert.match(api, /updateTransportVehicle/);
   assert.match(adminUi, /Edit vehicle/);
-  assert.match(adminUi, /Save vehicle changes/);
+  assert.match(adminUi, /Update vehicle/);
   assert.match(adminUi, /api\.updateTransportVehicle/);
 });
