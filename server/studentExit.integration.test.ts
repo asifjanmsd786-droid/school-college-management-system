@@ -64,7 +64,7 @@ test('student transfer and withdrawal requests enforce six clearances, live owne
  const date=new Date(Date.now()+14*86400000).toISOString().slice(0,10);
  const payload={student_id:'EXIT-STUDENT-A',exit_type:'Transfer',effective_date:date,destination_school:'New City Public School',reason:'Family is relocating to another city for employment.'};
 
- assert.equal((await request('/admin/student-exit-requests',inactiveAdminToken)).status,403);
+ assert.equal((await request('/admin/student-exit-requests',inactiveAdminToken)).status,401);
  assert.equal((await request('/admin/student-exit-requests',teacherToken)).status,403);
  assert.equal((await request('/student/exit-requests',teacherToken)).status,403);
  assert.equal((await request('/student/exit-requests',outsiderToken,{method:'POST',body:payload})).status,403);
