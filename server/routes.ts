@@ -14261,6 +14261,7 @@ router.post('/teacher/ai/query', aiRateLimiter, authenticateToken, requireExactR
       const allAttDocs = await AttendanceModel.find(teacherScopeFilter).select('student_id status class_name section').lean();
       let reply = `### ⚠️ Low Attendance Warning in Your Classes (<75%)\n`;
       let lowCount = 0;
+      let noRecordsCount = 0;
       for (const c of assignedClasses) {
         const classStudentDocs = teacherStudentDocs.filter((doc: any) =>
           String(doc.class_name || '').toLowerCase() === c.toLowerCase() &&
@@ -14274,15 +14275,21 @@ router.post('/teacher/ai/query', aiRateLimiter, authenticateToken, requireExactR
           const studentAtt = allAttDocs.filter((a: any) => idSet.has(String(a.student_id)));
           const total = studentAtt.length;
           const presents = studentAtt.filter((a: any) => a.status === 'Present').length;
-          const rate = total > 0 ? Math.round((presents / total) * 100) : 100;
-          if (rate < 75 && total > 0) {
+          if (total === 0) {
+            noRecordsCount++;
+            continue;
+          }
+          const rate = Math.round((presents / total) * 100);
+          if (rate < 75) {
             lowCount++;
             reply += `* **${s.full_name}** (${s.class_name} - Roll #${s.roll_no}): **${rate}%** (${presents}/${total} days) - ⚠️ Deficit: ${Math.ceil(total * 0.75) - presents} days\n`;
           }
         }
       }
-      if (lowCount === 0) {
+      if (lowCount === 0 && noRecordsCount === 0) {
         reply += `No students currently have attendance below the 75% threshold in your assigned classes.`;
+      } else if (noRecordsCount > 0) {
+        reply += `\nAttendance could not be assessed for ${noRecordsCount} student(s) because no attendance records are available.`;
       }
       return res.json({ text: reply, toolUsed: 'getLowAttendanceStudents' });
     }
