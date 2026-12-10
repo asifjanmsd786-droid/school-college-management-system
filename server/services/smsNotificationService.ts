@@ -16,33 +16,14 @@ export const DEFAULT_PAYMENT_SETTINGS = {
     mode: 'Sandbox' as const,
   },
   bank_accounts: [],
-  wallets: [
-    {
-      provider: 'JazzCash' as const,
-      account_title: 'Shawan College Accounts',
-      mobile_number: '+92 300 8765432',
-      active: true,
-    },
-    {
-      provider: 'Easypaisa' as const,
-      account_title: 'Shawan College Paharpur',
-      mobile_number: '+92 345 9876543',
-      active: true,
-    },
-    {
-      provider: 'Raast' as const,
-      account_title: 'Shawan School Raast ID',
-      mobile_number: '03008765432',
-      active: true,
-    },
-  ],
+  wallets: [],,
   policies: {
     allow_partial: true,
     min_partial_amount: 1000,
     late_fee_amount: 300,
     late_fee_days_grace: 10,
     payment_instructions:
-      'Please deposit the fee into our official Askari Bank or Bank of Khyber account. After deposit, upload or submit the deposit slip / transaction ID via this portal. Your receipt will be verified and stamped within 24 business hours.',
+      'The school administration must configure and verify its official collection accounts before bank deposits can be submitted. Until then, contact the school office for payment instructions.',
   },
   sms: {
     enabled: true,
