@@ -12175,12 +12175,14 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
       if (lower.includes('low attendance') || (lower.includes('below') && lower.includes('75'))) {
         let reply = `### ⚠️ Attendance Review Across Your Children\n`;
         let lowFound = 0;
+        let noRecords = 0;
         for (const child of linkedStudents) {
           const aliases = getChildAliases(child);
           const att = parentAttendance.filter(a => aliases.has(a.student_id));
           const total = att.length;
           const presents = att.filter(a => a.status === 'Present').length;
           if (total === 0) {
+            noRecords++;
             reply += `* **${child.full_name}** (${child.class_name}): No attendance records yet.\n`;
             continue;
           }
@@ -12192,8 +12194,10 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
             reply += `* **${child.full_name}** (${child.class_name}): **${rate}%** (${presents}/${total} days) - ✅ Satisfactory\n`;
           }
         }
-        if (lowFound === 0) {
+        if (lowFound === 0 && noRecords === 0) {
           reply += `\nGood news: None of your linked children currently have attendance below the 75% institutional requirement.`;
+        } else if (lowFound === 0 && noRecords > 0) {
+          reply += `\nAttendance compliance cannot be assessed for ${noRecords} child(ren) because no attendance records are available.`;
         }
         return res.json({ text: reply, toolUsed: 'parentAttendanceScan' });
       }
