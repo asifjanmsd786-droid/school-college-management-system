@@ -22,6 +22,8 @@ import { ExamModel } from './models/Exam.ts';
 import { ResultModel } from './models/Result.ts';
 import { ExpenseModel } from './models/Expense.ts';
 import { PayrollModel } from './models/Payroll.ts';
+import { SchoolSettingsModel } from './models/SchoolSettings.ts';
+import { getCurrentLinkedStudentIdsForParent } from './refundHistoryAccess.ts';
 
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
 const TEST_DATABASE_NAME = `school_mgmt_it_parent_payment_${process.pid}`;
@@ -29,6 +31,27 @@ const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
 const uploadedPrivateFiles: string[] = [];
+
+async function configureIntegrationBankAccount() {
+  await SchoolSettingsModel.updateOne(
+    { singleton_key: 'default' },
+    {
+      $set: {
+        payment_settings: {
+          bank_accounts: [{
+            bank_name: 'Integration Test Bank',
+            account_title: 'Integration Test School',
+            account_number: '1234567890',
+            iban: 'PK12ABCD0000000000000000',
+            branch: 'Test Branch',
+            active: true,
+          }],
+        },
+      },
+    },
+    { upsert: true }
+  );
+}
 
 function authToken(user: { id: string; email: string; role: 'parent' | 'student' | 'super_admin' | 'teacher'; name: string; linked_id?: string; linked_student_ids?: string[] }) {
   return generateToken({ ...user, linked_student_ids: user.linked_student_ids || [] });
@@ -885,6 +908,9 @@ test('real MongoDB: notification reads, unread counts, and read mutations stay w
     name: admin.name,
   });
 
+  const liveLinkedIds = await getCurrentLinkedStudentIdsForParent({ id: parent.record_id! });
+  assert.equal(liveLinkedIds.has('STU-INTEGRATION-A'), false, 'unlinked child must not remain in live parent ownership');
+  assert.equal(liveLinkedIds.has('STU-INTEGRATION-B'), true, 'currently linked child must remain accessible');
   const parentList = await request('/notifications', parentToken);
   assert.equal(parentList.status, 200);
   const parentTitles = new Set(parentList.body.map((item: any) => item.title));
@@ -1126,6 +1152,7 @@ test('real MongoDB: concurrent public parent signup cannot overwrite a child cla
 
 
 test('real MongoDB: concurrent duplicate deposit slip submissions return one success and one conflict', async () => {
+  await configureIntegrationBankAccount();
   const parent = await UserModel.create({
     record_id: 'DUP-SLIP-PARENT',
     email: 'duplicate.slip.parent@example.test',
@@ -1199,6 +1226,7 @@ test('real MongoDB: concurrent duplicate deposit slip submissions return one suc
 });
 
 test('real MongoDB: repeated fee submission with the same idempotency key creates one payment without a slip reference', async () => {
+  await configureIntegrationBankAccount();
   const parent = await UserModel.create({
     record_id: 'IDEMPOTENT-PAYMENT-PARENT',
     email: 'idempotent.payment.parent@example.test',
@@ -2284,7 +2312,7 @@ test('real MongoDB: legacy payment DTOs and collection statistics agree', async 
     name: admin.name,
   });
 
-  const existingPaid = await FeePaymentModel.find({ status: 'Paid' }).select('amount').lean();
+  const existingPaid = await FeePaymentModel.find({ status: 'Paid', verification_status: 'Verified' }).select('amount').lean();
   const expectedPaidTotal = existingPaid.reduce((sum, payment) => sum + Number(payment.amount || 0), 0) + 1234;
   const expectedPaidCount = existingPaid.length + 1;
   const expectedPendingCount = await FeePaymentModel.countDocuments({ verification_status: 'Pending' }) + 1;
