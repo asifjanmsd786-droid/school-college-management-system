@@ -102,6 +102,9 @@ test('vehicle capacity edits serialize with assignments and write an audit entry
   const route = routes.slice(start, end);
   assert.match(route, /Number\.isInteger\(capacity\)/);
   assert.match(route, /occupied\s*>\s*capacity/);
+  assert.match(route, /capacity_lock/);
+  assert.match(route, /TransportAssignmentModel\.countDocuments/);
+  assert.match(route, /routeIds/);
   assert.match(route, /capacity_revision/);
   assert.match(route, /runValidators:\s*true,\s*session/);
   assert.match(route, /TRANSPORT_VEHICLE_UPDATED/);
