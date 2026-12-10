@@ -36,7 +36,8 @@ This checklist distinguishes repository work from steps that require the project
 
 ## 4. Security and quality
 
-- [ ] Change all demo/default passwords and remove live seed credentials; verify seeded accounts cannot be used in production.
+- [x] Demo seed script no longer contains built-in passwords; it requires three unique 16+ character local role passwords.
+- [ ] Rotate passwords for any existing demo accounts in a local/test database before presentation; confirm no seeded account is enabled in production.
 - [x] `.env` is ignored by Git and `.env.example` contains placeholders only.
 - [ ] Review current branch and Git history for committed secrets; rotate any exposed credential through its owner.
 - [x] Unit/static suite: latest completed run passed 207/207.
