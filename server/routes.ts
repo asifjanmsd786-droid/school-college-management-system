@@ -13611,6 +13611,16 @@ router.delete('/teacher/homework/:id', authenticateToken, requireExactRole(['tea
         throw Object.assign(new Error('Homework not found or unauthorized.'), { status: 404 });
       }
 
+      const existingSubmissions = await HomeworkSubmissionModel.exists({
+        homework_id: String(ownedHomework.homework_id || ''),
+      }).session(session);
+      if (existingSubmissions) {
+        throw Object.assign(
+          new Error('This homework already has student submissions and cannot be deleted. Keep the record to preserve student work.'),
+          { status: 409 }
+        );
+      }
+
       deleted = await HomeworkModel.findOneAndDelete({
         _id: ownedHomework._id,
         teacher_id: { $in: teacherIds },
