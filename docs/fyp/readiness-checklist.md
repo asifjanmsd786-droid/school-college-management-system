@@ -24,7 +24,7 @@ This checklist distinguishes repository work from steps that require the project
 - [ ] Parent: link a child, view that child's fees and submit a payment for approval.
 - [ ] Admin: approve a pending payment and verify the receipt/ledger/balance.
 - [ ] Public: submit admission and contact forms; verify the tracking page.
-- [ ] Record every defect with route, role, steps, expected result and actual result; resolve and retest.
+- [ ] Record every defect with route, role, steps, expected result and actual result; resolve and retest. Use the [manual acceptance test record](./manual-acceptance-template.md) and [bug log](./bug-log.md).
 
 ## 3. Repository cleanup
 
