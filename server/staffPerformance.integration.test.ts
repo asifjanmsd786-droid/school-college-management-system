@@ -29,7 +29,7 @@ before(async()=>{
  const app=express();app.use(express.json());app.use(staffPerformanceRouter);server=app.listen(0,'127.0.0.1');
  await new Promise<void>((resolve,reject)=>{server.once('listening',resolve);server.once('error',reject);});baseUrl='http://127.0.0.1:'+server.address().port;
 });
-after(async()=>{if(server)await new Promise<void>((resolve,reject)=>server.close((err:Error|undefined)=>err?reject(err):resolve()));if(mongoose.connection.readyState===1){await mongoose.connection.db!.dropDatabase();await mongoose.disconnect();}});
+after(async()=>{if(server)await new Promise<void>((resolve,reject)=>server.close((err:Error|undefined)=>err?reject(err):resolve()));if(mongoose.connection.readyState===1){await mongoose.connection.db!await mongoose.disconnect();}});
 test('real MongoDB: admin can create and list teacher reviews; teacher role is denied',async()=>{
  const admin=await UserModel.create({record_id:'STAFF-REVIEW-ADMIN',email:'staff.review.admin@example.test',password_hash:'test-only',name:'Test Admin',role:'super_admin',status:'active'});
  const teacher=await UserModel.create({record_id:'STAFF-REVIEW-TEACHER-USER',email:'staff.review.teacher@example.test',password_hash:'test-only',name:'Test Teacher',role:'teacher',status:'active'});
