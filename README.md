@@ -113,6 +113,7 @@ The owner must enter secret values directly in the Vercel dashboard. Never paste
 - `TRUST_PROXY=1`
 - `MONGO_MAX_POOL_SIZE=5`
 - `MONGO_MIN_POOL_SIZE=0`
+- `FRONTEND_URL` and `APP_PUBLIC_URL` set to the integrated app's exact origin for password-reset links.
 
 Vercel preview and production runtimes activate strict production/Atlas/no-seed/JWT guards. The explicit local `vercel dev` environment remains development mode.
 
