@@ -12107,14 +12107,14 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
       const attendance = attDocs.map(toAttendanceDto);
       const total = attendance.length;
       const presents = attendance.filter(a => a.status === 'Present').length;
-      const rate = total > 0 ? Math.round((presents / total) * 100) : 100;
+      const rate = total > 0 ? Math.round((presents / total) * 100) : null;
       const fees = feeDocs.map(toFeeDto);
       const pendingFees = fees.filter(f => f.status !== 'Paid');
       const results = resDocs.map(toResultDto);
 
       let reply = `### 🎓 Student Profile Dossier: ${student.full_name}\n`;
       reply += `* **Class:** ${student.class_name} (Section ${student.section}) | **Roll No:** ${student.roll_no}\n`;
-      reply += `* **Attendance:** **${rate}%** (${presents}/${total} days recorded)\n`;
+      reply += `* **Attendance:** **${rate === null ? 'No records yet' : rate + '%'}** (${presents}/${total} days recorded)\n`;
       reply += `* **Fee Status:** ${pendingFees.length > 0 ? `PKR ${pendingFees.reduce((a, b) => a + b.pending_amount, 0).toLocaleString()} pending` : 'All dues cleared'}\n`;
       if (results.length > 0) {
         reply += `* **Latest Exam Result:** ${results[0].exam_title}: ${results[0].obtained_marks}/${results[0].total_marks} (${results[0].percentage}%) - Grade ${results[0].overall_grade}\n`;
@@ -12180,7 +12180,11 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
           const att = parentAttendance.filter(a => aliases.has(a.student_id));
           const total = att.length;
           const presents = att.filter(a => a.status === 'Present').length;
-          const rate = total > 0 ? Math.round((presents / total) * 100) : 100;
+          if (total === 0) {
+            reply += `* **${child.full_name}** (${child.class_name}): No attendance records yet.\n`;
+            continue;
+          }
+          const rate = Math.round((presents / total) * 100);
           if (rate < 75) {
             lowFound++;
             reply += `* **${child.full_name}** (${child.class_name}): **${rate}%** (${presents}/${total} days) - ⚠️ Requires attention\n`;
@@ -12249,11 +12253,11 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
         const att = parentAttendance.filter(a => targetAliases.has(a.student_id));
         const total = att.length;
         const presents = att.filter(a => a.status === 'Present').length;
-        const rate = total > 0 ? Math.round((presents / total) * 100) : 100;
+        const rate = total > 0 ? Math.round((presents / total) * 100) : null;
         let reply = `### 📊 Attendance Status: ${targetChild.full_name}\n`;
         reply += `* **Class:** ${targetChild.class_name} | **Roll No:** ${targetChild.roll_no}\n`;
-        reply += `* **Attendance Rate:** **${rate}%** (${presents} Present out of ${total} days)\n`;
-        reply += `* **Compliance:** ${rate >= 75 ? '✅ Above 75% requirement' : '⚠️ Below 75% requirement'}\n`;
+        reply += `* **Attendance Rate:** **${rate === null ? 'No records yet' : rate + '%'}** (${presents} Present out of ${total} days)\n`;
+        reply += `* **Compliance:** ${rate === null ? 'No attendance data has been recorded yet.' : rate >= 75 ? '✅ Above 75% requirement' : '⚠️ Below 75% requirement'}\n`;
         return res.json({ text: reply, toolUsed: 'parentChildAttendance' });
       }
 
@@ -12298,12 +12302,12 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
         const att = parentAttendance.filter(a => aliases.has(a.student_id));
         const total = att.length;
         const presents = att.filter(a => a.status === 'Present').length;
-        const rate = total > 0 ? Math.round((presents / total) * 100) : 100;
+        const rate = total > 0 ? Math.round((presents / total) * 100) : null;
         const childFees = parentFees.filter(f => aliases.has(f.student_id) && f.status !== 'Paid');
         const due = childFees.reduce((sum, f) => sum + f.pending_amount, 0);
 
         reply += `#### 👦 ${child.full_name} (${child.class_name} - Roll #${child.roll_no})\n`;
-        reply += `* **Attendance:** **${rate}%** (${presents}/${total} days)\n`;
+        reply += `* **Attendance:** **${rate === null ? 'No records yet' : rate + '%'}** (${presents}/${total} days)\n`;
         reply += `* **Pending Fees:** PKR ${due.toLocaleString()}\n`;
       }
       return res.json({ text: reply, toolUsed: 'parentPortalOverview' });
@@ -14290,10 +14294,10 @@ router.post('/teacher/ai/query', aiRateLimiter, authenticateToken, requireExactR
       const absents = todayAtt.filter(a => a.status === 'Absent');
       const presents = todayAtt.filter(a => a.status === 'Present');
       const total = todayAtt.length;
-      const rate = total > 0 ? Math.round((presents.length / total) * 100) : 100;
+      const rate = total > 0 ? Math.round((presents.length / total) * 100) : null;
 
       let reply = `### 📋 Today's Attendance Overview: ${today}\n`;
-      reply += `* **Overall Attendance in Your Classes:** **${rate}%** (${presents.length} Present / ${absents.length} Absent / ${total} Recorded)\n`;
+      reply += `* **Overall Attendance in Your Classes:** **${rate === null ? 'No records today' : rate + '%'}** (${presents.length} Present / ${absents.length} Absent / ${total} Recorded)\n`;
       if (absents.length > 0) {
         reply += `\n**Absent Students Today:**\n`;
         absents.forEach(a => {
