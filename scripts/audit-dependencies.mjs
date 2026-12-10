@@ -23,7 +23,17 @@ const vulnerabilities = Object.entries(report.vulnerabilities || {}).map(([name,
 }));
 
 console.log('Dependency audit summary:');
+const counts = report.metadata?.vulnerabilities || {};
 console.log(JSON.stringify({
-  counts: report.metadata?.vulnerabilities || {},
+  counts,
   vulnerabilities,
 }, null, 2));
+
+if ((counts.high || 0) > 0 || (counts.critical || 0) > 0) {
+  console.error('High or critical dependency vulnerabilities must be fixed before release.');
+  process.exitCode = 1;
+}
+if (result.error) {
+  console.error('npm audit could not complete:', result.error.message);
+  process.exitCode = 1;
+}
