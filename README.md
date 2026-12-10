@@ -18,8 +18,8 @@ The application supports day-to-day academic and administrative workflows for a 
 - Fee vouchers, manual bank-deposit submissions, payment verification, refunds, and finance reports
 - Homework, assignments, teacher lesson planning, and student submissions
 - Library, inventory, transport, and resource booking
-- Student document requests, pickup contacts, behavior records, and support requests
-- Announcements, notifications, parent-teacher meetings, and school website content
+- Student ID cards, document requests, parent consent records, visitor passes, pickup contacts, behavior/merit records, and support requests
+- Scholarships/concessions, announcements, notifications, parent-teacher meetings, and school website content
 - AI Assistant with role-scoped access controls
 
 Payment provider gateways remain disabled until real provider APIs and signed verification callbacks are configured. SMS is explicitly simulated until a real SMS provider is configured. School collection bank accounts must be entered by an authorized administrator; the app does not ship fabricated account numbers.
