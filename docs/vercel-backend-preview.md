@@ -25,6 +25,7 @@ Secret values must be entered by the project owner directly in Vercel; never pas
 
 Required:
 - `NODE_ENV=production`
+- Vercel preview and production runtimes are treated as production-like even if `NODE_ENV` is accidentally omitted; only local `vercel dev` remains development mode. This keeps JWT, Atlas-only, and no-seed guards active on previews.
 - `MONGODB_URI` (the persistent Atlas URI selected by the owner)
 - `JWT_SECRET` (unique random value, at least 32 characters)
 - `DISABLE_AUTO_SEED=true`
