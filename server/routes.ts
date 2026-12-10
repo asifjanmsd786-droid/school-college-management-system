@@ -14443,11 +14443,12 @@ router.post('/teacher/ai/query', aiRateLimiter, authenticateToken, requireExactR
 
     if (lower.includes('result') || lower.includes('mark') || lower.includes('score') || lower.includes('performance') || lower.includes('below 50')) {
       const allResDocs = await ResultModel.find(teacherScopeFilter).sort({ created_at: -1, _id: -1 }).lean();
+      // A teacher assigned to one subject in a class must not receive
+      // other subjects' marks through the AI summary.
       const classResults = allResDocs
         .map(toResultDto)
-        .filter(r => isTeacherAssignedToClassSection(
-          assignedClasses, assignmentScopes, r.class_name, r.section || 'A'
-        ));
+        .map(row => toTeacherScopedResultDto(row, teacher, assignmentScopes))
+        .filter((row): row is ReturnType<typeof toResultDto> => row !== null);
 
       let reply = `### 🏆 Examination Academic Performance\n`;
       if (classResults.length === 0) {
