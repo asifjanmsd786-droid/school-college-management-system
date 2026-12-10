@@ -44,7 +44,7 @@ npm run dev
 
 Open the local URL shown by the server (default port 3000). For a new database, follow the bootstrap script's prompts and required environment variables. Immediately remove `BOOTSTRAP_SECRET` from the local environment after the first super admin is created.
 
-Never run demo seed scripts against a production database. The seed guard is intended to block remote and production MongoDB targets.
+Never run demo seed scripts against a production database. The seed guard is intended to block remote and production MongoDB targets. If you intentionally seed a local demo database, set three different 16+ character values for `DEMO_TEACHER_PASSWORD`, `DEMO_PARENT_PASSWORD` and `DEMO_STUDENT_PASSWORD` in your local `.env`. The script has no built-in demo passwords and refuses missing, weak or reused role passwords.
 
 ## Checks
 
