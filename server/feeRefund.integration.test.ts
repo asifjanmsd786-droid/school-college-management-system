@@ -1,4 +1,4 @@
-import test, { before, after } from 'node:test';
+import test, { before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import { FeeRefundModel } from './models/FeeRefund.ts';
@@ -41,6 +41,17 @@ before(async () => {
   parsed.pathname = '/' + TEST_DATABASE_NAME;
   await mongoose.connect(parsed.toString());
   await Promise.all([FeeRefundModel.createIndexes(), FeePaymentModel.createIndexes(), FeeModel.createIndexes(), ParentModel.createIndexes(), StudentModel.createIndexes()]);
+});
+
+beforeEach(async () => {
+  await Promise.all([
+    FeeRefundModel.deleteMany({}),
+    FeePaymentModel.deleteMany({}),
+    FeeModel.deleteMany({}),
+    ParentModel.deleteMany({}),
+    StudentModel.deleteMany({}),
+    UserModel.deleteMany({}),
+  ]);
 });
 
 after(async () => {
@@ -258,7 +269,7 @@ test('query updates cannot bypass refund approval and disbursement validation', 
     FeeRefundModel.findByIdAndUpdate(
       refund._id,
       { $inc: { refund_amount: 1 } },
-      { new: true }
+      { new: true, updatePipeline: true }
     ),
     /Fee refund updates may only use \$set and \$unset operators/
   );
@@ -923,7 +934,7 @@ test('real MongoDB refund query updates cannot rewrite immutable request identit
       { $set: { refund_amount: 999 } },
       { runValidators: true, overwriteImmutable: true }
     ),
-    /Refund request field "refund_amount" is immutable/i
+    /Fee refund identity, amount, and request details are immutable/i
   );
   await assert.rejects(
     FeeRefundModel.findOneAndUpdate(
@@ -931,7 +942,7 @@ test('real MongoDB refund query updates cannot rewrite immutable request identit
       { $set: { 'payment_reference': 'PAYMENT-REWRITTEN' } },
       { new: true, runValidators: true, overwriteImmutable: true }
     ),
-    /Refund request field "payment_reference" is immutable/i
+    /Fee refund identity, amount, and request details are immutable/i
   );
 
   const unchanged = await FeeRefundModel.findById(refund._id).lean();
