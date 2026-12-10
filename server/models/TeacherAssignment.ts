@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { DEFAULT_ACADEMIC_YEAR, normalizeAcademicYear } from '../academicYear.ts';
 
 export interface ITeacherAssignment extends Document {
   record_id?: string;
@@ -61,7 +62,7 @@ const TeacherAssignmentSchema = new Schema<ITeacherAssignment>(
     },
     academic_session: {
       type: String,
-      default: '2026-2027',
+      default: DEFAULT_ACADEMIC_YEAR,
       trim: true,
     },
     assigned_date: {
@@ -95,7 +96,7 @@ export function toTeacherAssignmentDto(doc: any): TeacherAssignmentDto {
     class_name: String(doc?.class_name || ''),
     section: String(doc?.section || 'A'),
     subject: String(doc?.subject || ''),
-    academic_session: String(doc?.academic_session || '2026-2027'),
+    academic_session: normalizeAcademicYear(doc?.academic_session),
     assigned_date: String(doc?.assigned_date || fallbackDate),
     ...(doc?.is_class_teacher !== undefined ? { is_class_teacher: Boolean(doc.is_class_teacher) } : {}),
   };
