@@ -73,12 +73,12 @@ export async function seedMongoFromLocal(): Promise<{ success: boolean; counts: 
     );
   }
   const counts: Record<string, number> = {};
-  const dataPath = process.env.DB_FILE_PATH
-    ? path.resolve(process.env.DB_FILE_PATH)
-    : path.resolve(process.cwd(), 'data', 'db.json');
+  // Legacy migration input is opt-in and must be supplied outside the repository.
+  // Never load a tracked or bundled student/user dataset by default.
+  const dataPath = process.env.DB_FILE_PATH ? path.resolve(process.env.DB_FILE_PATH) : null;
 
   let localData: any = null;
-  if (fs.existsSync(dataPath)) {
+  if (dataPath && fs.existsSync(dataPath)) {
     try {
       const raw = fs.readFileSync(dataPath, 'utf-8');
       localData = JSON.parse(raw);
