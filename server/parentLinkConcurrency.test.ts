@@ -262,7 +262,12 @@ test('teacher portal read and write routes enforce current assignment scopes', (
     assert.ok(start >= 0 && end > start, marker);
     const route = routes.slice(start, end);
     assert.match(route, pattern, marker);
-    assert.match(route, /getTeacherAssignmentScopes\(teacherIds\)/);
+    if (marker === "router.get('/teacher/dashboard'") {
+      assert.match(route, /TeacherAssignmentModel\.find\(\{ teacher_id: \{ \$in: teacherIds \} \}\)/);
+      assert.match(route, /recentResults[\s\S]*toTeacherScopedResultDto/);
+    } else {
+      assert.match(route, /getTeacherAssignmentScopes\(teacherIds\)/);
+    }
   }
 });
 
