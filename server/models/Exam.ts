@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { DEFAULT_ACADEMIC_YEAR, normalizeAcademicYear } from '../academicYear.ts';
 
 export interface IExam extends Document {
   record_id?: string;
@@ -36,7 +37,7 @@ const ExamSchema = new Schema<IExam>(
     },
     academic_year: {
       type: String,
-      default: '2026-2027',
+      default: DEFAULT_ACADEMIC_YEAR,
       trim: true,
     },
     start_date: {
@@ -81,7 +82,7 @@ export function toExamDto(doc: any) {
     id: doc.record_id || String(doc._id),
     title: doc.title,
     term: doc.term,
-    academic_year: doc.academic_year || '2026-2027',
+    academic_year: normalizeAcademicYear(doc.academic_year),
     start_date: doc.start_date,
     end_date: doc.end_date ?? '',
     classes: Array.isArray(doc.classes) ? doc.classes : ['All Classes'],
