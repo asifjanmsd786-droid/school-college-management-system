@@ -5,6 +5,7 @@ import jsonwebtoken from 'jsonwebtoken';
 import fs from 'fs';
 import path from 'path';
 import { hasValidUploadSignature } from './fileValidation.ts';
+import { DEFAULT_ACADEMIC_YEAR, isValidAcademicYear, normalizeAcademicYear } from './academicYear.ts';
 import {
   generateToken,
   getJwtSecret,
@@ -197,6 +198,15 @@ function ensureMongoReady(res: Response): boolean {
     return false;
   }
   return true;
+}
+
+async function getCurrentAcademicYear(): Promise<string> {
+  try {
+    const settings = await SchoolSettingsModel.findOne({ singleton_key: 'default' }).lean();
+    return normalizeAcademicYear(settings?.current_academic_year);
+  } catch {
+    return DEFAULT_ACADEMIC_YEAR;
+  }
 }
 
 function isMongoUnavailableError(err: any): boolean {
@@ -1649,7 +1659,7 @@ router.post('/auth/register-student', authRateLimiter, async (req: Request, res:
     const cleanAddress = address ? sanitizePlainText(address, 300) : 'Paharpur, Dera Ismail Khan';
     const normalizedGender: 'Male' | 'Female' | 'Other' =
       gender === 'Female' ? 'Female' : gender === 'Other' ? 'Other' : 'Male';
-    const academicYear = '2026-2027';
+    const academicYear = await getCurrentAcademicYear();
 
     if (!(await doesMongoSupportTransactions())) {
       return res.status(503).json({
@@ -3525,6 +3535,7 @@ router.get('/dashboard/stats', authenticateToken, requireRole(['super_admin', 'a
 // ==========================================
 
 const SETTINGS_STRING_KEYS = new Set([
+  'current_academic_year',
   'school_name',
   'short_name',
   'slogan',
@@ -3599,6 +3610,9 @@ router.put('/settings', authenticateToken, requireRole(['super_admin', 'admin'])
         return res.status(400).json({ error: `Field "${key}" must be a string` });
       }
       const cleaned = sanitizePlainText(rawVal, 6000);
+      if (key === 'current_academic_year' && !isValidAcademicYear(cleaned)) {
+        return res.status(400).json({ error: 'Academic year must use the YYYY-YYYY format with consecutive years.' });
+      }
       if (key === 'school_name' && !cleaned) {
         return res.status(400).json({ error: 'school_name cannot be empty' });
       }
@@ -6647,7 +6661,7 @@ router.put('/admissions/:id/status', authenticateToken, requireRole(['super_admi
           student_name: appDto.student_name,
           class_name: appDto.class_applying,
           section: 'A',
-          academic_year: '2026-2027',
+          academic_year: await getCurrentAcademicYear(),
           roll_no: rollNo,
           enrolled_date: admissionDate,
           status: 'Active',
