@@ -31,6 +31,7 @@ import {
   clearSessionCookie,
 } from './auth.ts';
 import { buildStudentParentClaimFilter } from './parentAccess.ts';
+import { calculateAttendanceRate } from './dashboardMetrics.ts';
 import { approveRefundInTransaction, summarizeRefundAdjustedCollections } from './refundAccounting.ts';
 import { getCurrentLinkedStudentIdsForParent } from './refundHistoryAccess.ts';
 import { isClassAssignedToTeacher, normalizeClassAccessLabel } from './classAccess.ts';
@@ -3474,7 +3475,7 @@ router.get('/dashboard/stats', authenticateToken, requireRole(['super_admin', 'a
     const totalAnnouncements = Number(publishedAnnCount) || 0;
     const activeAnnouncements = totalAnnouncements;
     const recentAnnouncements = recentAnnDocs.map(toAnnouncementDto);
-    const attendanceRate = totalMarkedToday > 0 ? Math.round((presentToday / totalMarkedToday) * 100) : 100;
+    const attendanceRate = calculateAttendanceRate(presentToday, totalMarkedToday);
 
     const totalPendingFee = isTeacher ? 0 : allFeeDocs.reduce((acc, f) => acc + (Number(f.pending_amount) || 0), 0);
     const totalCollectedFee = isTeacher ? 0 : allFeeDocs.reduce((acc, f) => acc + (Number(f.paid_amount) || 0), 0);
