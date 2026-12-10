@@ -15,7 +15,7 @@
     "lint": "tsc --noEmit",
     "bootstrap:super-admin": "node scripts/bootstrap-super-admin.ts",
     "seed:demo": "tsx scripts/seed-demo-data.ts",
-    "test": "node --import tsx --test server/fileValidation.test.ts server/storedDocumentStorage.test.ts server/financeUtils.test.ts server/config/runtime.test.ts server/parentLinkConcurrency.test.ts",
+    "test": "node --import tsx --test server/fileValidation.test.ts server/storedDocumentStorage.test.ts server/financeUtils.test.ts server/config/runtime.test.ts server/parentLinkConcurrency.test.ts server/config/seedSecurity.test.ts server/config/demoSeedSecurity.test.ts",
     "test:integration": "node --import tsx --test server/parentPayment.integration.test.ts",
     "build:vercel": "npm run build && node scripts/prepare-vercel-static.mjs"
   },
