@@ -127,8 +127,12 @@ export async function connectDB(): Promise<typeof mongoose> {
     }
 
     try {
-      const maxPoolSize = Math.max(2, Number(process.env.MONGO_MAX_POOL_SIZE) || 20);
-      const minPoolSize = Math.max(1, Math.min(maxPoolSize, Number(process.env.MONGO_MIN_POOL_SIZE) || 2));
+      const defaultMaxPoolSize = process.env.VERCEL === '1' ? 5 : 20;
+      const maxPoolSize = Math.max(2, Number(process.env.MONGO_MAX_POOL_SIZE) || defaultMaxPoolSize);
+      const configuredMinPoolSize = Number(process.env.MONGO_MIN_POOL_SIZE);
+      const minPoolSize = process.env.VERCEL === '1'
+        ? Math.max(0, Math.min(maxPoolSize, Number.isFinite(configuredMinPoolSize) ? configuredMinPoolSize : 0))
+        : Math.max(1, Math.min(maxPoolSize, configuredMinPoolSize || 2));
       console.log(`[MongoDB] Connecting to MongoDB Atlas cluster at: ${maskMongoUri(customUri)}`);
       await mongoose.connect(customUri, {
         maxPoolSize,
@@ -153,8 +157,12 @@ export async function connectDB(): Promise<typeof mongoose> {
   // Never silently fall back to MongoMemoryServer or a local database when an explicit URI is configured.
   if (customUri && customUri.startsWith('mongodb')) {
     try {
-      const maxPoolSize = Math.max(2, Number(process.env.MONGO_MAX_POOL_SIZE) || 20);
-      const minPoolSize = Math.max(1, Math.min(maxPoolSize, Number(process.env.MONGO_MIN_POOL_SIZE) || 2));
+      const defaultMaxPoolSize = process.env.VERCEL === '1' ? 5 : 20;
+      const maxPoolSize = Math.max(2, Number(process.env.MONGO_MAX_POOL_SIZE) || defaultMaxPoolSize);
+      const configuredMinPoolSize = Number(process.env.MONGO_MIN_POOL_SIZE);
+      const minPoolSize = process.env.VERCEL === '1'
+        ? Math.max(0, Math.min(maxPoolSize, Number.isFinite(configuredMinPoolSize) ? configuredMinPoolSize : 0))
+        : Math.max(1, Math.min(maxPoolSize, configuredMinPoolSize || 2));
       if (!isInitialized) {
         console.log(`[MongoDB] Connecting to configured MongoDB cluster at: ${maskMongoUri(customUri)}`);
       }
