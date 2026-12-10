@@ -11509,19 +11509,24 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
     }
   }
 
-  const baseUploadsDir = getUploadsBaseDir();
-  const targetDir = isPrivateDocument ? getPrivateUploadsDir() : baseUploadsDir;
-  if (!fs.existsSync(targetDir)) {
-    fs.mkdirSync(targetDir, { recursive: true, ...(isPrivateDocument ? { mode: 0o700 } : {}) });
-  }
-
   const rawExt = path.extname(String(filename));
   const safeBaseName =
     path.basename(String(filename), rawExt).replace(/[^a-zA-Z0-9_-]/g, '_').substring(0, 40) || 'upload';
   const uniqueName = `${safeBaseName}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}${safeExt}`;
+
+  const useMongoStorage = process.env.VERCEL === '1';
+  if (useMongoStorage && !ensureMongoReady(res)) return;
+
+  const baseUploadsDir = getUploadsBaseDir();
+  const targetDir = isPrivateDocument ? getPrivateUploadsDir() : baseUploadsDir;
   const targetPath = path.resolve(targetDir, uniqueName);
 
-  fs.writeFileSync(targetPath, buffer, isPrivateDocument ? { mode: 0o600 } : undefined);
+  if (!useMongoStorage) {
+    if (!fs.existsSync(targetDir)) {
+      fs.mkdirSync(targetDir, { recursive: true, ...(isPrivateDocument ? { mode: 0o700 } : {}) });
+    }
+    fs.writeFileSync(targetPath, buffer, isPrivateDocument ? { mode: 0o600 } : undefined);
+  }
 
   if (mongoose.connection.readyState === 1) {
     try {
@@ -11536,23 +11541,28 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
         uploaded_by_role: req.user!.role,
         student_id: cleanStudentId,
         application_no: typeof application_no === 'string' ? application_no.trim().toUpperCase() : '',
-        storage_backend: 'local_fs',
-        relative_path: isPrivateDocument ? `private/${uniqueName}` : uniqueName,
+        storage_backend: useMongoStorage ? 'mongodb' : 'local_fs',
+        relative_path: useMongoStorage ? '' : (isPrivateDocument ? `private/${uniqueName}` : uniqueName),
+        ...(useMongoStorage ? { data: buffer } : {}),
       });
     } catch (metaErr: any) {
-      if (isPrivateDocument) {
+      if (!useMongoStorage && isPrivateDocument) {
         try {
           fs.unlinkSync(targetPath);
         } catch {}
+      }
+      if (isPrivateDocument || useMongoStorage) {
         return res.status(500).json({
-          error: `Failed to register private document metadata: ${sanitizeErrorMessage(metaErr?.message || 'Database write error')}`,
+          error: `Failed to register uploaded document metadata: ${sanitizeErrorMessage(metaErr?.message || 'Database write error')}`,
         });
       }
     }
   }
 
   res.status(201).json({
-    url: isPrivateDocument ? `/api/documents/${uniqueName}` : `/uploads/${uniqueName}`,
+    url: isPrivateDocument
+      ? `/api/documents/${uniqueName}`
+      : (useMongoStorage ? `/api/public-media/${uniqueName}` : `/uploads/${uniqueName}`),
     filename: uniqueName,
     size: buffer.length,
     mimeType,
