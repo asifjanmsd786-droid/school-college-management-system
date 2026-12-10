@@ -5,13 +5,23 @@ const result = spawnSync('npm', ['audit', '--json'], {
   maxBuffer: 10 * 1024 * 1024,
 });
 
-let report = {};
+if (result.error) {
+  console.error('npm audit could not start:', result.error.message);
+  process.exit(1);
+}
+
+let report;
 try {
-  report = JSON.parse(result.stdout || '{}');
+  report = JSON.parse(result.stdout || '');
 } catch {
-  console.error('Could not parse npm audit output.');
+  console.error('npm audit did not return valid JSON; dependency security status is unknown.');
   if (result.stderr) console.error(result.stderr);
-  process.exit(0);
+  process.exit(1);
+}
+
+if (report.error) {
+  console.error('npm audit reported an error:', report.error.summary || report.error.code || 'Unknown audit error');
+  process.exit(1);
 }
 
 const vulnerabilities = Object.entries(report.vulnerabilities || {}).map(([name, item]) => ({
@@ -22,8 +32,13 @@ const vulnerabilities = Object.entries(report.vulnerabilities || {}).map(([name,
   fixAvailable: item.fixAvailable,
 }));
 
+const counts = report.metadata?.vulnerabilities;
+if (!counts || typeof counts !== 'object') {
+  console.error('npm audit response did not include vulnerability counts; dependency security status is unknown.');
+  process.exit(1);
+}
+
 console.log('Dependency audit summary:');
-const counts = report.metadata?.vulnerabilities || {};
 console.log(JSON.stringify({
   counts,
   vulnerabilities,
@@ -32,8 +47,7 @@ console.log(JSON.stringify({
 if ((counts.high || 0) > 0 || (counts.critical || 0) > 0) {
   console.error('High or critical dependency vulnerabilities must be fixed before release.');
   process.exitCode = 1;
-}
-if (result.error) {
-  console.error('npm audit could not complete:', result.error.message);
+} else if (result.status !== 0 && !((counts.low || 0) + (counts.moderate || 0) > 0)) {
+  console.error('npm audit exited unsuccessfully without a vulnerability report; dependency security status is unknown.');
   process.exitCode = 1;
 }
