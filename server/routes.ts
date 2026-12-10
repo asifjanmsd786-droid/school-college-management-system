@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import jsonwebtoken from 'jsonwebtoken';
 import fs from 'fs';
 import path from 'path';
+import { hasValidUploadSignature } from './fileValidation.ts';
 import {
   generateToken,
   getJwtSecret,
@@ -11453,8 +11454,13 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
   if (buffer.length === 0) {
     return res.status(400).json({ error: 'Uploaded file payload cannot be empty.' });
   }
-  if (buffer.length > 5 * 1024 * 1024) {
-    return res.status(400).json({ error: 'File size exceeds maximum 5MB limit.' });
+  if (!hasValidUploadSignature(mimeType, buffer)) {
+    return res.status(400).json({ error: 'Uploaded file content does not match its declared file type.' });
+  }
+  const maxUploadBytes = process.env.VERCEL === '1' ? 3 * 1024 * 1024 : 5 * 1024 * 1024;
+  if (buffer.length > maxUploadBytes) {
+    const maxUploadMb = process.env.VERCEL === '1' ? 3 : 5;
+    return res.status(413).json({ error: `File size exceeds maximum ${maxUploadMb}MB limit.` });
   }
 
   const isCallerAdmin = req.user?.role === 'super_admin' || req.user?.role === 'admin';
