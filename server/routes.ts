@@ -970,16 +970,7 @@ router.post('/auth/login', authRateLimiter, async (req: Request, res: Response) 
       return res.status(401).json({ error: 'Invalid email or password' });
     }
 
-    let passwordMatch = await bcrypt.compare(password, userDoc.password_hash);
-    if (
-      !isProductionEnvironment() &&
-      !passwordMatch &&
-      userDoc.email === 'parent@shawanschool.edu.pk' &&
-      userDoc.password_hash === '$2b$10$3b/LCmejoXEleVzibuO6neBAhvb.9Zu1N5oQjB0xhlXOq3RwJTD1G' &&
-      password === 'ParentPassword123!'
-    ) {
-      passwordMatch = true;
-    }
+    const passwordMatch = await bcrypt.compare(password, userDoc.password_hash);
 
     if (!passwordMatch) {
       return res.status(401).json({ error: 'Invalid email or password' });
