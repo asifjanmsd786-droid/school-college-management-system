@@ -35,7 +35,7 @@ import { calculateAttendanceRate } from './dashboardMetrics.ts';
 import { approveRefundInTransaction, summarizeRefundAdjustedCollections } from './refundAccounting.ts';
 import { getCurrentLinkedStudentIdsForParent } from './refundHistoryAccess.ts';
 import { isClassAssignedToTeacher, normalizeClassAccessLabel } from './classAccess.ts';
-import { canAssignTeacherHomework, getTeacherAssignmentScopes, isTeacherAssignedToClassSection, isTeacherAssignedToClassSectionAndSubject } from './teacherHomeworkAccess.ts';
+import { canAssignTeacherHomework, getTeacherAssignmentScopes, isTeacherAssignedToClassSection, isTeacherAssignedToClassSectionAndSubject, isTeacherSubjectAssigned } from './teacherHomeworkAccess.ts';
 import {
   detectInquiryIntent,
   verifyInquiryParent,
@@ -7888,17 +7888,21 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
     }
 
     const cleanSlipRef = String(deposit_slip_ref || '').trim();
-    if (!cleanSlipRef) {
-      return res.status(400).json({ error: 'Bank deposit slip reference or transaction ID is required.' });
+    // A stable, caller-generated idempotency key is an acceptable duplicate guard
+    // when the bank slip reference is not yet available.
+    if (!cleanSlipRef && !cleanIdempotencyKey) {
+      return res.status(400).json({ error: 'Provide a bank deposit slip reference or a valid payment request key.' });
     }
-    const [existingTxnDoc, existingEmbeddedTxn] = await Promise.all([
-      FeePaymentModel.findOne({ transaction_id: cleanSlipRef }).lean(),
-      FeeModel.findOne({ 'payment_history.transaction_id': cleanSlipRef }).lean(),
-    ]);
-    if (existingTxnDoc || existingEmbeddedTxn) {
-      return res.status(409).json({
-        error: 'Duplicate payment rejected: This deposit slip or transaction reference has already been recorded.',
-      });
+    if (cleanSlipRef) {
+      const [existingTxnDoc, existingEmbeddedTxn] = await Promise.all([
+        FeePaymentModel.findOne({ transaction_id: cleanSlipRef }).lean(),
+        FeeModel.findOne({ 'payment_history.transaction_id': cleanSlipRef }).lean(),
+      ]);
+      if (existingTxnDoc || existingEmbeddedTxn) {
+        return res.status(409).json({
+          error: 'Duplicate payment rejected: This deposit slip or transaction reference has already been recorded.',
+        });
+      }
     }
 
     const currentPending = Number(feeDoc.pending_amount) || 0;
