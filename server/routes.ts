@@ -13514,6 +13514,19 @@ router.post('/teacher/homework', authenticateToken, requireExactRole(['teacher']
   if (!title || !description || !class_name || !section || !subject || !due_date) {
     return res.status(400).json({ error: 'Title, description, class, section, subject, and due date are required' });
   }
+  const cleanDueDate = String(due_date).trim();
+  const dueDateIsValid = /^\d{4}-\d{2}-\d{2}$/.test(cleanDueDate) &&
+    Number.isFinite(Date.parse(cleanDueDate + 'T00:00:00Z')) &&
+    new Date(cleanDueDate + 'T00:00:00Z').toISOString().slice(0, 10) === cleanDueDate;
+  if (!dueDateIsValid) {
+    return res.status(400).json({ error: 'Due date must be a valid calendar date in YYYY-MM-DD format.' });
+  }
+  const parsedTotalMarks = total_marks === undefined || total_marks === null || total_marks === ''
+    ? 10
+    : Number(total_marks);
+  if (!Number.isFinite(parsedTotalMarks) || parsedTotalMarks <= 0 || parsedTotalMarks > 10000) {
+    return res.status(400).json({ error: 'Total marks must be a positive number no greater than 10000.' });
+  }
   if (!ensureMongoReady(res)) return;
   if (!(await doesMongoSupportTransactions())) {
     return res.status(503).json({ error: 'Homework creation requires MongoDB transaction support; no changes were made.' });
@@ -13548,9 +13561,9 @@ router.post('/teacher/homework', authenticateToken, requireExactRole(['teacher']
         teacher_id: teacher.id,
         teacher_name: teacher.name,
         assigned_date: assignedDate,
-        due_date: String(due_date).trim(),
-        total_marks: Number(total_marks) || 10,
-        instructions: instructions ? String(instructions).trim() : '',
+        due_date: cleanDueDate,
+        total_marks: parsedTotalMarks,
+        instructions: sanitizePlainText(instructions, 2000),
       }], { session });
       created = homework;
       await recordMongoAudit(
