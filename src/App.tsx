@@ -38,14 +38,7 @@ const AdminDashboard = lazy(async () => ({
 }));
 
 function PortalLoadingState() {
-  return (
-    <div role="status" aria-live="polite" className="min-h-screen bg-neutral-950 flex items-center justify-center p-4">
-      <div className="text-center space-y-3">
-        <div className="w-9 h-9 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin mx-auto" />
-        <p className="text-sm text-neutral-300">Loading your secure portal...</p>
-      </div>
-    </div>
-  );
+  return <SchoolLoadingScreen message="Loading your secure portal" />;
 }
 
 function getScrollBehavior(): ScrollBehavior {
