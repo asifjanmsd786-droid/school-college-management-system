@@ -7916,10 +7916,6 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
     }
 
     const settings = await getPaymentSettings();
-    const bankDepositValidation = validateBankDepositSettings(settings, bank_name);
-    if (bankDepositValidation) {
-      return res.status(bankDepositValidation.status).json({ error: bankDepositValidation.error });
-    }
     if (paymentAmount < currentPending) {
       if (!settings.policies.allow_partial) {
         return res.status(400).json({ error: 'Partial fee payments are currently disabled by school policy.' });
@@ -7953,6 +7949,10 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
         error: 'Online payments are unavailable until a verified payment gateway integration is configured. Use bank deposit for manual verification.',
       });
     } else {
+      const bankDepositValidation = validateBankDepositSettings(settings, bank_name);
+      if (bankDepositValidation) {
+        return res.status(bankDepositValidation.status).json({ error: bankDepositValidation.error });
+      }
       // Manual Bank Deposit / Wire Transfer (Requires Admin Verification)
       const paymentDoc = await FeePaymentModel.create({
         fee_id: feeDoc.voucher_id || feeDoc._id.toString(),
