@@ -35,7 +35,7 @@ export function getFrontendBaseUrl(): string {
   if (appPublicUrl) {
     return appPublicUrl;
   }
-  const vercelUrl = String(process.env.VERCEL_URL || '').trim().replace(/^https?:\\/\\//i, '').replace(/\\/+$/, '');
+  const vercelUrl = String(process.env.VERCEL_URL || '').trim().replace('https://', '').replace('http://', '').split('/')[0];
   if (vercelUrl) {
     return `https://${vercelUrl}`;
   }
