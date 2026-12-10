@@ -34,7 +34,7 @@ test('legacy placeholder bank accounts are filtered while complete owner-configu
       bank_name: 'Example Bank',
       account_title: 'School Collection Account',
       account_number: '1234567890',
-      iban: 'PK00EXAMPLE1234567890',
+      iban: 'PK00EXMP1234567890123456',
       branch: 'Paharpur Branch',
       active: true,
     },
