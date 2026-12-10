@@ -24,6 +24,7 @@ import { ExpenseModel } from './models/Expense.ts';
 import { PayrollModel } from './models/Payroll.ts';
 import { SchoolSettingsModel } from './models/SchoolSettings.ts';
 import { getCurrentLinkedStudentIdsForParent } from './refundHistoryAccess.ts';
+import { summarizeRefundAdjustedCollections } from './refundAccounting.ts';
 
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
 const TEST_DATABASE_NAME = `school_mgmt_it_parent_payment_${process.pid}`;
@@ -2319,12 +2320,26 @@ test('real MongoDB: legacy payment DTOs and collection statistics agree', async 
     name: admin.name,
   });
 
-  const existingPaid = await FeePaymentModel.find({ status: 'Paid', verification_status: 'Verified' }).select('amount').lean();
-  const expectedPaidTotal = existingPaid.reduce((sum, payment) => sum + Number(payment.amount || 0), 0) + 1234;
-  const expectedPaidCount = existingPaid.length + 1;
+  const existingEligiblePayments = await FeePaymentModel.find({
+    status: { $in: ['Paid', 'Refunded'] },
+    verification_status: 'Verified',
+  }).select('amount date status verification_status').lean();
+  const existingApprovedRefunds = await FeeRefundModel.find({ approval_status: 'Approved' })
+    .select('refund_amount approval_status reviewed_at').lean();
+  const expectedPaidCount = existingEligiblePayments.length + 1;
   const expectedPendingCount = await FeePaymentModel.countDocuments({ verification_status: 'Pending' }) + 1;
   const expectedRejectedCount = await FeePaymentModel.countDocuments({ verification_status: 'Rejected' }) + 1;
   const now = new Date();
+  const expectedPaidTotal = summarizeRefundAdjustedCollections(
+    [...existingEligiblePayments, {
+      amount: 1234,
+      date: '2026-11-14',
+      status: 'Paid',
+      verification_status: 'Verified',
+    }],
+    existingApprovedRefunds,
+    now.toISOString().slice(0, 10)
+  ).net_collected;
 
   await FeePaymentModel.collection.insertOne({
     fee_id: 'LEGACY-VERIFIED-FEE',
