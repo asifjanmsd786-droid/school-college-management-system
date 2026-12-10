@@ -6,6 +6,7 @@ import {
   enforceUnverifiedPaymentGatewaysDisabled,
   sanitizeConfiguredBankAccounts,
   sanitizePaymentInstructions,
+  validateBankDepositSettings,
 } from './smsNotificationService.ts';
 
 test('unverified mobile-wallet gateways are disabled by default', () => {
@@ -27,6 +28,24 @@ test('legacy fabricated payment instructions are replaced but owner-written inst
     DEFAULT_PAYMENT_SETTINGS.policies.payment_instructions
   );
   assert.equal(sanitizePaymentInstructions('Visit the accounts office for verified payment instructions.'), 'Visit the accounts office for verified payment instructions.');
+});
+
+test('bank deposits are blocked until an active official account is configured', () => {
+  assert.deepEqual(validateBankDepositSettings({ bank_accounts: [] }, 'Example Bank'), {
+    status: 503,
+    error: 'Bank deposit submissions are unavailable until the school configures an active official collection account.',
+  });
+  assert.deepEqual(validateBankDepositSettings({
+    bank_accounts: [{ bank_name: 'Example Bank', active: false }],
+  }, 'Example Bank')?.status, 503);
+});
+
+test('bank deposit submissions must select an active configured bank or explicit transfer option', () => {
+  const settings = { bank_accounts: [{ bank_name: 'Example Bank', active: true }] };
+  assert.equal(validateBankDepositSettings(settings, '')?.status, 400);
+  assert.equal(validateBankDepositSettings(settings, 'Unknown Bank')?.status, 400);
+  assert.equal(validateBankDepositSettings(settings, 'Example Bank'), null);
+  assert.equal(validateBankDepositSettings(settings, 'Other Bank / Online Transfer'), null);
 });
 
 test('legacy placeholder bank accounts are filtered while complete owner-configured accounts remain', () => {
