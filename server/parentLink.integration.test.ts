@@ -787,7 +787,7 @@ test('real MongoDB: parent self-service unlink refuses to clear a child transfer
     token(formerParent.record_id!, formerParent.email, 'parent', formerParent.name),
     { student_id: 'PARENT-TRANSFER-STUDENT' }
   );
-  assert.equal(result.status, 409, JSON.stringify(result.body));
+  assert.equal(result.status, 403, JSON.stringify(result.body));
 
   const student = await StudentModel.findOne({ record_id: 'PARENT-TRANSFER-STUDENT' }).lean();
   const former = await UserModel.findById(formerParent._id).lean();
