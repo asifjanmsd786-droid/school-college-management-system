@@ -1,4 +1,5 @@
 import mongoose, { Schema, type Document } from 'mongoose';
+import { DEFAULT_ACADEMIC_YEAR, normalizeAcademicYear } from '../academicYear.ts';
 
 export interface ISchoolFeatureItem {
   title: string;
@@ -28,6 +29,7 @@ export interface ISchoolTestimonialItem {
 
 export interface ISchoolSettings extends Document {
   singleton_key: string;
+  current_academic_year: string;
   school_name: string;
   short_name: string;
   slogan: string;
@@ -62,6 +64,7 @@ export interface ISchoolSettings extends Document {
 }
 
 export const DEFAULT_SCHOOL_SETTINGS = {
+  current_academic_year: DEFAULT_ACADEMIC_YEAR,
   school_name: 'Shawan School and College',
   short_name: 'Shawan College',
   slogan: 'Inspiring Young Minds Through Academic Rigor & Moral Character',
@@ -235,6 +238,8 @@ export function toSchoolSettingsDto(doc: any): Record<string, any> {
     }
   }
 
+  result.current_academic_year = normalizeAcademicYear(result.current_academic_year);
+
   result.core_values = Array.isArray(result.core_values)
     ? result.core_values.map((v: any) => String(v ?? ''))
     : [...DEFAULT_SCHOOL_SETTINGS.core_values];
@@ -322,6 +327,7 @@ const SchoolSettingsSchema = new Schema<ISchoolSettings>(
       unique: true,
       index: true,
     },
+    current_academic_year: { type: String, default: DEFAULT_SCHOOL_SETTINGS.current_academic_year },
     school_name: { type: String, default: DEFAULT_SCHOOL_SETTINGS.school_name },
     short_name: { type: String, default: DEFAULT_SCHOOL_SETTINGS.short_name },
     slogan: { type: String, default: DEFAULT_SCHOOL_SETTINGS.slogan },
