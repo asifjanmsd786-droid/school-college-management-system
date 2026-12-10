@@ -37,6 +37,42 @@ export const DEFAULT_PAYMENT_SETTINGS = {
   },
 };
 
+const PLACEHOLDER_BANK_ACCOUNT_NUMBERS = new Set(['0142100897654', '0015002008741']);
+const PLACEHOLDER_BANK_IBANS = new Set(['PK45ASCM0142100897654001', 'PK12BOKH0015002008741001']);
+
+export function sanitizeConfiguredBankAccounts(value: unknown): Array<{
+  bank_name: string;
+  account_title: string;
+  account_number: string;
+  iban: string;
+  branch: string;
+  active: boolean;
+}> {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((account: any) => {
+    if (!account || typeof account !== 'object') return [];
+    const bank_name = String(account.bank_name || '').trim();
+    const account_title = String(account.account_title || '').trim();
+    const account_number = String(account.account_number || '').trim();
+    const iban = String(account.iban || '').trim();
+    const branch = String(account.branch || '').trim();
+    const compactNumber = account_number.replace(/\\s+/g, '');
+    const compactIban = iban.replace(/\\s+/g, '').toUpperCase();
+    if (
+      !bank_name ||
+      !account_title ||
+      !account_number ||
+      !iban ||
+      !branch ||
+      PLACEHOLDER_BANK_ACCOUNT_NUMBERS.has(compactNumber) ||
+      PLACEHOLDER_BANK_IBANS.has(compactIban)
+    ) {
+      return [];
+    }
+    return [{ bank_name, account_title, account_number, iban, branch, active: account.active === true }];
+  });
+}
+
 export function enforceUnverifiedPaymentGatewaysDisabled<
   T extends {
     jazzcash_enabled: boolean;
@@ -68,9 +104,7 @@ export async function getPaymentSettings(): Promise<typeof DEFAULT_PAYMENT_SETTI
           ...DEFAULT_PAYMENT_SETTINGS.gateways,
           ...(stored.gateways || {}),
         }),
-        bank_accounts: Array.isArray(stored.bank_accounts) && stored.bank_accounts.length > 0
-          ? stored.bank_accounts
-          : DEFAULT_PAYMENT_SETTINGS.bank_accounts,
+        bank_accounts: sanitizeConfiguredBankAccounts(stored.bank_accounts),
         // Unverified mobile-wallet payment details are never exposed or accepted.
         wallets: [],
         policies: {
@@ -97,7 +131,7 @@ export async function savePaymentSettings(newSettings: Partial<typeof DEFAULT_PA
       ...current.gateways,
       ...(newSettings.gateways || {}),
     }),
-    bank_accounts: newSettings.bank_accounts || current.bank_accounts,
+    bank_accounts: sanitizeConfiguredBankAccounts(newSettings.bank_accounts ?? current.bank_accounts),
     wallets: [],
     policies: { ...current.policies, ...(newSettings.policies || {}) },
     sms: { ...current.sms, ...(newSettings.sms || {}) },
