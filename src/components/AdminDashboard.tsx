@@ -3498,6 +3498,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   className="w-4 h-4 rounded text-emerald-700"
                                 />
                               </td>
+                              <td className="py-2.5 px-3 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveBankAccount(idx)}
+                                  aria-label={`Remove ${b.bank_name} account`}
+                                  className="inline-flex items-center justify-center p-2 rounded-lg text-rose-600 hover:bg-rose-50"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </td>
                             </tr>
                           ))}
                         </tbody>
