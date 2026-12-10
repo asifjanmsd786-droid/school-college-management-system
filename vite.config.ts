@@ -21,6 +21,7 @@ function copySrcAssetsPlugin() {
 
 export default defineConfig(() => {
   return {
+    publicDir: false,
     plugins: [react(), tailwindcss(), copySrcAssetsPlugin()],
     resolve: {
       alias: {
