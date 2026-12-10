@@ -33,9 +33,12 @@ test('optional authentication does not attach stale or inactive identities', () 
 });
 
 
-test('local revocation cache stays bounded and relies on MongoDB after eviction', () => {
+test('local revocation cache stays bounded on both revocation writes and persisted-token cache hits', () => {
+  assert.match(authSource, /function cacheRevokedToken\(key: string, expiryMs: number\)/);
   assert.match(authSource, /while \(revokedTokenHashes\.size >= 5000\)/);
   assert.match(authSource, /revokedTokenHashes\.delete\(oldestKey\)/);
+  assert.match(authSource, /cacheRevokedToken\(key, expiryMs\)/);
+  assert.match(authSource, /cacheRevokedToken\(key, new Date\(persisted\.expires_at\)\.getTime\(\)\)/);
   assert.match(authSource, /if \(mongoose\.connection\.readyState !== 1\) \{\s*throw new Error\('Session revocation store is unavailable\.'\);/);
 });
 
