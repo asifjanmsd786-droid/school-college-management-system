@@ -211,6 +211,7 @@ export interface RefundAnalyticsPayment {
   amount: number;
   refunded_amount?: number;
   status: string;
+  verification_status?: string;
   date?: string;
 }
 export interface RefundAnalyticsRefund {
@@ -237,7 +238,9 @@ export function summarizeRefundAdjustedCollections(
   today: string
 ): RefundCollectionSummary {
   const currentMonth = today.slice(0, 7);
-  const eligiblePayments = payments.filter(p => ['Paid', 'Refunded'].includes(p.status));
+  const eligiblePayments = payments.filter(p =>
+    ['Paid', 'Refunded'].includes(p.status) && p.verification_status === 'Verified'
+  );
   const gross = (rows: RefundAnalyticsPayment[]) => rows.reduce((sum, p) => sum + Number(p.amount || 0), 0);
   const approved = refunds.filter(r => r.approval_status === 'Approved');
   const refundTotal = (rows: RefundAnalyticsRefund[]) => rows.reduce((sum, r) => sum + Number(r.refund_amount || 0), 0);
