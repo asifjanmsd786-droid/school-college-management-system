@@ -330,6 +330,7 @@ export interface ContactMessage {
 }
 
 export interface SchoolSettings {
+  current_academic_year: string;
   school_name: string;
   short_name: string;
   slogan: string;
