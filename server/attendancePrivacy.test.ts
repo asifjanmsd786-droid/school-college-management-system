@@ -88,3 +88,13 @@ test('teacher manual attendance revalidates live assignment and active student i
   assert.match(route, /getAuthenticatedTeacherMongo\(req, session\)/);
   assert.match(route, /academic_status: 'Active'/);
 });
+
+test('student portal AI does not report 100 percent attendance when no records exist', () => {
+  const start = routes.indexOf("router.post('/portal/ai/query'");
+  const end = routes.indexOf('// 20.8 Teacher AI Assistant Query', start);
+  assert.ok(start >= 0 && end > start, 'student and parent portal AI route should exist');
+  const route = routes.slice(start, end);
+  assert.match(route, /const rate = total > 0 \? Math\.round\(\(presents \/ total\) \* 100\) : null/);
+  assert.match(route, /rate === null \? 'No records yet'/);
+  assert.match(route, /rate === null \? 'No attendance data has been recorded yet\.'/);
+});
