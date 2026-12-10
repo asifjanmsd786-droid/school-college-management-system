@@ -7,6 +7,7 @@ const ENV_KEYS = [
   'RAILWAY_ENVIRONMENT_NAME',
   'VERCEL',
   'VERCEL_ENV',
+  'VERCEL_URL',
   'FRONTEND_URL',
   'APP_PUBLIC_URL',
   'CORS_ORIGIN',
@@ -58,6 +59,18 @@ test('production SMTP refuses localhost reset links', () => {
     APP_PUBLIC_URL: 'https://school.example.com',
   }, () => {
     assert.equal(getSmtpConfig(), null);
+  });
+});
+
+test('production SMTP can use the deployment-specific Vercel HTTPS URL when no stable origin is configured', () => {
+  withEnv({
+    ...smtpValues,
+    NODE_ENV: 'test',
+    VERCEL: '1',
+    VERCEL_ENV: 'preview',
+    VERCEL_URL: 'school-college-preview.vercel.app',
+  }, () => {
+    assert.equal(getSmtpConfig()?.publicAppUrl, 'https://school-college-preview.vercel.app');
   });
 });
 
