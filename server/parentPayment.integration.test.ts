@@ -317,6 +317,27 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
   assert.equal(gatewaySettingsUpdate.body.settings.gateways.jazzcash_enabled, false);
   assert.equal(gatewaySettingsUpdate.body.settings.gateways.easypaisa_enabled, false);
   assert.equal(gatewaySettingsUpdate.body.settings.gateways.raast_enabled, false);
+
+  // A settings write must not be reported as failed merely because its follow-up audit write failed.
+  const originalSettingsAuditCreate = (AuditLogModel as any).create;
+  (AuditLogModel as any).create = async () => { throw new Error('simulated settings audit failure'); };
+  try {
+    const savedDespiteAuditFailure = await request('/admin/payments/settings', adminToken, {
+      method: 'PUT',
+      body: { policies: { late_fee_amount: 301 } },
+    });
+    assert.equal(savedDespiteAuditFailure.status, 200, JSON.stringify(savedDespiteAuditFailure.body));
+    assert.match(savedDespiteAuditFailure.body.audit_warning, /saved.*audit log could not be recorded/i);
+    assert.equal(savedDespiteAuditFailure.body.settings.policies.late_fee_amount, 301);
+  } finally {
+    (AuditLogModel as any).create = originalSettingsAuditCreate;
+  }
+  const resetPaymentSettings = await request('/admin/payments/settings', adminToken, {
+    method: 'PUT',
+    body: { policies: { late_fee_amount: 300 } },
+  });
+  assert.equal(resetPaymentSettings.status, 200);
+
   const intruder = await UserModel.create({
     record_id: 'PARENT-INTEGRATION-INTRUDER',
     email: 'parent.intruder@example.test',
@@ -457,6 +478,10 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
     studentHistory.body.some((payment: any) => payment.payment_reference === 'PAY-INTEGRATION-LEGACY-ADMISSION-A'),
     'student payment history must include legacy rows keyed by admission number'
   );
+  assert.equal(studentHistory.body.some((payment: any) => 'parent_phone' in payment), false);
+  assert.equal(studentHistory.body.some((payment: any) => 'parent_name' in payment), false);
+  assert.equal(studentHistory.body.some((payment: any) => 'parent_user_id' in payment), false);
+  assert.equal(studentHistory.body.some((payment: any) => 'account_number' in payment), false);
 
   const unlink = await request('/parents/unlink-child', parentToken, {
     method: 'POST',
@@ -660,6 +685,32 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
   assert.equal(submitted.body.payment.sms_status, 'Simulated');
   assert.equal(submitted.body.payment.receipt_attachment_url, slipUpload.body.url);
   assert.equal((await FeePaymentModel.findById(submitted.body.payment.id).lean())?.sms_status, 'Simulated');
+
+  // Notification storage is secondary: a failure must not turn a persisted payment into a client-visible failure.
+  const originalNotificationCreate = (NotificationModel as any).create;
+  (NotificationModel as any).create = async () => { throw new Error('simulated payment notification failure'); };
+  let submittedWithNotificationFailure: any;
+  try {
+    submittedWithNotificationFailure = await request('/parent/payments/initiate', parentToken, {
+      method: 'POST',
+      body: {
+        fee_id: 'VCH-INTEGRATION-B',
+        student_id: 'STU-INTEGRATION-B',
+        amount: 250,
+        method: 'Bank Deposit',
+        bank_name: 'Integration Test Bank',
+        deposit_date: '2026-11-13',
+        deposit_slip_ref: 'SLIP-INTEGRATION-NOTIFICATION-FAIL',
+      },
+    });
+  } finally {
+    (NotificationModel as any).create = originalNotificationCreate;
+  }
+  assert.equal(submittedWithNotificationFailure.status, 201, JSON.stringify(submittedWithNotificationFailure.body));
+  assert.match(submittedWithNotificationFailure.body.notification_warning, /payment was saved successfully/i);
+  assert.ok(await FeePaymentModel.findById(submittedWithNotificationFailure.body.payment.id).lean());
+  assert.equal(await FeePaymentModel.countDocuments({ transaction_id: 'SLIP-INTEGRATION-NOTIFICATION-FAIL' }), 1);
+
   let feeB = await FeeModel.findOne({ voucher_id: 'VCH-INTEGRATION-B' }).lean();
   assert.equal(feeB?.paid_amount, 0);
   assert.equal(feeB?.pending_amount, 3000);
