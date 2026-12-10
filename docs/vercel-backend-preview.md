@@ -9,8 +9,9 @@ This branch is prepared for a separate Vercel Express backend project. The exist
 - Root directory: repository root
 - Framework: Express
 - Node.js: 22.x
-- Build command: `npm run build`
-- No static output directory
+- Build command: `echo \"No separate frontend build is required for the API service\"` (prevents the root Vite build from becoming the Express output folder)
+- Output directory: leave blank / unset
+- Node.js runtime: 22.x
 - Do not attach the existing frontend custom domain to this backend project.
 
 ## Environment variables to add manually in Vercel
