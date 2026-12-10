@@ -99,7 +99,7 @@ after(async () => {
 
 test('real MongoDB: stale parent session loses unlinked-child access and payment workflows remain isolated', async () => {
   const studentUser = await UserModel.create({
-    record_id: 'STUDENT-INTEGRATION-USER-A',
+    record_id: 'STUDENT-INTEGRATION-USER',
     email: 'student.integration@example.test',
     password_hash: 'integration-only-hash',
     name: 'Integration Student A',
@@ -267,19 +267,6 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
   ]);
 
   // This token deliberately carries both child IDs. Authentication must reload the live user from MongoDB.
-  const studentUser = await UserModel.create({
-    record_id: 'STUDENT-INTEGRATION-USER',
-    email: 'student.integration@example.test',
-    password_hash: 'integration-only-hash',
-    name: 'Integration Student A',
-    role: 'student',
-    status: 'active',
-  });
-  await StudentModel.updateOne(
-    { record_id: 'STU-INTEGRATION-A' },
-    { $set: { user_id: studentUser.record_id } }
-  );
-
   const parentToken = authToken({
     id: parent.record_id!,
     email: parent.email,
