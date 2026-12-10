@@ -44,7 +44,7 @@ before(async () => {
   parsed.pathname = '/' + TEST_DATABASE_NAME;
   await mongoose.connect(parsed.toString());
   // Reset only this process-scoped disposable database before creating indexes.
-  await mongoose.connection.db!.dropDatabase();
+  
   await Promise.all([UserModel.init(), StudentModel.init(), StudentDocumentRequestModel.init(), AuditLogModel.init()]);
   await StudentDocumentRequestModel.createIndexes();
 
