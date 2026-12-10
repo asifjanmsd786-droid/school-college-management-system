@@ -240,18 +240,20 @@ async function startServer() {
       }
     });
   } else {
-    // In production, serve built static files from dist
-    const distPath = path.resolve(__dirname, 'dist');
-    if (fs.existsSync(distPath)) {
-      app.use(express.static(distPath));
+    // Railway/local production serves dist; Vercel's Express function uses the generated public bundle.
+    const frontendOutputDir = process.env.VERCEL === '1'
+      ? path.resolve(__dirname, 'public')
+      : path.resolve(__dirname, 'dist');
+    if (fs.existsSync(frontendOutputDir)) {
+      app.use(express.static(frontendOutputDir));
       app.get('*', (req, res) => {
         if (req.path.startsWith('/api')) {
           return res.status(404).json({ error: 'API endpoint not found' });
         }
-        res.sendFile(path.resolve(distPath, 'index.html'));
+        res.sendFile(path.resolve(frontendOutputDir, 'index.html'));
       });
     } else {
-      console.warn('Dist directory does not exist. Run "npm run build" first.');
+      console.warn(`Frontend output directory "${frontendOutputDir}" does not exist. Run the appropriate build command first.`);
     }
   }
 
