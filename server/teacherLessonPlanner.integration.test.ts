@@ -177,6 +177,7 @@ test('real MongoDB: teacher lesson plan ownership, assignment scope, validation,
 
   // A change to the teacher's assigned classes must revoke further writes to an existing plan.
   await TeacherModel.updateOne({ record_id: 'LESSON-TEACHER' }, { $set: { classes: ['Class 6'] } });
+  await TeacherAssignmentModel.updateMany({ teacher_id: 'LESSON-TEACHER' }, { $set: { class_name: 'Class 6' } });
   const revokedAssignmentUpdate = await request('/teacher/lesson-plans/' + futurePlan.body.plan.plan_id, staleTeacherToken, { method: 'PATCH', body: { status: 'Draft' } });
   assert.equal(revokedAssignmentUpdate.status, 403);
 
