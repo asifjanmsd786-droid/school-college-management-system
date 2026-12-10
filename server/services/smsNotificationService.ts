@@ -75,6 +75,247 @@ export function sanitizeConfiguredBankAccounts(value: unknown): Array<{
       !account_number ||
       !iban ||
       !branch ||
+      !new RegExp('^PK[0-9]{2}[A-Z0-9]{20}
+      PLACEHOLDER_BANK_IBANS.has(compactIban)
+    ) {
+      return [];
+    }
+    return [{ bank_name, account_title, account_number, iban: compactIban, branch, active: account.active === true }];
+  });
+}
+
+export function enforceUnverifiedPaymentGatewaysDisabled<
+  T extends {
+    jazzcash_enabled: boolean;
+    easypaisa_enabled: boolean;
+    raast_enabled: boolean;
+  },
+>(
+  gateways: T
+): Omit<T, 'jazzcash_enabled' | 'easypaisa_enabled' | 'raast_enabled'> & {
+  jazzcash_enabled: false;
+  easypaisa_enabled: false;
+  raast_enabled: false;
+} {
+  return {
+    ...gateways,
+    jazzcash_enabled: false,
+    easypaisa_enabled: false,
+    raast_enabled: false,
+  };
+}
+
+export async function getPaymentSettings(): Promise<typeof DEFAULT_PAYMENT_SETTINGS> {
+  try {
+    const doc = await SchoolSettingsModel.findOne({ singleton_key: 'default' }).lean();
+    if (doc && (doc as any).payment_settings) {
+      const stored = (doc as any).payment_settings;
+      return {
+        gateways: enforceUnverifiedPaymentGatewaysDisabled({
+          ...DEFAULT_PAYMENT_SETTINGS.gateways,
+          ...(stored.gateways || {}),
+        }),
+        bank_accounts: sanitizeConfiguredBankAccounts(stored.bank_accounts),
+        // Unverified mobile-wallet payment details are never exposed or accepted.
+        wallets: [],
+        policies: {
+          ...DEFAULT_PAYMENT_SETTINGS.policies,
+          ...(stored.policies || {}),
+          payment_instructions: sanitizePaymentInstructions(stored.policies?.payment_instructions),
+        },
+        sms: {
+          ...DEFAULT_PAYMENT_SETTINGS.sms,
+          ...(stored.sms || {}),
+        },
+      };
+    }
+  } catch {
+    console.warn('[smsNotificationService] Payment settings lookup unavailable.');
+    throw new Error('Payment settings are temporarily unavailable.');
+  }
+  return DEFAULT_PAYMENT_SETTINGS;
+}
+
+export async function savePaymentSettings(newSettings: Partial<typeof DEFAULT_PAYMENT_SETTINGS>): Promise<typeof DEFAULT_PAYMENT_SETTINGS> {
+  const current = await getPaymentSettings();
+  const merged = {
+    gateways: enforceUnverifiedPaymentGatewaysDisabled({
+      ...current.gateways,
+      ...(newSettings.gateways || {}),
+    }),
+    bank_accounts: sanitizeConfiguredBankAccounts(newSettings.bank_accounts ?? current.bank_accounts),
+    wallets: [],
+    policies: {
+      ...current.policies,
+      ...(newSettings.policies || {}),
+      payment_instructions: sanitizePaymentInstructions(newSettings.policies?.payment_instructions ?? current.policies.payment_instructions),
+    },
+    sms: { ...current.sms, ...(newSettings.sms || {}) },
+  };
+
+  await SchoolSettingsModel.findOneAndUpdate(
+    { singleton_key: 'default' },
+    { $set: { payment_settings: merged } },
+    { upsert: true, new: true }
+  );
+
+  return merged;
+}
+
+async function getSmsSettingsOrNull(): Promise<typeof DEFAULT_PAYMENT_SETTINGS | null> {
+  try {
+    return await getPaymentSettings();
+  } catch {
+    return null;
+  }
+}
+
+export function buildSimulatedSmsResult(parentPhone: string | undefined, timestamp = new Date().toISOString()): SmsDispatchResult {
+  return {
+    sent: false,
+    message: 'SMS provider is simulated; no SMS was sent.',
+    status: 'Simulated',
+    ...(parentPhone?.trim() ? { destination_phone: parentPhone.trim() } : {}),
+    timestamp,
+  };
+}
+
+function interpolate(template: string, vars: Record<string, string | number>): string {
+  let result = template;
+  for (const [key, val] of Object.entries(vars)) {
+    const regex = new RegExp(`\\{${key}\\}`, 'g');
+    result = result.replace(regex, String(val ?? ''));
+  }
+  return result;
+}
+
+export async function sendPaymentSubmissionSms(payment: {
+  payment_reference: string;
+  amount: number;
+  parent_name?: string;
+  parent_phone?: string;
+  student_name?: string;
+  class_name?: string;
+}): Promise<SmsDispatchResult> {
+  const settings = await getSmsSettingsOrNull();
+  const timestamp = new Date().toISOString();
+  if (!settings) {
+    return {
+      sent: false,
+      message: 'Payment settings are unavailable; no SMS was sent.',
+      status: 'Skipped',
+      timestamp,
+    };
+  }
+
+  if (!settings.sms.enabled) {
+    return {
+      sent: false,
+      message: 'SMS notifications disabled in school settings',
+      status: 'Skipped',
+      destination_phone: payment.parent_phone,
+      timestamp,
+    };
+  }
+
+  const parentPhone = payment.parent_phone?.trim() || '';
+  if (!parentPhone) {
+    return {
+      sent: false,
+      message: 'Parent phone number not provided',
+      status: 'Skipped',
+      timestamp,
+    };
+  }
+
+  return buildSimulatedSmsResult(parentPhone, timestamp);
+}
+
+export async function sendPaymentApprovalSms(payment: {
+  payment_reference: string;
+  receipt_no: string;
+  amount: number;
+  parent_name?: string;
+  parent_phone?: string;
+  student_name?: string;
+  class_name?: string;
+}): Promise<SmsDispatchResult> {
+  const settings = await getSmsSettingsOrNull();
+  const timestamp = new Date().toISOString();
+  if (!settings) {
+    return {
+      sent: false,
+      message: 'Payment settings are unavailable; no SMS was sent.',
+      status: 'Skipped',
+      timestamp,
+    };
+  }
+
+  if (!settings.sms.enabled) {
+    return {
+      sent: false,
+      message: 'SMS notifications disabled in school settings',
+      status: 'Skipped',
+      destination_phone: payment.parent_phone,
+      timestamp,
+    };
+  }
+
+  const parentPhone = payment.parent_phone?.trim() || '';
+  if (!parentPhone) {
+    return {
+      sent: false,
+      message: 'Parent phone number not provided',
+      status: 'Skipped',
+      timestamp,
+    };
+  }
+
+  return buildSimulatedSmsResult(parentPhone, timestamp);
+}
+
+export async function sendPaymentRejectionSms(payment: {
+  payment_reference: string;
+  amount: number;
+  parent_name?: string;
+  parent_phone?: string;
+  student_name?: string;
+  class_name?: string;
+}, _reason: string): Promise<SmsDispatchResult> {
+  const settings = await getSmsSettingsOrNull();
+  const timestamp = new Date().toISOString();
+  if (!settings) {
+    return {
+      sent: false,
+      message: 'Payment settings are unavailable; no SMS was sent.',
+      status: 'Skipped',
+      timestamp,
+    };
+  }
+
+  if (!settings.sms.enabled) {
+    return {
+      sent: false,
+      message: 'SMS notifications disabled in school settings',
+      status: 'Skipped',
+      destination_phone: payment.parent_phone,
+      timestamp,
+    };
+  }
+
+  const parentPhone = payment.parent_phone?.trim() || '';
+  if (!parentPhone) {
+    return {
+      sent: false,
+      message: 'Parent phone number not provided',
+      status: 'Skipped',
+      timestamp,
+    };
+  }
+
+  return buildSimulatedSmsResult(parentPhone, timestamp);
+}
+).test(compactIban) ||
       PLACEHOLDER_BANK_ACCOUNT_NUMBERS.has(compactNumber) ||
       PLACEHOLDER_BANK_IBANS.has(compactIban)
     ) {
