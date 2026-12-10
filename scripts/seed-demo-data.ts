@@ -38,9 +38,11 @@ export async function seedDemoDatabase(options: { force?: boolean } = {}): Promi
   success: boolean;
   counts: Record<string, number>;
 }> {
-  // Demo fixtures contain predictable test accounts and must never be written to production.
-  if (isProductionEnvironment()) {
-    throw new Error('[Demo Seed Guard] Demo data seeding is permanently disabled in production.');
+  // Demo fixtures contain predictable test accounts and must never be written to production or Atlas.
+  const configuredMongoUri = String(process.env.MONGODB_URI || '').trim().toLowerCase();
+  const isAtlasUri = configuredMongoUri.startsWith('mongodb+srv://') || configuredMongoUri.includes('.mongodb.net');
+  if (isProductionEnvironment() || isAtlasUri) {
+    throw new Error('[Demo Seed Guard] Demo data seeding is permanently disabled in production and MongoDB Atlas.');
   }
 
   const isEnabled = process.env.ENABLE_DEMO_SEED === 'true' || options.force === true || process.argv.includes('--force');
