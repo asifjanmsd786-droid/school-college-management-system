@@ -1,0 +1,59 @@
+# Local Setup Guide
+
+## Requirements
+
+- Node.js 22.18.x (the package engine is `>=22.18.0 <23`)
+- npm
+- A MongoDB Atlas cluster or a local MongoDB replica set for integration tests
+- Git
+
+## Install
+
+```bash
+npm install
+```
+
+Copy the safe template:
+
+```bash
+cp .env.example .env
+```
+
+On Windows PowerShell:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Fill these values locally:
+
+- `MONGODB_URI`: connection URI for the intended school database.
+- `JWT_SECRET`: unique cryptographically random secret of at least 32 characters.
+- `CORS_ORIGIN`: exact local frontend origin, usually `http://localhost:5173`.
+- `PORT`: optional; default server port is 3000.
+- `GEMINI_API_KEY`: optional server-side AI provider key; never use a `VITE_` prefix.
+- `BOOTSTRAP_SECRET`: temporary bootstrap secret only when creating the first super admin.
+
+Do not send these values in chat, commit `.env`, or paste them into issue/PR comments.
+
+## Start and bootstrap
+
+```bash
+npm run dev
+```
+
+Open the local URL shown by the server (default port 3000). For a new database, follow the bootstrap script's prompts and required environment variables. Immediately remove `BOOTSTRAP_SECRET` from the local environment after the first super admin is created.
+
+Never run demo seed scripts against a production database. The seed guard is intended to block remote and production MongoDB targets.
+
+## Checks
+
+```bash
+npm test
+npm run test:integration
+npm run lint
+npm run build:vercel
+node scripts/audit-dependencies.mjs
+```
+
+Integration tests require the dedicated loopback MongoDB replica set configured by the test workflow. Never point them at Atlas or a live school database.
