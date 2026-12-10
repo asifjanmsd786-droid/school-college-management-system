@@ -7958,18 +7958,16 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
         class_name: feeDoc.class_name,
       });
 
-      if (smsResult.sent) {
-        await FeePaymentModel.updateOne(
-          { _id: paymentDoc._id },
-          {
-            $set: {
-              sms_status: smsResult.status,
-              sms_message: smsResult.message,
-              sms_sent_at: smsResult.timestamp,
-            },
-          }
-        );
-      }
+      await FeePaymentModel.updateOne(
+        { _id: paymentDoc._id },
+        {
+          $set: {
+            sms_status: smsResult.status,
+            sms_message: smsResult.message,
+            sms_sent_at: smsResult.timestamp,
+          },
+        }
+      );
 
       // Notify Admin Dashboard
       await NotificationModel.create([
