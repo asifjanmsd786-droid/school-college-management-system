@@ -15,8 +15,8 @@ export const DEFAULT_PAYMENT_SETTINGS = {
     raast_enabled: false,
     mode: 'Sandbox' as const,
   },
-  bank_accounts: [],
-  wallets: [],
+  bank_accounts: [] as Array<{ bank_name: string; account_title: string; account_number: string; iban: string; branch: string; active: boolean }>,
+  wallets: [] as Array<{ provider: 'JazzCash' | 'Easypaisa' | 'Raast'; account_title: string; mobile_number: string; active: boolean }>,
   policies: {
     allow_partial: true,
     min_partial_amount: 1000,
