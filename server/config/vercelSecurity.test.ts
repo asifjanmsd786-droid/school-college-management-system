@@ -30,8 +30,10 @@ test('Vercel SPA deep links use the bundled public index while assets are served
 const appSource = readFileSync(new URL('../../src/App.tsx', import.meta.url), 'utf8');
 
 test('public database diagnostics avoid exposing account names or recommending broad network/admin access', () => {
-  assert.doesNotMatch(appSource, /0\\.0\\.0\\.0\\/0|Atlas admin|shawan_prod_app/);
+  assert.equal(appSource.includes('0.0.0.0/0'), false);
+  assert.equal(appSource.includes('Atlas admin'), false);
+  assert.equal(appSource.includes('shawan_prod_app'), false);
   assert.match(appSource, /allowlist only the hosting provider outbound IP addresses/i);
-  assert.match(appSource, /minimum required read\\/write permissions on the school database only/i);
-  assert.doesNotMatch(appSource, /\\$\\{healthData\\.error\\}/);
+  assert.match(appSource, /minimum required read.*write permissions on the school database only/i);
+  assert.equal(appSource.includes('${healthData.error}'), false);
 });
