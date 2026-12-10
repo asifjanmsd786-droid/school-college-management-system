@@ -318,6 +318,13 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
     linked_id: 'STU-INTEGRATION-A',
     linked_student_ids: ['STU-INTEGRATION-A', 'STU-INTEGRATION-B'],
   });
+  const unlinkedChild = await request('/parents/unlink-child', parentToken, {
+    method: 'POST',
+    body: { student_id: 'STU-INTEGRATION-A' },
+  });
+  assert.equal(unlinkedChild.status, 200, JSON.stringify(unlinkedChild.body));
+  assert.equal((await StudentModel.findOne({ record_id: 'STU-INTEGRATION-A' }).lean())?.parent_user_id, '');
+
   const adminToken = authToken({
     id: 'ADMIN-INTEGRATION-1',
     email: 'admin.integration@example.test',
