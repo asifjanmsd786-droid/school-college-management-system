@@ -32,3 +32,15 @@ test('parent signup requires child DOB when admission number is supplied and sen
   assert.match(loginModal, /child_dob: cleanChildDob \|\| undefined/);
   assert.match(loginModal, /required=\{Boolean\(childAdmNo\.trim\(\)\)\}/);
 });
+
+
+test('parent signup validates linked child DOB format and rejects future dates before sending', () => {
+  const start = loginModal.indexOf('const handleParentSignup = async');
+  const end = loginModal.indexOf('const handleTeacherSignup = async', start);
+  assert.ok(start >= 0 && end > start);
+  const handler = loginModal.slice(start, end);
+  assert.match(handler, /const parsedChildDob =/);
+  assert.match(handler, /parsedChildDob\.toISOString\(\)\.slice\(0, 10\) === cleanChildDob/);
+  assert.match(handler, /parsedChildDob\.getTime\(\) <= Date\.now\(\)/);
+  assert.match(handler, /Please enter a valid child date of birth that is not in the future/);
+});
