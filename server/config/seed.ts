@@ -37,6 +37,24 @@ import { isProductionEnvironment } from './runtime.ts';
  * Ensures the database is fully seeded with realistic and complete operational data.
  */
 
+export function isLocalSeedBlocked(): boolean {
+  const rawMongoUri = String(process.env.MONGODB_URI || '').trim();
+  const isAtlasClusterUri =
+    rawMongoUri.startsWith('mongodb+srv://') || rawMongoUri.includes('.mongodb.net');
+
+  // Production and Atlas must never import local fixtures, even when legacy override flags are set.
+  if (isProductionEnvironment() || isAtlasClusterUri) {
+    return true;
+  }
+  if (process.env.DISABLE_AUTO_SEED === 'true') {
+    return true;
+  }
+  if (process.env.DISABLE_AUTO_SEED === 'false' || process.env.ALLOW_PRODUCTION_SEED === 'true') {
+    return false;
+  }
+  return false;
+}
+
 export async function seedMongoFromLocal(): Promise<{ success: boolean; counts: Record<string, number> }> {
   if (isLocalSeedBlocked()) {
     throw new Error(
