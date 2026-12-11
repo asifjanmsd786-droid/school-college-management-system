@@ -2401,6 +2401,14 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                           <td className="py-3 px-4 font-mono">PKR {f.total_amount.toLocaleString()}</td>
                           <td className="py-3 px-4 font-mono text-emerald-800 font-bold">
                             PKR {f.paid_amount.toLocaleString()}
+                            {(f.refund_history || []).length > 0 && (
+                              <span
+                                className="mt-1 block text-[10px] font-semibold text-rose-700"
+                                title={(f.refund_history || []).map(refund => refund.reason).join(' · ')}
+                              >
+                                Refunded: PKR {(f.refund_history || []).reduce((sum, refund) => sum + Number(refund.amount || 0), 0).toLocaleString()}
+                              </span>
+                            )}
                           </td>
                           <td className="py-3 px-4 font-mono text-rose-800 font-bold">
                             PKR {f.pending_amount.toLocaleString()}
