@@ -144,7 +144,7 @@ const FeePaymentSchema = new Schema<IFeePayment>(
     },
     status: {
       type: String,
-      enum: ['Initiated', 'Pending Verification', 'Processing', 'Paid', 'Failed', 'Rejected', 'Refunded'],
+      enum: ['Initiated', 'Pending Verification', 'Processing', 'Paid', 'Failed', 'Rejected', 'Partially Refunded', 'Refunded'],
       default: 'Paid',
       index: true,
     },
