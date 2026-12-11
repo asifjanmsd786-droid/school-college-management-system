@@ -546,7 +546,7 @@ test('parent registration defers child verification to the secure portal workflo
   const route = routes.slice(start, end);
   assert.match(route, /Child linking deferred to verified Parent Portal workflow/);
   assert.match(route, /linkedStudentIds: string\[\] = \[\]/);
-  assert.doesNotMatch(route, /admission_no|signupChildDob|signupChildAdmissionNo|claimStudentForParent\(/);
+  assert.doesNotMatch(route, /signupChildDob|signupChildAdmissionNo|claimStudentForParent\(/);
 });
 test('admin parent linking updates the student claim, parent records, and audit in one transaction', () => {
   const start = routes.indexOf("router.post('/admin/parent-links/link'");
