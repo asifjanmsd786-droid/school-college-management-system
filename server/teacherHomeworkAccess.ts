@@ -1,3 +1,4 @@
+import type { ClientSession } from 'mongoose';
 import { TeacherAssignmentModel } from './models/TeacherAssignment.ts';
 import { isClassAssignedToTeacher, normalizeClassAccessLabel } from './classAccess.ts';
 
@@ -16,12 +17,14 @@ function normalizeSubjectLabel(value: unknown): string {
   return String(value ?? '').trim().toLowerCase().split(' ').filter(Boolean).join(' ');
 }
 
-export async function getTeacherAssignmentScopes(teacherIds: string[]): Promise<TeacherAssignmentScope[]> {
+export async function getTeacherAssignmentScopes(teacherIds: string[], session?: ClientSession): Promise<TeacherAssignmentScope[]> {
   if (teacherIds.length === 0) return [];
-  const assignments = await TeacherAssignmentModel.find({
+  let query = TeacherAssignmentModel.find({
     teacher_id: { $in: teacherIds },
-  }).select('class_name section subject').lean();
-  return assignments.map((assignment: any) => ({
+  }).select('class_name section subject');
+  if (session) query = query.session(session);
+  const assignments = await query.lean();
+  return assignments.map(assignment => ({
     class_name: String(assignment.class_name || ''),
     section: String(assignment.section || ''),
     subject: String(assignment.subject || ''),
