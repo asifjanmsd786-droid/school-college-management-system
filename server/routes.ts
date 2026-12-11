@@ -115,7 +115,6 @@ import {
   type HomeworkDto,
 } from './models/index.ts';
 import mongoose from 'mongoose';
-import type { FilterQuery } from 'mongoose';
 import { processAdminAiQuery, ControlledSchoolTools, type AdminAiQueryContext, getAiProviderStatus, testGeminiConnection } from './services/aiAssistantService.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
 import {
