@@ -180,6 +180,15 @@ export interface AttendanceRecord {
   marked_by?: string;
 }
 
+export interface FeeRefundHistory {
+  refund_id: string;
+  date: string;
+  amount: number;
+  reason: string;
+  payment_reference: string;
+  refunded_by_name: string;
+}
+
 export interface FeeRecord {
   id: string;
   student_id: string;
