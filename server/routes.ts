@@ -12381,7 +12381,7 @@ async function getLiveHomeworkTeacherContext(req: AuthenticatedRequest, session?
       teacherDoc = emailTeacher;
     }
   }
-  if (!teacherDoc) return null;
+  if (!teacherDoc || teacherDoc.status !== 'Active') return null;
   const teacher = toTeacherDto(teacherDoc);
   const teacherIds = Array.from(new Set([
     String(teacher.id || ''),
