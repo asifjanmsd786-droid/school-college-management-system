@@ -211,6 +211,7 @@ export interface FeeRecord {
     method: 'Cash' | 'Bank Deposit' | 'Easypaisa / JazzCash' | 'Online Slip';
     notes?: string;
   }[];
+  refund_history?: FeeRefundHistory[];
 }
 
 export interface TimetableEntry {
