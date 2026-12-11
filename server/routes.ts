@@ -9547,14 +9547,20 @@ router.get('/results', authenticateToken, requireRole(['super_admin', 'admin', '
 
       const docs = await ResultModel.find({
         ...(exam_id ? { exam_id: String(exam_id) } : {}),
-        ...(class_name ? { class_name: { $regex: new RegExp('^' + escapeRegexLiteral(String(class_name)) + '
+        ...(class_name ? { class_name: { $regex: new RegExp('^' + escapeRegexLiteral(String(class_name)) + '$', 'i') } } : {}),
+        }).sort({ created_at: -1, _id: -1 }).lean();
+      let result = docs
+        .map(toResultDto)
+        .map(row => toTeacherScopedResultDto(row, teacher, assignmentScopes))
+        .filter((row): row is ReturnType<typeof toResultDto> => row !== null);
       if (resolvedStudentAliases) result = result.filter(row => resolvedStudentAliases!.has(row.student_id));
       return res.json(result);
     }
 
     const docs = await ResultModel.find({
       ...(exam_id ? { exam_id: String(exam_id) } : {}),
-      ...(class_name ? { class_name: { $regex: new RegExp('^' + escapeRegexLiteral(String(class_name)) + '
+      ...(class_name ? { class_name: { $regex: new RegExp('^' + escapeRegexLiteral(String(class_name)) + '$', 'i') } } : {}),
+      }).sort({ created_at: -1, _id: -1 }).lean();
     let result = docs.map(toResultDto);
     if (resolvedStudentAliases) result = result.filter(row => resolvedStudentAliases!.has(row.student_id));
 
@@ -15244,50 +15250,6 @@ router.patch('/teacher/leave-requests/:id/review', authenticateToken, requireExa
 // 20.9 Execute Sensitive Teacher Action (MongoDB-authoritative)
 
 
-
-, 'i') } } : {}),
-      }).sort({ created_at: -1, _id: -1 }).lean();
-      let result = docs
-        .map(toResultDto)
-        .map(row => toTeacherScopedResultDto(row, teacher, assignmentScopes))
-        .filter((row): row is ReturnType<typeof toResultDto> => row !== null);
-      if (resolvedStudentAliases) result = result.filter(row => resolvedStudentAliases!.has(row.student_id));
-      return res.json(result);
-    }
-
-    const docs = await ResultModel.find({
-      ...(exam_id ? { exam_id: String(exam_id) } : {}),
-      ...(class_name ? { class_name: { $regex: new RegExp('^' + escapeRegexLiteral(String(class_name)) + '
-    let result = docs.map(toResultDto);
-    if (resolvedStudentAliases) result = result.filter(row => resolvedStudentAliases!.has(row.student_id));
-
-    const total = result.length;
-    const page = Math.max(1, parseInt(req.query.page as string, 10) || 1);
-    const hasLimit = req.query.limit !== undefined;
-    const limit = hasLimit ? Math.min(200, Math.max(1, parseInt(req.query.limit as string, 10) || 20)) : 100;
-    const totalPages = Math.ceil(total / limit) || 1;
-    res.setHeader('X-Total-Count', total.toString());
-    res.setHeader('X-Page', page.toString());
-    res.setHeader('X-Limit', limit.toString());
-    res.setHeader('X-Total-Pages', totalPages.toString());
-
-    if (req.query.paginate === 'true' || req.query.envelope === 'true') {
-      const startIndex = (page - 1) * limit;
-      return res.json({
-        data: result.slice(startIndex, startIndex + limit),
-        pagination: { total, page, limit, totalPages, hasNext: page < totalPages, hasPrev: page > 1 },
-      });
-    }
-    if (hasLimit || req.query.page !== undefined) {
-      const startIndex = (page - 1) * limit;
-      result = result.slice(startIndex, startIndex + limit);
-    }
-    return res.json(result);
-  } catch (err: any) {
-    return sendRouteError(res, err, 'Failed to retrieve results');
-  }
-});
-
 router.post('/results', authenticateToken, requireRole(['super_admin', 'admin', 'teacher']), async (req: AuthenticatedRequest, res: Response) => {
   const { exam_id, exam_title, student_id, subjects, remarks, published } = req.body || {};
   if (!exam_id || !student_id || !Array.isArray(subjects) || subjects.length === 0 || subjects.length > 40) {
@@ -20402,50 +20364,6 @@ router.patch('/teacher/leave-requests/:id/review', authenticateToken, requireExa
 
 // 20.9 Execute Sensitive Teacher Action (MongoDB-authoritative)
 
-
-
-, 'i') } } : {}),
-      }).sort({ created_at: -1, _id: -1 }).lean();
-      let result = docs
-        .map(toResultDto)
-        .map(row => toTeacherScopedResultDto(row, teacher, assignmentScopes))
-        .filter((row): row is ReturnType<typeof toResultDto> => row !== null);
-      if (resolvedStudentAliases) result = result.filter(row => resolvedStudentAliases!.has(row.student_id));
-      return res.json(result);
-    }
-
-    const docs = await ResultModel.find({
-      ...(exam_id ? { exam_id: String(exam_id) } : {}),
-      ...(class_name ? { class_name: { $regex: new RegExp('^' + escapeRegexLiteral(String(class_name)) + '
-    let result = docs.map(toResultDto);
-    if (resolvedStudentAliases) result = result.filter(row => resolvedStudentAliases!.has(row.student_id));
-
-    const total = result.length;
-    const page = Math.max(1, parseInt(req.query.page as string, 10) || 1);
-    const hasLimit = req.query.limit !== undefined;
-    const limit = hasLimit ? Math.min(200, Math.max(1, parseInt(req.query.limit as string, 10) || 20)) : 100;
-    const totalPages = Math.ceil(total / limit) || 1;
-    res.setHeader('X-Total-Count', total.toString());
-    res.setHeader('X-Page', page.toString());
-    res.setHeader('X-Limit', limit.toString());
-    res.setHeader('X-Total-Pages', totalPages.toString());
-
-    if (req.query.paginate === 'true' || req.query.envelope === 'true') {
-      const startIndex = (page - 1) * limit;
-      return res.json({
-        data: result.slice(startIndex, startIndex + limit),
-        pagination: { total, page, limit, totalPages, hasNext: page < totalPages, hasPrev: page > 1 },
-      });
-    }
-    if (hasLimit || req.query.page !== undefined) {
-      const startIndex = (page - 1) * limit;
-      result = result.slice(startIndex, startIndex + limit);
-    }
-    return res.json(result);
-  } catch (err: any) {
-    return sendRouteError(res, err, 'Failed to retrieve results');
-  }
-});
 
 router.post('/results', authenticateToken, requireRole(['super_admin', 'admin', 'teacher']), async (req: AuthenticatedRequest, res: Response) => {
   const { exam_id, exam_title, student_id, subjects, remarks, published } = req.body || {};
@@ -26105,50 +26023,6 @@ router.patch('/teacher/leave-requests/:id/review', authenticateToken, requireExa
 
 // 20.9 Execute Sensitive Teacher Action (MongoDB-authoritative)
 
-
-
-, 'i') } } : {}),
-      }).sort({ created_at: -1, _id: -1 }).lean();
-      let result = docs
-        .map(toResultDto)
-        .map(row => toTeacherScopedResultDto(row, teacher, assignmentScopes))
-        .filter((row): row is ReturnType<typeof toResultDto> => row !== null);
-      if (resolvedStudentAliases) result = result.filter(row => resolvedStudentAliases!.has(row.student_id));
-      return res.json(result);
-    }
-
-    const docs = await ResultModel.find({
-      ...(exam_id ? { exam_id: String(exam_id) } : {}),
-      ...(class_name ? { class_name: { $regex: new RegExp('^' + escapeRegexLiteral(String(class_name)) + '
-    let result = docs.map(toResultDto);
-    if (resolvedStudentAliases) result = result.filter(row => resolvedStudentAliases!.has(row.student_id));
-
-    const total = result.length;
-    const page = Math.max(1, parseInt(req.query.page as string, 10) || 1);
-    const hasLimit = req.query.limit !== undefined;
-    const limit = hasLimit ? Math.min(200, Math.max(1, parseInt(req.query.limit as string, 10) || 20)) : 100;
-    const totalPages = Math.ceil(total / limit) || 1;
-    res.setHeader('X-Total-Count', total.toString());
-    res.setHeader('X-Page', page.toString());
-    res.setHeader('X-Limit', limit.toString());
-    res.setHeader('X-Total-Pages', totalPages.toString());
-
-    if (req.query.paginate === 'true' || req.query.envelope === 'true') {
-      const startIndex = (page - 1) * limit;
-      return res.json({
-        data: result.slice(startIndex, startIndex + limit),
-        pagination: { total, page, limit, totalPages, hasNext: page < totalPages, hasPrev: page > 1 },
-      });
-    }
-    if (hasLimit || req.query.page !== undefined) {
-      const startIndex = (page - 1) * limit;
-      result = result.slice(startIndex, startIndex + limit);
-    }
-    return res.json(result);
-  } catch (err: any) {
-    return sendRouteError(res, err, 'Failed to retrieve results');
-  }
-});
 
 router.post('/results', authenticateToken, requireRole(['super_admin', 'admin', 'teacher']), async (req: AuthenticatedRequest, res: Response) => {
   const { exam_id, exam_title, student_id, subjects, remarks, published } = req.body || {};
