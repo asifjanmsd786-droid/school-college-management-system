@@ -28,21 +28,24 @@ import {
   AuditLogModel,
 } from '../server/models/index.ts';
 import { connectDB, closeDB, sanitizeErrorMessage } from '../server/config/db.ts';
+import { getDemoSeedPolicy } from '../server/config/demoSeedPolicy.ts';
 
 /**
  * Idempotent, safe demo database seed script for Shawan School & College.
  * Populates realistic academic, student, faculty, attendance, fee, exam and admission records.
  */
-export async function seedDemoDatabase(options: { force?: boolean } = {}): Promise<{
+export async function seedDemoDatabase(): Promise<{
   success: boolean;
   counts: Record<string, number>;
 }> {
-  const isEnabled = process.env.ENABLE_DEMO_SEED === 'true' || options.force === true || process.argv.includes('--force');
+  const policy = getDemoSeedPolicy(process.env);
+  if (!policy.allowed) {
+    throw new Error(`[Demo Seed Guard] ${policy.reason}`);
+  }
 
-  if (!isEnabled) {
-    throw new Error(
-      '[Demo Seed Guard] Demo data seeding is disabled. Set ENABLE_DEMO_SEED=true in environment or pass --force to authorize demo data generation.'
-    );
+  const demoPassword = String(process.env.DEMO_SEED_PASSWORD || '').trim();
+  if (demoPassword.length < 12) {
+    throw new Error('[Demo Seed Guard] DEMO_SEED_PASSWORD must contain at least 12 characters.');
   }
 
   console.log('[Demo Seed] Initializing MongoDB connection...');
@@ -52,9 +55,9 @@ export async function seedDemoDatabase(options: { force?: boolean } = {}): Promi
   const counts: Record<string, number> = {};
 
   // Pre-generate standard secure password hashes (computed once for speed)
-  const defaultTeacherHash = bcrypt.hashSync('TeacherPassword123!', 10);
-  const defaultParentHash = bcrypt.hashSync('ParentPassword123!', 10);
-  const defaultStudentHash = bcrypt.hashSync('StudentPassword123!', 10);
+  const defaultTeacherHash = bcrypt.hashSync(demoPassword, 10);
+  const defaultParentHash = bcrypt.hashSync(demoPassword, 10);
+  const defaultStudentHash = bcrypt.hashSync(demoPassword, 10);
 
   // ============================================================================
   // 1. CLASSES & SECTIONS
@@ -1116,7 +1119,7 @@ export async function seedDemoDatabase(options: { force?: boolean } = {}): Promi
 
 // CLI entry point
 if (process.argv[1] && process.argv[1].endsWith('seed-demo-data.ts')) {
-  seedDemoDatabase({ force: true })
+  seedDemoDatabase()
     .then(res => {
       console.log('[CLI] Demo seeding completed successfully:', JSON.stringify(res.counts, null, 2));
       return closeDB();
