@@ -21,6 +21,11 @@ import {
 
 const TOKEN_KEY = 'shawan_auth_token';
 
+const configuredApiOrigin = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\\/+$/, '');
+const apiRoot = configuredApiOrigin
+  ? `${configuredApiOrigin.replace(/\\/api$/i, '')}/api`
+  : '/api';
+
 /** Normalize API list payloads. Supports a direct array and common { data/items/results/... } wrappers. */
 function normalizeList<T>(payload: unknown, keys: string[] = []): T[] {
   if (Array.isArray(payload)) return payload as T[];
@@ -60,7 +65,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const res = await fetch(`/api${endpoint}`, {
+  const res = await fetch(`${apiRoot}${endpoint}`, {
     ...options,
     headers,
   });
