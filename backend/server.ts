@@ -3,6 +3,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
+import mongoose from 'mongoose';
 import { connectDB } from './server/config/db';
 import { seedMongoFromLocal } from './server/config/seed';
 import { initializeAdminAccount } from './server/config/initializeAdmin';
@@ -27,6 +28,15 @@ async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
   const isProd = process.env.NODE_ENV === 'production';
+
+  // Railway readiness check: report healthy only while MongoDB is connected.
+  app.get('/api/health', (_req, res) => {
+    const databaseConnected = mongoose.connection.readyState === 1;
+    res.status(databaseConnected ? 200 : 503).json({
+      status: databaseConnected ? 'ok' : 'degraded',
+      database: databaseConnected ? 'connected' : 'disconnected',
+    });
+  });
 
   app.use(express.json({ limit: '10mb' }));
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
@@ -60,7 +70,9 @@ async function startServer() {
 
   // Serve image assets statically
   app.use('/src/assets', express.static(path.resolve(__dirname, '../frontend/src/assets')));
-  const uploadsDir = path.resolve(__dirname, 'data', 'uploads');
+  const uploadsDir = process.env.UPLOAD_STORAGE_DIR?.trim()
+    ? path.resolve(process.env.UPLOAD_STORAGE_DIR)
+    : path.resolve(__dirname, 'data', 'uploads');
   if (!fs.existsSync(uploadsDir)) {
     fs.mkdirSync(uploadsDir, { recursive: true });
   }
