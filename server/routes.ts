@@ -117,7 +117,6 @@ import {
   type HomeworkDto,
 } from './models/index.ts';
 import mongoose from 'mongoose';
-import type { FilterQuery } from 'mongoose';
 import { processAdminAiQuery, ControlledSchoolTools, type AdminAiQueryContext, getAiProviderStatus, testGeminiConnection } from './services/aiAssistantService.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
 import {
@@ -12310,7 +12309,7 @@ router.get('/homework', authenticateToken, requireExactRole(['student', 'parent'
 async function findLiveHomeworkUser(req: AuthenticatedRequest, session?: mongoose.ClientSession) {
   const rawId = String(req.user?.id || '').trim();
   if (!rawId) return null;
-  const clauses: FilterQuery<IUser>[] = [{ record_id: rawId }];
+  const clauses: mongoose.FilterQuery<IUser>[] = [{ record_id: rawId }];
   if (mongoose.Types.ObjectId.isValid(rawId) && /^[a-fA-F0-9]{24}$/.test(rawId)) {
     clauses.push({ _id: new mongoose.Types.ObjectId(rawId) });
   }
@@ -12333,7 +12332,7 @@ async function getLiveHomeworkStudent(req: AuthenticatedRequest, session?: mongo
 
   const liveLinkedId = String(userDoc.linked_id || '').trim();
   if (!liveLinkedId) return null;
-  const linkedStudentClauses: FilterQuery<IStudent>[] = [
+  const linkedStudentClauses: mongoose.FilterQuery<IStudent>[] = [
     { record_id: liveLinkedId },
     { admission_no: { $regex: new RegExp('^' + escapeRegexLiteral(liveLinkedId) + '$', 'i') } },
   ];
@@ -12363,7 +12362,7 @@ async function getLiveHomeworkTeacherContext(req: AuthenticatedRequest, session?
 
   const liveLinkedId = String(userDoc.linked_id || '').trim();
   if (!teacherDoc && liveLinkedId) {
-    const linkedClauses: FilterQuery<ITeacher>[] = [{ record_id: liveLinkedId }];
+    const linkedClauses: mongoose.FilterQuery<ITeacher>[] = [{ record_id: liveLinkedId }];
     if (mongoose.Types.ObjectId.isValid(liveLinkedId) && /^[a-fA-F0-9]{24}$/.test(liveLinkedId)) {
       linkedClauses.push({ _id: new mongoose.Types.ObjectId(liveLinkedId) });
     }
