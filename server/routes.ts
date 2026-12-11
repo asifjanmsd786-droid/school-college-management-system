@@ -7496,7 +7496,7 @@ router.get('/admin/payments', authenticateToken, requireRole(['super_admin', 'ad
       .reduce((sum, p) => sum + Math.max(0, (Number(p.amount) || 0) - (Number(p.refunded_amount) || 0)), 0);
     const monthly_collected = allPaidPayments
       .filter(p => p.date && p.date.startsWith(currentYearMonth))
-      .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+      .reduce((sum, p) => sum + Math.max(0, (Number(p.amount) || 0) - (Number(p.refunded_amount) || 0)), 0);
 
     const total_outstanding = feeVouchers.reduce((sum, f) => sum + (Number(f.pending_amount) || 0), 0);
 
