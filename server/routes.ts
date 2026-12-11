@@ -7593,10 +7593,12 @@ router.post('/admin/payments/:id/refunds', authenticateToken, requireRole(['supe
     created_at: new Date(refund.created_at).toISOString(),
   });
   const session = await mongoose.startSession();
-  let refundResult: RefundRecord | null = null;
-  let paymentDto: ReturnType<typeof toFeePaymentDto> | null = null;
-  let feeDto: ReturnType<typeof toFeeDto> | null = null;
-  let replayed = false;
+  const transactionResults: Array<{
+    refund: RefundRecord;
+    paymentDto?: ReturnType<typeof toFeePaymentDto>;
+    feeDto?: ReturnType<typeof toFeeDto>;
+    replayed: boolean;
+  }> = [];
 
   try {
     await session.withTransaction(async () => {
@@ -7605,20 +7607,22 @@ router.post('/admin/payments/:id/refunds', authenticateToken, requireRole(['supe
         if (existing.payment_id !== paymentId || existing.refunded_by_id !== req.user!.id) {
           throw Object.assign(new Error('This idempotency key has already been used for another refund.'), { status: 409 });
         }
-        refundResult = {
-          refund_id: existing.refund_id,
-          idempotency_key: existing.idempotency_key,
-          payment_id: existing.payment_id,
-          payment_reference: existing.payment_reference,
-          fee_id: existing.fee_id,
-          student_id: existing.student_id,
-          amount: existing.amount,
-          reason: existing.reason,
-          refunded_by_id: existing.refunded_by_id,
-          refunded_by_name: existing.refunded_by_name,
-          created_at: existing.created_at,
-        };
-        replayed = true;
+        transactionResults.push({
+          refund: {
+            refund_id: existing.refund_id,
+            idempotency_key: existing.idempotency_key,
+            payment_id: existing.payment_id,
+            payment_reference: existing.payment_reference,
+            fee_id: existing.fee_id,
+            student_id: existing.student_id,
+            amount: existing.amount,
+            reason: existing.reason,
+            refunded_by_id: existing.refunded_by_id,
+            refunded_by_name: existing.refunded_by_name,
+            created_at: existing.created_at,
+          },
+          replayed: true,
+        });
         return;
       }
 
@@ -7710,21 +7714,24 @@ router.post('/admin/payments/:id/refunds', authenticateToken, requireRole(['supe
         refunded_by_name: refundedByName,
       }], { session });
       const refund = created[0];
-      refundResult = {
-        refund_id: refund.refund_id,
-        idempotency_key: refund.idempotency_key,
-        payment_id: refund.payment_id,
-        payment_reference: refund.payment_reference,
-        fee_id: refund.fee_id,
-        student_id: refund.student_id,
-        amount: refund.amount,
-        reason: refund.reason,
-        refunded_by_id: refund.refunded_by_id,
-        refunded_by_name: refund.refunded_by_name,
-        created_at: refund.created_at,
-      };
-      paymentDto = toFeePaymentDto(paymentUpdate);
-      feeDto = toFeeDto(feeUpdate);
+      transactionResults.push({
+        refund: {
+          refund_id: refund.refund_id,
+          idempotency_key: refund.idempotency_key,
+          payment_id: refund.payment_id,
+          payment_reference: refund.payment_reference,
+          fee_id: refund.fee_id,
+          student_id: refund.student_id,
+          amount: refund.amount,
+          reason: refund.reason,
+          refunded_by_id: refund.refunded_by_id,
+          refunded_by_name: refund.refunded_by_name,
+          created_at: refund.created_at,
+        },
+        paymentDto: toFeePaymentDto(paymentUpdate),
+        feeDto: toFeeDto(feeUpdate),
+        replayed: false,
+      });
       await recordMongoAudit(
         req.user!,
         'Issued Fee Refund',
@@ -7735,13 +7742,16 @@ router.post('/admin/payments/:id/refunds', authenticateToken, requireRole(['supe
       );
     });
 
-    if (!refundResult) {
+    const transactionResult = transactionResults[0];
+    if (!transactionResult) {
       return res.status(500).json({ error: 'Refund could not be confirmed. No changes were reported as complete.' });
     }
+    let paymentDto = transactionResult.paymentDto;
+    let feeDto = transactionResult.feeDto;
     if (!paymentDto || !feeDto) {
       const [currentPayment, currentFee] = await Promise.all([
         FeePaymentModel.findById(paymentId).lean(),
-        FeeModel.findOne(buildFeeLookupFilter(refundResult.fee_id)).lean(),
+        FeeModel.findOne(buildFeeLookupFilter(transactionResult.refund.fee_id)).lean(),
       ]);
       if (!currentPayment || !currentFee) {
         return res.status(500).json({ error: 'Refund was recorded but the updated payment summary could not be loaded.' });
@@ -7749,9 +7759,9 @@ router.post('/admin/payments/:id/refunds', authenticateToken, requireRole(['supe
       paymentDto = toFeePaymentDto(currentPayment);
       feeDto = toFeeDto(currentFee);
     }
-    return res.status(replayed ? 200 : 201).json({
-      message: replayed ? 'Refund request already processed.' : 'Fee refund recorded successfully.',
-      refund: serializeRefund(refundResult),
+    return res.status(transactionResult.replayed ? 200 : 201).json({
+      message: transactionResult.replayed ? 'Refund request already processed.' : 'Fee refund recorded successfully.',
+      refund: serializeRefund(transactionResult.refund),
       payment: paymentDto,
       fee: feeDto,
     });
