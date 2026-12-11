@@ -9,7 +9,7 @@ import { ParentModel } from './models/Parent.ts';
 import { StudentModel } from './models/Student.ts';
 import { HomeworkModel } from './models/Homework.ts';
 
-const TEST_DATABASE_NAME = 'school_management_homework_access_test';
+const TEST_DATABASE_NAME = `school_mgmt_hw_access_${process.pid}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
@@ -44,7 +44,6 @@ before(async () => {
 
   parsed.pathname = `/${TEST_DATABASE_NAME}`;
   await mongoose.connect(parsed.toString());
-  await mongoose.connection.db!.dropDatabase();
   await Promise.all([UserModel.init(), ParentModel.init(), StudentModel.init(), HomeworkModel.init()]);
 
   const app = express();
@@ -61,7 +60,6 @@ before(async () => {
 after(async () => {
   if (server) await new Promise<void>((resolve, reject) => server.close((error: Error | undefined) => error ? reject(error) : resolve()));
   if (mongoose.connection.readyState === 1) {
-    await mongoose.connection.db!.dropDatabase();
     await mongoose.disconnect();
   }
 });
