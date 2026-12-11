@@ -683,7 +683,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       if (evRes.status === 'fulfilled') setEvents(evRes.value);
       if (galRes.status === 'fulfilled') setGallery(galRes.value);
       if (msgRes.status === 'fulfilled') setMessages(msgRes.value);
-      if (setRes.status === 'fulfilled') setSettings(setRes.value);
+      if (setRes.status === 'fulfilled') {
+        setSettings(setRes.value);
+        const configuredAcademicYear = setRes.value.current_academic_year || '2026-2027';
+        setNewExam(current => {
+          if (current.title || (current.academic_year && current.academic_year !== '2026-2027')) return current;
+          return { ...current, academic_year: configuredAcademicYear };
+        });
+      }
 
       const coreRejections = [statsRes, stdsRes, feeRes, resRes].filter(
         (r): r is PromiseRejectedResult => r.status === 'rejected'
@@ -1012,7 +1019,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       }
       setShowAddExamModal(false);
       setEditingExamId(null);
-      setNewExam({ term: 'First Term', academic_year: '2026-2027' });
+      setNewExam({ term: 'First Term', academic_year: settings?.current_academic_year || '2026-2027' });
     } catch (err: any) {
       showError(err.message || 'Failed to save exam');
     }
@@ -3998,6 +4005,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     className="w-full text-xs py-2 px-3 border border-neutral-300 rounded-lg"
                     required
                   />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-700 mb-1">
+                    Current Academic Year
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.current_academic_year || '2026-2027'}
+                    onChange={e => setSettings({ ...settings, current_academic_year: e.target.value })}
+                    className="w-full text-xs py-2 px-3 border border-neutral-300 rounded-lg font-mono"
+                    placeholder="2026-2027"
+                    pattern="\\d{4}-\\d{4}"
+                    maxLength={9}
+                    required
+                    aria-describedby="current-academic-year-help"
+                  />
+                  <p id="current-academic-year-help" className="mt-1 text-[11px] text-neutral-500">
+                    Use consecutive years, for example 2026-2027. This becomes the default for new exams.
+                  </p>
                 </div>
               </div>
 
@@ -8216,7 +8245,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <label className="block text-xs font-semibold text-neutral-700 mb-1">Academic Year</label>
                   <input
                     type="text"
-                    value={newExam.academic_year || '2026-2027'}
+                    value={newExam.academic_year || settings?.current_academic_year || '2026-2027'}
                     onChange={e => setNewExam({ ...newExam, academic_year: e.target.value })}
                     className="w-full text-xs py-2 px-3 border border-neutral-300 rounded-lg font-mono"
                     placeholder="2026-2027"
