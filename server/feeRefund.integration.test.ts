@@ -2,6 +2,7 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import mongoose from 'mongoose';
+import type { Server } from 'node:http';
 import { router } from './routes.ts';
 import { generateToken } from './auth.ts';
 import { UserModel } from './models/User.ts';
@@ -13,7 +14,7 @@ import { AuditLogModel } from './models/AuditLog.ts';
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
 const TEST_DATABASE_NAME = `school_mgmt_fee_refund_${process.pid}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
-let server: ReturnType<express.Express['listen']> | null = null;
+let server: Server | null = null;
 let baseUrl = '';
 
 function authToken(user: { id: string; email: string; role: 'parent' | 'super_admin'; name: string }) {
@@ -35,10 +36,13 @@ async function request(path: string, token: string, init: { method?: string; bod
   return { status: response.status, body };
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 function objectBody(value: unknown): Record<string, unknown> {
-  assert.equal(typeof value, 'object');
-  assert.notEqual(value, null);
-  return value as Record<string, unknown>;
+  if (!isRecord(value)) throw new Error('Expected a JSON object response.');
+  return value;
 }
 
 before(async () => {
@@ -78,7 +82,8 @@ before(async () => {
 
 after(async () => {
   if (server) {
-    await new Promise<void>((resolve, reject) => server!.close(error => error ? reject(error) : resolve()));
+    const activeServer = server;
+    await new Promise<void>((resolve, reject) => activeServer.close(error => error ? reject(error) : resolve()));
   }
   await mongoose.disconnect();
 });
@@ -124,8 +129,8 @@ test('real MongoDB: admin refunds are atomic, idempotent, role-protected, and re
     }],
   });
   const payment = await FeePaymentModel.create({
-    fee_id: fee.voucher_id,
-    student_id: fee.student_id,
+    fee_id: 'VCH-REFUND-1',
+    student_id: 'STU-REFUND-1',
     payment_reference: 'PAY-REFUND-1',
     receipt_no: 'REC-REFUND-1',
     date: '2026-12-10',
@@ -134,8 +139,8 @@ test('real MongoDB: admin refunds are atomic, idempotent, role-protected, and re
     method: 'Bank Deposit',
     status: 'Paid',
     verification_status: 'Verified',
-    student_name: fee.student_name,
-    class_name: fee.class_name,
+    student_name: 'Refund Test Student',
+    class_name: 'Class 5',
   });
 
   const first = await request('/admin/payments/' + payment._id + '/refunds', adminToken, {
@@ -184,6 +189,7 @@ test('real MongoDB: admin refunds are atomic, idempotent, role-protected, and re
   const history = await request('/admin/payments/' + payment._id + '/refunds', adminToken);
   assert.equal(history.status, 200);
   assert.equal(Array.isArray(history.body), true);
-  assert.equal((history.body as unknown[]).length, 2);
-  assert.equal(await AuditLogModel.countDocuments({ module: 'FeePayment', record_id: String(payment._id) }), 2);
+  if (!Array.isArray(history.body)) throw new Error('Refund history response was not an array.');
+  assert.equal(history.body.length, 2);
+  assert.equal(await AuditLogModel.countDocuments({ target_type: 'FeePayment', target_id: String(payment._id) }), 2);
 });
