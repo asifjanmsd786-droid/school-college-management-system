@@ -42,8 +42,8 @@ The application is designed to support day-to-day academic and administrative wo
 1. Clone the repository:
 
    ```bash
-   git clone https://github.com/asifgul21704-arch/school-college_managment-system.git
-   cd school-college_managment-system
+   git clone https://github.com/asifjanmsd786-droid/school-college-management-system.git
+   cd school-college-management-system
    ```
 
 2. Install dependencies:
@@ -92,7 +92,7 @@ See [`.env.example`](.env.example) for the complete template. Important server-s
 - `JWT_SECRET`
 - `CORS_ORIGIN`
 - `UPLOAD_STORAGE_DIR`
-- Optional `GEMINI_API_KEY` and SMTP settings
+- Optional `GEMINI_API_KEY` and `GEMINI_MODEL` (defaults to `gemini-3.8-flash`), plus SMTP settings
 - Optional one-time bootstrap configuration
 
 Never commit `.env`, database credentials, JWT secrets, SMTP passwords, or API keys. Use your hosting provider's secret/environment-variable manager for production.
