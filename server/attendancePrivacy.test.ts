@@ -74,8 +74,8 @@ test('QR attendance revalidates active student and live teacher assignment befor
   const start = routes.indexOf("router.post('/teacher/attendance/qr-checkin'");
   const end = routes.indexOf("router.post('/teacher/attendance'", start);
   const route = routes.slice(start, end);
-  assert.match(route, /session\.withTransaction/);
-  assert.match(route, /getAuthenticatedTeacherMongo\(req, session\)/);
+  assert.match(route, /activeSession\.withTransaction/);
+  assert.match(route, /getAuthenticatedTeacherMongo\(req, activeSession\)/);
   assert.match(route, /academic_status: 'Active'/);
   assert.match(route, /QrAttendanceTokenModel\.findOneAndUpdate/);
   assert.ok(route.indexOf('currentStudent') < route.indexOf('QrAttendanceTokenModel.findOneAndUpdate'));
