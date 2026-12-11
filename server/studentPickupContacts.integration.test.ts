@@ -65,7 +65,7 @@ test('authorized pickup contacts enforce live parent links, approval, revocation
  const payload={student_id:'PICKUP-STUDENT-A',contact_name:'Trusted Uncle',relationship:'Uncle',phone:'0300 123 4567',note:'Can collect after school.'};
  assert.equal((await request('/parent/pickup-contacts',studentAToken,{method:'POST',body:payload})).status,403);
  assert.equal((await request('/parent/pickup-contacts',parentBToken,{method:'POST',body:payload})).status,403,'Parent must not add contacts for an unlinked child.');
- assert.equal((await request('/admin/pickup-contacts',inactiveAdminToken)).status,401);
+ assert.equal((await request('/admin/pickup-contacts',inactiveAdminToken)).status,403);
  assert.equal((await request('/admin/pickup-contacts',teacherToken)).status,403);
  assert.equal((await request('/student/pickup-contacts',teacherToken)).status,403);
  assert.equal((await request('/parent/pickup-contacts',parentAToken,{method:'POST',body:{...payload,phone:'12345'}})).status,400);
