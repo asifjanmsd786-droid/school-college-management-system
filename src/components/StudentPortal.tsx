@@ -3967,7 +3967,7 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
                 </div>
               )}
 
-              {/* Option B: Bank Deposit Mode */}}
+              {/* Option B: Bank Deposit Mode */}
               {payMethod === 'Bank Deposit' && (
                 <div className="space-y-3 text-xs">
                                     {/* Bank instructions are loaded from owner-configured payment settings. */}
