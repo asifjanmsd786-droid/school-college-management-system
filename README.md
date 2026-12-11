@@ -42,8 +42,8 @@ The application is designed to support day-to-day academic and administrative wo
 1. Clone the repository:
 
    ```bash
-   git clone https://github.com/asifgul21704-arch/school-college_managment-system.git
-   cd school-college_managment-system
+   git clone https://github.com/asifjanmsd786-droid/school-college-management-system.git
+   cd school-college-management-system
    ```
 
 2. Install dependencies:
