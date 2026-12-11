@@ -20,18 +20,18 @@ test('live QR token consumption, attendance creation, and audit share one transa
   const start = routes.indexOf("router.post('/teacher/attendance/qr-checkin'");
   const end = routes.indexOf("router.post('/teacher/attendance'", start);
   const route = routes.slice(start, end);
-  assert.match(route, /session\.withTransaction\(async \(\) =>/);
+  assert.match(route, /activeSession\.withTransaction\(async \(\) =>/);
   assert.match(route, /QrAttendanceTokenModel\.findOneAndUpdate\([\s\S]*session/);
-  assert.match(route, /AttendanceModel\.create\(\[[\s\S]*\]\s*,\s*\{ session \}\)/);
-  assert.match(route, /recordMongoAudit\([\s\S]*session\s*\)/);
+  assert.match(route, /AttendanceModel\.create\(\[[\s\S]*\]\s*,\s*\{ session: activeSession \}\)/);
+  assert.match(route, /recordMongoAudit\([\s\S]*activeSession\s*\)/);
 });
 
 test('QR check-in revalidates active student and live teacher assignment before consuming the token', () => {
   const start = routes.indexOf("router.post('/teacher/attendance/qr-checkin'");
   const end = routes.indexOf("router.post('/teacher/attendance'", start);
   const route = routes.slice(start, end);
-  assert.match(route, /getAuthenticatedTeacherMongo\(req, session\)/);
-  assert.match(route, /StudentModel\.findOne\([\s\S]*academic_status: 'Active'[\s\S]*\)\.session\(session\)\.lean\(\)/);
+  assert.match(route, /getAuthenticatedTeacherMongo\(req, activeSession\)/);
+  assert.match(route, /StudentModel\.findOne\([\s\S]*academic_status: 'Active'[\s\S]*\)\.session\(activeSession\)\.lean\(\)/);
   assert.ok(route.indexOf('currentStudent') < route.indexOf('QrAttendanceTokenModel.findOneAndUpdate'));
   assert.match(route, /isTeacherAssignedToClassSection\(liveTeacher\.classes/);
 });
