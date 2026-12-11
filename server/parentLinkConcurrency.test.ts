@@ -429,7 +429,7 @@ test('parent child discovery queries only unclaimed students or records owned by
   assert.doesNotMatch(route, /StudentModel\.find\(\)\.lean\(\)/);
 });
 
-test('public parent signup atomically creates account and child claim with its audit', () => {
+test('test('public parent signup atomically creates an unlinked account, legacy profile, and audit', () => {
   const start = routes.indexOf("router.post('/auth/register-parent'");
   const end = routes.indexOf("// Teacher self-signup", start);
   assert.ok(start >= 0 && end > start);
@@ -437,14 +437,13 @@ test('public parent signup atomically creates account and child claim with its a
   assert.match(route, /doesMongoSupportTransactions\(\)/);
   assert.match(route, /session\.withTransaction\(async \(\) =>/);
   assert.match(route, /UserModel\.create\(\[[\s\S]*role: 'parent'[\s\S]*\]\s*,\s*\{ session \}\)/);
-  assert.match(route, /claimStudentForParent\([\s\S]*session\s*\)/);
-  assert.match(route, /ParentModel\.create\([\s\S]*\{ session \}\)/);
+  assert.match(route, /ParentModel\.create\(\[[\s\S]*linked_students: linkedStudentIds[\s\S]*\]\s*,\s*\{ session \}\)/);
+  assert.match(route, /linkedStudentIds: string\[\] = \[\]/);
   assert.match(route, /recordMongoAudit\([\s\S]*session\s*\)/);
-  assert.match(route, /PARENT_STUDENT_ALREADY_LINKED/);
-  assert.match(route, /status\(409\)/);
+  assert.match(route, /Child linking deferred to verified Parent Portal workflow/);
+  assert.doesNotMatch(route, /claimStudentForParent\(/);
   assert.doesNotMatch(route, /UserModel\.deleteOne\(/);
 });
-
 test('public teacher directory excludes private identity and contact fields', () => {
   const start = routes.indexOf("router.get('/teachers'");
   const end = routes.indexOf('\n});', start) + 4;
@@ -528,37 +527,27 @@ test('parent self-service confirmation commits child claim, account aliases, leg
 });
 
 
-test('public parent registration creates account, optional child claim, legacy profile, and audit atomically', () => {
+test('test('public parent registration rejects legacy admission and DOB link fields', () => {
   const start = routes.indexOf("router.post('/auth/register-parent'");
   const end = routes.indexOf("// Teacher self-signup", start);
   assert.ok(start >= 0 && end > start);
   const route = routes.slice(start, end);
-  assert.match(route, /doesMongoSupportTransactions\(\)/);
-  assert.match(route, /mongoose\.startSession\(\)/);
-  assert.match(route, /session\.withTransaction\(async \(\) =>/);
-  assert.match(route, /UserModel\.create\(\[[\s\S]*role: 'parent'[\s\S]*\]\s*,\s*\{ session \}\)/);
-  assert.match(route, /claimStudentForParent\([\s\S]*session\s*\)/);
-  assert.match(route, /ParentModel\.create\(\[[\s\S]*linked_students: linkedStudentIds[\s\S]*\]\s*,\s*\{ session \}\)/);
-  assert.match(route, /recordMongoAudit\([\s\S]*session\s*\)/);
-  assert.match(route, /PARENT_STUDENT_ALREADY_LINKED/);
-  assert.match(route, /status\(409\)/);
-  assert.match(route, /finally \{[\s\S]*await session\.endSession\(\)/);
-  assert.match(route, /status\(503\)[\s\S]*transaction support/);
-  assert.doesNotMatch(route, /UserModel\.deleteOne\(/);
-  assert.doesNotMatch(route, /StudentModel\.updateOne\([\s\S]*parent_user_id: newUserId/);
+  assert.match(route, /hasOwnProperty\.call\(req\.body \|\| \{\}, 'child_admission_no'\)/);
+  assert.match(route, /hasOwnProperty\.call\(req\.body \|\| \{\}, 'child_dob'\)/);
+  assert.match(route, /status\(400\)/);
+  assert.match(route, /student name, class and roll number/);
+  assert.doesNotMatch(route, /signupChildAdmissionNo|signupChildDob|claimStudentForParent\(/);
+  assert.doesNotMatch(route, /StudentModel\.findOne\([\s\S]*admission_no/);
 });
-
-test('parent registration revalidates child admission identity inside its transaction', () => {
+test('test('parent registration defers child verification to the secure portal workflow', () => {
   const start = routes.indexOf("router.post('/auth/register-parent'");
   const end = routes.indexOf("// Teacher self-signup", start);
+  assert.ok(start >= 0 && end > start);
   const route = routes.slice(start, end);
-  assert.match(route, /signupChildAdmissionNo/);
-  assert.match(route, /signupChildDob/);
-  assert.match(route, /StudentModel\.findOne\([\s\S]*_id: pendingStudentDoc\._id[\s\S]*admission_no:[\s\S]*dob: signupChildDob[\s\S]*\)\.session\(session\)/);
-  assert.match(route, /PARENT_STUDENT_IDENTITY_CHANGED/);
+  assert.match(route, /Child linking deferred to verified Parent Portal workflow/);
+  assert.match(route, /linkedStudentIds: string\[\] = \[\]/);
+  assert.doesNotMatch(route, /admission_no|signupChildDob|signupChildAdmissionNo|claimStudentForParent\(/);
 });
-
-
 test('admin parent linking updates the student claim, parent records, and audit in one transaction', () => {
   const start = routes.indexOf("router.post('/admin/parent-links/link'");
   const end = routes.indexOf("// 6. Admin Unlink Student from Parent", start);
