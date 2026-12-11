@@ -18,7 +18,8 @@ import { ResultModel } from './models/Result.ts';
 import { ExpenseModel } from './models/Expense.ts';
 import { PayrollModel } from './models/Payroll.ts';
 
-const TEST_DATABASE_NAME = 'school_management_integration_test';
+const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
+const TEST_DATABASE_NAME = `school_mgmt_parent_payment_${process.pid}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
@@ -46,15 +47,15 @@ before(async () => {
   if (!mongoUri) throw new Error('MONGODB_TEST_URI is required for the real MongoDB integration suite.');
   const parsed = new URL(mongoUri);
   const databaseName = parsed.pathname.replace(/^\//, '');
-  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || databaseName !== TEST_DATABASE_NAME) {
+  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || databaseName !== BASE_TEST_DATABASE_NAME) {
     throw new Error(`Integration tests may only use localhost database "${TEST_DATABASE_NAME}". Refusing to connect to any other database.`);
   }
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
     throw new Error('A dedicated 32+ character test JWT_SECRET must be provided by CI.');
   }
 
-  await mongoose.connect(mongoUri);
-  await mongoose.connection.db!.dropDatabase();
+  parsed.pathname = `/${TEST_DATABASE_NAME}`;
+  await mongoose.connect(parsed.toString());
   await FeePaymentModel.init();
   const paymentIndexes = await FeePaymentModel.collection.indexes();
   assert.ok(paymentIndexes.some(index => index.key.transaction_id === 1 && index.unique === true), 'The transaction reference unique index must exist before concurrent payment submissions.');
@@ -74,9 +75,6 @@ before(async () => {
 after(async () => {
   if (server) {
     await new Promise<void>((resolve, reject) => server.close((err: Error | undefined) => err ? reject(err) : resolve()));
-  }
-  if (mongoose.connection.readyState === 1) {
-    await mongoose.connection.db!.dropDatabase();
   }
   await mongoose.disconnect();
 });
