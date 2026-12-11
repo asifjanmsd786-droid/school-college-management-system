@@ -2256,6 +2256,7 @@ test('real MongoDB: class cover minute-slot conflicts, status races and audit ro
   // A different substitute must still be blocked from the same class/section minute.
   const classConflict = await request('/admin/substitutions', adminToken, { method: 'POST', body: { ...payload('09:45', '10:00'), substitute_teacher_id: 'COVER-SUB-OTHER' } });
   assert.equal(classConflict.status, 409, 'Class/section overlap must be rejected even for a different substitute.');
+  // Keep the absent teacher eligible for Class 10 so this assertion isolates substitute overlap, not absent-teacher authorization.
   // The same substitute must not be booked for a different class during an overlapping minute.
   const teacherConflict = await request('/admin/substitutions', adminToken, { method: 'POST', body: { ...payload('09:45', '10:00'), class_name: 'Class 10' } });
   assert.equal(teacherConflict.status, 409, 'Substitute-teacher overlap must be rejected even for a different class.');
