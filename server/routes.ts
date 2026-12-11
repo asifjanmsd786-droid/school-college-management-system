@@ -2279,132 +2279,6 @@ async function claimStudentForParent(
 }
 
 // Parent link student endpoint (secure verification by Admission No and Date of Birth)
-router.post('/parents/link-student', sensitiveActionRateLimiter, authenticateToken, requireRole(['parent']), async (req: AuthenticatedRequest, res: Response) => {
-  const { admission_no, dob } = req.body || {};
-  if (!admission_no || !dob) {
-    return res.status(400).json({ error: 'Child admission number and date of birth are required for verification' });
-  }
-  if (!ensureMongoReady(res)) return;
-
-  try {
-    const cleanAdm = String(admission_no).trim().toUpperCase();
-    const cleanDob = String(dob).trim();
-
-    const studentDoc = await StudentModel.findOne({
-      admission_no: { $regex: new RegExp(`^${escapeRegexLiteral(cleanAdm)}$`, 'i') },
-      dob: cleanDob,
-    });
-
-    if (!studentDoc) {
-      return res.status(404).json({
-        error: 'No student found matching both the provided admission number and date of birth. Please verify institutional records.',
-      });
-    }
-
-    const userDoc = await findUserByAnyId(req.user!.id);
-    if (!userDoc) {
-      return res.status(404).json({ error: 'Parent user account not found' });
-    }
-    if (userDoc.status !== 'active') {
-      return res.status(403).json({ error: 'Parent account is inactive. Please contact school administration.' });
-    }
-
-    const canonicalStudentId = studentDoc.record_id || studentDoc._id.toString();
-    const canonicalUserId = userDoc.record_id || userDoc._id.toString();
-
-    if (!(await doesMongoSupportTransactions())) {
-      return res.status(503).json({
-        error: 'Atomic parent linking requires MongoDB replica-set or sharded-cluster transaction support.',
-      });
-    }
-
-    const session = await mongoose.startSession();
-    let claimedStudent: any | null = null;
-    try {
-      await session.withTransaction(async () => {
-        claimedStudent = null;
-        const currentStudentDoc = await StudentModel.findOne({
-          _id: studentDoc._id,
-          admission_no: { $regex: new RegExp('^' + escapeRegexLiteral(cleanAdm) + '$', 'i') },
-          dob: cleanDob,
-        }).session(session);
-        if (!currentStudentDoc) {
-          const changedIdentity: any = new Error('Student admission details changed during linking. Please verify the admission number and date of birth again.');
-          changedIdentity.code = 'PARENT_STUDENT_IDENTITY_CHANGED';
-          throw changedIdentity;
-        }
-
-        claimedStudent = await claimStudentForParent(currentStudentDoc, canonicalUserId, userDoc._id.toString(), session);
-        if (!claimedStudent) return;
-
-        const updatedUser = await UserModel.findOneAndUpdate(
-          { _id: userDoc._id, role: 'parent', status: 'active' },
-          {
-            $addToSet: { linked_student_ids: canonicalStudentId },
-            $set: { linked_id: canonicalStudentId },
-          },
-          { returnDocument: 'after', runValidators: true, session }
-        );
-        if (!updatedUser) {
-          const parentError: any = new Error('Parent account is inactive or no longer exists. Please sign in again.');
-          parentError.code = 'PARENT_ACCOUNT_NO_LONGER_ACTIVE';
-          throw parentError;
-        }
-
-        await ParentModel.findOneAndUpdate(
-          { $or: [{ user_id: canonicalUserId }, { email: userDoc.email.toLowerCase() }] },
-          {
-            $setOnInsert: {
-              record_id: `prt_${canonicalUserId}`,
-              user_id: canonicalUserId,
-              name: userDoc.name,
-              father_name: userDoc.name,
-              phone: userDoc.phone || '',
-              email: userDoc.email.toLowerCase(),
-            },
-            $addToSet: { linked_students: canonicalStudentId },
-          },
-          { upsert: true, session }
-        );
-
-        await recordMongoAudit(
-          req.user!,
-          'Linked Student to Parent',
-          'Student',
-          canonicalStudentId,
-          'Admission No: ' + currentStudentDoc.admission_no,
-          session
-        );
-      });
-    } catch (err: any) {
-      if (err?.code === 'PARENT_STUDENT_IDENTITY_CHANGED') {
-        return res.status(409).json({ error: err.message });
-      }
-      if (err?.code === 'PARENT_ACCOUNT_NO_LONGER_ACTIVE') {
-        return res.status(403).json({ error: err.message });
-      }
-      throw err;
-    } finally {
-      await session.endSession();
-    }
-
-    if (!claimedStudent) {
-      return res.status(409).json({
-        error: 'This student is already linked to another parent account. Please contact school administration.',
-      });
-    }
-
-    const linkedStudents = await fetchLinkedStudentsForParentUser(canonicalUserId, userDoc.email);
-    return res.json({
-      message: `Successfully linked ${studentDoc.full_name} (${studentDoc.admission_no}) to parent account`,
-      student: toStudentDto(claimedStudent),
-      linked_students: linkedStudents,
-    });
-  } catch (err: any) {
-    return res.status(500).json({ error: sanitizeErrorMessage(err?.message || 'Failed to link student') });
-  }
-});
-
 // 1. Find Child for Parent Linking (Father Name + Student Name + Class + Roll No)
 router.post('/parents/find-child', sensitiveActionRateLimiter, authenticateToken, requireRole(['parent']), async (req: AuthenticatedRequest, res: Response) => {
   const { father_name, student_name, class_name, roll_no } = req.body || {};
@@ -2511,9 +2385,9 @@ router.post('/parents/find-child', sensitiveActionRateLimiter, authenticateToken
 
 // 2. Confirm & Link Verified Child to Guardian Account
 router.post('/parents/confirm-link-child', sensitiveActionRateLimiter, authenticateToken, requireRole(['parent']), async (req: AuthenticatedRequest, res: Response) => {
-  const { student_id, father_name } = req.body || {};
-  if (!student_id) {
-    return res.status(400).json({ error: 'Student ID is required for confirmation' });
+  const { student_id, father_name, student_name, class_name, roll_no } = req.body || {};
+  if (!student_id || !father_name || !student_name || !class_name || !roll_no) {
+    return res.status(400).json({ error: 'Student ID, father/guardian name, student name, class and roll number are required for confirmation.' });
   }
   if (!ensureMongoReady(res)) return;
 
@@ -2526,17 +2400,25 @@ router.post('/parents/confirm-link-child', sensitiveActionRateLimiter, authentic
       return res.status(403).json({ error: 'Parent account is inactive. Please contact school administration.' });
     }
 
+    const cleanFatherName = String(father_name).trim();
+    const cleanStudentName = String(student_name).trim();
+    const cleanClassName = String(class_name).trim();
+    const cleanRollNo = String(roll_no).trim();
+
     const studentDoc = await findStudentByAnyId(String(student_id));
     if (!studentDoc) {
       return res.status(404).json({ error: 'Student record could not be found' });
     }
 
-    const fatherMatches = father_name
-      ? isFatherNameMatch(studentDoc.father_name, String(father_name)) ||
-        (userDoc.name && isFatherNameMatch(studentDoc.father_name, userDoc.name))
-      : userDoc.name && isFatherNameMatch(studentDoc.father_name, userDoc.name);
+    const identityMatches =
+      isStudentNameMatch(studentDoc.full_name, cleanStudentName) &&
+      isStudentClassMatch(studentDoc.class_name, cleanClassName) &&
+      isStudentRollMatch(studentDoc.roll_no, cleanRollNo);
+    const fatherMatches =
+      isFatherNameMatch(studentDoc.father_name, cleanFatherName) ||
+      Boolean(userDoc.name && isFatherNameMatch(studentDoc.father_name, userDoc.name));
 
-    if (!fatherMatches) {
+    if (!identityMatches || !fatherMatches) {
       return res.status(403).json({
         error: 'Student could not be verified. Please check the information or contact school administration.',
       });
@@ -2562,11 +2444,14 @@ router.post('/parents/confirm-link-child', sensitiveActionRateLimiter, authentic
           changedIdentity.code = 'PARENT_STUDENT_IDENTITY_CHANGED';
           throw changedIdentity;
         }
-        const currentFatherMatches = father_name
-          ? isFatherNameMatch(currentStudentDoc.father_name, String(father_name)) ||
-            (userDoc.name && isFatherNameMatch(currentStudentDoc.father_name, userDoc.name))
-          : userDoc.name && isFatherNameMatch(currentStudentDoc.father_name, userDoc.name);
-        if (!currentFatherMatches) {
+        const currentIdentityMatches =
+          isStudentNameMatch(currentStudentDoc.full_name, cleanStudentName) &&
+          isStudentClassMatch(currentStudentDoc.class_name, cleanClassName) &&
+          isStudentRollMatch(currentStudentDoc.roll_no, cleanRollNo);
+        const currentFatherMatches =
+          isFatherNameMatch(currentStudentDoc.father_name, cleanFatherName) ||
+          Boolean(userDoc.name && isFatherNameMatch(currentStudentDoc.father_name, userDoc.name));
+        if (!currentIdentityMatches || !currentFatherMatches) {
           const changedIdentity: any = new Error('Student guardian details changed during linking. Please contact school administration to verify the relationship.');
           changedIdentity.code = 'PARENT_STUDENT_IDENTITY_CHANGED';
           throw changedIdentity;
