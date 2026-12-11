@@ -3332,8 +3332,9 @@ router.post('/upload', authenticateToken, (req: AuthenticatedRequest, res: Respo
   const targetPath = path.resolve(UPLOADS_DIR, uniqueName);
 
   fs.writeFileSync(targetPath, buffer);
+  const backendPublicUrl = (process.env.BACKEND_PUBLIC_URL || '').trim().replace(/\/+$/, '');
   res.status(201).json({
-    url: `/uploads/${uniqueName}`,
+    url: backendPublicUrl ? `${backendPublicUrl}/uploads/${uniqueName}` : `/uploads/${uniqueName}`,
     filename: uniqueName,
     size: buffer.length,
     mimeType,
