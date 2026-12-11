@@ -304,8 +304,6 @@ export const api = {
     confirm_password: string;
     phone?: string;
     address?: string;
-    child_admission_no?: string;
-    child_dob?: string;
   }) =>
     request<{ token: string; user: User; linked_students: Student[] }>('/auth/register-parent', {
       method: 'POST',
