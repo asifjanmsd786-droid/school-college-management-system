@@ -550,6 +550,8 @@ export interface VerifiedFeeCollectionRecord {
   id: string;
   date: string;
   amount: number;
+  original_amount?: number;
+  refunded_amount?: number;
   method: string;
   receipt_no: string;
   student_id: string;
