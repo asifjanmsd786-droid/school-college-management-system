@@ -3738,7 +3738,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               <td className="py-3 px-4">
                                 <span
                                   className={`px-2.5 py-1 rounded text-[11px] font-bold inline-block ${
-                                    p.verification_status === 'Verified' || p.status === 'Paid'
+                                    p.status === 'Refunded'
+                                      ? 'bg-rose-50 text-rose-800 border border-rose-200'
+                                      : p.status === 'Partially Refunded'
+                                      ? 'bg-amber-50 text-amber-900 border border-amber-200'
+                                      : p.verification_status === 'Verified' || p.status === 'Paid'
                                       ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                                       : p.verification_status === 'Rejected' || p.status === 'Rejected'
                                       ? 'bg-rose-50 text-rose-800 border border-rose-200'
