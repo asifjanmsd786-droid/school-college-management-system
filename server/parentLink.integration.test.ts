@@ -292,11 +292,20 @@ test('real MongoDB: parent self-service linking writes the child claim, account 
     parent_user_id: '',
   });
 
-  const result = await request(
-    '/parents/link-student',
-    token(parent.record_id!, parent.email, 'parent', parent.name),
-    { admission_no: 'PL-SELF-01', dob: '2014-04-12' }
-  );
+  const auth = token(parent.record_id!, parent.email, 'parent', parent.name);
+  const identity = {
+    father_name: 'Self Link Guardian',
+    student_name: 'Self Link Student',
+    class_name: 'Class 5',
+    roll_no: 'PL-SELF-01',
+  };
+  const discovery = await request('/parents/find-child', auth, identity);
+  assert.equal(discovery.status, 200, JSON.stringify(discovery.body));
+  assert.equal(discovery.body.matches.length, 1);
+  const result = await request('/parents/confirm-link-child', auth, {
+    ...identity,
+    student_id: discovery.body.matches[0].id,
+  });
   assert.equal(result.status, 200, JSON.stringify(result.body));
 
   const persistedParent = await UserModel.findById(parent._id).lean();
@@ -334,15 +343,25 @@ test('real MongoDB: audit failure rolls back parent self-service linking across 
     parent_user_id: '',
   });
 
+  const auth = token(parent.record_id!, parent.email, 'parent', parent.name);
+  const identity = {
+    father_name: 'Self Rollback Guardian',
+    student_name: 'Self Rollback Student',
+    class_name: 'Class 4',
+    roll_no: 'PL-SELF-ROLLBACK',
+  };
+  const discovery = await request('/parents/find-child', auth, identity);
+  assert.equal(discovery.status, 200, JSON.stringify(discovery.body));
+  assert.equal(discovery.body.matches.length, 1);
+
   const originalCreate = (AuditLogModel as any).create;
   (AuditLogModel as any).create = async () => { throw new Error('simulated self-link audit failure'); };
   let result: { status: number; body: any };
   try {
-    result = await request(
-      '/parents/link-student',
-      token(parent.record_id!, parent.email, 'parent', parent.name),
-      { admission_no: 'PL-SELF-ROLLBACK', dob: '2015-05-13' }
-    );
+    result = await request('/parents/confirm-link-child', auth, {
+      ...identity,
+      student_id: discovery.body.matches[0].id,
+    });
   } finally {
     (AuditLogModel as any).create = originalCreate;
   }
@@ -588,7 +607,7 @@ test('real MongoDB: concurrent parent self-service claims for one child produce 
       record_id: 'PARENT-SELF-RACE-A',
       email: 'parent-self-race-a@example.test',
       password_hash: 'integration-only',
-      name: 'Self Race Guardian A',
+      name: 'Shared Guardian',
       role: 'parent',
       status: 'active',
       linked_student_ids: [],
@@ -597,7 +616,7 @@ test('real MongoDB: concurrent parent self-service claims for one child produce 
       record_id: 'PARENT-SELF-RACE-B',
       email: 'parent-self-race-b@example.test',
       password_hash: 'integration-only',
-      name: 'Self Race Guardian B',
+      name: 'Shared Guardian',
       role: 'parent',
       status: 'active',
       linked_student_ids: [],
@@ -617,13 +636,26 @@ test('real MongoDB: concurrent parent self-service claims for one child produce 
     parent_user_id: '',
   });
 
+  const identity = {
+    father_name: 'Shared Guardian',
+    student_name: 'Self Race Student',
+    class_name: 'Class 5',
+    roll_no: 'PL-SELF-RACE',
+  };
+  const authA = token(parentA.record_id!, parentA.email, 'parent', parentA.name);
+  const authB = token(parentB.record_id!, parentB.email, 'parent', parentB.name);
+  const [discoveryA, discoveryB] = await Promise.all([
+    request('/parents/find-child', authA, identity),
+    request('/parents/find-child', authB, identity),
+  ]);
+  assert.equal(discoveryA.status, 200, JSON.stringify(discoveryA.body));
+  assert.equal(discoveryB.status, 200, JSON.stringify(discoveryB.body));
+  assert.equal(discoveryA.body.matches.length, 1);
+  assert.equal(discoveryB.body.matches.length, 1);
+  const studentId = discoveryA.body.matches[0].id;
   const results = await Promise.all([
-    request('/parents/link-student', token(parentA.record_id!, parentA.email, 'parent', parentA.name), {
-      admission_no: 'PL-SELF-RACE', dob: '2014-08-18',
-    }),
-    request('/parents/link-student', token(parentB.record_id!, parentB.email, 'parent', parentB.name), {
-      admission_no: 'PL-SELF-RACE', dob: '2014-08-18',
-    }),
+    request('/parents/confirm-link-child', authA, { ...identity, student_id: studentId }),
+    request('/parents/confirm-link-child', authB, { ...identity, student_id: studentId }),
   ]);
 
   assert.deepEqual(results.map(result => result.status).sort(), [200, 409], JSON.stringify(results));
@@ -664,7 +696,13 @@ test('real MongoDB: confirm-link-child atomically updates all parent relationshi
   const result = await request(
     '/parents/confirm-link-child',
     token(parent.record_id!, parent.email, 'parent', parent.name),
-    { student_id: 'PARENT-CONFIRM-STUDENT', father_name: 'Confirm Link Guardian' }
+    {
+      student_id: 'PARENT-CONFIRM-STUDENT',
+      father_name: 'Confirm Link Guardian',
+      student_name: 'Confirm Link Student',
+      class_name: 'Class 4',
+      roll_no: 'PL-CONFIRM-01',
+    }
   );
   assert.equal(result.status, 200, JSON.stringify(result.body));
 
@@ -1267,16 +1305,15 @@ test('real MongoDB: inactive parent accounts cannot discover or claim children t
     class_name: 'Class 5',
     roll_no: 'PL-INACTIVE-01',
   });
-  const admissionLink = await request('/parents/link-student', auth, {
-    admission_no: 'PL-INACTIVE-01',
-    dob: '2014-06-12',
-  });
   const confirmLink = await request('/parents/confirm-link-child', auth, {
     student_id: 'PARENT-INACTIVE-LINK-STUDENT',
     father_name: 'Inactive Link Guardian',
+    student_name: 'Inactive Link Student',
+    class_name: 'Class 5',
+    roll_no: 'PL-INACTIVE-01',
   });
 
-  assert.deepEqual([discover.status, admissionLink.status, confirmLink.status], [403, 403, 403]);
+  assert.deepEqual([discover.status, confirmLink.status], [403, 403]);
   const persistedParent = await UserModel.findById(parent._id).lean();
   const persistedStudent = await StudentModel.findOne({ record_id: 'PARENT-INACTIVE-LINK-STUDENT' }).lean();
   assert.deepEqual(persistedParent?.linked_student_ids, []);
