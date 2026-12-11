@@ -120,6 +120,6 @@ test('saved admin settings cannot turn unverified gateways back on', () => {
     jazzcash_enabled: false,
     easypaisa_enabled: false,
     raast_enabled: false,
-    mode: 'Live',
+    mode: 'Sandbox',
   });
 });
