@@ -91,7 +91,7 @@ after(async () => {
   }
 });
 
-test('real MongoDB: parent signup atomically commits child claim, legacy profile, and audit; rolls back on audit failure and ownership conflict', async () => {
+test('real MongoDB: parent signup creates an unlinked account, rolls back on audit failure, and rejects legacy link fields', async () => {
   await StudentModel.create({
     record_id: 'PARENT-REG-STUDENT-1',
     admission_no: 'REG-CHILD-001',
@@ -104,17 +104,18 @@ test('real MongoDB: parent signup atomically commits child claim, legacy profile
     section: 'A',
   });
 
-  const success = await registerParent(registration('parent-success@example.test', 'REG-CHILD-001'));
+  const success = await registerParent(registration('parent-success@example.test'));
   assert.equal(success.status, 201, JSON.stringify(success.body));
   const successfulUser = await UserModel.findOne({ email: 'parent-success@example.test' }).lean();
   assert.ok(successfulUser);
   assert.equal(successfulUser.role, 'parent');
-  assert.deepEqual(successfulUser.linked_student_ids, ['PARENT-REG-STUDENT-1']);
+  assert.deepEqual(successfulUser.linked_student_ids, []);
+  assert.equal(successfulUser.linked_id || '', '');
   const claimedStudent = await StudentModel.findOne({ admission_no: 'REG-CHILD-001' }).lean();
-  assert.equal(claimedStudent?.parent_user_id, successfulUser.record_id);
+  assert.equal(claimedStudent?.parent_user_id || '', '');
   const legacyParent = await ParentModel.findOne({ email: 'parent-success@example.test' }).lean();
   assert.ok(legacyParent);
-  assert.deepEqual(legacyParent.linked_students, ['PARENT-REG-STUDENT-1']);
+  assert.deepEqual(legacyParent.linked_students, []);
   assert.equal(await AuditLogModel.countDocuments({ action: 'Parent Account Registered', target_id: successfulUser.record_id }), 1);
 
   await StudentModel.create({
@@ -132,7 +133,7 @@ test('real MongoDB: parent signup atomically commits child claim, legacy profile
   const originalAuditCreate = AuditLogModel.create.bind(AuditLogModel);
   try {
     (AuditLogModel as any).create = async () => { throw new Error('simulated audit persistence failure'); };
-    const failed = await registerParent(registration('parent-rollback@example.test', 'REG-CHILD-002'));
+    const failed = await registerParent(registration('parent-rollback@example.test'));
     assert.equal(failed.status, 500);
   } finally {
     (AuditLogModel as any).create = originalAuditCreate;
@@ -142,12 +143,12 @@ test('real MongoDB: parent signup atomically commits child claim, legacy profile
   const rolledBackStudent = await StudentModel.findOne({ admission_no: 'REG-CHILD-002' }).lean();
   assert.ok(!rolledBackStudent?.parent_user_id);
 
-  const conflict = await registerParent(registration('parent-conflict@example.test', 'REG-CHILD-001'));
-  assert.equal(conflict.status, 409);
+  const legacyLinkAttempt = await registerParent(registration('parent-conflict@example.test', 'REG-CHILD-001'));
+  assert.equal(legacyLinkAttempt.status, 400);
   assert.equal(await UserModel.countDocuments({ email: 'parent-conflict@example.test' }), 0);
   assert.equal(await ParentModel.countDocuments({ email: 'parent-conflict@example.test' }), 0);
-  const stillOwnedStudent = await StudentModel.findOne({ admission_no: 'REG-CHILD-001' }).lean();
-  assert.equal(stillOwnedStudent?.parent_user_id, successfulUser.record_id);
+  const stillUnlinkedStudent = await StudentModel.findOne({ admission_no: 'REG-CHILD-001' }).lean();
+  assert.equal(stillUnlinkedStudent?.parent_user_id || '', '');
 });
 
 
@@ -413,7 +414,7 @@ test('real MongoDB: student signup rejects missing or impossible date of birth w
 });
 
 
-test('real MongoDB: parent signup rejects missing or mismatched child DOB without creating or claiming records', async () => {
+test('real MongoDB: parent signup rejects legacy admission and DOB link fields without creating or claiming records', async () => {
   await StudentModel.create({
     record_id: 'PARENT-DOB-VALIDATION-STUDENT',
     admission_no: 'PARENT-DOB-VALIDATION-001',
@@ -445,7 +446,7 @@ test('real MongoDB: parent signup rejects missing or mismatched child DOB withou
     child_admission_no: 'PARENT-DOB-VALIDATION-001',
     child_dob: '2012-05-13',
   });
-  assert.equal(mismatchedDob.status, 404, JSON.stringify(mismatchedDob.body));
+  assert.equal(mismatchedDob.status, 400, JSON.stringify(mismatchedDob.body));
 
   assert.equal(await UserModel.countDocuments({
     email: { $in: ['parent-missing-child-dob@example.test', 'parent-mismatched-child-dob@example.test'] },
