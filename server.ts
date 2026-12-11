@@ -100,6 +100,7 @@ async function startServer() {
         'https://school-college-managment-system.vercel.app',
         'https://school-college_managment-system.vercel.app',
         'https://school-collegemanagment-system.vercel.app',
+        'https://school-college-management-system-phi.vercel.app',
       ];
       const configuredOrigins = process.env.CORS_ORIGIN
         ? process.env.CORS_ORIGIN.split(',')
