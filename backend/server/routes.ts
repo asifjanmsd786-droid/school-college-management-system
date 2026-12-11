@@ -2,6 +2,7 @@ import express, { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import { db, User, Student, Teacher, ClassItem, SubjectItem, SectionItem, EnrollmentItem, TeacherAssignmentItem, AdmissionApplication, AttendanceRecord, FeeRecord, TimetableEntry, Exam, ResultRecord, Announcement, SchoolEvent, GalleryItem, ContactMessage, SchoolSettings } from './db';
 import {
   generateToken,
@@ -3317,7 +3318,10 @@ router.post('/upload', authenticateToken, (req: AuthenticatedRequest, res: Respo
     return res.status(400).json({ error: 'File size exceeds maximum 5MB limit.' });
   }
 
-  const UPLOADS_DIR = path.resolve(process.cwd(), 'data', 'uploads');
+  const routeDir = path.dirname(fileURLToPath(import.meta.url));
+  const UPLOADS_DIR = process.env.UPLOAD_STORAGE_DIR?.trim()
+    ? path.resolve(process.env.UPLOAD_STORAGE_DIR)
+    : path.resolve(routeDir, '../data/uploads');
   if (!fs.existsSync(UPLOADS_DIR)) {
     fs.mkdirSync(UPLOADS_DIR, { recursive: true });
   }
