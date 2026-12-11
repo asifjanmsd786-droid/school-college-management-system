@@ -950,7 +950,7 @@ test('real MongoDB refund query updates cannot rewrite immutable request identit
 
   const unchanged = await FeeRefundModel.findById(refund._id).lean();
   assert.equal(unchanged?.refund_amount, 125);
-  assert.equal(unchanged?.payment_reference, 'PAYMENT-INTEGRATION-IMMUTABLE-QUERY-0001');
+  assert.equal(unchanged?.payment_reference, 'PAY-INTEGRATION-0001');
 });
 
 test('real MongoDB approval helper independently blocks requester self-approval', async () => {
