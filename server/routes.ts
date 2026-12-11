@@ -12945,7 +12945,7 @@ router.post('/teacher/attendance/qr-checkin', authenticateToken, requireExactRol
     session = activeSession;
     let createdRecord: any = null;
 
-    await session.withTransaction(async () => {
+    await activeSession.withTransaction(async () => {
       const liveTeacher = await getAuthenticatedTeacherMongo(req, activeSession);
       if (!liveTeacher) throw Object.assign(new Error('Teacher profile is no longer active.'), { status: 403 });
       const liveTeacherIds = Array.from(new Set([liveTeacher.id, req.user!.id]));
@@ -12999,7 +12999,7 @@ router.post('/teacher/attendance/qr-checkin', authenticateToken, requireExactRol
         status: 'Present',
         remarks: isLiveQr ? 'One-time live QR check-in' : 'Teacher manual admission check-in',
         marked_by: liveTeacher.name,
-      }], { session });
+      }], { session: activeSession });
       createdRecord = record;
       await recordMongoAudit(req.user!, isLiveQr ? 'Live QR Attendance Check-in' : 'Manual Attendance Check-in', 'Attendance', canonicalStudentId,
         `Student: ${currentStudent.full_name}, Class: ${currentClass}, Section: ${currentSection}, Date: ${cleanDate}`, activeSession);
