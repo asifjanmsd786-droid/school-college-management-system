@@ -110,9 +110,6 @@ import {
   HomeworkModel,
   HomeworkSubmissionModel,
   type IHomeworkSubmission,
-  type IUser,
-  type IStudent,
-  type ITeacher,
   toHomeworkDto,
   type HomeworkDto,
 } from './models/index.ts';
@@ -12309,12 +12306,14 @@ router.get('/homework', authenticateToken, requireExactRole(['student', 'parent'
 async function findLiveHomeworkUser(req: AuthenticatedRequest, session?: mongoose.ClientSession) {
   const rawId = String(req.user?.id || '').trim();
   if (!rawId) return null;
-  const clauses: mongoose.FilterQuery<IUser>[] = [{ record_id: rawId }];
-  if (mongoose.Types.ObjectId.isValid(rawId) && /^[a-fA-F0-9]{24}$/.test(rawId)) {
-    clauses.push({ _id: new mongoose.Types.ObjectId(rawId) });
+
+  const recordQuery = UserModel.findOne({ record_id: rawId });
+  let userDoc = await (session ? recordQuery.session(session) : recordQuery).lean();
+  if (!userDoc && isValidObjectId(rawId)) {
+    const idQuery = UserModel.findById(rawId);
+    userDoc = await (session ? idQuery.session(session) : idQuery).lean();
   }
-  const query = UserModel.findOne(clauses.length === 1 ? clauses[0] : { $or: clauses });
-  return (session ? query.session(session) : query).lean();
+  return userDoc;
 }
 
 // Homework submissions use live account links, not potentially stale JWT link claims.
@@ -12332,15 +12331,18 @@ async function getLiveHomeworkStudent(req: AuthenticatedRequest, session?: mongo
 
   const liveLinkedId = String(userDoc.linked_id || '').trim();
   if (!liveLinkedId) return null;
-  const linkedStudentClauses: mongoose.FilterQuery<IStudent>[] = [
-    { record_id: liveLinkedId },
-    { admission_no: { $regex: new RegExp('^' + escapeRegexLiteral(liveLinkedId) + '$', 'i') } },
-  ];
-  if (mongoose.Types.ObjectId.isValid(liveLinkedId) && /^[a-fA-F0-9]{24}$/.test(liveLinkedId)) {
-    linkedStudentClauses.push({ _id: new mongoose.Types.ObjectId(liveLinkedId) });
+  const recordQuery = StudentModel.findOne({ record_id: liveLinkedId });
+  let linkedStudent = await (session ? recordQuery.session(session) : recordQuery).lean();
+  if (!linkedStudent && isValidObjectId(liveLinkedId)) {
+    const idQuery = StudentModel.findById(liveLinkedId);
+    linkedStudent = await (session ? idQuery.session(session) : idQuery).lean();
   }
-  const linkedStudentQuery = StudentModel.findOne({ $or: linkedStudentClauses });
-  const linkedStudent = await (session ? linkedStudentQuery.session(session) : linkedStudentQuery).lean();
+  if (!linkedStudent) {
+    const admissionQuery = StudentModel.findOne({
+      admission_no: { $regex: new RegExp('^' + escapeRegexLiteral(liveLinkedId) + '$', 'i') },
+    });
+    linkedStudent = await (session ? admissionQuery.session(session) : admissionQuery).lean();
+  }
   if (!linkedStudent || (linkedStudent.user_id && !userIds.includes(String(linkedStudent.user_id)))) return null;
   return linkedStudent;
 }
@@ -12355,19 +12357,22 @@ async function getLiveHomeworkTeacherContext(req: AuthenticatedRequest, session?
     String(userDoc.record_id || ''),
     String(userDoc._id || ''),
   ].filter(Boolean)));
+
   // Prefer a profile owned by this live account. A stale linked_id must not
   // override a conflicting user_id ownership record.
-  let teacherQuery = userIds.length ? TeacherModel.findOne({ user_id: { $in: userIds } }) : null;
-  let teacherDoc = teacherQuery ? await (session ? teacherQuery.session(session) : teacherQuery).lean() : null;
+  const ownTeacherQuery = userIds.length ? TeacherModel.findOne({ user_id: { $in: userIds } }) : null;
+  let teacherDoc = ownTeacherQuery
+    ? await (session ? ownTeacherQuery.session(session) : ownTeacherQuery).lean()
+    : null;
 
   const liveLinkedId = String(userDoc.linked_id || '').trim();
   if (!teacherDoc && liveLinkedId) {
-    const linkedClauses: mongoose.FilterQuery<ITeacher>[] = [{ record_id: liveLinkedId }];
-    if (mongoose.Types.ObjectId.isValid(liveLinkedId) && /^[a-fA-F0-9]{24}$/.test(liveLinkedId)) {
-      linkedClauses.push({ _id: new mongoose.Types.ObjectId(liveLinkedId) });
+    const recordQuery = TeacherModel.findOne({ record_id: liveLinkedId });
+    let linkedTeacher = await (session ? recordQuery.session(session) : recordQuery).lean();
+    if (!linkedTeacher && isValidObjectId(liveLinkedId)) {
+      const idQuery = TeacherModel.findById(liveLinkedId);
+      linkedTeacher = await (session ? idQuery.session(session) : idQuery).lean();
     }
-    const linkedQuery = TeacherModel.findOne({ $or: linkedClauses });
-    const linkedTeacher = await (session ? linkedQuery.session(session) : linkedQuery).lean();
     if (linkedTeacher && (!linkedTeacher.user_id || userIds.includes(String(linkedTeacher.user_id)))) {
       teacherDoc = linkedTeacher;
     }
