@@ -466,7 +466,7 @@ test('real MongoDB: parent signup refuses a child already claimed by another par
     child_dob: '2011-01-09',
   });
 
-  assert.equal(result.status, 403, JSON.stringify(result.body));
+  assert.equal(result.status, 409, JSON.stringify(result.body));
   assert.equal(await UserModel.countDocuments({ email: 'parent-signup-conflict@example.test' }), 0);
   const student = await StudentModel.findOne({ record_id: 'PARENT-SIGNUP-CONFLICT-STUDENT' }).lean();
   assert.equal(student?.parent_user_id, owner.record_id);
