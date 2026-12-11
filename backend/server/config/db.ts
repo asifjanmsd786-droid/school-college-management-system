@@ -37,6 +37,11 @@ export function maskMongoUri(uri: string): string {
  */
 export async function connectDB(): Promise<typeof mongoose> {
   const customUri = process.env.MONGODB_URI?.trim();
+  const configuredDatabaseName = process.env.MONGODB_DATABASE?.trim();
+
+  if (configuredDatabaseName && !/^[a-zA-Z0-9_-]{1,63}$/.test(configuredDatabaseName)) {
+    throw new Error('MONGODB_DATABASE must be a valid MongoDB database name (1-63 letters, numbers, underscores, or hyphens).');
+  }
 
   // If already connected, return mongoose
   if (mongoose.connection.readyState === 1) {
@@ -54,6 +59,7 @@ export async function connectDB(): Promise<typeof mongoose> {
     try {
       console.log(`[MongoDB] Connecting to MongoDB Atlas cluster at: ${maskMongoUri(customUri)}`);
       await mongoose.connect(customUri, {
+        ...(configuredDatabaseName ? { dbName: configuredDatabaseName } : {}),
         serverSelectionTimeoutMS: 5000,
         socketTimeoutMS: 45000,
       });
