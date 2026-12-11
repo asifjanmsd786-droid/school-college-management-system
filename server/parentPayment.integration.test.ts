@@ -55,6 +55,9 @@ before(async () => {
 
   await mongoose.connect(mongoUri);
   await mongoose.connection.db!.dropDatabase();
+  await FeePaymentModel.init();
+  const paymentIndexes = await FeePaymentModel.collection.indexes();
+  assert.ok(paymentIndexes.some(index => index.key.transaction_id === 1 && index.unique === true), 'The transaction reference unique index must exist before concurrent payment submissions.');
 
   const app = express();
   app.use(express.json());
