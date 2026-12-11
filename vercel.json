@@ -31,5 +31,7 @@
     "server.ts": {
       "includeFiles": "public/index.html"
     }
-  }
+  },
+  "framework": "express",
+  "buildCommand": "npm run build:vercel"
 }
