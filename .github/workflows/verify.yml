@@ -21,7 +21,7 @@ jobs:
       MONGODB_TEST_ALLOW_REMOTE_DATABASE: school_management_integration_test
     steps:
       - name: Check dedicated test database configuration
-        shell: pwsh
+        shell: powershell
         run: |
           if ([string]::IsNullOrWhiteSpace($env:MONGODB_TEST_URI)) {
             throw "Set MONGODB_TEST_URI locally before starting the self-hosted runner. Do not add the URI to GitHub or the repository."
