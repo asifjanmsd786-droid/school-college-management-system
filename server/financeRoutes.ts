@@ -58,7 +58,7 @@ financeRouter.get('/expenses', async (req: AuthenticatedRequest, res: Response) 
 financeRouter.get('/collections', async (req: AuthenticatedRequest, res: Response) => {
   if (!dbReady(res)) return;
   try {
-    const filter: Record<string, any> = { status: 'Paid', verification_status: 'Verified' };
+    const filter: Record<string, any> = { status: { $in: ['Paid', 'Partially Refunded', 'Refunded'] }, verification_status: 'Verified' };
     const month = cleanText(req.query.month, 7);
     if (month) {
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return res.status(400).json({ error: 'Month must use YYYY-MM format.' });
@@ -69,7 +69,9 @@ financeRouter.get('/collections', async (req: AuthenticatedRequest, res: Respons
     return res.json(rows.map(row => ({
       id: String(row._id),
       date: row.date,
-      amount: Number(row.amount || 0),
+      amount: Math.max(0, Number(row.amount || 0) - Number(row.refunded_amount || 0)),
+      original_amount: Number(row.amount || 0),
+      refunded_amount: Number(row.refunded_amount || 0),
       method: row.method,
       receipt_no: row.receipt_no || '',
       student_id: row.student_id,
