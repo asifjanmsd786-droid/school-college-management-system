@@ -2,6 +2,7 @@ import test, { before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import { FeeRefundModel } from './models/FeeRefund.ts';
+import type { IFeeRefund } from './models/FeeRefund.ts';
 import { FeePaymentModel } from './models/FeePayment.ts';
 import { FeeModel } from './models/Fee.ts';
 import { ParentModel } from './models/Parent.ts';
@@ -436,7 +437,7 @@ test('concurrent transactional approvals cannot over-refund one payment or vouch
       amount: payment.amount, method: payment.method,
     }],
   });
-  const refunds = await FeeRefundModel.create([
+  const refunds: IFeeRefund[] = await FeeRefundModel.create([
     validRefund({
       refund_reference: 'REF-INTEGRATION-APPROVAL-RACE-A',
       idempotency_key: 'approval-race-a', payment_id: String(payment._id),
@@ -693,10 +694,10 @@ test('transactional refund approval reverses voucher balances and preserves the 
   })]);
 
   const session = await mongoose.startSession();
-  let result: Awaited<ReturnType<typeof approveRefundInTransaction>> | null = null;
+  const resultRef: { current: Awaited<ReturnType<typeof approveRefundInTransaction>> | null } = { current: null };
   try {
     await session.withTransaction(async () => {
-      result = await approveRefundInTransaction(String(refund._id), {
+      resultRef.current = await approveRefundInTransaction(String(refund._id), {
         id: 'ADMIN-APPROVER-0001',
         name: 'Refund Approver',
         role: 'admin',
@@ -706,13 +707,15 @@ test('transactional refund approval reverses voucher balances and preserves the 
     await session.endSession();
   }
 
-  assert.equal(result?.refund.approval_status, 'Approved');
-  assert.equal(result?.refund.reviewed_by_id, 'ADMIN-APPROVER-0001');
-  assert.equal(result?.payment.refunded_amount, 250);
-  assert.equal(result?.remainingRefundable, 750);
-  assert.equal(result?.voucher.paid_amount, 750);
-  assert.equal(result?.voucher.pending_amount, 250);
-  assert.equal(result?.voucher.status, 'Partial');
+  const result = resultRef.current;
+  assert.ok(result, 'refund approval transaction must return its committed result');
+  assert.equal(result.refund.approval_status, 'Approved');
+  assert.equal(result.refund.reviewed_by_id, 'ADMIN-APPROVER-0001');
+  assert.equal(result.payment.refunded_amount, 250);
+  assert.equal(result.remainingRefundable, 750);
+  assert.equal(result.voucher.paid_amount, 750);
+  assert.equal(result.voucher.pending_amount, 250);
+  assert.equal(result.voucher.status, 'Partial');
 
   const storedPayment = await FeePaymentModel.findById(payment._id).lean();
   const storedVoucher = await FeeModel.findById(voucher._id).lean();
