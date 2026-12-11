@@ -9,7 +9,7 @@ import { ParentModel } from './models/Parent.ts';
 import { StudentModel } from './models/Student.ts';
 import { HomeworkModel } from './models/Homework.ts';
 
-const TEST_DATABASE_NAME = 'school_management_integration_test';
+const TEST_DATABASE_NAME = 'school_management_homework_access_test';
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
@@ -35,14 +35,15 @@ async function request(path: string, auth?: string) {
 before(async () => {
   if (!mongoUri) throw new Error('MONGODB_TEST_URI is required for the real MongoDB integration suite.');
   const parsed = new URL(mongoUri);
-  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || parsed.pathname.replace(/^\//, '') !== TEST_DATABASE_NAME) {
+  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || parsed.pathname.replace(/^\//, '') !== 'school_management_integration_test') {
     throw new Error('Homework access tests may only use localhost and the isolated integration-test database.');
   }
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
     throw new Error('A dedicated 32+ character test JWT_SECRET must be provided by CI.');
   }
 
-  await mongoose.connect(mongoUri);
+  parsed.pathname = `/${TEST_DATABASE_NAME}`;
+  await mongoose.connect(parsed.toString());
   await mongoose.connection.db!.dropDatabase();
   await Promise.all([UserModel.init(), ParentModel.init(), StudentModel.init(), HomeworkModel.init()]);
 
