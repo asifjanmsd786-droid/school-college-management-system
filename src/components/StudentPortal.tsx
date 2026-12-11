@@ -2504,11 +2504,20 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                           </td>
                           <td className="py-3 px-4 font-mono font-bold text-emerald-800">
                             PKR {p.amount.toLocaleString()}
+                            {(p.refunded_amount || 0) > 0 && (
+                              <span className="mt-1 block text-[10px] font-semibold text-rose-700">
+                                Refunded: PKR {Number(p.refunded_amount || 0).toLocaleString()}
+                              </span>
+                            )}
                           </td>
                           <td className="py-3 px-4">
                             <span
                               className={`px-2 py-0.5 rounded text-[11px] font-bold ${
-                                p.status === 'Paid' || p.verification_status === 'Verified'
+                                p.status === 'Refunded'
+                                  ? 'bg-rose-50 text-rose-800'
+                                  : p.status === 'Partially Refunded'
+                                  ? 'bg-amber-50 text-amber-800'
+                                  : p.status === 'Paid' || p.verification_status === 'Verified'
                                   ? 'bg-emerald-50 text-emerald-800'
                                   : p.status === 'Rejected' || p.verification_status === 'Rejected'
                                   ? 'bg-rose-50 text-rose-800'
