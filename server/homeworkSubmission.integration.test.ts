@@ -12,7 +12,7 @@ import { HomeworkModel } from './models/Homework.ts';
 import { HomeworkSubmissionModel } from './models/HomeworkSubmission.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
 
-const TEST_DATABASE_NAME = 'school_management_homework_submission_test';
+const TEST_DATABASE_NAME = `school_mgmt_hw_submission_${process.pid}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: any;
 let baseUrl = '';
@@ -54,7 +54,6 @@ before(async () => {
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error('A dedicated test JWT_SECRET is required.');
   parsed.pathname = `/${TEST_DATABASE_NAME}`;
   await mongoose.connect(parsed.toString());
-  await mongoose.connection.db!.dropDatabase();
   await Promise.all([
     UserModel.init(), StudentModel.init(), TeacherModel.init(), TeacherAssignmentModel.init(),
     HomeworkModel.init(), HomeworkSubmissionModel.init(), AuditLogModel.init(),
@@ -73,7 +72,6 @@ before(async () => {
 after(async () => {
   if (server) await new Promise<void>((resolve, reject) => server.close((error: Error | undefined) => error ? reject(error) : resolve()));
   if (mongoose.connection.readyState === 1) {
-    await mongoose.connection.db!.dropDatabase();
     await mongoose.disconnect();
   }
 });
