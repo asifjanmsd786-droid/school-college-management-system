@@ -196,35 +196,32 @@ export function clearSessionCookie(req: Request, res: Response): void {
 const EXAMPLE_PLACEHOLDER_SECRET = 'replace_with_minimum_32_character_cryptographic_secret';
 
 /**
- * Validates and retrieves the JWT secret.
- * In production mode, an explicit, strong JWT_SECRET is strictly required.
+ * Require an explicit strong JWT secret in every environment.
+ * A source-defined fallback would allow predictable tokens if a non-production
+ * deployment were accidentally exposed.
  */
 export function getJwtSecret(): string {
   const rawSecret = typeof process.env.JWT_SECRET === 'string' ? process.env.JWT_SECRET.trim() : '';
-  const isProd = isProductionEnvironment();
-  if (isProd) {
-    if (!rawSecret) {
-      throw new Error(
-        '[JWT Security] JWT_SECRET is missing or empty in process.env. Configure a unique JWT_SECRET (minimum 32 characters) in your service environment variables.'
-      );
-    }
-    if (
-      rawSecret === DEFAULT_INSECURE_SECRET ||
-      rawSecret === EXAMPLE_PLACEHOLDER_SECRET ||
-      /^(replace_with|your_|changeme)/i.test(rawSecret)
-    ) {
-      throw new Error(
-        '[JWT Security] Default or placeholder JWT_SECRET values are strictly prohibited in production. Configure a unique cryptographic JWT_SECRET (minimum 32 characters).'
-      );
-    }
-    if (rawSecret.length < 32) {
-      throw new Error(
-        '[JWT Security] In production mode, a strong, unique JWT_SECRET (minimum 32 characters) must be configured in environment variables.'
-      );
-    }
-    return rawSecret;
+  if (!rawSecret) {
+    throw new Error(
+      '[JWT Security] JWT_SECRET is missing or empty. Configure a unique cryptographic JWT_SECRET (minimum 32 characters) in the service environment.'
+    );
   }
-  return rawSecret || DEFAULT_INSECURE_SECRET;
+  if (
+    rawSecret === DEFAULT_INSECURE_SECRET ||
+    rawSecret === EXAMPLE_PLACEHOLDER_SECRET ||
+    /^(replace_with|your_|changeme)/i.test(rawSecret)
+  ) {
+    throw new Error(
+      '[JWT Security] Default or placeholder JWT_SECRET values are prohibited. Configure a unique cryptographic JWT_SECRET (minimum 32 characters).'
+    );
+  }
+  if (rawSecret.length < 32) {
+    throw new Error(
+      '[JWT Security] A strong, unique JWT_SECRET (minimum 32 characters) must be configured in every environment.'
+    );
+  }
+  return rawSecret;
 }
 
 export interface AuthenticatedRequest extends Request {
