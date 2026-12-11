@@ -27,7 +27,7 @@ export interface IFeeRefundHistory {
   refunded_by_name: string;
 }
 
-export interface FeeRefundHistoryDto extends IFeeRefundHistory {}
+export type FeeRefundHistoryDto = IFeeRefundHistory;
 
 export interface IFee extends Document {
   voucher_id?: string;
