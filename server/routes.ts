@@ -7668,6 +7668,9 @@ router.post('/admin/payments/:id/refunds', authenticateToken, requireRole(['supe
 
       const nextPaid = currentPaid - refundAmount;
       const nextPending = currentPending + refundAmount;
+      const refundId = 'REF-' + crypto.randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase();
+      const refundedByName = sanitizePlainText(req.user!.name || 'School Administrator', 120) || 'School Administrator';
+      const refundDate = new Date().toISOString().slice(0, 10);
       const isPastDue = Boolean(fee.due_date && fee.due_date < new Date().toISOString().slice(0, 10));
       const nextFeeStatus: FeeVoucherStatus = nextPending <= 0
         ? 'Paid'
@@ -7678,15 +7681,25 @@ router.post('/admin/payments/:id/refunds', authenticateToken, requireRole(['supe
             : 'Unpaid';
       const feeUpdate = await FeeModel.findOneAndUpdate(
         { _id: fee._id, paid_amount: currentPaid, pending_amount: currentPending },
-        { $set: { paid_amount: nextPaid, pending_amount: nextPending, status: nextFeeStatus } },
+        {
+          $set: { paid_amount: nextPaid, pending_amount: nextPending, status: nextFeeStatus },
+          $push: {
+            refund_history: {
+              refund_id: refundId,
+              date: refundDate,
+              amount: refundAmount,
+              reason,
+              payment_reference: payment.payment_reference,
+              refunded_by_name: refundedByName,
+            },
+          },
+        },
         { new: true, runValidators: true, session },
       ).lean();
       if (!feeUpdate) {
         throw Object.assign(new Error('Fee voucher changed during refund processing. Refresh and try again.'), { status: 409 });
       }
 
-      const refundId = 'REF-' + crypto.randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase();
-      const refundedByName = sanitizePlainText(req.user!.name || 'School Administrator', 120) || 'School Administrator';
       const created = await FeeRefundModel.create([{
         refund_id: refundId,
         idempotency_key: idempotencyKey,
