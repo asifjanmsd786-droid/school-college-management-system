@@ -12941,18 +12941,19 @@ router.post('/teacher/attendance/qr-checkin', authenticateToken, requireExactRol
       });
     }
 
-    session = await mongoose.startSession();
+    const activeSession = await mongoose.startSession();
+    session = activeSession;
     let createdRecord: any = null;
 
     await session.withTransaction(async () => {
-      const liveTeacher = await getAuthenticatedTeacherMongo(req, session);
+      const liveTeacher = await getAuthenticatedTeacherMongo(req, activeSession);
       if (!liveTeacher) throw Object.assign(new Error('Teacher profile is no longer active.'), { status: 403 });
       const liveTeacherIds = Array.from(new Set([liveTeacher.id, req.user!.id]));
-      const liveAssignmentScopes = await getTeacherAssignmentScopes(liveTeacherIds, session);
+      const liveAssignmentScopes = await getTeacherAssignmentScopes(liveTeacherIds, activeSession);
       const currentStudent = await StudentModel.findOne({
         _id: student._id,
         academic_status: 'Active',
-      }).session(session).lean();
+      }).session(activeSession).lean();
       if (!currentStudent) throw Object.assign(new Error('Student is no longer active.'), { status: 404 });
       const currentClass = String(currentStudent.class_name || '');
       const currentSection = String(currentStudent.section || 'A');
@@ -12966,7 +12967,7 @@ router.post('/teacher/attendance/qr-checkin', authenticateToken, requireExactRol
       const existing = await AttendanceModel.findOne({
         student_id: { $in: idAliases },
         date: cleanDate,
-      }).session(session).lean();
+      }).session(activeSession).lean();
       if (existing) {
         throw Object.assign(new Error('Attendance is already recorded for this student today.'), { status: 409 });
       }
@@ -12981,7 +12982,7 @@ router.post('/teacher/attendance/qr-checkin', authenticateToken, requireExactRol
             is_used: false,
           },
           { $set: { used_at: new Date(), is_used: true, used_by_teacher_user_id: req.user!.id } },
-          { new: true, session },
+          { new: true, session: activeSession },
         );
         if (!consumed) {
           throw Object.assign(new Error('Attendance QR token was already used or has expired. Ask the student to refresh their live QR.'), { status: 409 });
@@ -13001,7 +13002,7 @@ router.post('/teacher/attendance/qr-checkin', authenticateToken, requireExactRol
       }], { session });
       createdRecord = record;
       await recordMongoAudit(req.user!, isLiveQr ? 'Live QR Attendance Check-in' : 'Manual Attendance Check-in', 'Attendance', canonicalStudentId,
-        `Student: ${currentStudent.full_name}, Class: ${currentClass}, Section: ${currentSection}, Date: ${cleanDate}`, session ?? undefined);
+        `Student: ${currentStudent.full_name}, Class: ${currentClass}, Section: ${currentSection}, Date: ${cleanDate}`, activeSession);
     });
 
     return res.status(201).json({ success: true, message: 'Attendance marked present.', record: toAttendanceDto(createdRecord) });
