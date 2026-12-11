@@ -1828,8 +1828,6 @@ router.post('/auth/register-parent', authRateLimiter, async (req: Request, res: 
     phone,
     address,
     occupation,
-    child_admission_no,
-    child_dob,
     role: injectedRole,
   } = req.body || {};
 
@@ -1837,6 +1835,15 @@ router.post('/auth/register-parent', authRateLimiter, async (req: Request, res: 
   if (injectedRole !== undefined && String(injectedRole).trim().toLowerCase() !== 'parent') {
     return res.status(403).json({
       error: 'Privilege escalation blocked: Public parent registration can only create parent accounts.',
+    });
+  }
+
+  if (
+    Object.prototype.hasOwnProperty.call(req.body || {}, 'child_admission_no') ||
+    Object.prototype.hasOwnProperty.call(req.body || {}, 'child_dob')
+  ) {
+    return res.status(400).json({
+      error: 'Parent registration does not use admission number or date of birth for child linking. Sign in and use Parent Portal verification with guardian/father name, student name, class and roll number.',
     });
   }
 
@@ -1874,31 +1881,6 @@ router.post('/auth/register-parent', authRateLimiter, async (req: Request, res: 
     const newUserId = `usr_${ts}_${randSuffix}`;
     const linkedStudentIds: string[] = [];
     const linkedStudentDtos: StudentDto[] = [];
-    let pendingStudentDoc: any = null;
-    let signupChildAdmissionNo = '';
-    let signupChildDob = '';
-
-    // Optional child linking during signup requires BOTH matching admission_no AND child_dob
-    if (child_admission_no && String(child_admission_no).trim()) {
-      signupChildAdmissionNo = String(child_admission_no).trim().toUpperCase();
-      signupChildDob = child_dob ? String(child_dob).trim() : '';
-      if (!signupChildDob) {
-        return res.status(400).json({
-          error: 'Child date of birth is required when linking a student by admission number during registration',
-        });
-      }
-      const studentDoc = await StudentModel.findOne({
-        admission_no: { $regex: new RegExp(`^${escapeRegexLiteral(signupChildAdmissionNo)}$`, 'i') },
-      });
-      if (!studentDoc || studentDoc.dob !== signupChildDob) {
-        return res.status(404).json({
-          error: 'No student found matching both the provided admission number and date of birth.',
-        });
-      }
-      const sid = studentDoc.record_id || studentDoc._id.toString();
-      linkedStudentIds.push(sid);
-      pendingStudentDoc = studentDoc;
-    }
 
     const cleanName = sanitizePlainText(full_name, 150);
     const cleanPhone = phone ? sanitizePlainText(phone, 40) : '';
@@ -1928,29 +1910,6 @@ router.post('/auth/register-parent', authRateLimiter, async (req: Request, res: 
         }], { session });
         createdUser = createdUsers[0];
 
-        if (pendingStudentDoc) {
-          const currentStudentDoc = await StudentModel.findOne({
-            _id: pendingStudentDoc._id,
-            admission_no: { $regex: new RegExp(`^${escapeRegexLiteral(signupChildAdmissionNo)}$`, 'i') },
-            dob: signupChildDob,
-          }).session(session);
-
-          if (!currentStudentDoc) {
-            const staleIdentity: any = new Error('Student admission details changed during registration. Please verify the admission number and date of birth again.');
-            staleIdentity.code = 'PARENT_STUDENT_IDENTITY_CHANGED';
-            throw staleIdentity;
-          }
-
-          const claimedStudent = await claimStudentForParent(
-            currentStudentDoc, newUserId, createdUser._id.toString(), session
-          );
-          if (!claimedStudent) {
-            const conflict: any = new Error('This student is already linked to another parent account. Please contact the school administration.');
-            conflict.code = 'PARENT_STUDENT_ALREADY_LINKED';
-            throw conflict;
-          }
-          linkedStudentDtos.splice(0, linkedStudentDtos.length, toStudentDto(claimedStudent));
-        }
 
         await ParentModel.create([{
           record_id: `prt_${newUserId}`,
@@ -1969,14 +1928,11 @@ router.post('/auth/register-parent', authRateLimiter, async (req: Request, res: 
           'Parent Account Registered',
           'Parent',
           newUserId,
-          `Linked students: ${linkedStudentIds.length}`,
+          'Child linking deferred to verified Parent Portal workflow',
           session
         );
       });
     } catch (err: any) {
-      if (err?.code === 'PARENT_STUDENT_ALREADY_LINKED' || err?.code === 'PARENT_STUDENT_IDENTITY_CHANGED') {
-        return res.status(409).json({ error: err.message });
-      }
       throw err;
     } finally {
       await session.endSession();
