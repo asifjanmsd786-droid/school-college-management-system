@@ -23,27 +23,22 @@ test('parent claim filter permits only unclaimed or same-owner student records',
   assert.deepEqual(buildStudentParentClaimFilter('', '', ''), { _id: null });
 });
 
-test('both parent linking endpoints use one atomic conditional ownership update', () => {
+test('parent link confirmation uses one atomic conditional ownership update', () => {
   const helperStart = routes.indexOf('async function claimStudentForParent');
-  const helperEnd = routes.indexOf("// Parent link student endpoint", helperStart);
+  const helperEnd = routes.indexOf("router.post('/parents/find-child'", helperStart);
   assert.ok(helperStart >= 0 && helperEnd > helperStart);
   const helper = routes.slice(helperStart, helperEnd);
   assert.match(helper, /StudentModel\.findOneAndUpdate\(/);
   assert.match(helper, /buildStudentParentClaimFilter\(studentDoc\._id, canonicalUserId, mongoUserId\)/);
   assert.match(helper, /\$set: \{ parent_user_id: canonicalUserId \}/);
 
-  const firstStart = routes.indexOf("router.post('/parents/link-student'");
-  const secondStart = routes.indexOf("router.post('/parents/confirm-link-child'");
+  const confirmStart = routes.indexOf("router.post('/parents/confirm-link-child'");
   const unlinkStart = routes.indexOf("router.post('/parents/unlink-child'");
-  assert.ok(firstStart >= 0 && secondStart > firstStart && unlinkStart > secondStart);
-  const firstFlow = routes.slice(firstStart, secondStart);
-  const secondFlow = routes.slice(secondStart, unlinkStart);
-  assert.match(firstFlow, /claimStudentForParent\(currentStudentDoc, canonicalUserId, userDoc\._id\.toString\(\), session\)/);
-  assert.match(secondFlow, /claimStudentForParent\(currentStudentDoc, canonicalUserId, userDoc\._id\.toString\(\), session\)/);
-  assert.match(firstFlow, /\$addToSet: \{ linked_student_ids: canonicalStudentId \}/);
-  assert.match(secondFlow, /\$addToSet: \{ linked_student_ids: canonicalStudentId \}/);
-  assert.doesNotMatch(firstFlow, /studentDoc\.save\(\)/);
-  assert.doesNotMatch(secondFlow, /studentDoc\.save\(\)/);
+  assert.ok(confirmStart >= 0 && unlinkStart > confirmStart);
+  const confirmFlow = routes.slice(confirmStart, unlinkStart);
+  assert.match(confirmFlow, /claimStudentForParent\(currentStudentDoc, canonicalUserId, userDoc\._id\.toString\(\), session\)/);
+  assert.match(confirmFlow, /\$addToSet: \{ linked_student_ids: canonicalStudentId \}/);
+  assert.doesNotMatch(confirmFlow, /studentDoc\.save\(\)/);
 
   const unlinkEnd = routes.indexOf('// Parent directory & profile CRUD', unlinkStart);
   const unlinkFlow = routes.slice(unlinkStart, unlinkEnd);
@@ -507,31 +502,29 @@ test('admin parent unlink is atomic and cannot clear a child claimed by another 
 });
 
 
-test('parent self-service linking commits child claim, account aliases, legacy link, and audit together', () => {
+test('parent self-service confirmation commits child claim, account aliases, legacy link, and audit together', () => {
   const helperStart = routes.indexOf('async function claimStudentForParent');
-  const helperEnd = routes.indexOf('// Parent link student endpoint', helperStart);
+  const helperEnd = routes.indexOf("router.post('/parents/find-child'", helperStart);
   assert.ok(helperStart >= 0 && helperEnd > helperStart);
   assert.match(routes.slice(helperStart, helperEnd), /session\?: mongoose\.ClientSession/);
   assert.match(routes.slice(helperStart, helperEnd), /\.\.\.\(session \? \{ session \} : \{\}\)/);
 
-  for (const marker of [
-    "router.post('/parents/link-student'",
-    "router.post('/parents/confirm-link-child'",
-  ]) {
-    const start = routes.indexOf(marker);
-    const end = routes.indexOf('\n});', start) + 4;
-    assert.ok(start >= 0 && end > start, marker);
-    const route = routes.slice(start, end);
-    assert.match(route, /doesMongoSupportTransactions\(\)/);
-    assert.match(route, /mongoose\.startSession\(\)/);
-    assert.match(route, /session\.withTransaction\(async \(\) =>/);
+  const start = routes.indexOf("router.post('/parents/confirm-link-child'");
+  const end = routes.indexOf("router.post('/parents/unlink-child'", start);
+  assert.ok(start >= 0 && end > start);
+  const route = routes.slice(start, end);
+  assert.match(route, /doesMongoSupportTransactions\(\)/);
+  assert.match(route, /mongoose\.startSession\(\)/);
+  assert.match(route, /session\.withTransaction\(async \(\) =>/);
   assert.match(route, /claimStudentForParent\([\s\S]*session\s*\)/);
-    assert.match(route, /UserModel\.findOneAndUpdate\([\s\S]*role: 'parent'[\s\S]*session/);
-    assert.match(route, /ParentModel\.findOneAndUpdate\([\s\S]*upsert: true, session/);
-    assert.match(route, /recordMongoAudit\([\s\S]*session\s*\)/);
-    assert.match(route, /finally \{[\s\S]*await session\.endSession\(\)/);
-    assert.match(route, /status\(409\)/);
-  }
+  assert.match(route, /UserModel\.findOneAndUpdate\([\s\S]*role: 'parent'[\s\S]*session/);
+  assert.match(route, /ParentModel\.findOneAndUpdate\([\s\S]*upsert: true, session/);
+  assert.match(route, /recordMongoAudit\([\s\S]*session\s*\)/);
+  assert.match(route, /finally \{[\s\S]*await session\.endSession\(\)/);
+  assert.match(route, /status\(409\)/);
+  assert.match(route, /student_name/);
+  assert.match(route, /class_name/);
+  assert.match(route, /roll_no/);
 });
 
 
@@ -604,25 +597,19 @@ test('parent self-service unlink verifies current ownership and commits all rela
 });
 
 
-test('parent self-service linking revalidates student identity inside each transaction attempt', () => {
-  const admissionStart = routes.indexOf("router.post('/parents/link-student'");
-  const admissionEnd = routes.indexOf('\n});', admissionStart) + 4;
-  const admissionRoute = routes.slice(admissionStart, admissionEnd);
-  assert.match(admissionRoute, /claimedStudent = null/);
-  assert.match(admissionRoute, /StudentModel\.findOne\([\s\S]*_id: studentDoc\._id[\s\S]*admission_no:[\s\S]*dob: cleanDob[\s\S]*\)\.session\(session\)/);
-  assert.match(admissionRoute, /claimStudentForParent\(currentStudentDoc[\s\S]*session\)/);
-  assert.match(admissionRoute, /PARENT_STUDENT_IDENTITY_CHANGED/);
-  assert.match(admissionRoute, /status\(409\)/);
-
+test('parent self-service confirmation revalidates name, class and roll inside the transaction', () => {
   const confirmStart = routes.indexOf("router.post('/parents/confirm-link-child'");
-  const confirmEnd = routes.indexOf('\n});', confirmStart) + 4;
-  const confirmRoute = routes.slice(confirmStart, confirmEnd);
-  assert.match(confirmRoute, /claimedStudent = null/);
+  const unlinkStart = routes.indexOf("router.post('/parents/unlink-child'", confirmStart);
+  assert.ok(confirmStart >= 0 && unlinkStart > confirmStart);
+  const confirmRoute = routes.slice(confirmStart, unlinkStart);
   assert.match(confirmRoute, /StudentModel\.findOne\(\{ _id: studentDoc\._id \}\)\.session\(session\)/);
+  assert.match(confirmRoute, /isStudentNameMatch\(currentStudentDoc\.full_name, cleanStudentName\)/);
+  assert.match(confirmRoute, /isStudentClassMatch\(currentStudentDoc\.class_name, cleanClassName\)/);
+  assert.match(confirmRoute, /isStudentRollMatch\(currentStudentDoc\.roll_no, cleanRollNo\)/);
   assert.match(confirmRoute, /currentStudentDoc\.father_name/);
   assert.match(confirmRoute, /claimStudentForParent\(currentStudentDoc[\s\S]*session\)/);
-  assert.match(confirmRoute, /PARENT_STUDENT_IDENTITY_CHANGED/);
   assert.match(confirmRoute, /status\(409\)/);
+  assert.doesNotMatch(confirmRoute, /admission_no|child_dob|cleanDob/);
 });
 
 
