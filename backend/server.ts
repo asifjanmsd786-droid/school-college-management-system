@@ -5,7 +5,6 @@ import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import mongoose from 'mongoose';
 import { connectDB } from './server/config/db';
-import { seedMongoFromLocal } from './server/config/seed';
 import { initializeAdminAccount } from './server/config/initializeAdmin';
 import { router as apiRouter } from './server/routes';
 
@@ -17,8 +16,9 @@ const __dirname = path.dirname(__filename);
 async function startServer() {
   // Connect to MongoDB Atlas and migrate explicitly provided local seed data when appropriate
   try {
+    // Legacy db.json migration/demo seeding is deliberately not part of normal startup.
+    // Run a separately reviewed migration only after a backup and explicit approval.
     await connectDB();
-    await seedMongoFromLocal();
     await initializeAdminAccount();
   } catch (err: any) {
     console.error('[MongoDB Error] Database initialization failed:', err.message);
@@ -72,7 +72,7 @@ async function startServer() {
   app.use('/src/assets', express.static(path.resolve(__dirname, '../frontend/src/assets')));
   const uploadsDir = process.env.UPLOAD_STORAGE_DIR?.trim()
     ? path.resolve(process.env.UPLOAD_STORAGE_DIR)
-    : path.resolve(__dirname, 'data', 'uploads');
+    : path.resolve(__dirname, '..', 'data', 'uploads');
   if (!fs.existsSync(uploadsDir)) {
     fs.mkdirSync(uploadsDir, { recursive: true });
   }
