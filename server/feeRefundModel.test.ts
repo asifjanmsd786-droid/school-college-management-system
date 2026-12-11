@@ -79,6 +79,9 @@ test('completed refund disbursement requires prior approval, method, external re
     disbursement_method: 'Bank Transfer',
     disbursement_reference: 'BANK-RETURN-REF-001',
     disbursed_at: new Date('2026-12-02T10:00:00.000Z'),
+    disbursed_by_id: 'ADMIN-DISBURSER-0002',
+    disbursed_by_name: 'Disbursement Admin',
+    disbursed_by_role: 'admin',
   });
   await assert.doesNotReject(complete.validate());
 });
@@ -128,7 +131,7 @@ test('refund-adjusted collection analytics separates gross, approved refunds, an
 
 test('refund-adjusted collection analytics excludes unverified payments and pending/rejected refunds', () => {
   const summary = summarizeRefundAdjustedCollections([
-    { amount: 900, status: 'Paid', date: '2026-12-02' },
+    { amount: 900, status: 'Pending Verification', date: '2026-12-02' },
     { amount: 300, status: 'Rejected', date: '2026-12-02' },
   ], [
     { refund_amount: 100, approval_status: 'Pending', reviewed_at: new Date('2026-12-02T11:00:00.000Z') },
@@ -155,7 +158,7 @@ test('admin refund API requires independent review and transaction-backed accoun
   assert.ok(model.includes("if (this.getOptions().upsert)"));
   assert.ok(model.includes('Fee refund upserts are not supported; create a validated refund document'));
   assert.ok(model.includes('immutableRefundFields'));
-  assert.ok(model.includes('Refund request field'));
+  assert.ok(model.includes('Fee refund identity, amount, and request details are immutable'));
   assert.ok(model.includes("path.split('.')[0]"));
   assert.ok(model.includes("FeeRefundSchema.pre('deleteOne', guardCompletedRefundDeletion)"));
   assert.ok(model.includes("FeeRefundSchema.pre('deleteMany', guardCompletedRefundBulkDeletion)"));
@@ -221,9 +224,11 @@ test('parent and student refund history requires current database ownership', ()
   assert.ok(historyRoute.includes("return res.status(403).json({ error: 'Access denied: Refund history is available only to parents and students.' })"));
 
   assert.ok(accessService.includes('export async function getCurrentLinkedStudentIdsForParent'));
-  assert.ok(accessService.includes('ParentModel.findOne({ $or: parentClauses })'));
-  assert.ok(accessService.includes('StudentModel.find({ parent_user_id: user.id })'));
-  assert.ok(accessService.includes('parentDoc.linked_students'));
+  assert.ok(accessService.includes('UserModel.findOne('));
+  assert.ok(accessService.includes("{ role: 'parent' }, { status: 'active' }"));
+  assert.ok(accessService.includes('StudentModel.find({'));
+  assert.ok(accessService.includes('parent_user_id: { $in: ownerIds }'));
+  assert.ok(!accessService.includes('ParentModel.findOne('));
   assert.ok(!accessService.includes('user.linked_id'));
   assert.ok(!accessService.includes('user.linked_student_ids'));
   assert.ok(routes.includes("import { getCurrentLinkedStudentIdsForParent } from './refundHistoryAccess.ts'"));
