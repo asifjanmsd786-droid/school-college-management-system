@@ -7481,7 +7481,7 @@ router.get('/admin/payments', authenticateToken, requireRole(['super_admin', 'ad
         .limit(Math.min(200, Math.max(1, parseInt(String(limit), 10) || 100)))
         .lean(),
       FeePaymentModel.countDocuments(filter),
-      FeePaymentModel.find({ status: 'Paid' }).select('amount date').lean(),
+      FeePaymentModel.find({ status: { $in: ['Paid', 'Partially Refunded', 'Refunded'] } }).select('amount refunded_amount date status').lean(),
       FeePaymentModel.countDocuments({ verification_status: 'Pending' }),
       FeePaymentModel.countDocuments({ verification_status: 'Rejected' }),
       FeeModel.find({}).select('pending_amount paid_amount').lean(),
@@ -7490,10 +7490,10 @@ router.get('/admin/payments', authenticateToken, requireRole(['super_admin', 'ad
     const todayStr = new Date().toISOString().split('T')[0];
     const currentYearMonth = todayStr.slice(0, 7);
 
-    const total_collected = allPaidPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    const total_collected = allPaidPayments.reduce((sum, p) => sum + Math.max(0, (Number(p.amount) || 0) - (Number(p.refunded_amount) || 0)), 0);
     const today_collected = allPaidPayments
       .filter(p => p.date === todayStr)
-      .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+      .reduce((sum, p) => sum + Math.max(0, (Number(p.amount) || 0) - (Number(p.refunded_amount) || 0)), 0);
     const monthly_collected = allPaidPayments
       .filter(p => p.date && p.date.startsWith(currentYearMonth))
       .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
