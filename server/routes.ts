@@ -8933,7 +8933,6 @@ router.get('/announcements', async (req: Request, res: Response) => {
     const isAdminCaller = optionalUser?.role === 'super_admin' || optionalUser?.role === 'admin';
     const isTeacherCaller = optionalUser?.role === 'teacher';
     const isParentCaller = optionalUser?.role === 'parent';
-    const isStudentCaller = optionalUser?.role === 'student';
 
     const filter: Record<string, any> = {};
     if (!isAdminCaller) {
@@ -9304,46 +9303,82 @@ router.put(
 // ==========================================
 // Student and parent notice acknowledgement receipts.
 router.get('/announcements/acknowledgements/mine', authenticateToken, requireRole(['student', 'parent']), async (req: AuthenticatedRequest, res: Response) => {
-  res.set('Cache-Control','private, no-store');
-  if(!ensureMongoReady(res))return;
-  try{
-    const rows=await AnnouncementAcknowledgementModel.find({user_id:req.user!.id})
-      .select('announcement_id acknowledged_at').lean();
-    return res.json(rows.map(row=>({announcement_id:row.announcement_id,acknowledged_at:row.acknowledged_at})));
-  }catch(err:any){return res.status(500).json({error:sanitizeErrorMessage(err?.message||'Failed to load notice acknowledgements')});}
+  res.set('Cache-Control', 'private, no-store');
+  if (!ensureMongoReady(res)) return;
+  try {
+    const rows = await AnnouncementAcknowledgementModel.find({ user_id: req.user!.id })
+      .select('announcement_id acknowledged_at')
+      .lean();
+    return res.json(rows.map(row => ({
+      announcement_id: row.announcement_id,
+      acknowledged_at: row.acknowledged_at,
+    })));
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Failed to load notice acknowledgements.';
+    return res.status(500).json({ error: sanitizeErrorMessage(message) });
+  }
 });
 
 router.post('/announcements/:id/acknowledge', authenticateToken, requireRole(['student', 'parent']), async (req: AuthenticatedRequest, res: Response) => {
-  res.set('Cache-Control','private, no-store');
-  if(!ensureMongoReady(res))return;
-  const announcementId=String(req.params.id||'').trim();
-  if(!announcementId||announcementId.length>128)return res.status(400).json({error:'Invalid announcement ID'});
-  const audiences=req.user!.role==='parent'?['All','Students','Parents']:['All','Students'];
-  const session=await mongoose.startSession();
-  try{
-    let receipt:any=null;
-    let title='';
-    await session.withTransaction(async()=>{
-      const announcement=await AnnouncementModel.findOne({
+  res.set('Cache-Control', 'private, no-store');
+  if (!ensureMongoReady(res)) return;
+  const announcementId = String(req.params.id || '').trim();
+  if (!announcementId || announcementId.length > 128) {
+    return res.status(400).json({ error: 'Invalid announcement ID' });
+  }
+  const audiences = req.user!.role === 'parent'
+    ? ['All', 'Students', 'Parents']
+    : ['All', 'Students'];
+  const session = await mongoose.startSession();
+  let acknowledgedAt: Date | undefined;
+  let noticeUnavailable = false;
+
+  try {
+    await session.withTransaction(async () => {
+      const announcement = await AnnouncementModel.findOne({
         ...buildCmsRecordLookupFilter(announcementId),
-        published:{$ne:false},
-        audience:{$in:audiences},
+        published: { $ne: false },
+        audience: { $in: audiences },
       }).session(session).lean();
-      if(!announcement)throw Object.assign(new Error('Notice not found or not available to this account.'),{status:404});
-      title=String(announcement.title||'');
-      receipt=await AnnouncementAcknowledgementModel.findOneAndUpdate(
-        {announcement_id:announcementId,user_id:req.user!.id},
-        {$setOnInsert:{announcement_id:announcementId,user_id:req.user!.id,acknowledged_at:new Date()}},
-        {upsert:true,new:true,setDefaultsOnInsert:true,session},
+
+      if (!announcement) {
+        noticeUnavailable = true;
+        return;
+      }
+
+      const receipt = await AnnouncementAcknowledgementModel.findOneAndUpdate(
+        { announcement_id: announcementId, user_id: req.user!.id },
+        { $setOnInsert: { announcement_id: announcementId, user_id: req.user!.id, acknowledged_at: new Date() } },
+        { upsert: true, new: true, setDefaultsOnInsert: true, session },
       ).lean();
-      await recordMongoAudit(req.user!,'Acknowledged School Notice','Announcement',announcementId,'Acknowledged "'+title+'"',session);
+      acknowledgedAt = receipt?.acknowledged_at;
+
+      await recordMongoAudit(
+        req.user!,
+        'Acknowledged School Notice',
+        'Announcement',
+        announcementId,
+        `Acknowledged "${String(announcement.title || '')}"`,
+        session,
+      );
     });
-    return res.json({success:true,announcement_id:announcementId,acknowledged_at:receipt?.acknowledged_at});
-  }catch(err:any){
-    if(err?.status)return res.status(err.status).json({error:err.message});
-    if(err?.code===11000)return res.json({success:true,announcement_id:announcementId});
-    return res.status(500).json({error:sanitizeErrorMessage(err?.message||'Failed to acknowledge notice. No changes were committed.')});
-  }finally{await session.endSession();}
+
+    if (noticeUnavailable) {
+      return res.status(404).json({ error: 'Notice not found or not available to this account.' });
+    }
+    return res.json({ success: true, announcement_id: announcementId, acknowledged_at: acknowledgedAt });
+  } catch (error: unknown) {
+    const duplicateKey = typeof error === 'object' && error !== null && 'code' in error && error.code === 11000;
+    if (duplicateKey) {
+      return res.json({ success: true, announcement_id: announcementId });
+    }
+    const message = error instanceof Error
+      ? error.message
+      : 'Failed to acknowledge notice. No changes were committed.';
+    return res.status(500).json({ error: sanitizeErrorMessage(message) });
+  } finally {
+    await session.endSession();
+  }
 });
 
 // 13. GALLERY (MONGODB-AUTHORITATIVE)
