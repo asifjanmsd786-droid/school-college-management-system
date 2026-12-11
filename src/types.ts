@@ -391,9 +391,24 @@ export type PaymentLifecycleStatus =
   | 'Paid'
   | 'Failed'
   | 'Rejected'
+  | 'Partially Refunded'
   | 'Refunded';
 
 export type PaymentVerificationStatus = 'Pending' | 'Verified' | 'Rejected';
+
+export interface FeeRefund {
+  refund_id: string;
+  idempotency_key: string;
+  payment_id: string;
+  payment_reference: string;
+  fee_id: string;
+  student_id: string;
+  amount: number;
+  reason: string;
+  refunded_by_id: string;
+  refunded_by_name: string;
+  created_at: string;
+}
 
 export interface PaymentTransaction {
   id: string;
@@ -404,6 +419,7 @@ export interface PaymentTransaction {
   transaction_id?: string;
   date: string;
   amount: number;
+  refunded_amount?: number;
   method: string;
   status: PaymentLifecycleStatus;
   verification_status: PaymentVerificationStatus;
