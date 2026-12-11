@@ -36,6 +36,8 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
+      - name: Install TypeScript Windows compiler package
+        run: npm install --no-save @typescript/typescript-win32-x64@7.0.2
       - name: Run unit and static regression tests
         run: npm test
       - name: Run real MongoDB integration tests
