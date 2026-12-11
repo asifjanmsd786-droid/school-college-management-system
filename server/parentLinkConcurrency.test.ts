@@ -127,7 +127,7 @@ test('payment rejection is an atomic one-time transition before notifications ar
 test('private notifications are scoped to their user and admin broadcasts stay admin-only', () => {
   const helperStart = routes.indexOf('function buildNotificationVisibilityFilter');
   const routeStart = routes.indexOf("router.get('/notifications'");
-  const routeEnd = routes.indexOf('// ==========================================\n// 15. USER MANAGEMENT', routeStart);
+  const routeEnd = routes.indexOf('// 15. USER MANAGEMENT', routeStart);
   assert.ok(helperStart >= 0 && routeStart > helperStart && routeEnd > routeStart);
   const notificationCode = routes.slice(helperStart, routeEnd);
   assert.match(notificationCode, /\{ user_id: \{ \$in: allowedUserIds \} \}/);
@@ -140,7 +140,7 @@ test('private notifications are scoped to their user and admin broadcasts stay a
 
 test('notification read and mark-all-read use the same private visibility filter', () => {
   const start = routes.indexOf("router.get('/notifications'");
-  const end = routes.indexOf('// ==========================================\n// 15. USER MANAGEMENT', start);
+  const end = routes.indexOf('// 15. USER MANAGEMENT', start);
   const code = routes.slice(start, end);
   assert.equal((code.match(/buildNotificationVisibilityFilter\(userRole, allowedUserIds\)/g) || []).length, 4);
   assert.match(code, /read: false,[\s\S]*buildNotificationVisibilityFilter\(userRole, allowedUserIds\)/);
