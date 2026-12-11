@@ -429,7 +429,7 @@ test('parent child discovery queries only unclaimed students or records owned by
   assert.doesNotMatch(route, /StudentModel\.find\(\)\.lean\(\)/);
 });
 
-test('test('public parent signup atomically creates an unlinked account, legacy profile, and audit', () => {
+test('public parent signup atomically creates an unlinked account, legacy profile, and audit', () => {
   const start = routes.indexOf("router.post('/auth/register-parent'");
   const end = routes.indexOf("// Teacher self-signup", start);
   assert.ok(start >= 0 && end > start);
@@ -527,7 +527,7 @@ test('parent self-service confirmation commits child claim, account aliases, leg
 });
 
 
-test('test('public parent registration rejects legacy admission and DOB link fields', () => {
+test('public parent registration rejects legacy admission and DOB link fields', () => {
   const start = routes.indexOf("router.post('/auth/register-parent'");
   const end = routes.indexOf("// Teacher self-signup", start);
   assert.ok(start >= 0 && end > start);
@@ -539,7 +539,7 @@ test('test('public parent registration rejects legacy admission and DOB link fie
   assert.doesNotMatch(route, /signupChildAdmissionNo|signupChildDob|claimStudentForParent\(/);
   assert.doesNotMatch(route, /StudentModel\.findOne\([\s\S]*admission_no/);
 });
-test('test('parent registration defers child verification to the secure portal workflow', () => {
+test('parent registration defers child verification to the secure portal workflow', () => {
   const start = routes.indexOf("router.post('/auth/register-parent'");
   const end = routes.indexOf("// Teacher self-signup", start);
   assert.ok(start >= 0 && end > start);
