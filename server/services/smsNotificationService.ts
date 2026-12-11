@@ -116,16 +116,13 @@ export function enforceUnverifiedPaymentGatewaysDisabled<
   },
 >(
   gateways: T
-): Omit<T, 'jazzcash_enabled' | 'easypaisa_enabled' | 'raast_enabled'> & {
-  jazzcash_enabled: false;
-  easypaisa_enabled: false;
-  raast_enabled: false;
-} {
+): Omit<T, 'jazzcash_enabled' | 'easypaisa_enabled' | 'raast_enabled' | 'mode'> & typeof DEFAULT_PAYMENT_SETTINGS.gateways {
   return {
     ...gateways,
     jazzcash_enabled: false,
     easypaisa_enabled: false,
     raast_enabled: false,
+    mode: DEFAULT_PAYMENT_SETTINGS.gateways.mode,
   };
 }
 
