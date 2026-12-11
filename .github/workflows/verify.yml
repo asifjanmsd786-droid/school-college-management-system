@@ -13,7 +13,6 @@ jobs:
   verify:
     # This workflow runs only on the dedicated trusted branch.
     # It deliberately has no pull_request trigger to protect the private PC runner.
-    # Authentication retry after correcting the local Atlas test URI.
     runs-on: [self-hosted, windows, x64]
     env:
       NODE_ENV: test
@@ -36,10 +35,8 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
-      - name: Install TypeScript Windows compiler package
-        run: npm install --no-save @typescript/typescript-win32-x64@7.0.2
-      - name: Install Rolldown Windows native binding
-        run: npm install --no-save @rolldown/binding-win32-x64-msvc@1.2.16
+      - name: Install Windows native compiler and build bindings
+        run: npm install --no-save @typescript/typescript-win32-x64@7.0.2 @rolldown/binding-win32-x64-msvc@1.2.16
       - name: Run unit and static regression tests
         run: npm test
       - name: Run real MongoDB integration tests
