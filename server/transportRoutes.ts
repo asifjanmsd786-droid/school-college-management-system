@@ -259,7 +259,12 @@ transportRouter.put('/vehicles/:id',async(req:AuthenticatedRequest,res)=>{
 transportRouter.put('/routes/:id',async(req:AuthenticatedRequest,res)=>{
  if(!ready(res))return;
  const routeId=clean(req.params.id,100),name=clean(req.body?.name,100),area=clean(req.body?.area,120),fee=Number(req.body?.monthly_fee);
- const points=Array.isArray(req.body?.pickup_points)?[...new Set(req.body.pickup_points.map((x:unknown)=>clean(x,100)).filter(Boolean))].slice(0,40):[];
+ const normalizedPoints: string[] = Array.isArray(req.body?.pickup_points)
+  ? req.body.pickup_points
+     .map((value: unknown): string => clean(value, 100))
+     .filter((value: string) => value.length > 0)
+  : [];
+ const points: string[] = Array.from(new Set<string>(normalizedPoints)).slice(0, 40);
  if(!routeId||!name||!points.length||!Number.isFinite(fee)||fee<0)return res.status(400).json({error:'Route name, at least one pickup point and a valid non-negative monthly fee are required.'});
  const session=await mongoose.startSession();
  try{
