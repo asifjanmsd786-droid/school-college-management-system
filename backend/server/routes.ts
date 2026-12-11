@@ -16,7 +16,6 @@ import {
   validatePassword,
 } from './auth';
 import { getMongoStatus } from './config/db';
-import { seedMongoFromLocal } from './config/seed';
 import {
   UserModel,
   StudentModel,
@@ -97,17 +96,11 @@ router.get('/mongodb/status', async (req: Request, res: Response) => {
   }
 });
 
-router.post('/mongodb/sync-all', authenticateToken, requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const result = await seedMongoFromLocal();
-    res.json({
-      success: true,
-      message: 'All school datasets and collections synchronized to MongoDB Atlas database',
-      summary: result.counts,
-    });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message || 'Error synchronizing datasets to MongoDB' });
-  }
+router.post('/mongodb/sync-all', authenticateToken, requireRole(['super_admin', 'admin']), (_req: AuthenticatedRequest, res: Response) => {
+  return res.status(409).json({
+    success: false,
+    message: 'Legacy bulk synchronization is disabled. Use reviewed, module-specific migration procedures after a verified backup.',
+  });
 });
 
 router.get('/mongodb/test-connection', authenticateToken, requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res: Response) => {
