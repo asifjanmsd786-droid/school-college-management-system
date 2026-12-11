@@ -433,8 +433,8 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
       roll_no: '01',
     },
   });
-  assert.equal(intruderDiscovery.status, 404);
-  assert.equal(intruderDiscovery.body.matches, undefined);
+  assert.equal(intruderDiscovery.status, 200);
+  assert.deepEqual(intruderDiscovery.body.matches, []);
 
   const legacyIntruderDiscovery = await request('/parents/find-child', intruderToken, {
     method: 'POST',
@@ -445,8 +445,8 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
       roll_no: '03',
     },
   });
-  assert.equal(legacyIntruderDiscovery.status, 404, 'Legacy Parent.linked_students ownership must also hide a child from unrelated guardians.');
-  assert.equal(legacyIntruderDiscovery.body.matches, undefined);
+  assert.equal(legacyIntruderDiscovery.status, 200, 'Unmatched guardian searches return an empty result without revealing whether a child exists.');
+  assert.deepEqual(legacyIntruderDiscovery.body.matches, []);
   const adminCannotReassignClaimedStudent = await request('/admin/parent-links/link', adminToken, {
     method: 'POST',
     body: { parent_id: intruder.record_id, student_id: 'STU-INTEGRATION-A' },
