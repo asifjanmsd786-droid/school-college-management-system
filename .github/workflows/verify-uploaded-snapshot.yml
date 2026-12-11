@@ -1,5 +1,5 @@
 name: Verify uploaded Shawan snapshot
-# CI-only workflow for the isolated snapshot; does not deploy.
+# CI-only workflow for the isolated snapshot; applies compatible lockfile fixes, then verifies.
 
 on:
   push:
