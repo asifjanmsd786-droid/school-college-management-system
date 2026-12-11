@@ -30,3 +30,4 @@ export * from './TeacherTask.ts';
 export * from './Homework.ts';
 export * from './Expense.ts';
 export * from './Payroll.ts';
+export * from './HomeworkSubmission.ts';
