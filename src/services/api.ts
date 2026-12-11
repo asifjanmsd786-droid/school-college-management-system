@@ -19,6 +19,7 @@ import {
   SupabaseServerStatus,
   TeacherTask,
   HomeworkItem,
+  HomeworkSubmission,
   TeacherSignupRequest,
   PaymentTransaction,
   PaymentSettings,
@@ -1134,6 +1135,26 @@ export const api = {
       method: 'DELETE',
     }),
 
+  getMyHomeworkSubmissions: () =>
+    request<{ submissions: HomeworkSubmission[] }>('/student/homework/submissions/mine'),
+
+  submitStudentHomework: (id: string, answer_text: string) =>
+    request<{ success: boolean; message: string; submission: HomeworkSubmission }>(`/student/homework/${encodeURIComponent(id)}/submit`, {
+      method: 'POST',
+      body: JSON.stringify({ answer_text }),
+    }),
+
+  getHomeworkSubmissions: (id: string) =>
+    request<{ submissions: HomeworkSubmission[] }>(`/teacher/homework/${encodeURIComponent(id)}/submissions`),
+
+  reviewHomeworkSubmission: (id: string, data: { marks_awarded: number; teacher_feedback: string }) =>
+    request<{ success: boolean; submission: HomeworkSubmission }>(`/teacher/homework-submissions/${encodeURIComponent(id)}/review`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+
+
+
   // Finance operations (admin-only API)
   getFinanceCollections: (params?: { month?: string; class_name?: string }) => {
     const query = new URLSearchParams(params as Record<string, string>).toString();
@@ -1157,6 +1178,8 @@ export const api = {
     request<PayrollRecord>('/finance/payroll', { method: 'POST', body: JSON.stringify(data) }),
   recordFinanceSalaryPayment: (id: string, data: { amount: number; payment_date: string; payment_method: string; idempotency_key: string }) =>
     request<PayrollRecord>(`/finance/payroll/${id}/payment`, { method: 'POST', body: JSON.stringify(data) }),
+
+  getHomework: () => request<{ homework: HomeworkItem[] }>('/homework'),
 
   getPublicHomework: (params?: { class_name?: string; section?: string }) => {
     const query = new URLSearchParams(params as any).toString();
