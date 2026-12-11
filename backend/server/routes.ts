@@ -981,6 +981,39 @@ router.get('/auth/me', authenticateToken, async (req: AuthenticatedRequest, res:
     });
   }
 
+  // Admin accounts are provisioned in MongoDB during secure startup bootstrap.
+  // Do not look for these accounts in the legacy db.json projection.
+  if (req.user?.role === 'super_admin' || req.user?.role === 'admin') {
+    const mongoUser = mongoose.Types.ObjectId.isValid(req.user.id)
+      ? await UserModel.findById(req.user.id).lean()
+      : null;
+
+    if (mongoUser) {
+      const tokenMatchesAccount =
+        String(mongoUser.email || '').toLowerCase() === req.user.email.toLowerCase() &&
+        mongoUser.role === req.user.role;
+      if (!tokenMatchesAccount || mongoUser.status !== 'active') {
+        return res.status(401).json({ error: 'Your administrator session is no longer valid. Please sign in again.' });
+      }
+
+      return res.json({
+        user: {
+          id: String(mongoUser._id),
+          email: String(mongoUser.email || '').toLowerCase(),
+          name: String(mongoUser.name || ''),
+          role: mongoUser.role,
+          phone: mongoUser.phone || '',
+          avatar: mongoUser.avatar || '',
+          linked_id: mongoUser.linked_id || '',
+          linked_student_ids: mongoUser.linked_student_ids || [],
+        },
+        studentProfile: null,
+        teacherProfile: null,
+        linkedStudents: [],
+      });
+    }
+  }
+
   const data = db.getData();
   const user = data.users.find(u => u.id === req.user?.id);
   if (!user) return res.status(404).json({ error: 'User not found' });
