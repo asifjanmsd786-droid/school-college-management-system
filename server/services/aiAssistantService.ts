@@ -19,6 +19,7 @@ import {
 
 import mongoose from 'mongoose';
 import { GoogleGenAI } from '@google/genai';
+import { getGeminiModel } from '../config/ai.ts';
 import { sanitizeErrorMessage } from '../config/db.ts';
 
 export interface AdminAiQueryContext {
@@ -234,7 +235,7 @@ export async function callGeminiBounded(
       });
       const res = await Promise.race([
         client.models.generateContent({
-          model: 'gemini-3.8-flash',
+          model: getGeminiModel(),
           contents,
         }),
         timeoutPromise,
@@ -302,7 +303,7 @@ export function getAiProviderStatus() {
       available: false,
       errorCode: 'NOT_CONFIGURED',
       provider: 'Google Gemini',
-      model: 'gemini-3.8-flash',
+      model: getGeminiModel(),
       message: 'GEMINI_API_KEY is not configured. Server operates through deterministic MongoDB school tools.',
     };
   }
@@ -314,7 +315,7 @@ export function getAiProviderStatus() {
       available: false,
       errorCode: geminiErrorCode || 'PROVIDER_UNAVAILABLE',
       provider: 'Google Gemini',
-      model: 'gemini-3.8-flash',
+      model: getGeminiModel(),
       message: geminiVerificationError,
     };
   }
@@ -325,7 +326,7 @@ export function getAiProviderStatus() {
     available: geminiVerified,
     ...(geminiVerificationAttempted && !geminiVerified ? { errorCode: 'PROVIDER_UNAVAILABLE' } : {}),
     provider: 'Google Gemini',
-    model: 'gemini-3.8-flash',
+    model: getGeminiModel(),
     message: geminiVerified
       ? 'Live Google Gemini model integration active and verified.'
       : 'GEMINI_API_KEY configured. Operating via deterministic MongoDB school tools engine.',
