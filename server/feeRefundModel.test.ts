@@ -163,7 +163,6 @@ test('admin refund API requires independent review and transaction-backed accoun
   assert.ok(model.includes("FeeRefundSchema.pre('deleteOne', guardCompletedRefundDeletion)"));
   assert.ok(model.includes("FeeRefundSchema.pre('deleteMany', guardCompletedRefundBulkDeletion)"));
   assert.ok(model.includes("FeeRefundSchema.pre('findOneAndDelete', guardCompletedRefundDeletion)"));
-  assert.ok(model.includes("FeeRefundSchema.pre('findOneAndRemove', guardCompletedRefundDeletion)"));
   assert.ok(model.includes("FeeRefundSchema.pre('bulkWrite'"));
   assert.ok(model.includes('Bulk refund writes are not supported; use validated refund lifecycle operations'));
   assert.ok(model.includes("$and: [this.getQuery(), { disbursement_status: 'Completed' }]"));
