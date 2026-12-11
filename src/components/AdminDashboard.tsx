@@ -76,6 +76,7 @@ import {
   TeacherSignupRequest,
   TeacherTask,
   PaymentTransaction,
+  FeeRefund,
   PaymentSettings,
 } from '../types';
 
@@ -158,6 +159,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [paymentRefundIdempotencyKey, setPaymentRefundIdempotencyKey] = useState('');
   const [paymentRefundSubmitting, setPaymentRefundSubmitting] = useState(false);
   const [paymentRefundError, setPaymentRefundError] = useState('');
+  const [paymentRefundHistoryItem, setPaymentRefundHistoryItem] = useState<PaymentTransaction | null>(null);
+  const [paymentRefundHistory, setPaymentRefundHistory] = useState<FeeRefund[]>([]);
+  const [paymentRefundHistoryLoading, setPaymentRefundHistoryLoading] = useState(false);
   const [slipZoomImageUrl, setSlipZoomImageUrl] = useState<string | null>(null);
   const [paymentSettingsSaving, setPaymentSettingsSaving] = useState<boolean>(false);
   const [paymentSettingsSuccess, setPaymentSettingsSuccess] = useState<string | null>(null);
@@ -525,6 +529,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setPaymentRefundError(error instanceof Error ? error.message : 'Failed to process refund. Please retry.');
     } finally {
       setPaymentRefundSubmitting(false);
+    }
+  };
+
+  const handleViewRefundHistory = async (payment: PaymentTransaction) => {
+    setPaymentRefundHistoryItem(payment);
+    setPaymentRefundHistory([]);
+    setPaymentRefundHistoryLoading(true);
+    try {
+      const refunds = await api.getAdminPaymentRefunds(payment.id);
+      setPaymentRefundHistory(refunds);
+    } catch (error: unknown) {
+      showError(error instanceof Error ? error.message : 'Failed to load refund history.');
+    } finally {
+      setPaymentRefundHistoryLoading(false);
     }
   };
 
@@ -3791,6 +3809,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                       Refund
                                     </button>
                                   )}
+                                  {(p.refunded_amount || 0) > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => { void handleViewRefundHistory(p); }}
+                                      className="px-2.5 py-1 bg-neutral-100 hover:bg-neutral-200 text-neutral-800 border border-neutral-300 text-[11px] font-semibold rounded-md"
+                                    >
+                                      Refund History
+                                    </button>
+                                  )}
                                 </div>
                               </td>
                             </tr>
@@ -3954,6 +3981,41 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </button>
                     </div>
                   </form>
+                </div>
+              )}
+
+              {paymentRefundHistoryItem && (
+                <div className="fixed inset-0 z-[121] flex items-center justify-center bg-black/50 p-4">
+                  <div className="w-full max-w-2xl rounded-2xl bg-white p-6 shadow-2xl">
+                    <div className="mb-5 flex items-start justify-between gap-4">
+                      <div>
+                        <h3 className="text-lg font-bold text-neutral-900">Refund History</h3>
+                        <p className="mt-1 text-xs text-neutral-500">{paymentRefundHistoryItem.payment_reference} · {paymentRefundHistoryItem.student_name || 'Student'}</p>
+                      </div>
+                      <button type="button" onClick={() => setPaymentRefundHistoryItem(null)} className="rounded-lg p-2 text-neutral-500 hover:bg-neutral-100" aria-label="Close refund history"><X size={18} /></button>
+                    </div>
+                    {paymentRefundHistoryLoading ? (
+                      <p className="py-8 text-center text-sm text-neutral-500">Loading refund history…</p>
+                    ) : paymentRefundHistory.length ? (
+                      <div className="max-h-[55vh] space-y-3 overflow-y-auto">
+                        {paymentRefundHistory.map(refund => (
+                          <div key={refund.refund_id} className="rounded-xl border border-neutral-200 p-4">
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <strong className="font-mono text-sm text-rose-800">PKR {refund.amount.toLocaleString()}</strong>
+                              <span className="text-[11px] text-neutral-500">{new Date(refund.created_at).toLocaleString()}</span>
+                            </div>
+                            <p className="mt-2 text-sm text-neutral-800">{refund.reason}</p>
+                            <p className="mt-2 text-[11px] text-neutral-500">Refund ID: {refund.refund_id} · Processed by {refund.refunded_by_name}</p>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="py-8 text-center text-sm text-neutral-500">No refund records found for this payment.</p>
+                    )}
+                    <div className="mt-5 flex justify-end">
+                      <button type="button" onClick={() => setPaymentRefundHistoryItem(null)} className="rounded-lg border border-neutral-300 px-4 py-2 text-sm font-semibold text-neutral-700">Close</button>
+                    </div>
+                  </div>
                 </div>
               )}
 
