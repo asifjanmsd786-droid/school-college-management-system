@@ -24,11 +24,7 @@ test('student signup validates DOB before sending the registration request', () 
   assert.doesNotMatch(handler, /dob: stdDob/);
 });
 
-test('parent signup requires child DOB when admission number is supplied and sends normalized values', () => {
-  assert.match(loginModal, /const cleanChildAdmissionNo = childAdmNo\.trim\(\)/);
-  assert.match(loginModal, /const cleanChildDob = childDob\.trim\(\)/);
-  assert.match(loginModal, /if \(cleanChildAdmissionNo && !cleanChildDob\)/);
-  assert.match(loginModal, /child_admission_no: cleanChildAdmissionNo \|\| undefined/);
-  assert.match(loginModal, /child_dob: cleanChildDob \|\| undefined/);
-  assert.match(loginModal, /required=\{Boolean\(childAdmNo\.trim\(\)\)\}/);
+test('parent signup defers child linking to Parent Portal name, class and roll verification', () => {
+  assert.doesNotMatch(loginModal, /childAdmNo|childDob|child_admission_no|child_dob/);
+  assert.match(loginModal, /After registration, sign in to the Parent Portal to link a child using the guardian\/father name, student name, class and roll number/);
 });
