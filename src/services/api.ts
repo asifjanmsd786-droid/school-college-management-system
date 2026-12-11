@@ -22,6 +22,7 @@ import {
   HomeworkSubmission,
   TeacherSignupRequest,
   PaymentTransaction,
+  FeeRefund,
   PaymentSettings,
   OutstandingFeeSummary,
   ExpenseRecord,
@@ -584,6 +585,12 @@ export const api = {
       };
     }>(`/admin/payments${query ? `?${query}` : ''}`);
   },
+  getAdminPaymentRefunds: (id: string) => request<FeeRefund[]>(`/admin/payments/${encodeURIComponent(id)}/refunds`),
+  refundAdminPayment: (id: string, payload: { amount: number; reason: string; idempotency_key: string }) =>
+    request<{ message: string; refund: FeeRefund; payment: PaymentTransaction; fee: FeeRecord }>(`/admin/payments/${encodeURIComponent(id)}/refunds`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   approveAdminPayment: (id: string) =>
     request<{ message: string; payment: PaymentTransaction; fee: FeeRecord; receipt_no: string }>(`/admin/payments/${id}/approve`, {
       method: 'POST',
