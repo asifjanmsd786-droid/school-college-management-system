@@ -1912,8 +1912,8 @@ test('real MongoDB: class cover requires approved leave and assigned replacement
     password_hash: 'integration-only-hash', name: 'Cover Admin', role: 'super_admin', status: 'active',
   });
   await TeacherModel.create([
-    { record_id: 'COVER-ABSENT', user_id: absentUser.record_id, name: 'Absent Teacher', subject: 'English', classes: ['Class 9'], status: 'Active' },
-    { record_id: 'COVER-SUB', user_id: substituteUser.record_id, name: 'Substitute Teacher', subject: 'English', classes: ['Class 9', 'Class 10'], status: 'Active' },
+    { record_id: 'COVER-ABSENT', user_id: absentUser.record_id, name: 'Absent Teacher', subject: 'English', classes: ['Class 9', 'Class 10'], status: 'Active' },
+    { record_id: 'COVER-SUB', user_id: substituteUser.record_id, name: 'Substitute Teacher', subject: 'English', classes: ['Class 9'], status: 'Active' },
     { record_id: 'COVER-SUB-OTHER', name: 'Other Substitute', subject: 'English', classes: ['Class 9'], status: 'Active' },
   ]);
   const absentToken = authToken({ id: absentUser.record_id!, email: absentUser.email, role: 'teacher', name: absentUser.name, linked_id: 'COVER-ABSENT' });
