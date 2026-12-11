@@ -1,4 +1,5 @@
 name: Verify uploaded Shawan snapshot
+# CI-only workflow for the isolated snapshot; does not deploy.
 
 on:
   push:
