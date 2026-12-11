@@ -800,6 +800,9 @@ Ask questions regarding your personal academic profile, attendance, fees, and cl
       const res = await api.confirmLinkChild({
         student_id: studentIdToLink,
         father_name: fatherName.trim(),
+        student_name: studentName.trim(),
+        class_name: className.trim(),
+        roll_no: rollNo.trim(),
       });
       if (!isCurrentParentAction(actingUserId, actionVersion)) return;
 
