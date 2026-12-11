@@ -13,6 +13,7 @@ jobs:
   verify:
     # This workflow runs only on the dedicated trusted branch.
     # It deliberately has no pull_request trigger to protect the private PC runner.
+    # Authentication retry after correcting the local Atlas test URI.
     runs-on: [self-hosted, windows, x64]
     env:
       NODE_ENV: test
