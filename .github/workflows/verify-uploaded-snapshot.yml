@@ -5,6 +5,7 @@ on:
     branches:
       - upload/local-snapshot-2026-12-11
       - upload/parents-fix-snapshot-2026-12-11
+      - fix/safe-startup-seed-and-upload-path-2026-12-11
 
 permissions:
   contents: write
