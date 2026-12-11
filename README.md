@@ -119,3 +119,48 @@ GEMINI_MODEL=gemini-3.8-flash
 ```
 
 The SMS flow remains confirmation-gated. For example, a request such as `Muhammad Ali ke parents ko absent child SMS karo` first verifies the student and today's attendance in MongoDB, resolves the parent phone, prepares a preview, and asks the admin to confirm. It does not send automatically.
+
+
+## Vercel + Railway deployment
+
+This repository is configured as a split deployment: Vercel serves the React frontend, while Railway runs the Express/MongoDB API. Keep the project root as the repository root in both services so npm workspaces and the root lockfile are used.
+
+### Vercel (frontend)
+
+- Connect this GitHub repository and select the intended deployment branch.
+- Set **Root Directory** to the repository root.
+- The checked-in `vercel.json` runs `npm run build --workspace frontend` and publishes `frontend/dist`.
+- Add the build-time environment variable `VITE_API_BASE_URL` with the Railway public service origin, for example `https://your-service.up.railway.app` (do not add `/api`; the frontend normalizes it).
+- Redeploy after changing this variable because Vite embeds it at build time.
+
+### Railway (backend)
+
+- Connect the same repository and select the intended deployment branch.
+- Set **Root Directory** to the repository root.
+- The checked-in `railway.json` builds both workspaces with `npm run build`, starts the API with `npm start`, and checks `/api/health`.
+- Attach a persistent Railway Volume mounted at `/data/uploads`, then set `UPLOAD_STORAGE_DIR=/data/uploads`.
+- Set `BACKEND_PUBLIC_URL` to the Railway public service origin (no trailing slash). New upload responses use this origin so the Vercel frontend can load them.
+- Set `CLIENT_URL` to the exact Vercel production origin (for example `https://your-project.vercel.app`).
+
+### Required Railway variables
+
+- `NODE_ENV=production`
+- `MONGODB_URI`: a valid production MongoDB connection string
+- `JWT_SECRET`: a unique cryptographically random secret of at least 32 characters
+- `CLIENT_URL`: the exact Vercel origin
+- `UPLOAD_STORAGE_DIR=/data/uploads`
+- `BACKEND_PUBLIC_URL`: the Railway public origin
+
+Optional variables:
+
+- `GEMINI_API_KEY` and `GEMINI_MODEL=gemini-3.8-flash`
+- `ADMIN_EMAIL` and `ADMIN_INITIAL_PASSWORD` for the first administrator only. Set both together; after the first administrator is created, remove the initial password variable. Existing administrator accounts are not overwritten.
+- `SMS_PROVIDER=twilio`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_FROM_NUMBER` only when SMS is intentionally enabled.
+
+Never put real secrets in GitHub, `.env.example`, Vercel source files, or client-side `VITE_*` variables. Keep database credentials, JWT secrets, Gemini keys, and Twilio credentials only in Railway's server-side environment settings.
+
+### Release blockers to resolve before real student data is used
+
+- The current upload endpoint accepts PDFs and the `/uploads` directory is served publicly. Do not upload confidential student or guardian documents until private, authenticated document access is implemented and verified.
+- Several non-Student/Parent modules still use the legacy compatibility data layer. Verify each module's MongoDB migration and regression tests before treating MongoDB as the sole source of truth for all school operations.
+- Do not deploy a production database or run data migration/seed operations until a backup and the exact production data plan have been reviewed.
