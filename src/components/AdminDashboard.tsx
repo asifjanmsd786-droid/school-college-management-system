@@ -77,6 +77,7 @@ import {
   TeacherSignupRequest,
   TeacherTask,
   PaymentTransaction,
+  FeeRefund,
   PaymentSettings,
 } from '../types';
 
@@ -153,6 +154,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [paymentApproveModalItem, setPaymentApproveModalItem] = useState<PaymentTransaction | null>(null);
   const [paymentActionLoading, setPaymentActionLoading] = useState<boolean>(false);
   const [paymentReceiptViewing, setPaymentReceiptViewing] = useState<PaymentTransaction | null>(null);
+  const [paymentRefundModalItem, setPaymentRefundModalItem] = useState<PaymentTransaction | null>(null);
+  const [paymentRefundAmount, setPaymentRefundAmount] = useState('');
+  const [paymentRefundReason, setPaymentRefundReason] = useState('');
+  const [paymentRefundIdempotencyKey, setPaymentRefundIdempotencyKey] = useState('');
+  const [paymentRefundSubmitting, setPaymentRefundSubmitting] = useState(false);
+  const [paymentRefundError, setPaymentRefundError] = useState('');
+  const [paymentRefundHistoryItem, setPaymentRefundHistoryItem] = useState<PaymentTransaction | null>(null);
+  const [paymentRefundHistory, setPaymentRefundHistory] = useState<FeeRefund[]>([]);
+  const [paymentRefundHistoryLoading, setPaymentRefundHistoryLoading] = useState(false);
+
   const [slipZoomImageUrl, setSlipZoomImageUrl] = useState<string | null>(null);
   const [paymentSettingsSaving, setPaymentSettingsSaving] = useState<boolean>(false);
   const [paymentSettingsSuccess, setPaymentSettingsSuccess] = useState<string | null>(null);
@@ -480,6 +491,57 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       showError(err.message || 'Failed to reject payment');
     } finally {
       setPaymentActionLoading(false);
+    }
+  };
+
+  const handleRefundPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!paymentRefundModalItem) return;
+    const amount = Number(paymentRefundAmount);
+    const refundableBalance = paymentRefundModalItem.amount - Number(paymentRefundModalItem.refunded_amount || 0);
+    if (!Number.isSafeInteger(amount) || amount <= 0 || amount > refundableBalance) {
+      setPaymentRefundError('Enter a whole PKR amount within the remaining refundable balance.');
+      return;
+    }
+    if (!paymentRefundReason.trim()) {
+      setPaymentRefundError('Please provide a refund reason.');
+      return;
+    }
+    if (!paymentRefundIdempotencyKey) {
+      setPaymentRefundError('The refund request key is missing. Close and reopen this form.');
+      return;
+    }
+    setPaymentRefundSubmitting(true);
+    setPaymentRefundError('');
+    try {
+      const result = await api.refundAdminPayment(paymentRefundModalItem.id, {
+        amount, reason: paymentRefundReason.trim(), idempotency_key: paymentRefundIdempotencyKey,
+      });
+      showNotification(result.message || 'Fee refund recorded successfully.');
+      setPaymentRefundModalItem(null);
+      setPaymentRefundAmount('');
+      setPaymentRefundReason('');
+      setPaymentRefundIdempotencyKey('');
+      setFees(previous => previous.map(fee => fee.id === result.fee.id ? result.fee : fee));
+      await loadAdminPayments();
+    } catch (error: unknown) {
+      setPaymentRefundError(error instanceof Error ? error.message : 'Failed to process refund. Please retry.');
+    } finally {
+      setPaymentRefundSubmitting(false);
+    }
+  };
+
+  const handleViewRefundHistory = async (payment: PaymentTransaction) => {
+    setPaymentRefundHistoryItem(payment);
+    setPaymentRefundHistory([]);
+    setPaymentRefundHistoryLoading(true);
+    try {
+      const refunds = await api.getAdminPaymentRefunds(payment.id);
+      setPaymentRefundHistory(refunds);
+    } catch (error: unknown) {
+      showError(error instanceof Error ? error.message : 'Failed to load refund history.');
+    } finally {
+      setPaymentRefundHistoryLoading(false);
     }
   };
 
@@ -3650,6 +3712,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                               <td className="py-3 px-4 font-mono font-bold text-sm text-neutral-900">
                                 PKR {p.amount.toLocaleString()}
+                                {(p.refunded_amount || 0) > 0 && (
+                                  <span className="block mt-1 text-[10px] font-semibold text-rose-700">
+                                    Refunded: PKR {Number(p.refunded_amount || 0).toLocaleString()}
+                                  </span>
+                                )}
                               </td>
 
                               <td className="py-3 px-4">
@@ -3675,14 +3742,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               <td className="py-3 px-4">
                                 <span
                                   className={`px-2.5 py-1 rounded text-[11px] font-bold inline-block ${
-                                    p.verification_status === 'Verified' || p.status === 'Paid'
+                                    p.status === 'Refunded'
+                                      ? 'bg-rose-50 text-rose-800 border border-rose-200'
+                                      : p.status === 'Partially Refunded'
+                                      ? 'bg-amber-50 text-amber-900 border border-amber-200'
+                                      : p.verification_status === 'Verified' || p.status === 'Paid'
                                       ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                                       : p.verification_status === 'Rejected' || p.status === 'Rejected'
                                       ? 'bg-rose-50 text-rose-800 border border-rose-200'
                                       : 'bg-amber-50 text-amber-900 border border-amber-200'
                                   }`}
                                 >
-                                  {p.verification_status === 'Pending' ? 'Pending Approval' : p.verification_status || p.status}
+                                  {p.status === 'Refunded' || p.status === 'Partially Refunded' ? p.status : p.verification_status === 'Pending' ? 'Pending Approval' : p.verification_status || p.status}
                                 </span>
                                 {p.receipt_no && (
                                   <span className="font-mono text-[10px] text-neutral-500 block mt-0.5">
@@ -3728,6 +3799,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                     >
                                       <Printer className="w-3 h-3" />
                                       <span>Receipt</span>
+                                    </button>
+                                  )}
+                                  {p.verification_status === 'Verified' && p.status !== 'Refunded' && (p.amount - Number(p.refunded_amount || 0)) > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setPaymentRefundModalItem(p);
+                                        setPaymentRefundAmount(String(p.amount - Number(p.refunded_amount || 0)));
+                                        setPaymentRefundReason('');
+                                        setPaymentRefundError('');
+                                        const bytes = window.crypto.getRandomValues(new Uint8Array(16));
+                                        setPaymentRefundIdempotencyKey(Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join(''));
+                                      }}
+                                      className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-[11px] font-semibold rounded-md"
+                                    >
+                                      Refund
+                                    </button>
+                                  )}
+                                  {(p.refunded_amount || 0) > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => { void handleViewRefundHistory(p); }}
+                                      className="px-2.5 py-1 bg-neutral-100 hover:bg-neutral-200 text-neutral-800 border border-neutral-300 text-[11px] font-semibold rounded-md"
+                                    >
+                                      Refund History
                                     </button>
                                   )}
                                 </div>
@@ -3846,6 +3942,86 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           e.currentTarget.alt = 'Deposit slip document preview not available as an image file.';
                         }}
                       />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {paymentRefundModalItem && (
+                <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/50 p-4">
+                  <form onSubmit={handleRefundPayment} className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
+                    <div className="mb-4 flex items-start justify-between gap-4">
+                      <div>
+                        <h3 className="text-lg font-bold text-neutral-900">Issue Fee Refund</h3>
+                        <p className="mt-1 text-xs text-neutral-500">{paymentRefundModalItem.payment_reference} · {paymentRefundModalItem.student_name || 'Student'}</p>
+                      </div>
+                      <button type="button" onClick={() => setPaymentRefundModalItem(null)} className="rounded-lg p-2 text-neutral-500 hover:bg-neutral-100" aria-label="Close refund dialog"><X size={18} /></button>
+                    </div>
+                    <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                      Remaining refundable balance: <strong>PKR {(paymentRefundModalItem.amount - Number(paymentRefundModalItem.refunded_amount || 0)).toLocaleString()}</strong>
+                    </div>
+                    <label className="mb-2 block text-xs font-semibold text-neutral-700">Refund amount (PKR)</label>
+                    <input
+                      type="number"
+                      min="1"
+                      max={paymentRefundModalItem.amount - Number(paymentRefundModalItem.refunded_amount || 0)}
+                      step="1"
+                      value={paymentRefundAmount}
+                      onChange={event => setPaymentRefundAmount(event.target.value)}
+                      className="mb-4 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+                      required
+                    />
+                    <label className="mb-2 block text-xs font-semibold text-neutral-700">Reason for refund</label>
+                    <textarea
+                      value={paymentRefundReason}
+                      onChange={event => setPaymentRefundReason(event.target.value)}
+                      rows={3}
+                      maxLength={500}
+                      className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+                      placeholder="Enter the verified reason for this refund"
+                      required
+                    />
+                    {paymentRefundError && <p className="mt-3 rounded-lg bg-rose-50 p-2 text-xs text-rose-700">{paymentRefundError}</p>}
+                    <div className="mt-5 flex justify-end gap-2">
+                      <button type="button" onClick={() => setPaymentRefundModalItem(null)} disabled={paymentRefundSubmitting} className="rounded-lg border border-neutral-300 px-4 py-2 text-sm font-semibold text-neutral-700">Cancel</button>
+                      <button type="submit" disabled={paymentRefundSubmitting} className="rounded-lg bg-rose-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+                        {paymentRefundSubmitting ? 'Processing…' : 'Confirm Refund'}
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              )}
+
+              {paymentRefundHistoryItem && (
+                <div className="fixed inset-0 z-[121] flex items-center justify-center bg-black/50 p-4">
+                  <div className="w-full max-w-2xl rounded-2xl bg-white p-6 shadow-2xl">
+                    <div className="mb-5 flex items-start justify-between gap-4">
+                      <div>
+                        <h3 className="text-lg font-bold text-neutral-900">Refund History</h3>
+                        <p className="mt-1 text-xs text-neutral-500">{paymentRefundHistoryItem.payment_reference} · {paymentRefundHistoryItem.student_name || 'Student'}</p>
+                      </div>
+                      <button type="button" onClick={() => setPaymentRefundHistoryItem(null)} className="rounded-lg p-2 text-neutral-500 hover:bg-neutral-100" aria-label="Close refund history"><X size={18} /></button>
+                    </div>
+                    {paymentRefundHistoryLoading ? (
+                      <p className="py-8 text-center text-sm text-neutral-500">Loading refund history…</p>
+                    ) : paymentRefundHistory.length ? (
+                      <div className="max-h-[55vh] space-y-3 overflow-y-auto">
+                        {paymentRefundHistory.map(refund => (
+                          <div key={refund.refund_id} className="rounded-xl border border-neutral-200 p-4">
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <strong className="font-mono text-sm text-rose-800">PKR {refund.amount.toLocaleString()}</strong>
+                              <span className="text-[11px] text-neutral-500">{new Date(refund.created_at).toLocaleString()}</span>
+                            </div>
+                            <p className="mt-2 text-sm text-neutral-800">{refund.reason}</p>
+                            <p className="mt-2 text-[11px] text-neutral-500">Refund ID: {refund.refund_id} · Processed by {refund.refunded_by_name}</p>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="py-8 text-center text-sm text-neutral-500">No refund records found for this payment.</p>
+                    )}
+                    <div className="mt-5 flex justify-end">
+                      <button type="button" onClick={() => setPaymentRefundHistoryItem(null)} className="rounded-lg border border-neutral-300 px-4 py-2 text-sm font-semibold text-neutral-700">Close</button>
                     </div>
                   </div>
                 </div>
