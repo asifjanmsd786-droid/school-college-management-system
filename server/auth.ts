@@ -6,6 +6,7 @@ import { UserModel, type UserRole } from './models/User.ts';
 import { RevokedTokenModel } from './models/RevokedToken.ts';
 import { RateLimitBucketModel } from './models/RateLimitBucket.ts';
 import { isProductionEnvironment } from './config/runtime.ts';
+import { getSessionCookiePolicy } from './config/sessionCookiePolicy.ts';
 
 const DEFAULT_INSECURE_SECRET = 'shawan-school-and-college-secure-jwt-secret-2026-paharpur';
 export const SESSION_COOKIE_NAME = 'shawan_session';
@@ -162,11 +163,10 @@ function isRequestHttps(req: Request): boolean {
 }
 
 export function setSessionCookie(req: Request, res: Response, token: string): void {
-  const isProd = isProductionEnvironment();
-  const isHttps = isRequestHttps(req);
-  const hasCrossOriginConfig = Boolean(process.env.CORS_ORIGIN && process.env.CORS_ORIGIN.trim());
-  const useSecure = isProd && (isHttps || hasCrossOriginConfig);
-  const sameSite = isProd && isHttps && hasCrossOriginConfig ? 'None' : 'Lax';
+  const { sameSite, secure } = getSessionCookiePolicy(
+    isProductionEnvironment(),
+    isRequestHttps(req)
+  );
   const parts = [
     `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
     'Path=/',
@@ -174,18 +174,17 @@ export function setSessionCookie(req: Request, res: Response, token: string): vo
     `Max-Age=${SESSION_MAX_AGE_SECONDS}`,
     `SameSite=${sameSite}`,
   ];
-  if (useSecure) {
+  if (secure) {
     parts.push('Secure');
   }
   res.setHeader('Set-Cookie', parts.join('; '));
 }
 
 export function clearSessionCookie(req: Request, res: Response): void {
-  const isProd = isProductionEnvironment();
-  const isHttps = isRequestHttps(req);
-  const hasCrossOriginConfig = Boolean(process.env.CORS_ORIGIN && process.env.CORS_ORIGIN.trim());
-  const useSecure = isProd && (isHttps || hasCrossOriginConfig);
-  const sameSite = isProd && isHttps && hasCrossOriginConfig ? 'None' : 'Lax';
+  const { sameSite, secure } = getSessionCookiePolicy(
+    isProductionEnvironment(),
+    isRequestHttps(req)
+  );
   const parts = [
     `${SESSION_COOKIE_NAME}=`,
     'Path=/',
@@ -194,7 +193,7 @@ export function clearSessionCookie(req: Request, res: Response): void {
     'Expires=Thu, 01 Jan 1970 00:00:00 GMT',
     `SameSite=${sameSite}`,
   ];
-  if (useSecure) {
+  if (secure) {
     parts.push('Secure');
   }
   res.setHeader('Set-Cookie', parts.join('; '));
