@@ -20,7 +20,7 @@ type Vehicle = {
 };
 type Route = {
   route_id: string; name: string; area: string; pickup_points: string[]; monthly_fee: number;
-  vehicle_id: string; vehicle_label: string; active_assignments_count: number;
+  vehicle_id: string; vehicle_label: string; active_assignments_count: number; active: boolean;
 };
 type Assignment = {
   assignment_id: string; student_id: string; student_name: string; admission_no: string;
