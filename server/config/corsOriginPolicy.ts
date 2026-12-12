@@ -6,7 +6,7 @@ const DEFAULT_ALLOWED_PRODUCTION_ORIGINS = new Set([
 ]);
 
 export function normalizeOrigin(origin: string): string {
-  return origin.trim().replace(/^['"]+|['"]+$/g, '').replace(/\\/+$/, '').toLowerCase();
+  return origin.trim().replace(/^['"]+|['"]+$/g, '').replace(/\/+$/, '').toLowerCase();
 }
 
 /** Production browser origins must be explicitly trusted; arbitrary project-like
