@@ -433,18 +433,18 @@ test('public teacher directory delegates to an explicit privacy-safe projection'
   const end = routes.indexOf('\n});', start) + 4;
   assert.ok(start >= 0 && end > start);
   const route = routes.slice(start, end);
-  assert.match(route, /TeacherModel\\.find\\(isAdminCaller \\? \\{\\} : \\{ status: 'Active' \\}\\)/);
-  assert.match(route, /toPublicTeacherDirectory\\(teachers\\)/);
-  assert.doesNotMatch(route, /const publicTeachers = teachers\\.map/);
+  assert.ok(route.includes("TeacherModel.find(isAdminCaller ? {} : { status: 'Active' })"));
+  assert.ok(route.includes('toPublicTeacherDirectory(teachers)'));
+  assert.equal(route.includes('const publicTeachers = teachers.map'), false);
 
-  assert.match(publicTeacherDirectoryConfig, /status === 'Active'/);
-  assert.match(publicTeacherDirectoryConfig, /id: teacher\\.id/);
-  assert.match(publicTeacherDirectoryConfig, /name: teacher\\.name/);
-  assert.match(publicTeacherDirectoryConfig, /qualification: teacher\\.qualification/);
-  assert.match(publicTeacherDirectoryConfig, /subject: teacher\\.subject/);
-  assert.doesNotMatch(publicTeacherDirectoryConfig, /\\.\\.\\.teacher/);
+  assert.ok(publicTeacherDirectoryConfig.includes("status === 'Active'"));
+  assert.ok(publicTeacherDirectoryConfig.includes('id: teacher.id'));
+  assert.ok(publicTeacherDirectoryConfig.includes('name: teacher.name'));
+  assert.ok(publicTeacherDirectoryConfig.includes('qualification: teacher.qualification'));
+  assert.ok(publicTeacherDirectoryConfig.includes('subject: teacher.subject'));
+  assert.equal(publicTeacherDirectoryConfig.includes('...teacher'), false);
   for (const privateField of ['user_id', 'father_name', 'cnic', 'contact_no', 'email', 'joining_date']) {
-    assert.doesNotMatch(publicTeacherDirectoryConfig, new RegExp('\\\\b' + privateField + '\\\\s*:'));
+    assert.equal(publicTeacherDirectoryConfig.includes(privateField + ':'), false);
   }
 });
 
