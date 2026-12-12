@@ -11,11 +11,23 @@ const validLocalEnvironment = {
   DEMO_SEED_PASSWORD: 'LocalOnlyDemoPassword123!',
 };
 
-test('allows explicitly enabled demo seeding only for a local database', () => {
+const validAtlasTestEnvironment = {
+  NODE_ENV: 'test',
+  RAILWAY_ENVIRONMENT_NAME: 'test',
+  MONGODB_URI: 'mongodb+srv://test-user:masked@cluster0.example.mongodb.net/school_management_integration_test?retryWrites=true&w=majority',
+  ENABLE_DEMO_SEED: 'true',
+  DEMO_SEED_PASSWORD: 'IntegrationOnlyDemoPassword123!',
+};
+
+test('allows explicitly enabled demo seeding for a local database', () => {
   assert.deepEqual(getDemoSeedPolicy(validLocalEnvironment), { allowed: true });
 });
 
-test('blocks demo seeding in production even when explicitly enabled', () => {
+test('allows Atlas only for the explicitly designated integration-test database in test mode', () => {
+  assert.deepEqual(getDemoSeedPolicy(validAtlasTestEnvironment), { allowed: true });
+});
+
+test('blocks production even when demo seeding is explicitly enabled', () => {
   assert.equal(
     getDemoSeedPolicy({ ...validLocalEnvironment, NODE_ENV: 'production' }).allowed,
     false
@@ -29,14 +41,33 @@ test('blocks Railway production even if NODE_ENV is not production', () => {
   );
 });
 
-test('blocks MongoDB Atlas demo seeding even when explicitly enabled', () => {
+test('blocks Atlas targets other than the dedicated integration-test database', () => {
+  for (const databaseName of ['school_management', 'school_management_demo', 'other_db']) {
+    assert.equal(
+      getDemoSeedPolicy({
+        ...validAtlasTestEnvironment,
+        MONGODB_URI: validAtlasTestEnvironment.MONGODB_URI.replace(
+          'school_management_integration_test',
+          databaseName
+        ),
+      }).allowed,
+      false
+    );
+  }
+});
+
+test('blocks Atlas in development mode and Atlas URIs without an explicit database path', () => {
+  assert.equal(getDemoSeedPolicy({ ...validAtlasTestEnvironment, NODE_ENV: 'development' }).allowed, false);
   assert.equal(
-    getDemoSeedPolicy({ ...validLocalEnvironment, MONGODB_URI: 'mongodb+srv://cluster.example.mongodb.net/school' }).allowed,
+    getDemoSeedPolicy({
+      ...validAtlasTestEnvironment,
+      MONGODB_URI: 'mongodb+srv://test-user:masked@cluster0.example.mongodb.net/?retryWrites=true',
+    }).allowed,
     false
   );
 });
 
-test('requires explicit opt-in and a local demo password', () => {
+test('requires explicit opt-in and a strong demo-only password', () => {
   assert.equal(getDemoSeedPolicy({ ...validLocalEnvironment, ENABLE_DEMO_SEED: 'false' }).allowed, false);
   assert.equal(getDemoSeedPolicy({ ...validLocalEnvironment, DEMO_SEED_PASSWORD: '' }).allowed, false);
   assert.equal(getDemoSeedPolicy({ ...validLocalEnvironment, DEMO_SEED_PASSWORD: 'short' }).allowed, false);
