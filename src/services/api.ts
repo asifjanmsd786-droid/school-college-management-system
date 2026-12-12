@@ -1165,6 +1165,10 @@ export const api = {
     request<Array<{ book_id: string; id: string; title: string; author: string; category: string; isbn: string; publisher: string; shelf_location: string; total_copies: number; available_copies: number; active: boolean }>>('/library/books'),
   createLibraryBook: (data: { title: string; author: string; category: string; isbn?: string; publisher?: string; shelf_location?: string; total_copies: number }) =>
     request<{ book_id: string; id: string }>('/library/books', { method: 'POST', body: JSON.stringify(data) }),
+  updateLibraryBook: (id: string, data: Partial<{ title: string; author: string; category: string; isbn: string; publisher: string; shelf_location: string; total_copies: number }>) =>
+    request<{ book_id: string; id: string }>(`/library/books/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  archiveLibraryBook: (id: string) =>
+    request<{ success: boolean; message: string }>(`/library/books/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   getLibraryLoans: () =>
     request<Array<{ loan_id: string; id: string; book_id: string; book_title: string; student_id: string; student_name: string; admission_no: string; class_name: string; section: string; issued_at: string; due_date: string; returned_at?: string; status: 'Issued' | 'Returned'; display_status: 'Issued' | 'Overdue' | 'Returned' }>>('/library/loans'),
   issueLibraryBook: (data: { book_id: string; student_id: string; due_date: string }) =>
