@@ -90,7 +90,7 @@ financeRouter.get('/reconciliation', async (_req: AuthenticatedRequest, res: Res
       const feeAuditLogs = auditLogs.filter(log =>
         (log.target_type === 'Fee' && String(log.target_id || '') === feeId) ||
         (log.target_type === 'FeePayment' && feePaymentReferences.has(String(log.target_id || ''))) ||
-        (log.target_type === 'FeePayment' && feePaymentIds.has(String(log.target_id || '')),
+        (log.target_type === 'FeePayment' && feePaymentIds.has(String(log.target_id || ''))),
       );
       const normalizedPayments = feePayments.map(payment => ({
         id: String(payment._id),
