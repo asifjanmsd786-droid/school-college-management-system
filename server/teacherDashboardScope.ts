@@ -26,7 +26,7 @@ function classNameRegex(value: string): RegExp {
 }
 
 function sectionRegex(value: string): RegExp {
-  const normalized = normalizeClassAccessLabel(String(value).replace(/^section\\s*/i, ''));
+  const normalized = normalizeClassAccessLabel(String(value).trim().replace(/^section/i, '').trim());
   const pattern = escapeRegex(normalized).replace(/ /g, '\\s+');
   return new RegExp('^(?:section\\s*)?' + pattern + '$', 'i');
 }
@@ -51,7 +51,7 @@ export function buildTeacherClassSectionFilter(
         classAssignments
           .map(assignment => String(assignment.section || '').trim())
           .filter(Boolean)
-          .map(section => section.replace(/^section\\s*/i, '').trim())
+          .map(section => section.trim().replace(/^section/i, '').trim())
       )
     );
 
