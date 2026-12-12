@@ -8055,7 +8055,7 @@ router.post('/admin/payments/:id/reject', authenticateToken, requireRole(['super
   const paymentId = String(req.params.id || '').trim();
   const { reason } = req.body || {};
 
-  const cleanReason = String(reason || '').trim();
+  const cleanReason = sanitizePlainText(reason, 500);
   if (!cleanReason) {
     return res.status(400).json({ error: 'Rejection reason is required' });
   }
