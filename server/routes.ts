@@ -4346,203 +4346,186 @@ router.get('/admin/teacher-requests', authenticateToken, requireRole(['super_adm
 // Approve teacher application and assign classes/subjects
 router.post('/admin/teacher-requests/:id/approve', authenticateToken, requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res: Response) => {
   const targetId = req.params.id;
-  if (!targetId) {
-    return res.status(400).json({ error: 'Target ID is required' });
-  }
+  if (!targetId) return res.status(400).json({ error: 'Target ID is required' });
   if (!ensureMongoReady(res)) return;
 
+  const session = await mongoose.startSession();
+  let approvedTeacher: TeacherDto | null = null;
+  let approvedUserId = '';
   try {
-    // 1. Locate user record
-    const userDoc = await UserModel.findOne({
-      $or: [
-        { record_id: targetId },
-        { linked_id: targetId },
-        ...(isValidObjectId(targetId) ? [{ _id: targetId }] : []),
-      ],
-      role: 'teacher',
-    });
+    await session.withTransaction(async () => {
+      const userDoc = await UserModel.findOne({
+        $or: [
+          { record_id: targetId },
+          { linked_id: targetId },
+          ...(isValidObjectId(targetId) ? [{ _id: targetId }] : []),
+        ],
+        role: 'teacher',
+        status: 'pending',
+      }).session(session);
 
-    if (!userDoc) {
-      return res.status(404).json({ error: 'Pending teacher account not found' });
-    }
+      if (!userDoc) throw new Error('PENDING_TEACHER_NOT_FOUND');
 
-    // 2. Locate teacher profile
-    const teacherDoc = await TeacherModel.findOne({
-      $or: [
-        ...(userDoc.linked_id ? [{ record_id: userDoc.linked_id }, { _id: isValidObjectId(userDoc.linked_id) ? userDoc.linked_id : undefined }].filter(Boolean) : []),
-        { user_id: userDoc.record_id },
-        { email: userDoc.email.toLowerCase() },
-      ],
-    });
+      const teacherDoc = await TeacherModel.findOne({
+        $or: [
+          ...(userDoc.linked_id ? [{ record_id: userDoc.linked_id }, ...(isValidObjectId(userDoc.linked_id) ? [{ _id: userDoc.linked_id }] : [])] : []),
+          { user_id: userDoc.record_id },
+          { email: userDoc.email.toLowerCase() },
+        ],
+      }).session(session);
+      if (!teacherDoc) throw new Error('TEACHER_PROFILE_NOT_FOUND');
 
-    if (!teacherDoc) {
-      return res.status(404).json({ error: 'Associated teacher profile not found' });
-    }
+      const { classes, subject, employment_status, assignments, is_class_teacher, class_teacher_for } = req.body || {};
+      const resolvedStatus = employment_status && ['Active', 'On Leave', 'Suspended'].includes(employment_status)
+        ? employment_status
+        : 'Active';
 
-    const {
-      classes,
-      subject,
-      employment_status,
-      assignments,
-      is_class_teacher,
-      class_teacher_for,
-    } = req.body || {};
+      userDoc.status = resolvedStatus === 'Suspended' ? 'suspended' : 'active';
+      await userDoc.save({ session });
 
-    const resolvedStatus = employment_status && ['Active', 'On Leave', 'Suspended'].includes(employment_status)
-      ? employment_status
-      : 'Active';
+      teacherDoc.status = resolvedStatus;
+      if (Array.isArray(classes)) teacherDoc.classes = classes.map((c: unknown) => String(c).trim()).filter(Boolean);
+      if (subject && String(subject).trim()) teacherDoc.subject = String(subject).trim();
+      await teacherDoc.save({ session });
 
-    // 3. Update User status to active
-    userDoc.status = resolvedStatus === 'Suspended' ? 'suspended' : 'active';
-    await userDoc.save();
-
-    // 4. Update Teacher profile
-    teacherDoc.status = resolvedStatus;
-    if (Array.isArray(classes)) {
-      teacherDoc.classes = classes.map(c => String(c).trim()).filter(Boolean);
-    }
-    if (subject && String(subject).trim()) {
-      teacherDoc.subject = String(subject).trim();
-    }
-    await teacherDoc.save();
-
-    const teacherDto = toTeacherDto(teacherDoc);
-
-    // 5. Create Teacher Assignments if provided
-    if (Array.isArray(assignments) && assignments.length > 0) {
-      for (const asg of assignments) {
-        if (!asg.class_name || !asg.section || !asg.subject) continue;
-        const exists = await TeacherAssignmentModel.findOne({
-          teacher_id: teacherDto.id,
-          class_name: asg.class_name,
-          section: asg.section,
-          subject: asg.subject,
-        });
-        if (!exists) {
-          const randSuffix = Math.random().toString(36).slice(2, 6);
-          await TeacherAssignmentModel.create({
-            record_id: `asg_${Date.now()}_${randSuffix}`,
-            teacher_id: teacherDto.id,
-            teacher_name: teacherDto.name,
-            class_name: asg.class_name,
-            section: asg.section,
-            subject: asg.subject,
-            academic_session: '2026-2027',
-            assigned_date: new Date().toISOString().split('T')[0],
-            is_class_teacher: Boolean(asg.is_class_teacher),
-          });
+      const teacherDto = toTeacherDto(teacherDoc);
+      if (Array.isArray(assignments) && assignments.length > 0) {
+        for (const rawAssignment of assignments) {
+          const asg = rawAssignment as { class_name?: unknown; section?: unknown; subject?: unknown; is_class_teacher?: unknown };
+          if (!asg.class_name || !asg.section || !asg.subject) continue;
+          const className = String(asg.class_name).trim();
+          const section = String(asg.section).trim();
+          const assignmentSubject = String(asg.subject).trim();
+          const exists = await TeacherAssignmentModel.findOne({
+            teacher_id: teacherDto.id, class_name: className, section, subject: assignmentSubject,
+          }).session(session);
+          if (!exists) {
+            await TeacherAssignmentModel.create([{
+              record_id: `asg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              teacher_id: teacherDto.id, teacher_name: teacherDto.name, class_name: className, section,
+              subject: assignmentSubject, academic_session: '2026-2027',
+              assigned_date: new Date().toISOString().split('T')[0],
+              is_class_teacher: Boolean(asg.is_class_teacher),
+            }], { session });
+          }
+        }
+      } else if (is_class_teacher && class_teacher_for?.class_name && class_teacher_for?.section) {
+        const className = String(class_teacher_for.class_name).trim();
+        const section = String(class_teacher_for.section).trim();
+        const existingAssignment = await TeacherAssignmentModel.findOne({
+          teacher_id: teacherDto.id, class_name: className, section,
+        }).session(session);
+        if (existingAssignment) {
+          existingAssignment.is_class_teacher = true;
+          await existingAssignment.save({ session });
+        } else {
+          await TeacherAssignmentModel.create([{
+            record_id: `asg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            teacher_id: teacherDto.id, teacher_name: teacherDto.name, class_name: className, section,
+            subject: teacherDto.subject || 'All', academic_session: '2026-2027',
+            assigned_date: new Date().toISOString().split('T')[0], is_class_teacher: true,
+          }], { session });
         }
       }
-    } else if (is_class_teacher && class_teacher_for?.class_name && class_teacher_for?.section) {
-      // Direct class teacher assignment
-      const exists = await TeacherAssignmentModel.findOne({
-        teacher_id: teacherDto.id,
-        class_name: class_teacher_for.class_name,
-        section: class_teacher_for.section,
-      });
-      if (exists) {
-        exists.is_class_teacher = true;
-        await exists.save();
-      } else {
-        const randSuffix = Math.random().toString(36).slice(2, 6);
-        await TeacherAssignmentModel.create({
-          record_id: `asg_${Date.now()}_${randSuffix}`,
-          teacher_id: teacherDto.id,
-          teacher_name: teacherDto.name,
-          class_name: class_teacher_for.class_name,
-          section: class_teacher_for.section,
-          subject: teacherDto.subject || 'All',
-          academic_session: '2026-2027',
-          assigned_date: new Date().toISOString().split('T')[0],
-          is_class_teacher: true,
-        });
-      }
-    }
 
-    // 6. Audit Log
-    await recordMongoAudit(
-      req.user!,
-      'Approved Teacher Application',
-      'Teacher',
-      teacherDto.id,
-      `Approved ${teacherDto.name} (${teacherDto.email}). Status: ${resolvedStatus}, Classes: ${(teacherDoc.classes || []).join(', ')}`
-    );
+      await recordMongoAudit(
+        req.user!,
+        'Approved Teacher Application',
+        'Teacher',
+        teacherDto.id,
+        `Approved ${teacherDto.name} (${teacherDto.email}). Status: ${resolvedStatus}, Classes: ${(teacherDoc.classes || []).join(', ')}`,
+        session
+      );
+      approvedTeacher = teacherDto;
+      approvedUserId = userDoc.record_id;
+    });
 
-    // 7. Notification for Teacher
+    if (!approvedTeacher) throw new Error('Teacher approval transaction completed without a teacher profile.');
     await NotificationModel.create({
       notification_id: `notif_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      user_id: userDoc.record_id,
-      role: 'teacher',
-      title: 'Teacher Account Approved',
-      message: `Congratulations ${teacherDto.name}! Your teacher account has been approved by the School Administration. You can now access your teacher portal.`,
-      type: 'info',
-      read: false,
+      user_id: approvedUserId, role: 'teacher', title: 'Teacher Account Approved',
+      message: `Congratulations ${approvedTeacher.name}! Your teacher account has been approved by the School Administration. You can now access your teacher portal.`,
+      type: 'info', read: false,
     }).catch(() => {});
 
     return res.json({
       success: true,
-      message: `Teacher ${teacherDto.name} has been approved and activated successfully.`,
-      teacher: teacherDto,
+      message: `Teacher ${approvedTeacher.name} has been approved and activated successfully.`,
+      teacher: approvedTeacher,
     });
   } catch (err: any) {
+    if (err?.message === 'PENDING_TEACHER_NOT_FOUND') {
+      return res.status(409).json({ error: 'Teacher application is no longer pending or was already processed.' });
+    }
+    if (err?.message === 'TEACHER_PROFILE_NOT_FOUND') {
+      return res.status(404).json({ error: 'Associated teacher profile not found' });
+    }
     return sendRouteError(res, err, 'Failed to approve teacher application');
+  } finally {
+    await session.endSession();
   }
 });
 
 // Reject teacher application
 router.post('/admin/teacher-requests/:id/reject', authenticateToken, requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res: Response) => {
   const targetId = req.params.id;
-  if (!targetId) {
-    return res.status(400).json({ error: 'Target ID is required' });
-  }
+  if (!targetId) return res.status(400).json({ error: 'Target ID is required' });
   if (!ensureMongoReady(res)) return;
 
+  const session = await mongoose.startSession();
+  let rejectedName = '';
   try {
-    const { reason } = req.body || {};
+    const rawReason = req.body?.reason;
+    const reason = typeof rawReason === 'string' ? sanitizePlainText(rawReason, 500) : '';
+    await session.withTransaction(async () => {
+      const userDoc = await UserModel.findOne({
+        $or: [
+          { record_id: targetId },
+          { linked_id: targetId },
+          ...(isValidObjectId(targetId) ? [{ _id: targetId }] : []),
+        ],
+        role: 'teacher',
+        status: 'pending',
+      }).session(session);
+      if (!userDoc) throw new Error('PENDING_TEACHER_NOT_FOUND');
 
-    const userDoc = await UserModel.findOne({
-      $or: [
-        { record_id: targetId },
-        { linked_id: targetId },
-        ...(isValidObjectId(targetId) ? [{ _id: targetId }] : []),
-      ],
-      role: 'teacher',
+      const teacherDoc = await TeacherModel.findOne({
+        $or: [
+          ...(userDoc.linked_id ? [{ record_id: userDoc.linked_id }, ...(isValidObjectId(userDoc.linked_id) ? [{ _id: userDoc.linked_id }] : [])] : []),
+          { user_id: userDoc.record_id },
+          { email: userDoc.email.toLowerCase() },
+        ],
+      }).session(session);
+
+      userDoc.status = 'inactive';
+      await userDoc.save({ session });
+      if (teacherDoc) {
+        teacherDoc.status = 'Resigned';
+        await teacherDoc.save({ session });
+      }
+
+      await recordMongoAudit(
+        req.user!,
+        'Rejected Teacher Application',
+        'Teacher',
+        teacherDoc?.record_id || userDoc.record_id,
+        `Rejected ${userDoc.name} (${userDoc.email}). Reason: ${reason || 'Not specified'}`,
+        session
+      );
+      rejectedName = userDoc.name;
     });
-
-    if (!userDoc) {
-      return res.status(404).json({ error: 'Pending teacher account not found' });
-    }
-
-    const teacherDoc = await TeacherModel.findOne({
-      $or: [
-        ...(userDoc.linked_id ? [{ record_id: userDoc.linked_id }, { _id: isValidObjectId(userDoc.linked_id) ? userDoc.linked_id : undefined }].filter(Boolean) : []),
-        { user_id: userDoc.record_id },
-        { email: userDoc.email.toLowerCase() },
-      ],
-    });
-
-    userDoc.status = 'inactive';
-    await userDoc.save();
-
-    if (teacherDoc) {
-      teacherDoc.status = 'Resigned';
-      await teacherDoc.save();
-    }
-
-    await recordMongoAudit(
-      req.user!,
-      'Rejected Teacher Application',
-      'Teacher',
-      userDoc.record_id,
-      `Rejected ${userDoc.name} (${userDoc.email}). Reason: ${reason || 'Not specified'}`
-    );
 
     return res.json({
       success: true,
-      message: `Teacher application for ${userDoc.name} has been rejected.`,
+      message: `Teacher application for ${rejectedName} has been rejected.`,
     });
   } catch (err: any) {
+    if (err?.message === 'PENDING_TEACHER_NOT_FOUND') {
+      return res.status(409).json({ error: 'Teacher application is no longer pending or was already processed.' });
+    }
     return sendRouteError(res, err, 'Failed to reject teacher application');
+  } finally {
+    await session.endSession();
   }
 });
 
