@@ -19,6 +19,7 @@ export interface IStudent extends Document {
   parent_user_id?: string;
   user_id?: string;
   qr_token_revision?: number;
+  transport_assignment_revision?: number;
   created_at: Date;
   updated_at: Date;
 }
@@ -133,6 +134,11 @@ const StudentSchema = new Schema<IStudent>(
       trim: true,
     },
     qr_token_revision: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    transport_assignment_revision: {
       type: Number,
       default: 0,
       min: 0,
