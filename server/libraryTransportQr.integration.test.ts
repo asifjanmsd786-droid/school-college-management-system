@@ -259,10 +259,71 @@ test('real MongoDB: Transport enforces one active student assignment and route c
   const route = await TransportRouteModel.findOne({ route_id: routeId }).lean();
   assert.equal(route?.active_assignments_count, 1);
 
+  const secondVehicleResponse = await callApi('/transport/vehicles', adminToken, 'POST', {
+    registration_no: 'INT-TR-002',
+    vehicle_type: 'School Van',
+    capacity: 2,
+    driver_name: 'Second Integration Driver',
+    driver_phone: '03000000002',
+  });
+  assert.equal(secondVehicleResponse.status, 201);
+  assert.ok(isRecord(secondVehicleResponse.body));
+  const secondVehicleId = String(secondVehicleResponse.body.vehicle_id);
+
+  const routeEditWhileAssigned = await callApi(`/transport/routes/${encodeURIComponent(routeId)}`, adminToken, 'PATCH', {
+    name: 'Integration Route Updated',
+    monthly_fee: 1200,
+    pickup_points: ['Main Stop', 'Second Stop'],
+  });
+  assert.equal(routeEditWhileAssigned.status, 200);
+
+  const removeUsedPickupPoint = await callApi(`/transport/routes/${encodeURIComponent(routeId)}`, adminToken, 'PATCH', {
+    pickup_points: ['Second Stop'],
+  });
+  assert.equal(removeUsedPickupPoint.status, 409);
+
+  const vehicleEdit = await callApi(`/transport/vehicles/${encodeURIComponent(vehicleId)}`, adminToken, 'PATCH', {
+    capacity: 2,
+    driver_name: 'Updated Integration Driver',
+  });
+  assert.equal(vehicleEdit.status, 200);
+
+  const routeMoveWhileAssigned = await callApi(`/transport/routes/${encodeURIComponent(routeId)}`, adminToken, 'PATCH', {
+    vehicle_id: secondVehicleId,
+  });
+  assert.equal(routeMoveWhileAssigned.status, 409);
+
+  const routeDeactivateWhileAssigned = await callApi(`/transport/routes/${encodeURIComponent(routeId)}`, adminToken, 'DELETE');
+  assert.equal(routeDeactivateWhileAssigned.status, 409);
+  const vehicleDeactivateWhileRouteActive = await callApi(`/transport/vehicles/${encodeURIComponent(vehicleId)}`, adminToken, 'DELETE');
+  assert.equal(vehicleDeactivateWhileRouteActive.status, 409);
+
   const cancelled = await callApi(`/transport/assignments/${encodeURIComponent(assignmentId)}/cancel`, adminToken, 'POST');
   assert.equal(cancelled.status, 200);
   const updatedRoute = await TransportRouteModel.findOne({ route_id: routeId }).lean();
   assert.equal(updatedRoute?.active_assignments_count, 0);
+
+  const routeMoved = await callApi(`/transport/routes/${encodeURIComponent(routeId)}`, adminToken, 'PATCH', {
+    vehicle_id: secondVehicleId,
+    name: 'Integration Route Final',
+    monthly_fee: 1500,
+  });
+  assert.equal(routeMoved.status, 200);
+  assert.ok(isRecord(routeMoved.body));
+  assert.equal(routeMoved.body.vehicle_id, secondVehicleId);
+
+  const oldVehicleUpdated = await callApi(`/transport/vehicles/${encodeURIComponent(vehicleId)}`, adminToken, 'PATCH', {
+    registration_no: 'INT-TR-001-UPDATED',
+  });
+  assert.equal(oldVehicleUpdated.status, 200);
+
+  const oldVehicleDeactivated = await callApi(`/transport/vehicles/${encodeURIComponent(vehicleId)}`, adminToken, 'DELETE');
+  assert.equal(oldVehicleDeactivated.status, 200);
+
+  const routeDeactivated = await callApi(`/transport/routes/${encodeURIComponent(routeId)}`, adminToken, 'DELETE');
+  assert.equal(routeDeactivated.status, 200);
+  const newVehicleDeactivated = await callApi(`/transport/vehicles/${encodeURIComponent(secondVehicleId)}`, adminToken, 'DELETE');
+  assert.equal(newVehicleDeactivated.status, 200);
 });
 
 test('real MongoDB: student live QR is one-time and attendance/audit are transactional', async () => {

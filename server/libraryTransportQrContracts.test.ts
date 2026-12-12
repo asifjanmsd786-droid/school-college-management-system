@@ -33,8 +33,8 @@ test('Transport assignment capacity reservation and cancellation are atomic', ()
   assert.match(transport, /StudentModel\.findOne\(\{ record_id: studentId \}\)/);
   assert.match(transport, /student_id: student\.record_id/);
   assert.match(transport, /active_assignments_count: \{ \$lt: vehicle\.capacity \}/);
-  assert.match(transport, /\$inc: \{ active_assignments_count: 1 \}/);
-  assert.match(transport, /\$inc: \{ active_assignments_count: -1 \}/);
+  assert.match(transport, /\$inc: \{ active_assignments_count: 1, capacity_revision: 1 \}/);
+  assert.match(transport, /\$inc: \{ active_assignments_count: -1, capacity_revision: 1 \}/);
   assert.match(transport, /writeAudit\(\s*session/);
   assert.doesNotMatch(transport, /updateMany\s*\(/);
   assert.doesNotMatch(transport, /student\._id/);
