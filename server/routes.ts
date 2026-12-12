@@ -85,6 +85,7 @@ import {
   type FeePaymentHistoryDto,
   type FeeVoucherStatus,
   FeePaymentModel,
+  FeeRefundModel,
   toFeePaymentDto,
   AdmissionModel,
   computeAdmissionDedupeKey,
@@ -7486,7 +7487,7 @@ router.get('/admin/payments', authenticateToken, requireRole(['super_admin', 'ad
         .limit(Math.min(200, Math.max(1, parseInt(String(limit), 10) || 100)))
         .lean(),
       FeePaymentModel.countDocuments(filter),
-      FeePaymentModel.find({ status: 'Paid' }).select('amount date').lean(),
+      FeePaymentModel.find({ status: { $in: ['Paid', 'Partially Refunded', 'Refunded'] } }).select('amount refunded_amount date status').lean(),
       FeePaymentModel.countDocuments({ verification_status: 'Pending' }),
       FeePaymentModel.countDocuments({ verification_status: 'Rejected' }),
       FeeModel.find({}).select('pending_amount paid_amount').lean(),
@@ -7495,13 +7496,13 @@ router.get('/admin/payments', authenticateToken, requireRole(['super_admin', 'ad
     const todayStr = new Date().toISOString().split('T')[0];
     const currentYearMonth = todayStr.slice(0, 7);
 
-    const total_collected = allPaidPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    const total_collected = allPaidPayments.reduce((sum, p) => sum + Math.max(0, (Number(p.amount) || 0) - (Number(p.refunded_amount) || 0)), 0);
     const today_collected = allPaidPayments
       .filter(p => p.date === todayStr)
-      .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+      .reduce((sum, p) => sum + Math.max(0, (Number(p.amount) || 0) - (Number(p.refunded_amount) || 0)), 0);
     const monthly_collected = allPaidPayments
       .filter(p => p.date && p.date.startsWith(currentYearMonth))
-      .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+      .reduce((sum, p) => sum + Math.max(0, (Number(p.amount) || 0) - (Number(p.refunded_amount) || 0)), 0);
 
     const total_outstanding = feeVouchers.reduce((sum, f) => sum + (Number(f.pending_amount) || 0), 0);
 
@@ -7520,6 +7521,302 @@ router.get('/admin/payments', authenticateToken, requireRole(['super_admin', 'ad
     });
   } catch (err: any) {
     return sendRouteError(res, err, 'Failed to retrieve payment records');
+  }
+});
+
+// 5A. Admin payment refund history and transactional refunds.
+router.get('/admin/payments/:id/refunds', authenticateToken, requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureMongoReady(res)) return;
+  const paymentId = String(req.params.id || '').trim();
+  if (!mongoose.Types.ObjectId.isValid(paymentId)) {
+    return res.status(400).json({ error: 'Invalid payment ID' });
+  }
+  try {
+    const payment = await FeePaymentModel.findById(paymentId).select('_id').lean();
+    if (!payment) return res.status(404).json({ error: 'Payment record not found' });
+    const refunds = await FeeRefundModel.find({ payment_id: String(payment._id) })
+      .sort({ created_at: -1, _id: -1 })
+      .lean();
+    return res.json(refunds.map(refund => ({
+      refund_id: refund.refund_id,
+      idempotency_key: refund.idempotency_key,
+      payment_id: refund.payment_id,
+      payment_reference: refund.payment_reference,
+      fee_id: refund.fee_id,
+      student_id: refund.student_id,
+      amount: refund.amount,
+      reason: refund.reason,
+      refunded_by_id: refund.refunded_by_id,
+      refunded_by_name: refund.refunded_by_name,
+      created_at: new Date(refund.created_at).toISOString(),
+    })));
+  } catch (error: unknown) {
+    return sendRouteError(res, error instanceof Error ? error : new Error('Failed to load payment refunds'), 'Failed to load payment refunds');
+  }
+});
+
+router.post('/admin/payments/:id/refunds', authenticateToken, requireRole(['super_admin', 'admin']), sensitiveActionRateLimiter, async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureMongoReady(res)) return;
+  const paymentId = String(req.params.id || '').trim();
+  const refundAmount = Number(req.body?.amount);
+  const reason = sanitizePlainText(req.body?.reason, 500);
+  const idempotencyKey = String(req.body?.idempotency_key || '').trim();
+
+  if (!mongoose.Types.ObjectId.isValid(paymentId)) {
+    return res.status(400).json({ error: 'Invalid payment ID' });
+  }
+  if (!Number.isSafeInteger(refundAmount) || refundAmount <= 0) {
+    return res.status(400).json({ error: 'Refund amount must be a positive whole PKR amount.' });
+  }
+  if (!reason) {
+    return res.status(400).json({ error: 'A refund reason is required.' });
+  }
+  if (!/^[a-zA-Z0-9._:-]{16,128}$/.test(idempotencyKey)) {
+    return res.status(400).json({ error: 'A valid idempotency key is required.' });
+  }
+
+  type RefundRecord = {
+    refund_id: string;
+    idempotency_key: string;
+    payment_id: string;
+    payment_reference: string;
+    fee_id: string;
+    student_id: string;
+    amount: number;
+    reason: string;
+    refunded_by_id: string;
+    refunded_by_name: string;
+    created_at: Date;
+  };
+  const serializeRefund = (refund: RefundRecord) => ({
+    refund_id: refund.refund_id,
+    idempotency_key: refund.idempotency_key,
+    payment_id: refund.payment_id,
+    payment_reference: refund.payment_reference,
+    fee_id: refund.fee_id,
+    student_id: refund.student_id,
+    amount: refund.amount,
+    reason: refund.reason,
+    refunded_by_id: refund.refunded_by_id,
+    refunded_by_name: refund.refunded_by_name,
+    created_at: new Date(refund.created_at).toISOString(),
+  });
+  const session = await mongoose.startSession();
+  const transactionResults: Array<{
+    refund: RefundRecord;
+    paymentDto?: ReturnType<typeof toFeePaymentDto>;
+    feeDto?: ReturnType<typeof toFeeDto>;
+    replayed: boolean;
+  }> = [];
+
+  try {
+    await session.withTransaction(async () => {
+      const existing = await FeeRefundModel.findOne({ idempotency_key: idempotencyKey }).session(session).lean();
+      if (existing) {
+        if (existing.payment_id !== paymentId || existing.refunded_by_id !== req.user!.id) {
+          throw Object.assign(new Error('This idempotency key has already been used for another refund.'), { status: 409 });
+        }
+        transactionResults.push({
+          refund: {
+            refund_id: existing.refund_id,
+            idempotency_key: existing.idempotency_key,
+            payment_id: existing.payment_id,
+            payment_reference: existing.payment_reference,
+            fee_id: existing.fee_id,
+            student_id: existing.student_id,
+            amount: existing.amount,
+            reason: existing.reason,
+            refunded_by_id: existing.refunded_by_id,
+            refunded_by_name: existing.refunded_by_name,
+            created_at: existing.created_at,
+          },
+          replayed: true,
+        });
+        return;
+      }
+
+      const payment = await FeePaymentModel.findById(paymentId).session(session).lean();
+      if (!payment) throw Object.assign(new Error('Payment record not found.'), { status: 404 });
+      if (payment.verification_status !== 'Verified' || !['Paid', 'Partially Refunded'].includes(payment.status)) {
+        throw Object.assign(new Error('Only verified payments can be refunded.'), { status: 409 });
+      }
+
+      const alreadyRefunded = Number(payment.refunded_amount || 0);
+      const refundableAmount = Number(payment.amount || 0) - alreadyRefunded;
+      if (refundAmount > refundableAmount) {
+        throw Object.assign(new Error('Refund amount exceeds the remaining refundable balance.'), { status: 409 });
+      }
+
+      const fee = await FeeModel.findOne(buildFeeLookupFilter(payment.fee_id)).session(session).lean();
+      if (!fee) throw Object.assign(new Error('Related fee voucher was not found.'), { status: 409 });
+
+      const currentPaid = Number(fee.paid_amount || 0);
+      const currentPending = Number(fee.pending_amount || 0);
+      if (currentPaid < refundAmount) {
+        throw Object.assign(new Error('Fee voucher paid balance is lower than the requested refund.'), { status: 409 });
+      }
+
+      const nextRefunded = alreadyRefunded + refundAmount;
+      const nextPaymentStatus = nextRefunded >= Number(payment.amount)
+        ? 'Refunded'
+        : 'Partially Refunded';
+      const paymentUpdate = await FeePaymentModel.findOneAndUpdate(
+        {
+          _id: payment._id,
+          status: payment.status,
+          $or: [
+            { refunded_amount: alreadyRefunded },
+            { refunded_amount: { $exists: false } },
+          ],
+        },
+        { $set: { refunded_amount: nextRefunded, status: nextPaymentStatus } },
+        { new: true, runValidators: true, session },
+      ).lean();
+      if (!paymentUpdate) {
+        throw Object.assign(new Error('Payment changed during refund processing. Refresh and try again.'), { status: 409 });
+      }
+
+      const nextPaid = currentPaid - refundAmount;
+      const nextPending = currentPending + refundAmount;
+      const refundId = 'REF-' + crypto.randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase();
+      const refundedByName = sanitizePlainText(req.user!.name || 'School Administrator', 120) || 'School Administrator';
+      const refundDate = new Date().toISOString().slice(0, 10);
+      const isPastDue = Boolean(fee.due_date && fee.due_date < new Date().toISOString().slice(0, 10));
+      const nextFeeStatus: FeeVoucherStatus = nextPending <= 0
+        ? 'Paid'
+        : isPastDue
+          ? 'Overdue'
+          : nextPaid > 0
+            ? 'Partial'
+            : 'Unpaid';
+      const feeUpdate = await FeeModel.findOneAndUpdate(
+        { _id: fee._id, paid_amount: currentPaid, pending_amount: currentPending },
+        {
+          $set: { paid_amount: nextPaid, pending_amount: nextPending, status: nextFeeStatus },
+          $push: {
+            refund_history: {
+              refund_id: refundId,
+              date: refundDate,
+              amount: refundAmount,
+              reason,
+              payment_reference: payment.payment_reference,
+              refunded_by_name: refundedByName,
+            },
+          },
+        },
+        { new: true, runValidators: true, session },
+      ).lean();
+      if (!feeUpdate) {
+        throw Object.assign(new Error('Fee voucher changed during refund processing. Refresh and try again.'), { status: 409 });
+      }
+
+      const created = await FeeRefundModel.create([{
+        refund_id: refundId,
+        idempotency_key: idempotencyKey,
+        payment_id: String(payment._id),
+        payment_reference: payment.payment_reference,
+        fee_id: payment.fee_id,
+        student_id: payment.student_id,
+        amount: refundAmount,
+        reason,
+        refunded_by_id: req.user!.id,
+        refunded_by_name: refundedByName,
+      }], { session });
+      const refund = created[0];
+      transactionResults.push({
+        refund: {
+          refund_id: refund.refund_id,
+          idempotency_key: refund.idempotency_key,
+          payment_id: refund.payment_id,
+          payment_reference: refund.payment_reference,
+          fee_id: refund.fee_id,
+          student_id: refund.student_id,
+          amount: refund.amount,
+          reason: refund.reason,
+          refunded_by_id: refund.refunded_by_id,
+          refunded_by_name: refund.refunded_by_name,
+          created_at: refund.created_at,
+        },
+        paymentDto: toFeePaymentDto(paymentUpdate),
+        feeDto: toFeeDto(feeUpdate),
+        replayed: false,
+      });
+      await recordMongoAudit(
+        req.user!,
+        'Issued Fee Refund',
+        'FeePayment',
+        String(payment._id),
+        'Refund ' + refundId + ' for PKR ' + refundAmount + ' on payment ' + payment.payment_reference,
+        session,
+      );
+    });
+
+    const transactionResult = transactionResults[0];
+    if (!transactionResult) {
+      return res.status(500).json({ error: 'Refund could not be confirmed. No changes were reported as complete.' });
+    }
+    let paymentDto = transactionResult.paymentDto;
+    let feeDto = transactionResult.feeDto;
+    if (!paymentDto || !feeDto) {
+      const [currentPayment, currentFee] = await Promise.all([
+        FeePaymentModel.findById(paymentId).lean(),
+        FeeModel.findOne(buildFeeLookupFilter(transactionResult.refund.fee_id)).lean(),
+      ]);
+      if (!currentPayment || !currentFee) {
+        return res.status(500).json({ error: 'Refund was recorded but the updated payment summary could not be loaded.' });
+      }
+      paymentDto = toFeePaymentDto(currentPayment);
+      feeDto = toFeeDto(currentFee);
+    }
+    return res.status(transactionResult.replayed ? 200 : 201).json({
+      message: transactionResult.replayed ? 'Refund request already processed.' : 'Fee refund recorded successfully.',
+      refund: serializeRefund(transactionResult.refund),
+      payment: paymentDto,
+      fee: feeDto,
+    });
+  } catch (error: unknown) {
+    const status = typeof error === 'object' && error !== null && 'status' in error && typeof error.status === 'number'
+      ? error.status
+      : null;
+    if (status) {
+      const message = error instanceof Error ? error.message : 'Refund request could not be completed.';
+      return res.status(status).json({ error: message });
+    }
+    const duplicateKey = typeof error === 'object' && error !== null && 'code' in error && error.code === 11000;
+    if (duplicateKey) {
+      const existing = await FeeRefundModel.findOne({ idempotency_key: idempotencyKey }).lean();
+      if (existing && existing.payment_id === paymentId && existing.refunded_by_id === req.user!.id) {
+        const [currentPayment, currentFee] = await Promise.all([
+          FeePaymentModel.findById(paymentId).lean(),
+          FeeModel.findOne(buildFeeLookupFilter(existing.fee_id)).lean(),
+        ]);
+        if (currentPayment && currentFee) {
+          const duplicateRefund: RefundRecord = {
+            refund_id: existing.refund_id,
+            idempotency_key: existing.idempotency_key,
+            payment_id: existing.payment_id,
+            payment_reference: existing.payment_reference,
+            fee_id: existing.fee_id,
+            student_id: existing.student_id,
+            amount: existing.amount,
+            reason: existing.reason,
+            refunded_by_id: existing.refunded_by_id,
+            refunded_by_name: existing.refunded_by_name,
+            created_at: existing.created_at,
+          };
+          return res.status(200).json({
+            message: 'Refund request already processed.',
+            refund: serializeRefund(duplicateRefund),
+            payment: toFeePaymentDto(currentPayment),
+            fee: toFeeDto(currentFee),
+          });
+        }
+      }
+      return res.status(409).json({ error: 'This refund request conflicts with an existing idempotency record.' });
+    }
+    return sendRouteError(res, error instanceof Error ? error : new Error('Failed to process fee refund'), 'Failed to process fee refund');
+  } finally {
+    await session.endSession();
   }
 });
 
