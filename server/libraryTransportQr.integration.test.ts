@@ -17,7 +17,7 @@ import { TransportAssignmentModel, TransportRouteModel, TransportVehicleModel } 
 import { QrAttendanceTokenModel } from './models/QrAttendanceToken.ts';
 
 const BASE_DATABASE = 'school_management_integration_test';
-const TEST_DATABASE = `${BASE_DATABASE}_library_transport_qr_${randomUUID().replace(/-/g, '')}`;
+const TEST_DATABASE = `school_test_${randomUUID().replace(/-/g, '')}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: Server | undefined;
 let baseUrl = '';
