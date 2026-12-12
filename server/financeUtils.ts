@@ -56,3 +56,14 @@ export function calculateFinanceCashPosition(input: {
 export function isValidPaymentIdempotencyKey(value: unknown): boolean {
   return typeof value === 'string' && /^[a-zA-Z0-9-]{8,100}$/.test(value);
 }
+
+/** Only verified fee payments represent collected school funds. */
+export function buildVerifiedFeeCollectionFilter(): {
+  status: { $in: ['Paid', 'Partially Refunded', 'Refunded'] };
+  verification_status: 'Verified';
+} {
+  return {
+    status: { $in: ['Paid', 'Partially Refunded', 'Refunded'] },
+    verification_status: 'Verified',
+  };
+}
