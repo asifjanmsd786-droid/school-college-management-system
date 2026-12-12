@@ -87,6 +87,8 @@ import {
   type FeeDto,
   type FeePaymentHistoryDto,
   type FeeVoucherStatus,
+  type IFee,
+  type IFeePayment,
   FeePaymentModel,
   FeeRefundModel,
   toFeePaymentDto,
@@ -7898,8 +7900,8 @@ router.post('/admin/payments/:id/approve', authenticateToken, requireRole(['supe
   }
 
   const session = await mongoose.startSession();
-  let approvedPayment: Awaited<ReturnType<typeof FeePaymentModel.findOneAndUpdate>> = null;
-  let updatedFee: Awaited<ReturnType<typeof FeeModel.findOneAndUpdate>> = null;
+  let approvedPayment: IFeePayment | null = null;
+  let updatedFee: IFee | null = null;
   let receiptNo = '';
 
   try {
