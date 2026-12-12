@@ -348,7 +348,7 @@ test('treats vouchers with only embedded legacy payment history as a supported l
     refunds: [],
     audit_logs: [],
   });
-  assert.deepEqual(findings, []);
+  assert.deepEqual(findings.map(finding => finding.code), ['legacy_fee_payment_history_only']);
 });
 
 test('flags refunds greater than the payment amount and invalid payment amounts', () => {
