@@ -1,0 +1,289 @@
+import express, { type Response } from 'express';
+import mongoose, { type ClientSession } from 'mongoose';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { authenticateToken, requireExactRole, type AuthenticatedRequest } from './auth.ts';
+import { getTeacherAssignmentScopes, isTeacherAssignedToClassSection } from './teacherHomeworkAccess.ts';
+import { AuditLogModel } from './models/AuditLog.ts';
+import { AttendanceModel } from './models/Attendance.ts';
+import { QrAttendanceTokenModel } from './models/QrAttendanceToken.ts';
+import { StudentModel } from './models/Student.ts';
+import { TeacherModel } from './models/Teacher.ts';
+
+export const qrAttendanceRouter = express.Router();
+qrAttendanceRouter.use((_req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  next();
+});
+
+type JsonBody = Record<string, unknown>;
+
+class QrAttendanceOperationError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+    this.name = 'QrAttendanceOperationError';
+  }
+}
+
+function bodyOf(req: AuthenticatedRequest): JsonBody {
+  return req.body && typeof req.body === 'object' ? req.body as JsonBody : {};
+}
+
+function clean(value: unknown, maxLength = 120): string {
+  return typeof value === 'string' ? value.trim().slice(0, maxLength) : '';
+}
+
+function schoolToday(): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Karachi',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const values = new Map(parts.map(part => [part.type, part.value]));
+  return `${values.get('year')}-${values.get('month')}-${values.get('day')}`;
+}
+
+function codeOf(error: unknown): number | undefined {
+  if (typeof error !== 'object' || error === null || !('code' in error)) return undefined;
+  return typeof error.code === 'number' ? error.code : undefined;
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : '';
+}
+
+function respondWithFailure(res: Response, error: unknown, fallback: string) {
+  if (error instanceof QrAttendanceOperationError) return res.status(error.status).json({ error: error.message });
+  if (codeOf(error) === 11000) {
+    return res.status(409).json({ error: 'Attendance already exists or this QR token has already been issued or used.' });
+  }
+  if (/Transaction numbers are only allowed|replica set|mongos/i.test(messageOf(error))) {
+    return res.status(503).json({ error: 'QR attendance requires MongoDB replica-set or sharded-cluster transaction support.' });
+  }
+  return res.status(500).json({ error: fallback });
+}
+
+async function supportsTransactions(): Promise<boolean> {
+  try {
+    const hello = await mongoose.connection.db?.admin().command({ hello: 1 });
+    return Boolean(hello && (typeof hello.setName === 'string' || hello.msg === 'isdbgrid'));
+  } catch {
+    return false;
+  }
+}
+
+async function writeAudit(
+  session: ClientSession,
+  req: AuthenticatedRequest,
+  action: string,
+  studentId: string,
+  details: string
+): Promise<void> {
+  await AuditLogModel.create([{
+    user_id: req.user?.id || 'unknown',
+    user_name: req.user?.name || 'Teacher',
+    user_role: req.user?.role || 'teacher',
+    action,
+    target_type: 'Attendance',
+    target_id: studentId,
+    details,
+    timestamp: new Date().toISOString(),
+  }], { session });
+}
+
+qrAttendanceRouter.post(
+  '/student/attendance/qr-token',
+  authenticateToken,
+  requireExactRole(['student']),
+  async (req: AuthenticatedRequest, res: Response) => {
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({ error: 'Attendance service is unavailable. No QR token was created.' });
+    }
+    if (!(await supportsTransactions())) {
+      return res.status(503).json({ error: 'Live QR attendance requires MongoDB replica-set or sharded-cluster transaction support.' });
+    }
+
+    const session = await mongoose.startSession();
+    try {
+      let qrValue = '';
+      let expiresAt: Date | null = null;
+      await session.withTransaction(async () => {
+        const studentQuery = req.user?.linked_id
+          ? { $or: [{ user_id: req.user.id }, { record_id: req.user.linked_id }] }
+          : { user_id: req.user?.id };
+        const student = await StudentModel.findOne(studentQuery).session(session).lean();
+        if (!student || !student.record_id || student.academic_status !== 'Active') {
+          throw new QrAttendanceOperationError(404, 'Your active student profile is not linked to this account.');
+        }
+
+        const revision = Number(student.qr_token_revision || 0);
+        const claimedStudent = await StudentModel.findOneAndUpdate(
+          { record_id: student.record_id, qr_token_revision: revision },
+          { $inc: { qr_token_revision: 1 } },
+          { returnDocument: 'after', session },
+        ).lean();
+        if (!claimedStudent) {
+          throw new QrAttendanceOperationError(409, 'A QR token is being refreshed. Please try again.');
+        }
+
+        const unusedTokens = await QrAttendanceTokenModel.find({
+          student_id: student.record_id,
+          is_used: false,
+          expires_at: { $gt: new Date() },
+        }).session(session).limit(2).lean();
+        if (unusedTokens.length > 1) {
+          throw new QrAttendanceOperationError(409, 'Multiple active QR tokens need administrator review before a new token can be issued.');
+        }
+        if (unusedTokens.length === 1) {
+          await QrAttendanceTokenModel.findOneAndUpdate(
+            { _id: unusedTokens[0]._id, is_used: false },
+            { $set: { is_used: true, used_at: new Date() } },
+            { session },
+          );
+        }
+
+        const rawToken = randomBytes(32).toString('base64url');
+        const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+        expiresAt = new Date(Date.now() + 90_000);
+        await QrAttendanceTokenModel.create([{
+          token_hash: tokenHash,
+          student_id: student.record_id,
+          issued_by_user_id: req.user!.id,
+          expires_at: expiresAt,
+          is_used: false,
+        }], { session });
+        await writeAudit(
+          session, req, 'LIVE_ATTENDANCE_QR_ISSUED', student.record_id,
+          `Issued a short-lived attendance QR for ${student.full_name}.`
+        );
+        qrValue = `SHW-ATTENDANCE:${rawToken}`;
+      });
+
+      return res.status(201).json({
+        qr_value: qrValue,
+        expires_at: expiresAt?.toISOString(),
+        expires_in_seconds: 90,
+      });
+    } catch (error: unknown) {
+      return respondWithFailure(res, error, 'Unable to generate a live attendance QR. No changes were committed.');
+    } finally {
+      await session.endSession();
+    }
+  }
+);
+
+qrAttendanceRouter.post(
+  '/teacher/attendance/qr-checkin',
+  authenticateToken,
+  requireExactRole(['teacher']),
+  async (req: AuthenticatedRequest, res: Response) => {
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({ error: 'Attendance service is unavailable. No attendance was recorded.' });
+    }
+    if (!(await supportsTransactions())) {
+      return res.status(503).json({ error: 'Atomic QR attendance requires MongoDB replica-set or sharded-cluster transaction support.' });
+    }
+
+    const body = bodyOf(req);
+    const rawValue = clean(body.qr_value, 160);
+    const date = clean(body.date, 10);
+    if (!/^SHW-ATTENDANCE:[A-Za-z0-9_-]{43}$/.test(rawValue)) {
+      return res.status(400).json({ error: 'A valid live student attendance QR is required.' });
+    }
+    if (date !== schoolToday()) {
+      return res.status(400).json({ error: 'QR check-in can only mark attendance for the current school date.' });
+    }
+
+    const teacher = await TeacherModel.findOne({
+      $or: [{ user_id: req.user!.id }, ...(req.user?.linked_id ? [{ record_id: req.user.linked_id }] : [])],
+      status: 'Active',
+    }).lean();
+    if (!teacher) return res.status(404).json({ error: 'Active teacher profile is not linked to this account.' });
+
+    const teacherIds = Array.from(new Set([teacher.record_id || '', teacher.user_id || '', req.user!.id].filter(Boolean)));
+    const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
+    const rawToken = rawValue.slice('SHW-ATTENDANCE:'.length);
+    const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+    const session = await mongoose.startSession();
+
+    try {
+      let responseRecord: Record<string, unknown> | null = null;
+      await session.withTransaction(async () => {
+        const token = await QrAttendanceTokenModel.findOne({
+          token_hash: tokenHash,
+          is_used: false,
+          expires_at: { $gt: new Date() },
+        }).session(session).lean();
+        if (!token) throw new QrAttendanceOperationError(409, 'This QR has expired or has already been used. Ask the student to refresh it.');
+
+        const student = await StudentModel.findOne({
+          record_id: token.student_id,
+          academic_status: 'Active',
+        }).session(session).lean();
+        if (!student || !student.record_id) throw new QrAttendanceOperationError(404, 'Active student record not found for this QR.');
+        if (!isTeacherAssignedToClassSection(
+          teacher.classes || [],
+          assignmentScopes,
+          student.class_name,
+          student.section || 'A',
+        )) {
+          throw new QrAttendanceOperationError(403, 'You are not assigned to this student class and section.');
+        }
+
+        const existing = await AttendanceModel.findOne({
+          student_id: student.record_id,
+          date,
+        }).session(session).select('_id').lean();
+        if (existing) throw new QrAttendanceOperationError(409, 'Attendance is already recorded for this student today.');
+
+        const consumed = await QrAttendanceTokenModel.findOneAndUpdate(
+          {
+            token_hash: tokenHash,
+            student_id: student.record_id,
+            is_used: false,
+            expires_at: { $gt: new Date() },
+          },
+          { $set: { is_used: true, used_at: new Date(), used_by_teacher_user_id: req.user!.id } },
+          { returnDocument: 'after', session },
+        ).lean();
+        if (!consumed) throw new QrAttendanceOperationError(409, 'This QR has already been used or has expired.');
+
+        const [record] = await AttendanceModel.create([{
+          record_id: `att_qr_${randomUUID()}`,
+          student_id: student.record_id,
+          student_name: student.full_name,
+          class_name: student.class_name,
+          section: student.section || 'A',
+          date,
+          status: 'Present',
+          remarks: 'One-time live QR check-in',
+          marked_by: teacher.name,
+        }], { session });
+        responseRecord = {
+          id: record.record_id || String(record._id),
+          student_id: record.student_id,
+          student_name: record.student_name,
+          class_name: record.class_name,
+          section: record.section,
+          date: record.date,
+          status: record.status,
+          marked_by: record.marked_by || '',
+        };
+        await writeAudit(
+          session, req, 'LIVE_QR_ATTENDANCE_CHECKIN', student.record_id,
+          `Marked ${student.full_name} present in ${student.class_name} / ${student.section} on ${date}.`
+        );
+      });
+
+      return res.status(201).json({
+        success: true,
+        message: 'Attendance marked present.',
+        record: responseRecord,
+      });
+    } catch (error: unknown) {
+      return respondWithFailure(res, error, 'Unable to process QR attendance. No changes were committed.');
+    } finally {
+      await session.endSession();
+    }
+  }
+);
