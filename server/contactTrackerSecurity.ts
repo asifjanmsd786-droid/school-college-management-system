@@ -1,10 +1,16 @@
+import { randomBytes } from 'node:crypto';
+
 export interface InquiryTrackerIdentity {
   referenceNo: string;
   storedEmail?: string | null;
   suppliedEmail?: string | null;
 }
 
-const SECURE_REFERENCE_PATTERN = /^INQ-\d{4}-[A-F0-9]{32}$/i;
+const SECURE_REFERENCE_PATTERN = /^INQ-\\d{4}-[A-F0-9]{32}$/i;
+
+export function createInquiryReference(now = new Date()): string {
+  return `INQ-${now.getFullYear()}-${randomBytes(16).toString('hex').toUpperCase()}`;
+}
 
 /**
  * New public inquiry references contain 128 bits of cryptographically secure
