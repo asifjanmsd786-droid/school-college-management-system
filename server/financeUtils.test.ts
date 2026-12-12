@@ -120,6 +120,7 @@ test('reconciles voucher balances, payment/refund histories, and audit links wit
         refunded_amount: 3000,
         status: 'Partially Refunded',
         verification_status: 'Verified',
+        verified_at: '2026-12-01T10:00:00.000Z',
       },
       {
         id: 'payment-mongo-id-2',
@@ -299,4 +300,88 @@ test('finance collection activity ignores orphaned, invalid-date and non-positiv
 
   assert.equal(activity.length, 1);
   assert.equal(activity[0].amount, 100);
+});
+
+test('reconciles counter-collected payments against their Fee voucher audit events', () => {
+  const findings = reconcileFeeLedger({
+    fee_id: 'VCH-COUNTER-1',
+    total_amount: 5000,
+    paid_amount: 2000,
+    pending_amount: 3000,
+    payment_history: [{ receipt_no: 'REC-COUNTER-1', amount: 2000 }],
+    refund_history: [],
+    payments: [{
+      id: 'payment-counter-1',
+      fee_id: 'VCH-COUNTER-1',
+      payment_reference: 'REC-COUNTER-1',
+      receipt_no: 'REC-COUNTER-1',
+      amount: 2000,
+      refunded_amount: 0,
+      status: 'Paid',
+      verification_status: 'Verified',
+    }],
+    refunds: [],
+    audit_logs: [{
+      action: 'Recorded Fee Payment',
+      target_type: 'Fee',
+      target_id: 'VCH-COUNTER-1',
+      details: 'Amount: PKR 2000, Receipt: REC-COUNTER-1',
+    }],
+  });
+  assert.deepEqual(findings, []);
+});
+
+test('treats vouchers with only embedded legacy payment history as a supported legacy ledger', () => {
+  const findings = reconcileFeeLedger({
+    fee_id: 'VCH-LEGACY-1',
+    total_amount: 5000,
+    paid_amount: 1500,
+    pending_amount: 3500,
+    payment_history: [{ receipt_no: 'REC-LEGACY-1', amount: 2000 }],
+    refund_history: [{
+      refund_id: 'REF-LEGACY-1',
+      payment_reference: 'REC-LEGACY-1',
+      amount: 500,
+    }],
+    payments: [],
+    refunds: [],
+    audit_logs: [],
+  });
+  assert.deepEqual(findings, []);
+});
+
+test('flags refunds greater than the payment amount and invalid payment amounts', () => {
+  const findings = reconcileFeeLedger({
+    fee_id: 'VCH-OVER-REFUND',
+    total_amount: 1000,
+    paid_amount: 0,
+    pending_amount: 1000,
+    payment_history: [],
+    refund_history: [],
+    payments: [{
+      id: 'payment-over-refund',
+      fee_id: 'VCH-OVER-REFUND',
+      payment_reference: 'PAY-OVER-REFUND',
+      amount: 100,
+      refunded_amount: 120,
+      status: 'Refunded',
+      verification_status: 'Verified',
+      verified_at: '2026-12-01T10:00:00.000Z',
+    }],
+    refunds: [{
+      refund_id: 'REF-OVER-REFUND',
+      payment_id: 'payment-over-refund',
+      payment_reference: 'PAY-OVER-REFUND',
+      fee_id: 'VCH-OVER-REFUND',
+      amount: 120,
+    }],
+    audit_logs: [{
+      action: 'Issued Fee Refund',
+      target_type: 'FeePayment',
+      target_id: 'payment-over-refund',
+    }],
+  });
+  const codes = findings.map(finding => finding.code);
+  assert.ok(codes.includes('invalid_payment_refunded_amount'));
+  assert.ok(codes.includes('refunds_exceed_payment_amount'));
 });
