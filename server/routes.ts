@@ -7574,6 +7574,8 @@ router.post('/admin/payments/:id/refunds', authenticateToken, requireRole(['supe
   if (!/^[a-zA-Z0-9._:-]{16,128}$/.test(idempotencyKey)) {
     return res.status(400).json({ error: 'A valid idempotency key is required.' });
   }
+  const actor = req.user;
+  if (!actor) return res.status(401).json({ error: 'Authentication required.' });
 
   type RefundRecord = {
     refund_id: string;
@@ -7613,7 +7615,7 @@ router.post('/admin/payments/:id/refunds', authenticateToken, requireRole(['supe
     await session.withTransaction(async () => {
       const existing = await FeeRefundModel.findOne({ idempotency_key: idempotencyKey }).session(session).lean();
       if (existing) {
-        if (existing.payment_id !== paymentId || existing.refunded_by_id !== req.user!.id) {
+        if (existing.payment_id !== paymentId || existing.refunded_by_id !== actor.id) {
           throw Object.assign(new Error('This idempotency key has already been used for another refund.'), { status: 409 });
         }
         transactionResults.push({
@@ -7679,7 +7681,7 @@ router.post('/admin/payments/:id/refunds', authenticateToken, requireRole(['supe
       const nextPaid = currentPaid - refundAmount;
       const nextPending = currentPending + refundAmount;
       const refundId = 'REF-' + crypto.randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase();
-      const refundedByName = sanitizePlainText(req.user!.name || 'School Administrator', 120) || 'School Administrator';
+      const refundedByName = sanitizePlainText(actor.name || 'School Administrator', 120) || 'School Administrator';
       const refundDate = new Date().toISOString().slice(0, 10);
       const isPastDue = Boolean(fee.due_date && fee.due_date < new Date().toISOString().slice(0, 10));
       const nextFeeStatus: FeeVoucherStatus = nextPending <= 0
@@ -7719,7 +7721,7 @@ router.post('/admin/payments/:id/refunds', authenticateToken, requireRole(['supe
         student_id: payment.student_id,
         amount: refundAmount,
         reason,
-        refunded_by_id: req.user!.id,
+        refunded_by_id: actor.id,
         refunded_by_name: refundedByName,
       }], { session });
       const refund = created[0];
@@ -7742,7 +7744,7 @@ router.post('/admin/payments/:id/refunds', authenticateToken, requireRole(['supe
         replayed: false,
       });
       await recordMongoAudit(
-        req.user!,
+        actor,
         'Issued Fee Refund',
         'FeePayment',
         String(payment._id),
@@ -7785,7 +7787,7 @@ router.post('/admin/payments/:id/refunds', authenticateToken, requireRole(['supe
     const duplicateKey = typeof error === 'object' && error !== null && 'code' in error && error.code === 11000;
     if (duplicateKey) {
       const existing = await FeeRefundModel.findOne({ idempotency_key: idempotencyKey }).lean();
-      if (existing && existing.payment_id === paymentId && existing.refunded_by_id === req.user!.id) {
+      if (existing && existing.payment_id === paymentId && existing.refunded_by_id === actor.id) {
         const [currentPayment, currentFee] = await Promise.all([
           FeePaymentModel.findById(paymentId).lean(),
           FeeModel.findOne(buildFeeLookupFilter(existing.fee_id)).lean(),
