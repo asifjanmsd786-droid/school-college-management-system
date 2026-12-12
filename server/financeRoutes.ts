@@ -196,8 +196,8 @@ financeRouter.get('/reconciliation', async (_req: AuthenticatedRequest, res: Res
     );
     const legacyEmbeddedNet = legacyOnlyFees.reduce((sum, fee) =>
       sum +
-      (fee.payment_history || []).reduce((paymentSum, entry) => paymentSum + Number(entry.amount || 0), 0) -
-      (fee.refund_history || []).reduce((refundSum, entry) => refundSum + Number(entry.amount || 0), 0),
+      (fee.payment_history || []).reduce((paymentSum: number, entry: { amount?: number }) => paymentSum + Number(entry.amount || 0), 0) -
+      (fee.refund_history || []).reduce((refundSum: number, entry: { amount?: number }) => refundSum + Number(entry.amount || 0), 0),
     0);
     const grossCollections = verifiedPayments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
     const refundTotal = verifiedRefunds.reduce((sum, refund) => sum + Number(refund.amount || 0), 0);
