@@ -1,8 +1,9 @@
 import express, { type Response } from 'express';
 import mongoose from 'mongoose';
 import { authenticateToken, requireRole, type AuthenticatedRequest } from './auth.ts';
-import { ExpenseModel, PayrollModel, AuditLogModel, FeePaymentModel, FeeRefundModel, TeacherModel } from './models/index.ts';
+import { ExpenseModel, PayrollModel, AuditLogModel, FeeModel, FeePaymentModel, FeeRefundModel, TeacherModel } from './models/index.ts';
 import { buildFeeCollectionActivity, calculatePayrollNet, getPayrollStatus, isValidIsoDate, isValidPaymentIdempotencyKey } from './financeUtils.ts';
+import { reconcileFeeLedger } from './feeLedgerReconciliation.ts';
 
 export const financeRouter = express.Router();
 financeRouter.use(authenticateToken, requireRole(['super_admin', 'admin']));
@@ -52,6 +53,152 @@ financeRouter.get('/expenses', async (req: AuthenticatedRequest, res: Response) 
     return res.json(rows.map(row => ({ ...row, id: row.record_id })));
   } catch {
     return res.status(500).json({ error: 'Unable to load expense records.' });
+  }
+});
+
+
+/**
+ * Read-only financial ledger reconciliation. It compares voucher balances,
+ * authoritative verified payment/refund records, embedded histories and audit events.
+ */
+financeRouter.get('/reconciliation', async (_req: AuthenticatedRequest, res: Response) => {
+  if (!dbReady(res)) return;
+  try {
+    const [fees, payments, refunds, auditLogs, expenses, payroll] = await Promise.all([
+      FeeModel.find({}).select('voucher_id _id total_amount paid_amount pending_amount payment_history refund_history').lean(),
+      FeePaymentModel.find({}).select('_id fee_id payment_reference receipt_no amount refunded_amount status verification_status verified_at').lean(),
+      FeeRefundModel.find({}).select('refund_id payment_id payment_reference fee_id amount').lean(),
+      AuditLogModel.find({
+        action: { $in: ['Approved Fee Payment', 'Issued Fee Refund', 'Recorded Fee Payment'] },
+        target_type: { $in: ['FeePayment', 'Fee'] },
+      }).select('action target_type target_id details').lean(),
+      ExpenseModel.find({}).select('amount category').lean(),
+      PayrollModel.find({}).select('paid_amount payment_date payment_history net_salary').lean(),
+    ]);
+
+    const feeIds = new Set(fees.flatMap(fee => [String(fee.voucher_id || ''), String(fee._id)]));
+    const paymentIds = new Set(payments.map(payment => String(payment._id)));
+    const paymentById = new Map(payments.map(payment => [String(payment._id), payment]));
+    const findings = fees.flatMap(fee => {
+      const feeId = String(fee.voucher_id || fee._id);
+      const acceptedIds = new Set([feeId, String(fee._id)]);
+      const feePayments = payments.filter(payment => acceptedIds.has(String(payment.fee_id)));
+      const feePaymentIds = new Set(feePayments.map(payment => String(payment._id)));
+      const feeRefunds = refunds.filter(refund =>
+        acceptedIds.has(String(refund.fee_id)) || feePaymentIds.has(String(refund.payment_id)),
+      );
+      const normalizedPayments = feePayments.map(payment => ({
+        id: String(payment._id),
+        fee_id: feeId,
+        payment_reference: String(payment.payment_reference || ''),
+        receipt_no: String(payment.receipt_no || ''),
+        amount: Number(payment.amount),
+        refunded_amount: Number(payment.refunded_amount || 0),
+        status: String(payment.status || ''),
+        verification_status: String(payment.verification_status || ''),
+        ...(payment.verified_at ? { verified_at: String(payment.verified_at) } : {}),
+      }));
+      const normalizedRefunds = feeRefunds.map(refund => ({
+        refund_id: String(refund.refund_id || ''),
+        payment_id: String(refund.payment_id || ''),
+        payment_reference: String(refund.payment_reference || ''),
+        fee_id: feeId,
+        amount: Number(refund.amount),
+      }));
+      return reconcileFeeLedger({
+        fee_id: feeId,
+        total_amount: Number(fee.total_amount || 0),
+        paid_amount: Number(fee.paid_amount || 0),
+        pending_amount: Number(fee.pending_amount || 0),
+        payment_history: (fee.payment_history || []).map(entry => ({
+          receipt_no: String(entry.receipt_no || ''),
+          amount: Number(entry.amount || 0),
+        })),
+        refund_history: (fee.refund_history || []).map(entry => ({
+          refund_id: String(entry.refund_id || ''),
+          payment_reference: String(entry.payment_reference || ''),
+          amount: Number(entry.amount || 0),
+        })),
+        payments: normalizedPayments,
+        refunds: normalizedRefunds,
+        audit_logs: auditLogs.map(log => ({
+          action: String(log.action || ''),
+          target_type: String(log.target_type || ''),
+          target_id: String(log.target_id || ''),
+          details: String(log.details || ''),
+        })),
+      }).map(finding => ({ ...finding, fee_id: feeId }));
+    });
+
+    const orphanRefunds = refunds.filter(refund => {
+      const payment = paymentById.get(String(refund.payment_id));
+      return !payment || !feeIds.has(String(refund.fee_id)) || payment.fee_id !== refund.fee_id;
+    });
+    for (const refund of orphanRefunds) {
+      findings.push({
+        fee_id: String(refund.fee_id || ''),
+        code: 'orphan_refund_record',
+        severity: 'error',
+        message: `Refund ${refund.refund_id} does not consistently link to an existing payment and fee voucher.`,
+      });
+    }
+
+    const roundMoney = (value: number) => Number(value.toFixed(2));
+    const verifiedPayments = payments.filter(payment =>
+      payment.verification_status === 'Verified' &&
+      ['Paid', 'Partially Refunded', 'Refunded'].includes(payment.status),
+    );
+    const verifiedPaymentIds = new Set(verifiedPayments.map(payment => String(payment._id)));
+    const verifiedRefunds = refunds.filter(refund => verifiedPaymentIds.has(String(refund.payment_id)));
+    const billed = fees.reduce((sum, fee) => sum + Number(fee.total_amount || 0), 0);
+    const voucherPaid = fees.reduce((sum, fee) => sum + Number(fee.paid_amount || 0), 0);
+    const voucherPending = fees.reduce((sum, fee) => sum + Number(fee.pending_amount || 0), 0);
+    const grossCollections = verifiedPayments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+    const refundTotal = verifiedRefunds.reduce((sum, refund) => sum + Number(refund.amount || 0), 0);
+    const ledgerNetCollections = grossCollections - refundTotal;
+    const expenseTotal = expenses.reduce((sum, expense) => sum + Number(expense.amount || 0), 0);
+    const operatingExpenses = expenses
+      .filter(expense => expense.category !== 'Salaries')
+      .reduce((sum, expense) => sum + Number(expense.amount || 0), 0);
+    const payrollPaid = payroll.reduce((sum, record) => {
+      const history = Array.isArray(record.payment_history) ? record.payment_history : [];
+      const paid = history.length > 0
+        ? history.reduce((paymentSum, payment) => paymentSum + Number(payment.amount || 0), 0)
+        : Number(record.paid_amount || 0);
+      return sum + paid;
+    }, 0);
+    const errors = findings.filter(finding => finding.severity === 'error').length;
+    const warnings = findings.filter(finding => finding.severity === 'warning').length;
+
+    return res.json({
+      generated_at: new Date().toISOString(),
+      summary: {
+        fee_vouchers: fees.length,
+        total_billed: roundMoney(billed),
+        voucher_paid_amount: roundMoney(voucherPaid),
+        voucher_pending_amount: roundMoney(voucherPending),
+        verified_payments: verifiedPayments.length,
+        verified_payment_gross: roundMoney(grossCollections),
+        verified_refunds: verifiedRefunds.length,
+        verified_refund_total: roundMoney(refundTotal),
+        verified_ledger_net: roundMoney(ledgerNetCollections),
+        voucher_vs_ledger_difference: roundMoney(voucherPaid - ledgerNetCollections),
+        expenses: expenses.length,
+        expense_total: roundMoney(expenseTotal),
+        operating_expenses: roundMoney(operatingExpenses),
+        payroll_records: payroll.length,
+        payroll_paid: roundMoney(payrollPaid),
+        cash_outflow: roundMoney(operatingExpenses + payrollPaid),
+        cash_position: roundMoney(ledgerNetCollections - operatingExpenses - payrollPaid),
+        pending_verification_payments: payments.filter(payment => payment.verification_status === 'Pending').length,
+        rejected_payments: payments.filter(payment => payment.verification_status === 'Rejected').length,
+      },
+      findings: findings.slice(0, 500),
+      findings_truncated: findings.length > 500,
+      finding_counts: { errors, warnings, total: findings.length },
+    });
+  } catch {
+    return res.status(500).json({ error: 'Unable to reconcile the financial ledger.' });
   }
 });
 
