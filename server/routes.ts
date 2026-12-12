@@ -30,6 +30,7 @@ import {
 } from './auth.ts';
 import { buildStudentParentClaimFilter } from './parentAccess.ts';
 import { isClassAssignedToTeacher, normalizeClassAccessLabel } from './classAccess.ts';
+import { toPublicTeacherDirectory } from './publicTeacherDirectory.ts';
 import { canAssignTeacherHomework, getTeacherAssignmentScopes, isTeacherAssignedToClassSection, isTeacherSubjectAssigned } from './teacherHomeworkAccess.ts';
 import {
   detectInquiryIntent,
@@ -3952,27 +3953,17 @@ router.get('/teachers', async (req: Request, res: Response) => {
     const optionalUser = await tryResolveOptionalUser(req);
     const isAdminCaller = optionalUser?.role === 'super_admin' || optionalUser?.role === 'admin';
 
-    const docs = await TeacherModel.find().sort({ created_at: -1, _id: -1 }).lean();
+    const docs = await TeacherModel.find(isAdminCaller ? {} : { status: 'Active' })
+      .sort({ created_at: -1, _id: -1 })
+      .lean();
     const teachers = docs.map(toTeacherDto);
 
     if (isAdminCaller) {
       return sendAcademicPaginatedOrArray(req, res, teachers);
     }
 
-    // Redact personal staff phone numbers and private emails on public directory endpoint
-    const publicTeachers = teachers.map(t => ({
-      id: t.id,
-      name: t.name,
-      profile_photo: t.profile_photo,
-      qualification: t.qualification,
-      subject: t.subject,
-      specialization: t.specialization,
-      classes: t.classes,
-      experience: t.experience,
-      status: t.status,
-      bio: t.bio,
-    }));
-    return sendAcademicPaginatedOrArray(req, res, publicTeachers);
+    // Public directory exposes active faculty only and omits private staff contact details.
+    return sendAcademicPaginatedOrArray(req, res, toPublicTeacherDirectory(teachers));
   } catch (err: any) {
     return sendRouteError(res, err, 'Failed to retrieve teachers');
   }
