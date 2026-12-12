@@ -7671,21 +7671,26 @@ router.post('/admin/payments/:id/refunds', authenticateToken, requireRole(['supe
     created_at: new Date(refund.created_at).toISOString(),
   });
   const session = await mongoose.startSession();
-  const transactionResults: Array<{
-    refund: RefundRecord;
-    paymentDto?: ReturnType<typeof toFeePaymentDto>;
-    feeDto?: ReturnType<typeof toFeeDto>;
-    replayed: boolean;
-  }> = [];
+  // withTransaction can retry its callback after transient transaction errors.
+  // Reset one result slot per attempt so aborted attempts cannot leak stale IDs or DTOs.
+  const transactionResult: {
+    current: {
+      refund: RefundRecord;
+      paymentDto?: ReturnType<typeof toFeePaymentDto>;
+      feeDto?: ReturnType<typeof toFeeDto>;
+      replayed: boolean;
+    } | null;
+  } = { current: null };
 
   try {
     await session.withTransaction(async () => {
+      transactionResult.current = null;
       const existing = await FeeRefundModel.findOne({ idempotency_key: idempotencyKey }).session(session).lean();
       if (existing) {
         if (existing.payment_id !== paymentId || existing.refunded_by_id !== actor.id || existing.amount !== refundAmount || existing.reason !== reason) {
           throw Object.assign(new Error('This idempotency key has already been used for another refund.'), { status: 409 });
         }
-        transactionResults.push({
+        transactionResult.current = {
           refund: {
             refund_id: existing.refund_id,
             idempotency_key: existing.idempotency_key,
@@ -7700,7 +7705,7 @@ router.post('/admin/payments/:id/refunds', authenticateToken, requireRole(['supe
             created_at: existing.created_at,
           },
           replayed: true,
-        });
+        };
         return;
       }
 
@@ -7792,7 +7797,7 @@ router.post('/admin/payments/:id/refunds', authenticateToken, requireRole(['supe
         refunded_by_name: refundedByName,
       }], { session });
       const refund = created[0];
-      transactionResults.push({
+      transactionResult.current = {
         refund: {
           refund_id: refund.refund_id,
           idempotency_key: refund.idempotency_key,
@@ -7809,7 +7814,7 @@ router.post('/admin/payments/:id/refunds', authenticateToken, requireRole(['supe
         paymentDto: toFeePaymentDto(paymentUpdate),
         feeDto: toFeeDto(feeUpdate),
         replayed: false,
-      });
+      };
       await recordMongoAudit(
         actor,
         'Issued Fee Refund',
@@ -7820,16 +7825,16 @@ router.post('/admin/payments/:id/refunds', authenticateToken, requireRole(['supe
       );
     });
 
-    const transactionResult = transactionResults[0];
-    if (!transactionResult) {
+    const completedTransaction = transactionResult.current;
+    if (!completedTransaction) {
       return res.status(500).json({ error: 'Refund could not be confirmed. No changes were reported as complete.' });
     }
-    let paymentDto = transactionResult.paymentDto;
-    let feeDto = transactionResult.feeDto;
+    let paymentDto = completedTransaction.paymentDto;
+    let feeDto = completedTransaction.feeDto;
     if (!paymentDto || !feeDto) {
       const [currentPayment, currentFee] = await Promise.all([
         FeePaymentModel.findById(paymentId).lean(),
-        FeeModel.findOne(buildFeeLookupFilter(transactionResult.refund.fee_id)).lean(),
+        FeeModel.findOne(buildFeeLookupFilter(completedTransaction.refund.fee_id)).lean(),
       ]);
       if (!currentPayment || !currentFee) {
         return res.status(500).json({ error: 'Refund was recorded but the updated payment summary could not be loaded.' });
@@ -7837,9 +7842,9 @@ router.post('/admin/payments/:id/refunds', authenticateToken, requireRole(['supe
       paymentDto = toFeePaymentDto(currentPayment);
       feeDto = toFeeDto(currentFee);
     }
-    return res.status(transactionResult.replayed ? 200 : 201).json({
-      message: transactionResult.replayed ? 'Refund request already processed.' : 'Fee refund recorded successfully.',
-      refund: serializeRefund(transactionResult.refund),
+    return res.status(completedTransaction.replayed ? 200 : 201).json({
+      message: completedTransaction.replayed ? 'Refund request already processed.' : 'Fee refund recorded successfully.',
+      refund: serializeRefund(completedTransaction.refund),
       payment: paymentDto,
       fee: feeDto,
     });
