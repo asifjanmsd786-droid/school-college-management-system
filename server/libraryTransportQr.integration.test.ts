@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import mongoose from 'mongoose';
 import type { Server } from 'node:http';
+import { randomUUID } from 'node:crypto';
 import { router } from './routes.ts';
 import { generateToken } from './auth.ts';
 import { UserModel } from './models/User.ts';
@@ -16,7 +17,7 @@ import { TransportAssignmentModel, TransportRouteModel, TransportVehicleModel } 
 import { QrAttendanceTokenModel } from './models/QrAttendanceToken.ts';
 
 const BASE_DATABASE = 'school_management_integration_test';
-const TEST_DATABASE = `${BASE_DATABASE}_library_transport_qr_${process.pid}`;
+const TEST_DATABASE = `${BASE_DATABASE}_library_transport_qr_${randomUUID().replace(/-/g, '')}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
 let server: Server | undefined;
 let baseUrl = '';
@@ -84,9 +85,7 @@ before(async () => {
   }
   parsed.pathname = `/${TEST_DATABASE}`;
   await mongoose.connect(parsed.toString());
-  const database = mongoose.connection.db;
-  if (!database) throw new Error('Test database connection is unavailable.');
-  await database.dropDatabase();
+  if (!mongoose.connection.db) throw new Error('Test database connection is unavailable.');
 
   await Promise.all([
     UserModel.init(),
