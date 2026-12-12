@@ -5,6 +5,12 @@ function arrayValue(value: unknown): unknown[] {
   if (!Array.isArray(value)) throw new Error('Expected an array response.');
   return value;
 }
+function booleanProperty(value: unknown, key: string): boolean {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('Expected object response.');
+  const result = Reflect.get(value, key);
+  if (typeof result !== 'boolean') throw new Error(`Expected boolean field ${key}.`);
+  return result;
+}
 function stringProperty(value: unknown, key: string): string {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('Expected object response.');
   const result = Reflect.get(value, key);
@@ -126,7 +132,7 @@ test('real MongoDB: notice audience and publication checks, idempotent receipts,
 
   const first = await request('/announcements/ACK-STUDENT-NOTICE/acknowledge', studentToken, { method: 'POST' });
   assert.equal(first.status, 200, JSON.stringify(first.body));
-  assert.equal(first.body.success, true);
+  assert.equal(booleanProperty(first.body, 'success'), true);
 
   const repeated = await request('/announcements/ACK-STUDENT-NOTICE/acknowledge', studentToken, { method: 'POST' });
   assert.equal(repeated.status, 200, JSON.stringify(repeated.body));
