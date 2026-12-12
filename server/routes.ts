@@ -7947,7 +7947,7 @@ router.post('/admin/payments/:id/approve', authenticateToken, requireRole(['supe
       };
 
       const feeResult = await FeeModel.findOneAndUpdate(
-        { _id: feeDoc._id, paid_amount: currentPaid, pending_amount: currentPending },
+        { _id: feeDoc._id, pending_amount: currentPending, paid_amount: currentPaid },
         {
           $set: { paid_amount: nextPaid, pending_amount: nextPending, status: nextStatus },
           $push: { payment_history: paymentRecord },
