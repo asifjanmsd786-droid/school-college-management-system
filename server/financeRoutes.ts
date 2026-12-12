@@ -115,11 +115,11 @@ financeRouter.get('/reconciliation', async (_req: AuthenticatedRequest, res: Res
         total_amount: Number(fee.total_amount || 0),
         paid_amount: Number(fee.paid_amount || 0),
         pending_amount: Number(fee.pending_amount || 0),
-        payment_history: (fee.payment_history || []).map(entry => ({
+        payment_history: (fee.payment_history || []).map((entry: { receipt_no?: string; amount?: number }) => ({
           receipt_no: String(entry.receipt_no || ''),
           amount: Number(entry.amount || 0),
         })),
-        refund_history: (fee.refund_history || []).map(entry => ({
+        refund_history: (fee.refund_history || []).map((entry: { refund_id?: string; payment_reference?: string; amount?: number }) => ({
           refund_id: String(entry.refund_id || ''),
           payment_reference: String(entry.payment_reference || ''),
           amount: Number(entry.amount || 0),
@@ -190,7 +190,7 @@ financeRouter.get('/reconciliation', async (_req: AuthenticatedRequest, res: Res
     const payrollPaid = payroll.reduce((sum, record) => {
       const history = Array.isArray(record.payment_history) ? record.payment_history : [];
       const paid = history.length > 0
-        ? history.reduce((paymentSum, payment) => paymentSum + Number(payment.amount || 0), 0)
+        ? history.reduce((paymentSum: number, payment: { amount?: number }) => paymentSum + Number(payment.amount || 0), 0)
         : Number(record.paid_amount || 0);
       return sum + paid;
     }, 0);
