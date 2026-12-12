@@ -157,25 +157,25 @@ export function reconcileFeeLedger(snapshot: FeeLedgerSnapshot): FeeLedgerFindin
     }
 
     if (settledPayments.includes(payment)) {
-      const isBankApproved = Boolean(payment.verified_at);
-      const auditCount = isBankApproved
-        ? snapshot.audit_logs.filter(log =>
-          log.action === 'Approved Fee Payment' &&
-          log.target_type === 'FeePayment' &&
-          log.target_id === payment.payment_reference,
-        ).length
-        : snapshot.audit_logs.filter(log =>
-          log.action === 'Recorded Fee Payment' &&
-          log.target_type === 'Fee' &&
-          log.target_id === snapshot.fee_id &&
-          Boolean(payment.receipt_no) &&
-          String(log.details || '').includes(String(payment.receipt_no)),
-        ).length;
+      const approvalAuditCount = snapshot.audit_logs.filter(log =>
+        log.action === 'Approved Fee Payment' &&
+        log.target_type === 'FeePayment' &&
+        log.target_id === payment.payment_reference,
+      ).length;
+      const counterAuditCount = snapshot.audit_logs.filter(log =>
+        log.action === 'Recorded Fee Payment' &&
+        log.target_type === 'Fee' &&
+        log.target_id === snapshot.fee_id &&
+        Boolean(payment.receipt_no) &&
+        String(log.details || '').includes(String(payment.receipt_no)),
+      ).length;
+      const isBankApproved = Boolean(payment.verified_at) || approvalAuditCount > 0;
+      const auditCount = isBankApproved ? approvalAuditCount : counterAuditCount;
       if (auditCount !== 1) {
         findings.push({
           code: 'payment_audit_count_mismatch',
           severity: 'warning',
-          message: `Payment ${payment.payment_reference}: expected one ${isBankApproved ? 'approval' : 'counter collection'} audit event, found ${auditCount}.`,
+          message: `Payment ${payment.payment_reference}: expected one source-specific payment audit event, found ${auditCount}.`,
         });
       }
     }
