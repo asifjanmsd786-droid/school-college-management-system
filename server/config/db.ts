@@ -2,6 +2,12 @@ import './env.ts';
 import mongoose from 'mongoose';
 import { isProductionEnvironment } from './runtime.ts';
 
+// Set this before any model modules are evaluated. Production indexes are rolled out
+// explicitly after a read-only preflight, never implicitly during app startup.
+if (isProductionEnvironment()) {
+  mongoose.set('autoIndex', false);
+}
+
 export interface MongoConnectionStatus {
   connected: boolean;
   state: 'connected' | 'connecting' | 'disconnected' | 'error';
