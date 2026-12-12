@@ -21,3 +21,14 @@ test('fallback bearer tokens use tab-scoped session storage rather than persiste
   assert.match(apiSource, /window\.sessionStorage\.getItem\(EPHEMERAL_FALLBACK_KEY\)/);
   assert.doesNotMatch(apiSource, /localStorage\.setItem\(LEGACY_LOCALSTORAGE_TOKEN_KEY/);
 });
+
+import { shouldClearAuthSession } from '../context/authSessionPolicy';
+
+test('only definitive authentication failures clear the restored session', () => {
+  assert.equal(shouldClearAuthSession({ status: 401 }), true);
+  assert.equal(shouldClearAuthSession({ status: 403 }), true);
+  assert.equal(shouldClearAuthSession({ status: 503 }), false);
+  assert.equal(shouldClearAuthSession({ status: 500 }), false);
+  assert.equal(shouldClearAuthSession(new TypeError('Failed to fetch')), false);
+  assert.equal(shouldClearAuthSession(new Error('temporary network failure')), false);
+});
