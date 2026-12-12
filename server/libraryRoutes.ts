@@ -277,6 +277,13 @@ libraryRouter.post('/loans', async (req: AuthenticatedRequest, res: Response) =>
         throw new LibraryOperationError(400, 'Books can only be issued to currently active students.');
       }
 
+      const activeLoan = await LibraryLoanModel.findOne({
+        book_id: bookId,
+        student_id: student.record_id,
+        status: 'Issued',
+      }).session(session).select('_id').lean();
+      if (activeLoan) throw new LibraryOperationError(409, 'This student already has an active issue for this book.');
+
       const book = await LibraryBookModel.findOneAndUpdate(
         { book_id: bookId, active: true, available_copies: { $gt: 0 } },
         { $inc: { available_copies: -1 } },
