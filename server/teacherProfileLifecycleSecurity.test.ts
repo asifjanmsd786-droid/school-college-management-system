@@ -19,7 +19,8 @@ test('teacher profile and linked account changes are committed in one transactio
 });
 
 test('teacher update only syncs explicitly linked teacher users and checks email conflicts', () => {
-  assert.match(updateRoute, /role: 'teacher',[\s\S]*?linked_id: \{ \$in: teacherIds \}/);
+  assert.match(updateRoute, /const linkedUserClauses = \[[\s\S]*?linked_id: \{ \$in: teacherIds \}/);
+  assert.match(updateRoute, /role: 'teacher',[\s\S]*?\$or: linkedUserClauses/);
   assert.match(updateRoute, /record_id: teacherDoc\.user_id/);
   assert.match(updateRoute, /duplicateUser/);
   assert.match(updateRoute, /linkedUsers\.length > 0/);
