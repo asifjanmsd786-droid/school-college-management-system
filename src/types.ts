@@ -590,6 +590,8 @@ export interface FinanceLedgerReconciliationReport {
     expense_total: number;
     operating_expenses: number;
     payroll_records: number;
+    payroll_net_committed: number;
+    payroll_outstanding: number;
     payroll_paid: number;
     cash_outflow: number;
     cash_position: number;
