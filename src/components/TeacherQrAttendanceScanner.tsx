@@ -1,0 +1,144 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Camera, CameraOff, CheckCircle2, RefreshCw } from 'lucide-react';
+
+type BarcodeResult = { rawValue: string };
+type BarcodeDetectorLike = { detect: (source: HTMLVideoElement) => Promise<BarcodeResult[]> };
+type BarcodeDetectorConstructor = new (options: { formats: string[] }) => BarcodeDetectorLike;
+
+interface TeacherQrAttendanceScannerProps {
+  onCheckIn: (value: string) => Promise<void>;
+}
+
+export const TeacherQrAttendanceScanner: React.FC<TeacherQrAttendanceScannerProps> = ({ onCheckIn }) => {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const frameRef = useRef<number | null>(null);
+  const detectorRef = useRef<BarcodeDetectorLike | null>(null);
+  const busyRef = useRef(false);
+  const [cameraActive, setCameraActive] = useState(false);
+  const [cameraError, setCameraError] = useState('');
+  const [manualValue, setManualValue] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [message, setMessage] = useState('');
+
+  const stopCamera = () => {
+    if (frameRef.current !== null) {
+      window.cancelAnimationFrame(frameRef.current);
+      frameRef.current = null;
+    }
+    streamRef.current?.getTracks().forEach(track => track.stop());
+    streamRef.current = null;
+    detectorRef.current = null;
+    setCameraActive(false);
+  };
+
+  const submitValue = async (value: string) => {
+    const cleanValue = value.trim();
+    if (!cleanValue || submitting || busyRef.current) return;
+    if (!cleanValue.startsWith('SHW-ATTENDANCE:')) {
+      setMessage('This is not a live attendance QR. Ask the student to refresh the QR in their portal.');
+      return;
+    }
+    busyRef.current = true;
+    setSubmitting(true);
+    setMessage('');
+    try {
+      await onCheckIn(cleanValue);
+      setMessage('Attendance marked successfully.');
+      setManualValue('');
+      stopCamera();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'QR check-in could not be completed.');
+    } finally {
+      busyRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
+  const startCamera = async () => {
+    setCameraError('');
+    setMessage('');
+    const Detector = (window as Window & { BarcodeDetector?: BarcodeDetectorConstructor }).BarcodeDetector;
+    if (!Detector) {
+      setCameraError('QR camera scanning is not supported by this browser. Use a connected QR scanner or enter the scanned code below.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' } },
+        audio: false,
+      });
+      streamRef.current = stream;
+      const detector = new Detector({ formats: ['qr_code'] });
+      detectorRef.current = detector;
+      setCameraActive(true);
+      const video = videoRef.current;
+      if (!video) {
+        stopCamera();
+        return;
+      }
+      video.srcObject = stream;
+      await video.play();
+
+      const scanFrame = async () => {
+        if (!videoRef.current || !detectorRef.current || busyRef.current) return;
+        try {
+          const detected = await detectorRef.current.detect(videoRef.current);
+          const match = detected.find(item => item.rawValue.startsWith('SHW-ATTENDANCE:'));
+          if (match) {
+            await submitValue(match.rawValue);
+            return;
+          }
+        } catch {
+          setCameraError('Unable to read the QR from the camera. Try better lighting or use the scanner input.');
+        }
+        frameRef.current = window.requestAnimationFrame(() => { void scanFrame(); });
+      };
+      frameRef.current = window.requestAnimationFrame(() => { void scanFrame(); });
+    } catch {
+      stopCamera();
+      setCameraError('Camera permission was not granted or the camera is unavailable. You can still use the scanner input.');
+    }
+  };
+
+  useEffect(() => () => stopCamera(), []);
+
+  return (
+    <section className="rounded-2xl border border-neutral-200 bg-white p-5 space-y-4">
+      <div>
+        <h3 className="text-sm font-bold text-neutral-900">Live QR attendance check-in</h3>
+        <p className="mt-1 text-xs text-neutral-500">Scan a student’s short-lived QR. The server verifies your class assignment and records attendance only once for today.</p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {!cameraActive ? (
+          <button type="button" onClick={() => void startCamera()} className="inline-flex items-center gap-2 rounded-xl bg-emerald-950 px-4 py-2.5 text-xs font-bold text-white">
+            <Camera className="h-4 w-4" /> Start camera scanner
+          </button>
+        ) : (
+          <button type="button" onClick={stopCamera} className="inline-flex items-center gap-2 rounded-xl border border-neutral-300 px-4 py-2.5 text-xs font-bold text-neutral-700">
+            <CameraOff className="h-4 w-4" /> Stop camera
+          </button>
+        )}
+      </div>
+      {cameraActive && (
+        <video ref={videoRef} muted playsInline className="w-full max-w-md rounded-xl border border-neutral-200 bg-neutral-950" />
+      )}
+      {cameraError && <p role="alert" className="text-xs text-amber-800">{cameraError}</p>}
+      <form onSubmit={event => { event.preventDefault(); void submitValue(manualValue); }} className="flex flex-col gap-2 sm:flex-row">
+        <input
+          aria-label="Scanned attendance QR value"
+          autoComplete="off"
+          value={manualValue}
+          onChange={event => setManualValue(event.target.value)}
+          placeholder="Use a QR scanner or paste the scanned code"
+          className="min-w-0 flex-1 rounded-xl border border-neutral-300 px-3 py-2.5 text-xs"
+        />
+        <button type="submit" disabled={submitting || !manualValue.trim()} className="inline-flex items-center justify-center gap-2 rounded-xl bg-neutral-900 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">
+          {submitting ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+          {submitting ? 'Checking…' : 'Check in'}
+        </button>
+      </form>
+      {message && <p role="status" className="text-xs font-semibold text-neutral-700">{message}</p>}
+    </section>
+  );
+};
