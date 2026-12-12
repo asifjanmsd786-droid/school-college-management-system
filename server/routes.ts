@@ -7381,7 +7381,7 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
 
     const parentName = parentDoc?.name || user.name || 'Parent/Guardian';
     const resolvedParentPhone = parent_phone || parentDoc?.phone || user.phone || '';
-    const paymentRef = `PAY-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const paymentRef = `PAY-${new Date().getFullYear()}-${crypto.randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase()}`;
     const isOnlineGateway =
       method === 'Online Gateway' ||
       method === 'Easypaisa / JazzCash' ||
@@ -7425,45 +7425,53 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
         received_by: 'Accounts Office (Pending Review)',
       });
 
-      // Dispatch "Pending Verification" SMS acknowledgment
-      const smsResult = await sendPaymentSubmissionSms({
-        payment_reference: paymentRef,
-        amount: paymentAmount,
-        parent_name: parentName,
-        parent_phone: resolvedParentPhone,
-        student_name: feeDoc.student_name,
-        class_name: feeDoc.class_name,
-      });
+      // Payment is already persisted. Messaging failures must not make the
+      // client believe submission failed and encourage a duplicate retry.
+      try {
+        const smsResult = await sendPaymentSubmissionSms({
+          payment_reference: paymentRef,
+          amount: paymentAmount,
+          parent_name: parentName,
+          parent_phone: resolvedParentPhone,
+          student_name: feeDoc.student_name,
+          class_name: feeDoc.class_name,
+        });
 
-      if (smsResult.sent) {
-        await FeePaymentModel.updateOne(
-          { _id: paymentDoc._id },
-          {
-            $set: {
-              sms_status: smsResult.status,
-              sms_message: smsResult.message,
-              sms_sent_at: smsResult.timestamp,
-            },
-          }
-        );
+        if (smsResult.sent) {
+          await FeePaymentModel.updateOne(
+            { _id: paymentDoc._id },
+            {
+              $set: {
+                sms_status: smsResult.status,
+                sms_message: smsResult.message,
+                sms_sent_at: smsResult.timestamp,
+              },
+            }
+          );
+        }
+      } catch (smsError: unknown) {
+        console.error('[FeePayment] Submission SMS dispatch failed after payment was saved:', smsError);
       }
 
-      // Notify Admin Dashboard
-      await NotificationModel.create([
-        {
-          role: 'admin',
-          title: 'New Fee Payment Verification Required',
-          message: `Parent submitted Bank Deposit of PKR ${paymentAmount.toLocaleString()} for ${feeDoc.student_name} (${feeDoc.class_name}). Slip Ref: ${cleanSlipRef || paymentRef}.`,
-          link: '/admin',
-        },
-        {
-          user_id: user.id,
-          role: 'parent',
-          title: 'Payment Submission Received',
-          message: `Your payment voucher submission of PKR ${paymentAmount.toLocaleString()} (Ref: ${paymentRef}) has been received and is pending verification.`,
-          link: '/student-portal',
-        },
-      ]);
+      try {
+        await NotificationModel.create([
+          {
+            role: 'admin',
+            title: 'New Fee Payment Verification Required',
+            message: `Parent submitted Bank Deposit of PKR ${paymentAmount.toLocaleString()} for ${feeDoc.student_name} (${feeDoc.class_name}). Slip Ref: ${cleanSlipRef || paymentRef}.`,
+            link: '/admin',
+          },
+          {
+            user_id: user.id,
+            role: 'parent',
+            title: 'Payment Submission Received',
+            message: `Your payment voucher submission of PKR ${paymentAmount.toLocaleString()} (Ref: ${paymentRef}) has been received and is pending verification.`,
+            link: '/student-portal',
+          },
+        ]);
+      } catch (notificationError: unknown) {
+        console.error('[FeePayment] Submission notifications failed after payment was saved:', notificationError);
+      }
 
       return res.status(201).json({
         message: 'Payment submitted for verification',
