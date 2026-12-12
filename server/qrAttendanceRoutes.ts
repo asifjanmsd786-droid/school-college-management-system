@@ -118,7 +118,7 @@ qrAttendanceRouter.post(
 
         const revision = Number(student.qr_token_revision || 0);
         const claimedStudent = await StudentModel.findOneAndUpdate(
-          { record_id: student.record_id, qr_token_revision: revision },
+          { record_id: student.record_id, $or: [{ qr_token_revision: revision }, { qr_token_revision: { $exists: false } }] },
           { $inc: { qr_token_revision: 1 } },
           { returnDocument: 'after', session },
         ).lean();
