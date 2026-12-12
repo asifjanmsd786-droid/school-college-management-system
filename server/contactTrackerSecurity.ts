@@ -4,7 +4,7 @@ export interface InquiryTrackerIdentity {
   suppliedEmail?: string | null;
 }
 
-const SECURE_REFERENCE_PATTERN = /^INQ-\\d{4}-[A-F0-9]{32}$/i;
+const SECURE_REFERENCE_PATTERN = /^INQ-\d{4}-[A-F0-9]{32}$/i;
 
 /**
  * New public inquiry references contain 128 bits of cryptographically secure
@@ -12,7 +12,7 @@ const SECURE_REFERENCE_PATTERN = /^INQ-\\d{4}-[A-F0-9]{32}$/i;
  * submission email as a second factor.
  */
 export function isSecureInquiryReference(referenceNo: string): boolean {
-  return SECURE_REFERENCE_PATTERN.test(referenceNo.trim());
+const SECURE_REFERENCE_PATTERN = /^INQ-\d{4}-[A-F0-9]{32}$/i;
 }
 
 export function canTrackInquiry(identity: InquiryTrackerIdentity): boolean {
