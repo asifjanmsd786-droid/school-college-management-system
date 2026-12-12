@@ -368,11 +368,12 @@ export const FinanceReports: React.FC<FinanceReportsProps> = ({ onAskAI }) => {
               ['Voucher paid', ledgerReconciliation.summary.voucher_paid_amount],
               ['Verified ledger net', ledgerReconciliation.summary.verified_ledger_net],
               ['Outstanding', ledgerReconciliation.summary.voucher_pending_amount],
+              ['Legacy embedded net', ledgerReconciliation.summary.legacy_embedded_net],
               ['Voucher vs ledger gap', ledgerReconciliation.summary.voucher_vs_ledger_difference],
               ['Verified refunds', ledgerReconciliation.summary.verified_refund_total],
               ['Operating expenses', ledgerReconciliation.summary.operating_expenses],
               ['Payroll paid', ledgerReconciliation.summary.payroll_paid],
-              ['Cash position', ledgerReconciliation.summary.cash_position],
+              ['Lifetime cash position', ledgerReconciliation.summary.cash_position],
             ].map(([label, amount]) => <div key={String(label)} className="rounded-xl bg-neutral-50 p-3"><p className="text-[11px] text-neutral-500">{label}</p><p className="mt-1 text-sm font-bold text-neutral-900">{money(Number(amount))}</p></div>)}
           </div>
           {ledgerReconciliation.findings.length > 0 ? <div className="mt-4 space-y-2">
