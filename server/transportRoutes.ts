@@ -148,6 +148,18 @@ transportRouter.post('/routes', async (req: AuthenticatedRequest, res: Response)
     await session.withTransaction(async () => {
       const vehicle = await TransportVehicleModel.findOne({ vehicle_id: vehicleId, active: true }).session(session).lean();
       if (!vehicle) throw new TransportOperationError(404, 'Active vehicle not found.');
+      const vehicleRevision = Number(vehicle.route_assignment_revision || 0);
+      const claimedVehicle = await TransportVehicleModel.findOneAndUpdate(
+        { vehicle_id: vehicleId, active: true, $or: [
+          { route_assignment_revision: vehicleRevision },
+          { route_assignment_revision: { $exists: false } },
+        ] },
+        { $inc: { route_assignment_revision: 1 } },
+        { returnDocument: 'after', session },
+      ).lean();
+      if (!claimedVehicle) throw new TransportOperationError(409, 'Vehicle route assignment changed. Refresh and try again.');
+      const existingRoute = await TransportRouteModel.findOne({ vehicle_id: vehicleId, active: true }).session(session).select('_id').lean();
+      if (existingRoute) throw new TransportOperationError(409, 'This vehicle already has an active route.');
       const [created] = await TransportRouteModel.create([{
         route_id: makeId('route'),
         name,
@@ -188,6 +200,21 @@ transportRouter.post('/assignments', async (req: AuthenticatedRequest, res: Resp
       if (!student || !student.record_id || student.academic_status !== 'Active') {
         throw new TransportOperationError(404, 'Active student not found. Use the official student record ID.');
       }
+      const studentRevision = Number(student.transport_assignment_revision || 0);
+      const claimedStudent = await StudentModel.findOneAndUpdate(
+        { record_id: student.record_id, $or: [
+          { transport_assignment_revision: studentRevision },
+          { transport_assignment_revision: { $exists: false } },
+        ] },
+        { $inc: { transport_assignment_revision: 1 } },
+        { returnDocument: 'after', session },
+      ).lean();
+      if (!claimedStudent) throw new TransportOperationError(409, 'Student transport assignment is being updated. Refresh and try again.');
+      const currentAssignment = await TransportAssignmentModel.findOne({
+        student_id: student.record_id,
+        status: 'Active',
+      }).session(session).select('_id').lean();
+      if (currentAssignment) throw new TransportOperationError(409, 'This student already has an active transport assignment.');
       const route = await TransportRouteModel.findOne({ route_id: routeId, active: true }).session(session).lean();
       if (!route || !route.pickup_points.includes(pickupPoint)) {
         throw new TransportOperationError(400, 'Choose a valid active route and one of its pickup points.');
