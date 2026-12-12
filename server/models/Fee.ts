@@ -18,6 +18,17 @@ export interface IFeePaymentHistory {
   notes?: string;
 }
 
+export interface IFeeRefundHistory {
+  refund_id: string;
+  date: string;
+  amount: number;
+  reason: string;
+  payment_reference: string;
+  refunded_by_name: string;
+}
+
+export type FeeRefundHistoryDto = IFeeRefundHistory;
+
 export interface IFee extends Document {
   voucher_id?: string;
   student_id: string;
@@ -35,6 +46,7 @@ export interface IFee extends Document {
   due_date: string;
   status: FeeVoucherStatus;
   payment_history: IFeePaymentHistory[];
+  refund_history: IFeeRefundHistory[];
   created_at: Date;
   updated_at: Date;
 }
@@ -64,6 +76,7 @@ export interface FeeDto {
   due_date: string;
   status: FeeVoucherStatus;
   payment_history: FeePaymentHistoryDto[];
+  refund_history: FeeRefundHistoryDto[];
 }
 
 const FeeSchema = new Schema<IFee>(
@@ -139,6 +152,17 @@ const FeeSchema = new Schema<IFee>(
       enum: ['Paid', 'Unpaid', 'Partial', 'Overdue'],
       default: 'Unpaid',
     },
+    refund_history: {
+      type: [{
+        refund_id: { type: String, required: true },
+        date: { type: String, required: true },
+        amount: { type: Number, required: true, min: [1, 'Refund amount must be greater than zero'] },
+        reason: { type: String, required: true, trim: true, maxlength: 500 },
+        payment_reference: { type: String, required: true },
+        refunded_by_name: { type: String, required: true, trim: true },
+      }],
+      default: [],
+    },
     payment_history: [
       {
         receipt_no: { type: String, required: true },
@@ -184,6 +208,16 @@ export function toFeeDto(doc: any): FeeDto {
     pending_amount: Number(doc.pending_amount ?? 0),
     due_date: String(doc.due_date || ''),
     status: (doc.status || 'Unpaid') as FeeVoucherStatus,
+    refund_history: Array.isArray(doc.refund_history)
+      ? doc.refund_history.map((refund: IFeeRefundHistory) => ({
+          refund_id: String(refund.refund_id || ''),
+          date: String(refund.date || ''),
+          amount: Number(refund.amount || 0),
+          reason: String(refund.reason || ''),
+          payment_reference: String(refund.payment_reference || ''),
+          refunded_by_name: String(refund.refunded_by_name || ''),
+        }))
+      : [],
     payment_history: Array.isArray(doc.payment_history)
       ? doc.payment_history.map((p: any) => ({
           receipt_no: String(p.receipt_no || ''),
