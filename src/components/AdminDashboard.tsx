@@ -56,6 +56,7 @@ import { ModernAdminOverview } from './ModernAdminOverview';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { PaymentReceiptModal } from './ui/PaymentReceiptModal';
 import { FinanceReports } from './FinanceReports';
+import { LibraryTransportManagement } from './LibraryTransportManagement';
 import {
   Student,
   Teacher,
@@ -1499,6 +1500,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'parent-links', label: 'Parent-Child Links', icon: UserCheck, teacherAllowed: false },
     { id: 'teachers', label: 'Teachers', icon: Users, teacherAllowed: false },
     { id: 'classes', label: 'Classes & Subjects', icon: BookOpen, teacherAllowed: false },
+    { id: 'library-transport', label: 'Library & Transport', icon: BookOpen, teacherAllowed: false },
     { id: 'admissions', label: 'Admissions', icon: FileText, badge: stats?.pendingAdmissions, teacherAllowed: false },
     { id: 'attendance', label: 'Attendance', icon: Calendar, teacherAllowed: true },
     { id: 'fees', label: 'Fees Management', icon: CreditCard, teacherAllowed: false },
@@ -1697,6 +1699,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         )}
 
         {/* ==================================================== */}
+        {activeSection === 'library-transport' && (
+          <LibraryTransportManagement />
+        )}
+
         {activeSection === 'reports' && (
           <FinanceReports onAskAI={(prompt) => { setAiInitialPrompt(prompt); setActiveSection('ai-assistant'); }} />
         )}
