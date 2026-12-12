@@ -5,7 +5,7 @@ export interface IAnnouncement extends Document {
   title: string;
   content: string;
   category: 'General' | 'Exam' | 'Admission' | 'Holiday' | 'Event' | 'Academic';
-  audience: 'All' | 'Students' | 'Teachers' | 'Public';
+  audience: 'All' | 'Students' | 'Parents' | 'Teachers' | 'Public';
   date: string;
   priority: 'Normal' | 'High' | 'Urgent';
   author: string;
@@ -53,7 +53,7 @@ const AnnouncementSchema = new Schema<IAnnouncement>(
     },
     audience: {
       type: String,
-      enum: ['All', 'Students', 'Teachers', 'Public'],
+      enum: ['All', 'Students', 'Parents', 'Teachers', 'Public'],
       default: 'All',
       index: true,
     },

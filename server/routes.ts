@@ -93,6 +93,7 @@ import {
   TimetableModel,
   toTimetableDto,
   AnnouncementModel,
+  AnnouncementAcknowledgementModel,
   toAnnouncementDto,
   SchoolEventModel,
   toSchoolEventDto,
@@ -9215,7 +9216,7 @@ router.patch('/results/:id/publish', authenticateToken, requireRole(['super_admi
 // ==========================================
 
 const ALLOWED_ANNOUNCEMENT_CATEGORIES = new Set(['General', 'Exam', 'Admission', 'Holiday', 'Event', 'Academic']);
-const ALLOWED_ANNOUNCEMENT_AUDIENCES = new Set(['All', 'Students', 'Teachers', 'Public']);
+const ALLOWED_ANNOUNCEMENT_AUDIENCES = new Set(['All', 'Students', 'Parents', 'Teachers', 'Public']);
 const ALLOWED_ANNOUNCEMENT_PRIORITIES = new Set(['Normal', 'High', 'Urgent']);
 const ALLOWED_EVENT_STATUSES = new Set(['Upcoming', 'Ongoing', 'Completed']);
 const ALLOWED_GALLERY_CATEGORIES = new Set(['Campus', 'Academics', 'Sports', 'Events', 'Laboratories']);
@@ -9235,6 +9236,7 @@ router.get('/announcements', async (req: Request, res: Response) => {
     const optionalUser = await tryResolveOptionalUser(req);
     const isAdminCaller = optionalUser?.role === 'super_admin' || optionalUser?.role === 'admin';
     const isTeacherCaller = optionalUser?.role === 'teacher';
+    const isParentCaller = optionalUser?.role === 'parent';
 
     const filter: Record<string, any> = {};
     if (!isAdminCaller) {
@@ -9255,10 +9257,16 @@ router.get('/announcements', async (req: Request, res: Response) => {
       if (audience === 'Teachers' && !isAdminCaller && !isTeacherCaller) {
         return res.status(403).json({ error: 'Access denied to internal staff announcements' });
       }
+      if (audience === 'Parents' && !isAdminCaller && !isParentCaller) {
+        return res.status(403).json({ error: 'Access denied to parent-only announcements' });
+      }
       filter.audience = { $in: ['All', audience] };
-    } else if (!isAdminCaller && !isTeacherCaller) {
-      // Unauthenticated public callers and student/parent callers do not receive internal staff-only circulars
-      filter.audience = { $in: ['All', 'Public', 'Students'] };
+    } else if (!isAdminCaller && isTeacherCaller) {
+      // Teachers may see school/student/staff notices, but never parent-only notices.
+      filter.audience = { $in: ['All', 'Public', 'Students', 'Teachers'] };
+    } else if (!isAdminCaller) {
+      // Public/student accounts never receive parent-only notices; parents receive both student and parent notices.
+      filter.audience = { $in: isParentCaller ? ['All', 'Public', 'Students', 'Parents'] : ['All', 'Public', 'Students'] };
     }
 
     const docs = await AnnouncementModel.find(filter).sort({ created_at: -1, _id: -1 }).lean();
@@ -9597,6 +9605,90 @@ router.put(
 );
 
 // ==========================================
+// Student and parent notice acknowledgement receipts.
+router.get('/announcements/acknowledgements/mine', authenticateToken, requireRole(['student', 'parent']), async (req: AuthenticatedRequest, res: Response) => {
+  res.set('Cache-Control', 'private, no-store');
+  if (!ensureMongoReady(res)) return;
+  const actor = req.user;
+  if (!actor) return res.status(401).json({ error: 'Authentication required.' });
+  try {
+    const rows = await AnnouncementAcknowledgementModel.find({ user_id: actor.id })
+      .select('announcement_id acknowledged_at')
+      .lean();
+    return res.json(rows.map(row => ({
+      announcement_id: row.announcement_id,
+      acknowledged_at: row.acknowledged_at,
+    })));
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Failed to load notice acknowledgements.';
+    return res.status(500).json({ error: sanitizeErrorMessage(message) });
+  }
+});
+
+router.post('/announcements/:id/acknowledge', authenticateToken, requireRole(['student', 'parent']), async (req: AuthenticatedRequest, res: Response) => {
+  res.set('Cache-Control', 'private, no-store');
+  if (!ensureMongoReady(res)) return;
+  const announcementId = String(req.params.id || '').trim();
+  if (!announcementId || announcementId.length > 128) {
+    return res.status(400).json({ error: 'Invalid announcement ID' });
+  }
+  const actor = req.user;
+  if (!actor) return res.status(401).json({ error: 'Authentication required.' });
+  const audiences = actor.role === 'parent'
+    ? ['All', 'Students', 'Parents']
+    : ['All', 'Students'];
+  const session = await mongoose.startSession();
+  let acknowledgedAt: Date | undefined;
+  let noticeUnavailable = false;
+
+  try {
+    await session.withTransaction(async () => {
+      const announcement = await AnnouncementModel.findOne({
+        ...buildCmsRecordLookupFilter(announcementId),
+        published: { $ne: false },
+        audience: { $in: audiences },
+      }).session(session).lean();
+
+      if (!announcement) {
+        noticeUnavailable = true;
+        return;
+      }
+
+      const receipt = await AnnouncementAcknowledgementModel.findOneAndUpdate(
+        { announcement_id: announcementId, user_id: actor.id },
+        { $setOnInsert: { announcement_id: announcementId, user_id: actor.id, acknowledged_at: new Date() } },
+        { upsert: true, new: true, setDefaultsOnInsert: true, session },
+      ).lean();
+      acknowledgedAt = receipt?.acknowledged_at;
+
+      await recordMongoAudit(
+        actor,
+        'Acknowledged School Notice',
+        'Announcement',
+        announcementId,
+        `Acknowledged "${String(announcement.title || '')}"`,
+        session,
+      );
+    });
+
+    if (noticeUnavailable) {
+      return res.status(404).json({ error: 'Notice not found or not available to this account.' });
+    }
+    return res.json({ success: true, announcement_id: announcementId, acknowledged_at: acknowledgedAt });
+  } catch (error: unknown) {
+    const duplicateKey = typeof error === 'object' && error !== null && 'code' in error && error.code === 11000;
+    if (duplicateKey) {
+      return res.json({ success: true, announcement_id: announcementId });
+    }
+    const message = error instanceof Error
+      ? error.message
+      : 'Failed to acknowledge notice. No changes were committed.';
+    return res.status(500).json({ error: sanitizeErrorMessage(message) });
+  } finally {
+    await session.endSession();
+  }
+});
+
 // 13. GALLERY (MONGODB-AUTHORITATIVE)
 // ==========================================
 
