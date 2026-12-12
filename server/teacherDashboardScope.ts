@@ -13,19 +13,22 @@ export interface TeacherClassSectionMongoFilter {
 }
 
 function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const specialCharacters = new Set(['.', '*', '+', '?', '^', '$', '{', '}', '(', ')', '|', '[', ']', '\\']);
+  return Array.from(value, character =>
+    specialCharacters.has(character) ? '\\' + character : character
+  ).join('');
 }
 
 function classNameRegex(value: string): RegExp {
   const normalized = normalizeClassAccessLabel(value);
-  const pattern = escapeRegex(normalized).replace(/\\ /g, '\\s+');
-  return new RegExp(`^(?:(?:class|grade)\\s*[-:]?\\s*)?${pattern}$`, 'i');
+  const pattern = escapeRegex(normalized).replace(/ /g, '\\s+');
+  return new RegExp(\`^(?:(?:class|grade)\\s*[-:]?\\s*)?\${pattern}$\`, 'i');
 }
 
 function sectionRegex(value: string): RegExp {
   const normalized = normalizeClassAccessLabel(String(value).replace(/^section\\s*/i, ''));
-  const pattern = escapeRegex(normalized).replace(/\\ /g, '\\s+');
-  return new RegExp(`^(?:section\\s*)?${pattern}$`, 'i');
+  const pattern = escapeRegex(normalized).replace(/ /g, '\\s+');
+  return new RegExp(\`^(?:section\\s*)?\${pattern}$\`, 'i');
 }
 
 export function buildTeacherClassSectionFilter(
@@ -69,7 +72,7 @@ export function buildTeacherTimetableFilter(
 ): TeacherClassSectionMongoFilter & { teacher_name: RegExp } {
   const normalizedName = String(teacherName || '').trim();
   return {
-    teacher_name: new RegExp(`^${escapeRegex(normalizedName)}$`, 'i'),
+    teacher_name: new RegExp(\`^\${escapeRegex(normalizedName)}$\`, 'i'),
     ...classSectionFilter,
   };
 }
