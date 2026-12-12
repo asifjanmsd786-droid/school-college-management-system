@@ -1,6 +1,5 @@
 import fs from 'fs';
 import path from 'path';
-import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import {
   UserModel,
@@ -210,19 +209,6 @@ export async function seedMongoFromLocal(): Promise<{ success: boolean; counts: 
       newlyMigratedUsrs.push(migKey);
       migratedUsrSet.add(migKey);
     }
-  } else if (!usrMigrationDoc && (await UserModel.countDocuments()) === 0) {
-    const salt = bcrypt.genSaltSync(10);
-    const adminPass = bcrypt.hashSync('AdminPassword123!', salt);
-    await UserModel.create({
-      record_id: 'usr_super_admin',
-      email: 'admin@shawanschool.edu.pk',
-      password_hash: adminPass,
-      name: 'Principal & Chief Administrator',
-      role: 'super_admin',
-      phone: '+92 300 1234567',
-      status: 'active',
-    });
-    newlyMigratedUsrs.push('usr_super_admin');
   }
 
   if (newlyMigratedUsrs.length > 0) {
