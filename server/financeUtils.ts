@@ -86,6 +86,69 @@ export interface FeeCollectionStats {
   monthly_collected: number;
 }
 
+export interface FeeCollectionActivityPayment {
+  id: string;
+  date: string;
+  amount: number;
+  method: string;
+  receipt_no: string;
+  student_id: string;
+  student_name: string;
+  class_name: string;
+  fee_month: string;
+  year: number | null;
+  verification_status: 'Verified';
+}
+
+export interface FeeCollectionActivityRefund {
+  refund_id: string;
+  payment_id: string;
+  amount: number;
+  created_at: Date | string;
+}
+
+export type FeeCollectionActivityRecord = FeeCollectionActivityPayment & {
+  transaction_type: 'payment' | 'refund';
+  original_amount: number;
+  refunded_amount: number;
+};
+
+/**
+ * Returns a cash-activity ledger: gross verified receipts on their receipt dates
+ * and separate negative refund entries on the dates refunds were issued.
+ */
+export function buildFeeCollectionActivity(
+  payments: readonly FeeCollectionActivityPayment[],
+  refunds: readonly FeeCollectionActivityRefund[],
+): FeeCollectionActivityRecord[] {
+  const paymentsById = new Map(payments.map(payment => [payment.id, payment]));
+  const paymentEntries = payments.map(payment => ({
+    ...payment,
+    transaction_type: 'payment' as const,
+    original_amount: payment.amount,
+    refunded_amount: 0,
+  }));
+  const refundEntries = refunds.flatMap(refund => {
+    const payment = paymentsById.get(refund.payment_id);
+    const date = toUtcDateKey(refund.created_at);
+    if (!payment || !date || !Number.isFinite(refund.amount) || refund.amount <= 0) return [];
+    return [{
+      ...payment,
+      id: refund.refund_id,
+      date,
+      amount: -refund.amount,
+      method: 'Refund',
+      receipt_no: `Refund for ${payment.receipt_no}`,
+      transaction_type: 'refund' as const,
+      original_amount: payment.amount,
+      refunded_amount: refund.amount,
+    }];
+  });
+  return [...paymentEntries, ...refundEntries].sort((a, b) =>
+    b.date.localeCompare(a.date) || a.id.localeCompare(b.id),
+  );
+}
+
 function toUtcDateKey(value: Date | string): string | null {
   const date = value instanceof Date ? value : new Date(value);
   return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
