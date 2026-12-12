@@ -7671,21 +7671,24 @@ router.post('/admin/payments/:id/refunds', authenticateToken, requireRole(['supe
     created_at: new Date(refund.created_at).toISOString(),
   });
   const session = await mongoose.startSession();
-  const transactionResults: Array<{
+  // withTransaction can retry its callback after transient transaction errors.
+  // Reset one result slot per attempt so aborted attempts cannot leak stale IDs or DTOs.
+  let transactionResult: {
     refund: RefundRecord;
     paymentDto?: ReturnType<typeof toFeePaymentDto>;
     feeDto?: ReturnType<typeof toFeeDto>;
     replayed: boolean;
-  }> = [];
+  } | null = null;
 
   try {
     await session.withTransaction(async () => {
+      transactionResult = null;
       const existing = await FeeRefundModel.findOne({ idempotency_key: idempotencyKey }).session(session).lean();
       if (existing) {
         if (existing.payment_id !== paymentId || existing.refunded_by_id !== actor.id || existing.amount !== refundAmount || existing.reason !== reason) {
           throw Object.assign(new Error('This idempotency key has already been used for another refund.'), { status: 409 });
         }
-        transactionResults.push({
+        transactionResult = {
           refund: {
             refund_id: existing.refund_id,
             idempotency_key: existing.idempotency_key,
@@ -7700,7 +7703,7 @@ router.post('/admin/payments/:id/refunds', authenticateToken, requireRole(['supe
             created_at: existing.created_at,
           },
           replayed: true,
-        });
+        };
         return;
       }
 
@@ -7792,7 +7795,7 @@ router.post('/admin/payments/:id/refunds', authenticateToken, requireRole(['supe
         refunded_by_name: refundedByName,
       }], { session });
       const refund = created[0];
-      transactionResults.push({
+      transactionResult = {
         refund: {
           refund_id: refund.refund_id,
           idempotency_key: refund.idempotency_key,
@@ -7809,7 +7812,7 @@ router.post('/admin/payments/:id/refunds', authenticateToken, requireRole(['supe
         paymentDto: toFeePaymentDto(paymentUpdate),
         feeDto: toFeeDto(feeUpdate),
         replayed: false,
-      });
+      };
       await recordMongoAudit(
         actor,
         'Issued Fee Refund',
@@ -7820,7 +7823,6 @@ router.post('/admin/payments/:id/refunds', authenticateToken, requireRole(['supe
       );
     });
 
-    const transactionResult = transactionResults[0];
     if (!transactionResult) {
       return res.status(500).json({ error: 'Refund could not be confirmed. No changes were reported as complete.' });
     }
