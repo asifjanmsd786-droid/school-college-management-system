@@ -1,4 +1,17 @@
 import test, { before, after } from 'node:test';
+import type { Server } from 'node:http';
+
+function arrayValue(value: unknown): unknown[] {
+  if (!Array.isArray(value)) throw new Error('Expected an array response.');
+  return value;
+}
+function stringProperty(value: unknown, key: string): string {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('Expected object response.');
+  const result = Reflect.get(value, key);
+  if (typeof result !== 'string') throw new Error(`Expected string field ${key}.`);
+  return result;
+}
+
 import assert from 'node:assert/strict';
 import express from 'express';
 import mongoose from 'mongoose';
@@ -12,7 +25,7 @@ import { AuditLogModel } from './models/AuditLog.ts';
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
 const TEST_DATABASE_NAME = `school_mgmt_it_ack_${process.pid}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
-let server: any;
+let server: Server | null = null;
 let baseUrl = '';
 
 function token(user: { id: string; email: string; role: 'student' | 'parent' | 'teacher'; name: string }) {
@@ -26,8 +39,8 @@ async function request(path: string, auth: string, init: { method?: string; body
     ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
   });
   const raw = await response.text();
-  let body: any = null;
-  try { body = raw ? JSON.parse(raw) : null; } catch { body = raw; }
+  let body: unknown = null;
+  try { body = raw ? JSON.parse(raw) as unknown : null; } catch { body = raw; }
   return { status: response.status, body, cacheControl: response.headers.get('cache-control') || '' };
 }
 
@@ -46,16 +59,20 @@ before(async () => {
   const app = express();
   app.use(express.json());
   app.use(router);
-  server = app.listen(0, '127.0.0.1');
+  const listeningServer = app.listen(0, '127.0.0.1');
+  server = listeningServer;
   await new Promise<void>((resolve, reject) => {
-    server.once('listening', resolve);
-    server.once('error', reject);
+    listeningServer.once('listening', resolve);
+    listeningServer.once('error', reject);
   });
-  baseUrl = 'http://127.0.0.1:' + server.address().port;
+  const address = listeningServer.address();
+  if (!address || typeof address === 'string') throw new Error('Test server did not expose a TCP address.');
+  baseUrl = 'http://127.0.0.1:' + address.port;
 });
 
 after(async () => {
-  if (server) await new Promise<void>((resolve, reject) => server.close((error: Error | undefined) => error ? reject(error) : resolve()));
+  const activeServer = server;
+  if (activeServer) await new Promise<void>((resolve, reject) => activeServer.close((error: Error | undefined) => error ? reject(error) : resolve()));
   if (mongoose.connection.readyState === 1) {
       await mongoose.disconnect();
   }
@@ -90,13 +107,13 @@ test('real MongoDB: notice audience and publication checks, idempotent receipts,
   assert.equal(teacherBlocked.status, 403);
   const studentAnnouncements=await request('/announcements',studentToken);
   assert.equal(studentAnnouncements.status,200);
-  assert.equal(studentAnnouncements.body.some((notice:any)=>notice.id==='ACK-PARENT-NOTICE'),false);
+  assert.equal(arrayValue(studentAnnouncements.body).some(notice => stringProperty(notice, 'id') === 'ACK-PARENT-NOTICE'),false);
   const parentAnnouncements=await request('/announcements',parentToken);
   assert.equal(parentAnnouncements.status,200);
-  assert.equal(parentAnnouncements.body.some((notice:any)=>notice.id==='ACK-PARENT-NOTICE'),true);
+  assert.equal(arrayValue(parentAnnouncements.body).some(notice => stringProperty(notice, 'id') === 'ACK-PARENT-NOTICE'),true);
   const teacherAnnouncements=await request('/announcements',teacherToken);
   assert.equal(teacherAnnouncements.status,200);
-  assert.equal(teacherAnnouncements.body.some((notice:any)=>notice.id==='ACK-PARENT-NOTICE'),false);
+  assert.equal(arrayValue(teacherAnnouncements.body).some(notice => stringProperty(notice, 'id') === 'ACK-PARENT-NOTICE'),false);
 
   const staffOnly = await request('/announcements/ACK-TEACHER-NOTICE/acknowledge', studentToken, { method: 'POST' });
   assert.equal(staffOnly.status, 404);
@@ -114,12 +131,12 @@ test('real MongoDB: notice audience and publication checks, idempotent receipts,
   const repeated = await request('/announcements/ACK-STUDENT-NOTICE/acknowledge', studentToken, { method: 'POST' });
   assert.equal(repeated.status, 200, JSON.stringify(repeated.body));
 
-  const originalAuditCreate=(AuditLogModel as any).create;
-  (AuditLogModel as any).create=async()=>{throw new Error('simulated notice acknowledgement audit failure');};
+  const originalAuditCreate = AuditLogModel.create;
+  Object.defineProperty(AuditLogModel, 'create', { configurable: true, value: async () => { throw new Error('simulated notice acknowledgement audit failure'); } });
   try{
     const failedParentAck=await request('/announcements/ACK-PARENT-NOTICE/acknowledge',parentToken,{method:'POST'});
     assert.equal(failedParentAck.status,500);
-  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  } finally { Object.defineProperty(AuditLogModel, 'create', { configurable: true, value: originalAuditCreate }); }
   assert.equal(await AnnouncementAcknowledgementModel.countDocuments({announcement_id:'ACK-PARENT-NOTICE',user_id:parent.record_id}),0,'Failed audit must roll back acknowledgement receipt.');
   const parentOnlyAck=await request('/announcements/ACK-PARENT-NOTICE/acknowledge',parentToken,{method:'POST'});
   assert.equal(parentOnlyAck.status,200,JSON.stringify(parentOnlyAck.body));
@@ -137,18 +154,18 @@ test('real MongoDB: notice audience and publication checks, idempotent receipts,
   assert.equal(studentHistory.status, 200);
   assert.match(studentHistory.cacheControl,/no-store/i);
   assert.match(studentHistory.cacheControl,/no-store/i);
-  assert.deepEqual(studentHistory.body.map((row: any) => row.announcement_id), ['ACK-STUDENT-NOTICE']);
+  assert.deepEqual(arrayValue(studentHistory.body).map(row => stringProperty(row, 'announcement_id')), ['ACK-STUDENT-NOTICE']);
   const parentHistory = await request('/announcements/acknowledgements/mine', parentToken);
   assert.equal(parentHistory.status, 200);
   assert.match(parentHistory.cacheControl,/no-store/i);
   assert.match(parentHistory.cacheControl,/no-store/i);
-  assert.deepEqual(parentHistory.body.map((row: any) => row.announcement_id).sort(), ['ACK-ALL-NOTICE','ACK-PARENT-NOTICE'].sort());
+  assert.deepEqual(arrayValue(parentHistory.body).map(row => stringProperty(row, 'announcement_id')).sort(), ['ACK-ALL-NOTICE','ACK-PARENT-NOTICE'].sort());
 
   const audits = await AuditLogModel.find({ action: 'Acknowledged School Notice', target_type: 'Announcement' }).lean();
   assert.ok(audits.some(row => row.user_id === student.record_id && row.target_id === 'ACK-STUDENT-NOTICE'));
   assert.ok(audits.some(row => row.user_id === parent.record_id && row.target_id === 'ACK-ALL-NOTICE'));
 
-  const uniqueIndex = AnnouncementAcknowledgementModel.schema.indexes().find(([keys, options]: any) =>
+  const uniqueIndex = AnnouncementAcknowledgementModel.schema.indexes().find(([keys, options]) =>
     keys.announcement_id === 1 && keys.user_id === 1 && options.unique === true
   );
   assert.ok(uniqueIndex, 'A unique user/announcement index must prevent duplicate receipts.');
