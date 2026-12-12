@@ -6632,6 +6632,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   required
                 >
                   <option value="Students">Students &amp; Parents only</option>
+                  <option value="Parents">Parents only</option>
                   <option value="Teachers">Teachers only</option>
                   <option value="All">Everyone (Students, Parents &amp; Teachers)</option>
                 </select>
