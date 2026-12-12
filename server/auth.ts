@@ -193,7 +193,7 @@ export function clearSessionCookie(req: Request, res: Response): void {
     'Expires=Thu, 01 Jan 1970 00:00:00 GMT',
     `SameSite=${sameSite}`,
   ];
-  if (useSecure) {
+  if (secure) {
     parts.push('Secure');
   }
   res.setHeader('Set-Cookie', parts.join('; '));
