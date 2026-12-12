@@ -9,6 +9,8 @@ import { seedMongoFromLocal, isLocalSeedBlocked } from './server/config/seed.ts'
 import { router as apiRouter } from './server/routes.ts';
 import { getJwtSecret } from './server/auth.ts';
 import { isProductionEnvironment } from './server/config/runtime.ts';
+import { isAdminBootstrapEnabled } from './server/config/adminBootstrapPolicy.ts';
+import { bootstrapInitialSuperAdmin } from './server/services/bootstrapService.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -67,6 +69,33 @@ async function startServer() {
     } catch (err: any) {
       console.error('[FATAL Database Security Error] Production database connection failed:', sanitizeErrorMessage(err.message));
       process.exit(1);
+    }
+  }
+
+  if (isAdminBootstrapEnabled(process.env, isProd)) {
+    const adminEmail = String(process.env.ADMIN_EMAIL || '').trim();
+    const adminPassword = String(process.env.ADMIN_INITIAL_PASSWORD || '');
+    const adminName = String(process.env.ADMIN_INITIAL_NAME || 'School System Administrator').trim();
+    const adminPhone = String(process.env.ADMIN_INITIAL_PHONE || '').trim();
+
+    if (!adminEmail || !adminPassword) {
+      console.error('[Admin Bootstrap] Explicit bootstrap is enabled, but ADMIN_EMAIL or ADMIN_INITIAL_PASSWORD is missing. No account was changed.');
+    } else {
+      try {
+        const createdAdmin = await bootstrapInitialSuperAdmin({
+          email: adminEmail,
+          password: adminPassword,
+          name: adminName,
+          phone: adminPhone,
+          source: 'environment',
+        });
+        console.log(`[Admin Bootstrap] One-time Super Admin account created: ${createdAdmin.email}`);
+      } catch (error: unknown) {
+        console.warn(
+          '[Admin Bootstrap] No account was created or changed:',
+          sanitizeErrorMessage(error instanceof Error ? error.message : String(error)),
+        );
+      }
     }
   }
 
