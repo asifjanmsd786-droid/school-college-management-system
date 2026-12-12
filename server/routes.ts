@@ -4350,8 +4350,7 @@ router.post('/admin/teacher-requests/:id/approve', authenticateToken, requireRol
   if (!ensureMongoReady(res)) return;
 
   const session = await mongoose.startSession();
-  let approvedTeacher: TeacherDto | null = null;
-  let approvedUserId = '';
+  const approvalState: { teacher: TeacherDto | null; userId: string } = { teacher: null, userId: '' };
   try {
     await session.withTransaction(async () => {
       const userDoc = await UserModel.findOne({
@@ -4436,14 +4435,15 @@ router.post('/admin/teacher-requests/:id/approve', authenticateToken, requireRol
         `Approved ${teacherDto.name} (${teacherDto.email}). Status: ${resolvedStatus}, Classes: ${(teacherDoc.classes || []).join(', ')}`,
         session
       );
-      approvedTeacher = teacherDto;
-      approvedUserId = userDoc.record_id;
+      approvalState.teacher = teacherDto;
+      approvalState.userId = userDoc.record_id;
     });
 
+    const approvedTeacher = approvalState.teacher;
     if (!approvedTeacher) throw new Error('Teacher approval transaction completed without a teacher profile.');
     await NotificationModel.create({
       notification_id: `notif_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      user_id: approvedUserId, role: 'teacher', title: 'Teacher Account Approved',
+      user_id: approvalState.userId, role: 'teacher', title: 'Teacher Account Approved',
       message: `Congratulations ${approvedTeacher.name}! Your teacher account has been approved by the School Administration. You can now access your teacher portal.`,
       type: 'info', read: false,
     }).catch(() => {});
