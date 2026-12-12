@@ -429,3 +429,110 @@ test('real MongoDB: concurrent refunds cannot over-refund one payment and serial
     action: 'Issued Fee Refund',
   }), 2);
 });
+
+
+test('real MongoDB: concurrent approval and refund preserve one shared voucher balance', async () => {
+  const admin = await UserModel.create({
+    record_id: 'APPROVAL-REFUND-CONCURRENCY-ADMIN-1',
+    email: 'approval.refund.concurrency.admin@example.test',
+    password_hash: 'integration-only-hash',
+    name: 'Approval Refund Concurrency Administrator',
+    role: 'super_admin',
+    status: 'active',
+  });
+  const adminToken = authToken({
+    id: admin.record_id!,
+    email: admin.email,
+    role: 'super_admin',
+    name: admin.name,
+  });
+
+  const fee = await FeeModel.create({
+    voucher_id: 'VCH-APPROVAL-REFUND-CONCURRENT-1',
+    student_id: 'STU-APPROVAL-REFUND-CONCURRENT-1',
+    student_name: 'Approval Refund Concurrency Student',
+    class_name: 'Class 8',
+    fee_month: 'March',
+    year: 2027,
+    total_amount: 10000,
+    paid_amount: 5000,
+    pending_amount: 5000,
+    due_date: '2027-03-31',
+    status: 'Partial',
+    payment_history: [{
+      receipt_no: 'REC-APPROVAL-REFUND-EXISTING',
+      date: '2026-12-12',
+      amount: 5000,
+      method: 'Bank Deposit',
+    }],
+  });
+  const verifiedPayment = await FeePaymentModel.create({
+    fee_id: 'VCH-APPROVAL-REFUND-CONCURRENT-1',
+    student_id: 'STU-APPROVAL-REFUND-CONCURRENT-1',
+    payment_reference: 'PAY-APPROVAL-REFUND-VERIFIED',
+    receipt_no: 'REC-APPROVAL-REFUND-EXISTING',
+    date: '2026-12-12',
+    amount: 5000,
+    refunded_amount: 0,
+    method: 'Bank Deposit',
+    status: 'Paid',
+    verification_status: 'Verified',
+    student_name: 'Approval Refund Concurrency Student',
+    class_name: 'Class 8',
+  });
+  const pendingPayment = await FeePaymentModel.create({
+    fee_id: 'VCH-APPROVAL-REFUND-CONCURRENT-1',
+    student_id: 'STU-APPROVAL-REFUND-CONCURRENT-1',
+    payment_reference: 'PAY-APPROVAL-REFUND-PENDING',
+    receipt_no: '',
+    date: '2026-12-12',
+    amount: 5000,
+    refunded_amount: 0,
+    method: 'Bank Deposit',
+    status: 'Pending Verification',
+    verification_status: 'Pending',
+    student_name: 'Approval Refund Concurrency Student',
+    class_name: 'Class 8',
+  });
+
+  const [refundResult, approvalResult] = await Promise.all([
+    request('/admin/payments/' + verifiedPayment._id + '/refunds', adminToken, {
+      method: 'POST',
+      body: {
+        amount: 3000,
+        reason: 'Concurrent voucher balance refund',
+        idempotency_key: 'approval-refund-concurrent-0001',
+      },
+    }),
+    request('/admin/payments/' + pendingPayment._id + '/approve', adminToken, { method: 'POST' }),
+  ]);
+
+  assert.equal(refundResult.status, 201);
+  assert.equal(approvalResult.status, 200);
+
+  const [storedFee, storedVerifiedPayment, storedPendingPayment] = await Promise.all([
+    FeeModel.findById(fee._id).lean(),
+    FeePaymentModel.findById(verifiedPayment._id).lean(),
+    FeePaymentModel.findById(pendingPayment._id).lean(),
+  ]);
+  assert.equal(storedFee?.paid_amount, 7000);
+  assert.equal(storedFee?.pending_amount, 3000);
+  assert.equal(storedFee?.status, 'Partial');
+  assert.equal(storedFee?.payment_history.length, 2);
+  assert.equal(storedFee?.refund_history.length, 1);
+  assert.equal(storedVerifiedPayment?.refunded_amount, 3000);
+  assert.equal(storedVerifiedPayment?.status, 'Partially Refunded');
+  assert.equal(storedPendingPayment?.verification_status, 'Verified');
+  assert.equal(storedPendingPayment?.status, 'Paid');
+  assert.equal(await FeeRefundModel.countDocuments({ payment_id: String(verifiedPayment._id) }), 1);
+  assert.equal(await AuditLogModel.countDocuments({
+    target_type: 'FeePayment',
+    target_id: String(verifiedPayment._id),
+    action: 'Issued Fee Refund',
+  }), 1);
+  assert.equal(await AuditLogModel.countDocuments({
+    target_type: 'FeePayment',
+    target_id: pendingPayment.payment_reference,
+    action: 'Approved Fee Payment',
+  }), 1);
+});
