@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   calculateFinanceCashPosition,
   calculatePayrollNet,
+  buildVerifiedFeeCollectionFilter,
   getPayrollStatus,
   isValidIsoDate,
   isValidPaymentIdempotencyKey,
@@ -82,4 +83,11 @@ test('validates stable payroll payment request keys', () => {
   assert.equal(isValidPaymentIdempotencyKey('bad key value'), false);
   assert.equal(isValidPaymentIdempotencyKey('x'.repeat(101)), false);
   assert.equal(isValidPaymentIdempotencyKey(null), false);
+});
+
+test('fee collection reporting includes only settled and verified payment records', () => {
+  assert.deepEqual(buildVerifiedFeeCollectionFilter(), {
+    status: { $in: ['Paid', 'Partially Refunded', 'Refunded'] },
+    verification_status: 'Verified',
+  });
 });
