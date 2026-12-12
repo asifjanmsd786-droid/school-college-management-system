@@ -12439,6 +12439,8 @@ router.post('/student/homework/:id/submit', authenticateToken, requireExactRole(
   if (!homeworkId || !answerText || answerText.length > 12000) {
     return res.status(400).json({ error: 'A homework ID and answer (1–12000 characters) are required.' });
   }
+  const actor = req.user;
+  if (!actor) return res.status(401).json({ error: 'Authentication required.' });
   const session = await mongoose.startSession();
   try {
     let submission: IHomeworkSubmission | null = null;
@@ -12480,7 +12482,7 @@ router.post('/student/homework/:id/submit', authenticateToken, requireExactRole(
         { upsert: true, new: true, runValidators: true, session },
       );
       if (!submission) throw Object.assign(new Error('Unable to save homework submission.'), { status: 500 });
-      await recordMongoAudit(req.user!, 'Submitted Homework', 'HomeworkSubmission', submissionId, 'Homework: ' + homework.homework_id, session);
+      await recordMongoAudit(actor, 'Submitted Homework', 'HomeworkSubmission', submissionId, 'Homework: ' + homework.homework_id, session);
     });
     return res.status(200).json({ success: true, message: 'Homework submitted successfully.', submission });
   } catch (err: unknown) {
@@ -12529,6 +12531,8 @@ router.patch('/teacher/homework-submissions/:id/review', authenticateToken, requ
   if (!submissionId || !Number.isFinite(marks) || marks < 0 || feedback.length > 3000) {
     return res.status(400).json({ error: 'Valid marks and feedback (up to 3000 characters) are required.' });
   }
+  const actor = req.user;
+  if (!actor) return res.status(401).json({ error: 'Authentication required.' });
   const session = await mongoose.startSession();
   try {
     let reviewedSubmission: IHomeworkSubmission | null = null;
@@ -12563,7 +12567,7 @@ router.patch('/teacher/homework-submissions/:id/review', authenticateToken, requ
         { new: true, runValidators: true, session },
       );
       if (!reviewedSubmission) throw Object.assign(new Error('This submission has already been reviewed.'), { status: 409 });
-      await recordMongoAudit(req.user!, 'Reviewed Homework Submission', 'HomeworkSubmission', submissionId, 'Marks: ' + marks + '/' + maxMarks, session);
+      await recordMongoAudit(actor, 'Reviewed Homework Submission', 'HomeworkSubmission', submissionId, 'Marks: ' + marks + '/' + maxMarks, session);
     });
     return res.json({ success: true, submission: reviewedSubmission });
   } catch (err: unknown) {
