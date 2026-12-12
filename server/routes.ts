@@ -7843,8 +7843,8 @@ router.post('/admin/payments/:id/refunds', authenticateToken, requireRole(['supe
       feeDto = toFeeDto(currentFee);
     }
     return res.status(completedTransaction.replayed ? 200 : 201).json({
-      message: transactionResult.replayed ? 'Refund request already processed.' : 'Fee refund recorded successfully.',
-      refund: serializeRefund(transactionResult.refund),
+      message: completedTransaction.replayed ? 'Refund request already processed.' : 'Fee refund recorded successfully.',
+      refund: serializeRefund(completedTransaction.refund),
       payment: paymentDto,
       fee: feeDto,
     });
