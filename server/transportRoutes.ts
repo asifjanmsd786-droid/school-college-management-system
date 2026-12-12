@@ -161,7 +161,7 @@ transportRouter.patch('/vehicles/:id', async (req: AuthenticatedRequest, res: Re
   if ('registration_no' in updates && !updates.registration_no) return res.status(400).json({ error: 'Registration number cannot be empty.' });
   if ('vehicle_type' in updates && !updates.vehicle_type) return res.status(400).json({ error: 'Vehicle type cannot be empty.' });
   if ('driver_name' in updates && !updates.driver_name) return res.status(400).json({ error: 'Driver name cannot be empty.' });
-  if ('capacity' in updates && (!Number.isInteger(updates.capacity) || Number(updates.capacity) < 1 || Number(updates.capacity) > 200)) {
+  if ('capacity' in updates && (typeof updates.capacity !== 'number' || !Number.isInteger(updates.capacity) || updates.capacity < 1 || updates.capacity > 200)) {
     return res.status(400).json({ error: 'Vehicle capacity must be a whole number between 1 and 200.' });
   }
 
@@ -335,10 +335,10 @@ transportRouter.patch('/routes/:id', async (req: AuthenticatedRequest, res: Resp
   if (body.vehicle_id !== undefined) updates.vehicle_id = clean(body.vehicle_id, 100);
   if (Object.keys(updates).length === 0) return res.status(400).json({ error: 'Provide at least one route field to update.' });
   if ('name' in updates && !updates.name) return res.status(400).json({ error: 'Route name cannot be empty.' });
-  if ('monthly_fee' in updates && (!Number.isFinite(updates.monthly_fee) || Number(updates.monthly_fee) < 0)) {
+  if ('monthly_fee' in updates && (typeof updates.monthly_fee !== 'number' || !Number.isFinite(updates.monthly_fee) || updates.monthly_fee < 0)) {
     return res.status(400).json({ error: 'Monthly fee must be a valid non-negative amount.' });
   }
-  if ('pickup_points' in updates && (updates.pickup_points as string[]).length === 0) {
+  if ('pickup_points' in updates && (!Array.isArray(updates.pickup_points) || updates.pickup_points.length === 0)) {
     return res.status(400).json({ error: 'A route must have at least one pickup point.' });
   }
   if ('vehicle_id' in updates && !updates.vehicle_id) return res.status(400).json({ error: 'Select an active vehicle.' });
@@ -354,7 +354,9 @@ transportRouter.patch('/routes/:id', async (req: AuthenticatedRequest, res: Resp
         throw new TransportOperationError(409, 'Route assignment count is inconsistent. Reconcile the route before editing it.');
       }
       if ('pickup_points' in updates) {
-        const nextPoints = updates.pickup_points as string[];
+        const nextPoints = Array.isArray(updates.pickup_points)
+          ? updates.pickup_points.filter((point): point is string => typeof point === 'string')
+          : [];
         if (actualAssignments.some(assignment => !nextPoints.includes(assignment.pickup_point))) {
           throw new TransportOperationError(409, 'Pickup points currently used by active students cannot be removed.');
         }
@@ -477,9 +479,18 @@ transportRouter.post('/assignments', async (req: AuthenticatedRequest, res: Resp
       const vehicle = await TransportVehicleModel.findOne({ vehicle_id: route.vehicle_id, active: true }).session(session).lean();
       if (!vehicle) throw new TransportOperationError(409, 'The route vehicle is inactive.');
 
+      const routeRevision = Number(route.capacity_revision || 0);
       const reservedRoute = await TransportRouteModel.findOneAndUpdate(
-        { route_id: routeId, active: true, active_assignments_count: { $lt: vehicle.capacity } },
-        { $inc: { active_assignments_count: 1 } },
+        {
+          route_id: routeId,
+          active: true,
+          active_assignments_count: { $lt: vehicle.capacity },
+          $or: [
+            { capacity_revision: routeRevision },
+            { capacity_revision: { $exists: false } },
+          ],
+        },
+        { $inc: { active_assignments_count: 1, capacity_revision: 1 } },
         { returnDocument: 'after', session },
       ).lean();
       if (!reservedRoute) throw new TransportOperationError(409, 'Vehicle capacity reached. Increase capacity or choose another route.');
@@ -522,12 +533,23 @@ transportRouter.post('/assignments/:id/cancel', async (req: AuthenticatedRequest
       ).lean();
       if (!assignment) throw new TransportOperationError(404, 'Active assignment not found.');
 
+      const currentRoute = await TransportRouteModel.findOne({ route_id: assignment.route_id, active: true }).session(session).lean();
+      if (!currentRoute) throw new TransportOperationError(409, 'Route capacity could not be reconciled. Cancellation was not saved.');
+      const routeRevision = Number(currentRoute.capacity_revision || 0);
       const route = await TransportRouteModel.findOneAndUpdate(
-        { route_id: assignment.route_id, active: true, active_assignments_count: { $gt: 0 } },
-        { $inc: { active_assignments_count: -1 } },
+        {
+          route_id: assignment.route_id,
+          active: true,
+          active_assignments_count: { $gt: 0 },
+          $or: [
+            { capacity_revision: routeRevision },
+            { capacity_revision: { $exists: false } },
+          ],
+        },
+        { $inc: { active_assignments_count: -1, capacity_revision: 1 } },
         { returnDocument: 'after', session },
       ).lean();
-      if (!route) throw new TransportOperationError(409, 'Route capacity could not be reconciled. Cancellation was not saved.');
+      if (!route) throw new TransportOperationError(409, 'Route capacity changed. Cancellation was not saved; refresh and retry.');
       await writeAudit(
         session, req, 'TRANSPORT_ASSIGNMENT_CANCELLED', 'TransportAssignment', assignment.assignment_id,
         `Cancelled transport for ${assignment.student_name}.`
