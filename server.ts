@@ -10,6 +10,7 @@ import { router as apiRouter } from './server/routes.ts';
 import { getJwtSecret } from './server/auth.ts';
 import { isProductionEnvironment } from './server/config/runtime.ts';
 import { isAdminBootstrapEnabled } from './server/config/adminBootstrapPolicy.ts';
+import { isAllowedProductionOrigin } from './server/config/corsOriginPolicy.ts';
 import { bootstrapInitialSuperAdmin } from './server/services/bootstrapService.ts';
 import { UserModel } from './server/models/index.ts';
 
@@ -130,29 +131,12 @@ async function startServer() {
 
     const origin = req.headers.origin;
     if (isProd) {
-      // Allow configured origins, known Vercel institutional domains, and project preview URLs
-      const allowedDefaultOrigins = [
-        'https://school-college-managment-system.vercel.app',
-        'https://school-college_managment-system.vercel.app',
-        'https://school-collegemanagment-system.vercel.app',
-        'https://school-college-management-system-phi.vercel.app',
-      ];
+      // Production origins are exact-match only; approved previews belong in CORS_ORIGIN.
       const configuredOrigins = process.env.CORS_ORIGIN
-        ? process.env.CORS_ORIGIN.split(',')
-            .map(o => o.trim().replace(/^['"]+|['"]+$/g, '').trim().replace(/\/+$/, '').toLowerCase())
-            .filter(Boolean)
+        ? process.env.CORS_ORIGIN.split(',').filter(Boolean)
         : [];
 
-      const normalizedOrigin = origin ? origin.trim().replace(/\/+$/, '').toLowerCase() : '';
-      const isAllowedVercelOrigin =
-        Boolean(normalizedOrigin) &&
-        (/^https:\/\/school-college[-_]?managment[-_]?system.*\.vercel\.app$/i.test(normalizedOrigin) ||
-          allowedDefaultOrigins.includes(normalizedOrigin));
-
-      const isExplicitOrigin =
-        Boolean(normalizedOrigin) && configuredOrigins.includes(normalizedOrigin);
-
-      if (origin && (isExplicitOrigin || isAllowedVercelOrigin)) {
+      if (origin && isAllowedProductionOrigin(origin, configuredOrigins)) {
         res.header('Access-Control-Allow-Origin', origin);
         res.header('Access-Control-Allow-Credentials', 'true');
         res.header('Vary', 'Origin');
