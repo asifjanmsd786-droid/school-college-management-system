@@ -160,6 +160,13 @@ test('real MongoDB: admin refunds are atomic, idempotent, role-protected, and re
   assert.equal(objectBody(objectBody(replay.body).refund).refund_id, firstRefund.refund_id);
   assert.equal(await FeeRefundModel.countDocuments({ payment_id: String(payment._id) }), 1);
 
+  const conflictingReplay = await request('/admin/payments/' + payment._id + '/refunds', adminToken, {
+    method: 'POST',
+    body: { amount: 1200, reason: 'Different request payload', idempotency_key: 'refund-idem-key-00000001' },
+  });
+  assert.equal(conflictingReplay.status, 409);
+  assert.equal(await FeeRefundModel.countDocuments({ payment_id: String(payment._id) }), 1);
+
   const forbidden = await request('/admin/payments/' + payment._id + '/refunds', parentToken, {
     method: 'POST',
     body: { amount: 100, reason: 'Unauthorized attempt', idempotency_key: 'refund-idem-key-00000002' },
