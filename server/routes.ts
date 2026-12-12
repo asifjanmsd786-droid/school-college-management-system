@@ -87,8 +87,6 @@ import {
   type FeeDto,
   type FeePaymentHistoryDto,
   type FeeVoucherStatus,
-  type IFee,
-  type IFeePayment,
   FeePaymentModel,
   FeeRefundModel,
   toFeePaymentDto,
