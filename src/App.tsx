@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, lazy, useState, useEffect } from 'react';
 import { RefreshCw, AlertCircle } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { api, buildApiUrl } from './services/api';
@@ -25,9 +25,18 @@ import { GallerySection } from './components/GallerySection';
 import { ContactLocationSection } from './components/ContactLocationSection';
 import { Footer } from './components/Footer';
 import { LoginModal } from './components/LoginModal';
-import { StudentPortal } from './components/StudentPortal';
-import { TeacherPortal } from './components/TeacherPortal';
-import { AdminDashboard } from './components/AdminDashboard';
+// Keep authenticated workspaces out of the initial public-site bundle.
+const StudentPortal = lazy(() => import('./components/StudentPortal').then(module => ({ default: module.StudentPortal })));
+const TeacherPortal = lazy(() => import('./components/TeacherPortal').then(module => ({ default: module.TeacherPortal })));
+const AdminDashboard = lazy(() => import('./components/AdminDashboard').then(module => ({ default: module.AdminDashboard })));
+
+function PortalLoadingFallback() {
+  return (
+    <div role="status" aria-live="polite" className="min-h-screen bg-neutral-950 flex items-center justify-center p-6">
+      <p className="text-sm text-neutral-300">Loading secure school workspace…</p>
+    </div>
+  );
+}
 
 function getScrollBehavior(): ScrollBehavior {
   if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
@@ -267,22 +276,24 @@ function SchoolApp() {
 
   // Render Student / Parent Portal View
   if (currentView === 'portal') {
-    return <StudentPortal onBackToWebsite={() => setCurrentView('public')} />;
+    return <Suspense fallback={<PortalLoadingFallback />}><StudentPortal onBackToWebsite={() => setCurrentView('public')} /></Suspense>;
   }
 
   // Render Admin Console View
   if (currentView === 'admin') {
     return (
-      <AdminDashboard
-        onBackToWebsite={() => setCurrentView('public')}
-        onRefreshSiteSettings={fetchPublicData}
-      />
+      <Suspense fallback={<PortalLoadingFallback />}>
+        <AdminDashboard
+          onBackToWebsite={() => setCurrentView('public')}
+          onRefreshSiteSettings={fetchPublicData}
+        />
+      </Suspense>
     );
   }
 
   // Render Teacher Portal View
   if (currentView === 'teacher') {
-    return <TeacherPortal onBackToWebsite={() => setCurrentView('public')} />;
+    return <Suspense fallback={<PortalLoadingFallback />}><TeacherPortal onBackToWebsite={() => setCurrentView('public')} /></Suspense>
   }
 
   // Render Public Website
