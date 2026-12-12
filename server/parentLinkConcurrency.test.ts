@@ -484,3 +484,36 @@ test('teacher self-registration creates the teacher profile and login account in
   assert.doesNotMatch(route, /TeacherModel\.create\(/);
   assert.doesNotMatch(route, /UserModel\.create\(/);
 });
+
+
+test('teacher approval atomically activates the pending account, profile, assignments, and audit log', () => {
+  const start = routes.indexOf("router.post('/admin/teacher-requests/:id/approve'");
+  const end = routes.indexOf('// Reject teacher application', start);
+  assert.ok(start >= 0 && end > start);
+  const route = routes.slice(start, end);
+  assert.match(route, /session\.withTransaction\(async \(\) => \{/);
+  assert.match(route, /status: 'pending'/);
+  assert.match(route, /userDoc\.save\(\{ session \}\)/);
+  assert.match(route, /teacherDoc\.save\(\{ session \}\)/);
+  assert.match(route, /TeacherAssignmentModel\.create\(\[/);
+  assert.match(route, /\{ session \}\)/);
+  assert.match(route, /recordMongoAudit\([\s\S]*session/);
+  assert.match(route, /await session\.endSession\(\)/);
+  assert.ok(route.indexOf('await session.withTransaction') < route.indexOf('NotificationModel.create'));
+  assert.match(route, /PENDING_TEACHER_NOT_FOUND/);
+});
+
+test('teacher rejection is an atomic one-time pending-to-inactive transition', () => {
+  const start = routes.indexOf("router.post('/admin/teacher-requests/:id/reject'");
+  const end = routes.indexOf('// Admin Teacher Tasks / Responsibilities Management', start);
+  assert.ok(start >= 0 && end > start);
+  const route = routes.slice(start, end);
+  assert.match(route, /session\.withTransaction\(async \(\) => \{/);
+  assert.match(route, /status: 'pending'/);
+  assert.match(route, /userDoc\.save\(\{ session \}\)/);
+  assert.match(route, /teacherDoc\.save\(\{ session \}\)/);
+  assert.match(route, /recordMongoAudit\([\s\S]*session/);
+  assert.match(route, /sanitizePlainText\(rawReason, 500\)/);
+  assert.match(route, /await session\.endSession\(\)/);
+  assert.match(route, /PENDING_TEACHER_NOT_FOUND/);
+});
