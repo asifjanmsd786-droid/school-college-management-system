@@ -11,6 +11,7 @@ import { getJwtSecret } from './server/auth.ts';
 import { isProductionEnvironment } from './server/config/runtime.ts';
 import { isAdminBootstrapEnabled } from './server/config/adminBootstrapPolicy.ts';
 import { bootstrapInitialSuperAdmin } from './server/services/bootstrapService.ts';
+import { UserModel } from './server/models/index.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -91,6 +92,11 @@ async function startServer() {
         });
         console.log(`[Admin Bootstrap] One-time Super Admin account created: ${createdAdmin.email}`);
       } catch (error: unknown) {
+        const existingSuperAdmin = await UserModel.findOne({ role: 'super_admin' }).select('email').lean().catch(() => null);
+        const configuredEmailMatches = existingSuperAdmin?.email?.toLowerCase() === adminEmail.toLowerCase();
+        console.log(
+          `[Admin Bootstrap] Existing Super Admin email matches configured ADMIN_EMAIL: ${configuredEmailMatches ? 'yes' : 'no'}. No credentials were changed.`,
+        );
         console.warn(
           '[Admin Bootstrap] No account was created or changed:',
           sanitizeErrorMessage(error instanceof Error ? error.message : String(error)),
