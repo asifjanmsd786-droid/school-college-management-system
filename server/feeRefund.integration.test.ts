@@ -414,7 +414,8 @@ test('real MongoDB: concurrent refunds cannot over-refund one payment and serial
   const [storedSharedFee, storedSharedPayments] = await Promise.all([
     FeeModel.findById(sharedFee._id).lean(),
     FeePaymentModel.find({ _id: { $in: sharedPayments.map(payment => payment._id) } })
-      .select('refunded_amount')\n      .lean<Array<{ refunded_amount?: number }>>(),
+      .select('refunded_amount')
+      .lean<Array<{ refunded_amount?: number }>>(),
   ]);
   assert.equal(storedSharedFee?.paid_amount, 0);
   assert.equal(storedSharedFee?.pending_amount, 6000);
