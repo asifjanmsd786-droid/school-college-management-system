@@ -131,6 +131,7 @@ test('reconciles voucher balances, payment/refund histories, and audit links wit
         refunded_amount: 0,
         status: 'Paid',
         verification_status: 'Verified',
+        verified_at: '2026-12-01T10:05:00.000Z',
       },
     ],
     refunds: [
@@ -183,7 +184,7 @@ test('detects ledger balance, refund, history, and audit inconsistencies', () =>
   const codes = findings.map(finding => finding.code);
   assert.ok(codes.includes('payment_refund_total_mismatch'));
   assert.ok(codes.includes('refund_audit_count_mismatch'));
-  assert.ok(codes.includes('payment_approval_audit_count_mismatch'));
+  assert.ok(codes.includes('payment_audit_count_mismatch'));
   assert.ok(codes.includes('voucher_paid_total_mismatch'));
   assert.ok(codes.includes('voucher_pending_total_mismatch'));
   assert.ok(codes.includes('payment_history_mismatch'));
