@@ -2,7 +2,7 @@ import express, { type Response } from 'express';
 import mongoose from 'mongoose';
 import { authenticateToken, requireRole, type AuthenticatedRequest } from './auth.ts';
 import { ExpenseModel, PayrollModel, AuditLogModel, FeeModel, FeePaymentModel, FeeRefundModel, TeacherModel } from './models/index.ts';
-import { buildFeeCollectionActivity, calculatePayrollNet, getPayrollStatus, isValidIsoDate, isValidPaymentIdempotencyKey } from './financeUtils.ts';
+import { buildFeeCollectionActivity, calculatePayrollNet, getPayrollStatus, isValidIsoDate, isValidPaymentIdempotencyKey, reconcilePayrollLedger } from './financeUtils.ts';
 import { reconcileFeeLedger } from './feeLedgerReconciliation.ts';
 
 export const financeRouter = express.Router();
@@ -73,7 +73,7 @@ financeRouter.get('/reconciliation', async (_req: AuthenticatedRequest, res: Res
         target_type: { $in: ['FeePayment', 'Fee'] },
       }).select('action target_type target_id details').lean(),
       ExpenseModel.find({}).select('amount category').lean(),
-      PayrollModel.find({}).select('paid_amount payment_date payment_history net_salary').lean(),
+      PayrollModel.find({}).select('record_id basic_salary allowances deductions net_salary paid_amount status payment_date payment_history').lean(),
     ]);
 
     const feeIds = new Set(fees.flatMap(fee => [String(fee.voucher_id || ''), String(fee._id)]));
@@ -158,6 +158,25 @@ financeRouter.get('/reconciliation', async (_req: AuthenticatedRequest, res: Res
       });
     }
 
+    const payrollFindings = payroll.flatMap(record =>
+      reconcilePayrollLedger({
+        record_id: String(record.record_id || ''),
+        basic_salary: Number(record.basic_salary || 0),
+        allowances: Number(record.allowances || 0),
+        deductions: Number(record.deductions || 0),
+        net_salary: Number(record.net_salary || 0),
+        paid_amount: Number(record.paid_amount || 0),
+        status: String(record.status || ''),
+        payment_history: (record.payment_history || []).map((payment: { amount?: number }) => ({
+          amount: Number(payment.amount),
+        })),
+      }).map(finding => ({
+        fee_id: `Payroll:${String(record.record_id || '')}`,
+        ...finding,
+      })),
+    );
+    findings.push(...payrollFindings);
+
     const roundMoney = (value: number) => Number(value.toFixed(2));
     const verifiedPayments = payments.filter(payment =>
       payment.verification_status === 'Verified' &&
@@ -187,6 +206,10 @@ financeRouter.get('/reconciliation', async (_req: AuthenticatedRequest, res: Res
     const operatingExpenses = expenses
       .filter(expense => expense.category !== 'Salaries')
       .reduce((sum, expense) => sum + Number(expense.amount || 0), 0);
+    const payrollNetCommitted = payroll.reduce((sum, record) => sum + Number(record.net_salary || 0), 0);
+    const payrollOutstanding = payroll.reduce((sum, record) =>
+      sum + Math.max(0, Number(record.net_salary || 0) - Number(record.paid_amount || 0)),
+    0);
     const payrollPaid = payroll.reduce((sum, record) => {
       const history = Array.isArray(record.payment_history) ? record.payment_history : [];
       const paid = history.length > 0
@@ -216,6 +239,8 @@ financeRouter.get('/reconciliation', async (_req: AuthenticatedRequest, res: Res
         expense_total: roundMoney(expenseTotal),
         operating_expenses: roundMoney(operatingExpenses),
         payroll_records: payroll.length,
+        payroll_net_committed: roundMoney(payrollNetCommitted),
+        payroll_outstanding: roundMoney(payrollOutstanding),
         payroll_paid: roundMoney(payrollPaid),
         cash_outflow: roundMoney(operatingExpenses + payrollPaid),
         cash_position: roundMoney(ledgerNetCollections - operatingExpenses - payrollPaid),
