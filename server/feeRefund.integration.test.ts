@@ -7,7 +7,7 @@ import { router } from './routes.ts';
 import { generateToken } from './auth.ts';
 import { UserModel } from './models/User.ts';
 import { FeeModel } from './models/Fee.ts';
-import { FeePaymentModel } from './models/FeePayment.ts';
+import { FeePaymentModel, type IFeePayment } from './models/FeePayment.ts';
 import { FeeRefundModel } from './models/FeeRefund.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
 
@@ -366,7 +366,7 @@ test('real MongoDB: concurrent refunds cannot over-refund one payment and serial
       { receipt_no: 'REC-REFUND-SHARED-B', date: '2026-12-12', amount: 3000, method: 'Bank Deposit' },
     ],
   });
-  const sharedPayments = await FeePaymentModel.create([
+  const sharedPayments: IFeePayment[] = await FeePaymentModel.create([
     {
       fee_id: 'VCH-REFUND-CONCURRENT-SHARED',
       student_id: 'STU-REFUND-CONCURRENT-SHARED',
@@ -413,7 +413,7 @@ test('real MongoDB: concurrent refunds cannot over-refund one payment and serial
 
   const [storedSharedFee, storedSharedPayments] = await Promise.all([
     FeeModel.findById(sharedFee._id).lean(),
-    FeePaymentModel.find({ _id: { $in: sharedPayments.map(payment => payment._id) } }).lean(),
+    FeePaymentModel.find({ _id: { $in: sharedPayments.map(payment => payment._id) } })\n      .select('refunded_amount')\n      .lean<Array<{ refunded_amount?: number }>>(),
   ]);
   assert.equal(storedSharedFee?.paid_amount, 0);
   assert.equal(storedSharedFee?.pending_amount, 6000);
