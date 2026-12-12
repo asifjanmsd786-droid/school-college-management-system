@@ -193,3 +193,72 @@ test('real MongoDB: admin refunds are atomic, idempotent, role-protected, and re
   assert.equal(history.body.length, 2);
   assert.equal(await AuditLogModel.countDocuments({ target_type: 'FeePayment', target_id: String(payment._id) }), 2);
 });
+
+
+test('real MongoDB: concurrent manual approvals atomically credit one voucher payment exactly once', async () => {
+  const admin = await UserModel.create({
+    record_id: 'APPROVAL-ADMIN-ATOMIC-1',
+    email: 'approval.atomic.admin@example.test',
+    password_hash: 'integration-only-hash',
+    name: 'Atomic Approval Administrator',
+    role: 'super_admin',
+    status: 'active',
+  });
+  const adminToken = authToken({
+    id: admin.record_id!,
+    email: admin.email,
+    role: 'super_admin',
+    name: admin.name,
+  });
+
+  const fee = await FeeModel.create({
+    voucher_id: 'VCH-APPROVAL-ATOMIC-1',
+    student_id: 'STU-APPROVAL-ATOMIC-1',
+    student_name: 'Atomic Approval Student',
+    class_name: 'Class 5',
+    fee_month: 'December',
+    year: 2026,
+    total_amount: 2000,
+    paid_amount: 0,
+    pending_amount: 2000,
+    due_date: '2026-12-31',
+    status: 'Unpaid',
+    payment_history: [],
+  });
+  const payment = await FeePaymentModel.create({
+    fee_id: 'VCH-APPROVAL-ATOMIC-1',
+    student_id: 'STU-APPROVAL-ATOMIC-1',
+    payment_reference: 'PAY-APPROVAL-ATOMIC-1',
+    receipt_no: '',
+    date: '2026-12-12',
+    amount: 1000,
+    method: 'Bank Deposit',
+    status: 'Pending Verification',
+    verification_status: 'Pending',
+    student_name: 'Atomic Approval Student',
+    class_name: 'Class 5',
+    parent_user_id: '',
+  });
+
+  const approvals = await Promise.all([
+    request('/admin/payments/' + payment._id + '/approve', adminToken, { method: 'POST' }),
+    request('/admin/payments/' + payment._id + '/approve', adminToken, { method: 'POST' }),
+  ]);
+  assert.equal(approvals.filter(result => result.status === 200).length, 1);
+  assert.equal(approvals.filter(result => result.status === 409).length, 1);
+
+  const [storedPayment, storedFee] = await Promise.all([
+    FeePaymentModel.findById(payment._id).lean(),
+    FeeModel.findById(fee._id).lean(),
+  ]);
+  assert.equal(storedPayment?.status, 'Paid');
+  assert.equal(storedPayment?.verification_status, 'Verified');
+  assert.equal(storedFee?.paid_amount, 1000);
+  assert.equal(storedFee?.pending_amount, 1000);
+  assert.equal(storedFee?.payment_history.length, 1);
+  assert.equal(await AuditLogModel.countDocuments({
+    target_type: 'FeePayment',
+    target_id: storedPayment?.payment_reference,
+    action: 'Approved Fee Payment',
+  }), 1);
+});
