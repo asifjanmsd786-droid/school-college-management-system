@@ -20,6 +20,7 @@ import {
 import mongoose from 'mongoose';
 import { GoogleGenAI } from '@google/genai';
 import { sanitizeErrorMessage } from '../config/db.ts';
+import { getGeminiModel } from '../config/ai.ts';
 
 export interface AdminAiQueryContext {
   userId: string;
@@ -234,7 +235,7 @@ export async function callGeminiBounded(
       });
       const res = await Promise.race([
         client.models.generateContent({
-          model: 'gemini-3.8-flash',
+          model: getGeminiModel(),
           contents,
         }),
         timeoutPromise,
@@ -284,7 +285,7 @@ export async function callGeminiBounded(
 export async function testGeminiConnection(): Promise<{ verified: boolean; code?: string; message: string }> {
   const result = await callGeminiBounded('ping', { maxAttempts: 2, timeoutMs: 8000 });
   if (result.ok) {
-    return { verified: true, message: 'Gemini 3.8 Flash model verified and active.' };
+    return { verified: true, message: 'Configured Gemini model verified and active.' };
   }
   return { verified: false, code: result.code, message: result.message };
 }
@@ -302,7 +303,7 @@ export function getAiProviderStatus() {
       available: false,
       errorCode: 'NOT_CONFIGURED',
       provider: 'Google Gemini',
-      model: 'gemini-3.8-flash',
+      model: getGeminiModel(),
       message: 'GEMINI_API_KEY is not configured. Server operates through deterministic MongoDB school tools.',
     };
   }
@@ -314,7 +315,7 @@ export function getAiProviderStatus() {
       available: false,
       errorCode: geminiErrorCode || 'PROVIDER_UNAVAILABLE',
       provider: 'Google Gemini',
-      model: 'gemini-3.8-flash',
+      model: getGeminiModel(),
       message: geminiVerificationError,
     };
   }
@@ -325,7 +326,7 @@ export function getAiProviderStatus() {
     available: geminiVerified,
     ...(geminiVerificationAttempted && !geminiVerified ? { errorCode: 'PROVIDER_UNAVAILABLE' } : {}),
     provider: 'Google Gemini',
-    model: 'gemini-3.8-flash',
+    model: getGeminiModel(),
     message: geminiVerified
       ? 'Live Google Gemini model integration active and verified.'
       : 'GEMINI_API_KEY configured. Operating via deterministic MongoDB school tools engine.',
