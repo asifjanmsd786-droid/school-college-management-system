@@ -652,6 +652,8 @@ export const api = {
     request<ResultRecord>(`/results/${id}/publish`, { method: 'PATCH', body: JSON.stringify({ published }) }),
 
   // Announcements & Events
+  getMyNoticeAcknowledgements: () => request<Array<{ announcement_id: string; acknowledged_at: string }>>('/announcements/acknowledgements/mine'),
+  acknowledgeNotice: (id: string) => request<{ success: boolean; announcement_id: string; acknowledged_at?: string }>(`/announcements/${encodeURIComponent(id)}/acknowledge`, { method: 'POST' }),
   getAnnouncements: (params?: { category?: string; audience?: string }) => {
     const query = new URLSearchParams(params as Record<string, string>).toString();
     return request<Announcement[]>(`/announcements${query ? `?${query}` : ''}`);
