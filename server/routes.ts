@@ -32,6 +32,7 @@ import { buildStudentParentClaimFilter } from './parentAccess.ts';
 import { isClassAssignedToTeacher, normalizeClassAccessLabel } from './classAccess.ts';
 import { toPublicTeacherDirectory } from './publicTeacherDirectory.ts';
 import { canAssignTeacherHomework, getTeacherAssignmentScopes, isTeacherAssignedToClassSection, isTeacherSubjectAssigned } from './teacherHomeworkAccess.ts';
+import { buildTeacherClassSectionFilter, buildTeacherTimetableFilter } from './teacherDashboardScope.ts';
 import {
   detectInquiryIntent,
   verifyInquiryParent,
@@ -11569,9 +11570,8 @@ router.get('/teacher/dashboard', authenticateToken, requireExactRole(['teacher']
       new Set([teacher.id, req.user?.linked_id, req.user?.id].filter(Boolean))
     );
 
-    const [allStudentDocs, allTtDocs, annDocs, allAttDocs, allResDocs, assignmentDocs, taskDocs, notifCount] = await Promise.all([
-      StudentModel.find().lean(),
-      TimetableModel.find().sort({ created_at: 1, _id: 1 }).lean(),
+    const [assignmentDocs, annDocs, notifCount] = await Promise.all([
+      TeacherAssignmentModel.find({ teacher_id: { $in: teacherIds } }).lean(),
       AnnouncementModel.find({
         published: { $ne: false },
         audience: { $in: ['Teachers', 'All'] },
@@ -11579,10 +11579,6 @@ router.get('/teacher/dashboard', authenticateToken, requireExactRole(['teacher']
         .sort({ created_at: -1, _id: -1 })
         .limit(5)
         .lean(),
-      AttendanceModel.find().sort({ date: -1, created_at: -1, _id: -1 }).lean(),
-      ResultModel.find().sort({ created_at: -1, _id: -1 }).lean(),
-      TeacherAssignmentModel.find({ teacher_id: { $in: teacherIds } }).lean(),
-      TeacherTaskModel.find({ teacher_id: { $in: teacherIds } }).sort({ due_date: 1 }).lean(),
       (async () => {
         const allowedNotificationUserIds = await resolveNotificationAllowedUserIds(req.user!);
         if (!allowedNotificationUserIds.includes(teacher.id)) {
@@ -11607,22 +11603,28 @@ router.get('/teacher/dashboard', authenticateToken, requireExactRole(['teacher']
       }
     }
 
-    const assignedStudents = allStudentDocs
-      .map(toStudentDto)
-      .filter(s => isTeacherAssignedToClassSection(mergedClasses, assignments, s.class_name, s.section));
+    // Query only records inside the teacher's class/section scope. This avoids loading
+    // the full student, attendance, result and timetable collections into application memory.
+    const classSectionFilter = buildTeacherClassSectionFilter(mergedClasses, assignments);
+    const timetableFilter = buildTeacherTimetableFilter(teacher.name, classSectionFilter);
+    const [studentDocs, timetableDocs, attendanceDocs, resultDocs, taskDocs] = await Promise.all([
+      StudentModel.find(classSectionFilter).lean(),
+      TimetableModel.find(timetableFilter).sort({ created_at: 1, _id: 1 }).lean(),
+      AttendanceModel.find(classSectionFilter).sort({ date: -1, created_at: -1, _id: -1 }).lean(),
+      ResultModel.find(classSectionFilter).sort({ created_at: -1, _id: -1 }).lean(),
+      TeacherTaskModel.find({ teacher_id: { $in: teacherIds } }).sort({ due_date: 1 }).lean(),
+    ]);
+
+    const assignedStudents = studentDocs.map(toStudentDto);
 
     const daysOfWeek = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     const todayDay = daysOfWeek[new Date().getDay()];
     const todayDate = new Date().toISOString().split('T')[0];
 
-    const teacherTimetable = allTtDocs.map(toTimetableDto).filter(t =>
-      String(t.teacher_name || '').trim().toLowerCase() === String(teacher.name || '').trim().toLowerCase()
-    );
+    const teacherTimetable = timetableDocs.map(toTimetableDto);
     const todayTimetable = teacherTimetable.filter(t => t.day.toLowerCase() === todayDay.toLowerCase());
 
-    const assignedAttendance = allAttDocs
-      .map(toAttendanceDto)
-      .filter(a => isTeacherAssignedToClassSection(mergedClasses, assignments, a.class_name, a.section));
+    const assignedAttendance = attendanceDocs.map(toAttendanceDto);
 
     const markedClasses: string[] = [];
     const pendingClasses: string[] = [];
@@ -11640,10 +11642,7 @@ router.get('/teacher/dashboard', authenticateToken, requireExactRole(['teacher']
       .sort((a, b) => b.date.localeCompare(a.date))
       .slice(0, 5);
 
-    const recentResults = allResDocs
-      .map(toResultDto)
-      .filter(r => isTeacherAssignedToClassSection(mergedClasses, assignments, r.class_name, r.section))
-      .slice(0, 5);
+    const recentResults = resultDocs.map(toResultDto).slice(0, 5);
 
     const tasks = taskDocs.map(toTeacherTaskDto);
     const pendingTasks = tasks.filter(t => t.status !== 'Completed');

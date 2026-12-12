@@ -7,6 +7,7 @@ import { isTeacherSubjectAssigned, isTeacherAssignedToClassSection } from './tea
 
 const routes = readFileSync(new URL('./routes.ts', import.meta.url), 'utf8');
 const publicTeacherDirectoryConfig = readFileSync(new URL('./publicTeacherDirectory.ts', import.meta.url), 'utf8');
+const teacherDashboardScopeConfig = readFileSync(new URL('./teacherDashboardScope.ts', import.meta.url), 'utf8');
 const envConfig = readFileSync(new URL('./config/env.ts', import.meta.url), 'utf8');
 const authConfig = readFileSync(new URL('./auth.ts', import.meta.url), 'utf8');
 const aiServiceConfig = readFileSync(new URL('./services/aiAssistantService.ts', import.meta.url), 'utf8');
@@ -254,7 +255,15 @@ test('teacher portal read and write routes enforce section-level assignment chec
     const start = routes.indexOf(marker);
     const end = routes.indexOf('\n});', start) + 4;
     assert.ok(start >= 0 && end > start, marker);
-    assert.match(routes.slice(start, end), /isTeacherAssignedToClassSection/);
+    const route = routes.slice(start, end);
+    if (marker === "router.get('/teacher/dashboard'") {
+      assert.match(route, /buildTeacherClassSectionFilter/);
+      assert.match(route, /StudentModel\.find\(classSectionFilter\)/);
+      assert.match(route, /AttendanceModel\.find\(classSectionFilter\)/);
+      assert.match(route, /ResultModel\.find\(classSectionFilter\)/);
+    } else {
+      assert.match(route, /isTeacherAssignedToClassSection/);
+    }
   }
 });
 
@@ -463,8 +472,9 @@ test('teacher dashboard timetable uses exact teacher-name matching', () => {
   const end = routes.indexOf('\n});', start) + 4;
   assert.ok(start >= 0 && end > start);
   const route = routes.slice(start, end);
-  assert.match(route, /teacherTimetable = allTtDocs/);
-  assert.match(route, /=== String\(teacher\.name/);
+  assert.match(route, /buildTeacherTimetableFilter\(teacher\.name, classSectionFilter\)/);
+  assert.match(route, /TimetableModel\.find\(timetableFilter\)/);
+  assert.match(teacherDashboardScopeConfig, /teacher_name: new RegExp/);
   assert.doesNotMatch(route, /teacher_name\.toLowerCase\(\)\.includes/);
 });
 
