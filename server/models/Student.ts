@@ -18,6 +18,7 @@ export interface IStudent extends Document {
   academic_status: 'Active' | 'Inactive' | 'Graduated' | 'Suspended';
   parent_user_id?: string;
   user_id?: string;
+  qr_token_revision?: number;
   created_at: Date;
   updated_at: Date;
 }
@@ -130,6 +131,11 @@ const StudentSchema = new Schema<IStudent>(
     user_id: {
       type: String,
       trim: true,
+    },
+    qr_token_revision: {
+      type: Number,
+      default: 0,
+      min: 0,
     },
   },
   {
