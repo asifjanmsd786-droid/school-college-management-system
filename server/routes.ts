@@ -134,6 +134,7 @@ import {
   SmtpDeliveryError,
 } from './services/passwordResetEmailService.ts';
 
+import { buildFeePaymentBalanceFilter } from './feePaymentConcurrency.ts';
 import { financeRouter } from './financeRoutes.ts';
 import { libraryRouter } from './libraryRoutes.ts';
 import { transportRouter } from './transportRoutes.ts';
@@ -7001,10 +7002,11 @@ router.put('/fees/:id/pay', authenticateToken, requireRole(['super_admin', 'admi
       received_by: req.user?.name || req.user?.email || 'Administrator',
     };
 
-    const atomicFeeBalanceQuery = {
-      _id: feeDoc._id,
-      pending_amount: { $gte: paymentAmount },
-    };
+    const atomicFeeBalanceQuery = buildFeePaymentBalanceFilter({
+      id: feeDoc._id,
+      paidAmount: currentPaid,
+      pendingAmount: currentPending,
+    });
 
     let updatedMongoFee: any = null;
 

@@ -340,6 +340,28 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
   assert.equal(feeA?.paid_amount, 500);
   assert.equal(feeA?.payment_history.length, 1);
 
+  // Concurrent counter payments on the same voucher must not double-apply a stale balance.
+  const concurrentCounterPayments = await Promise.all([
+    request('/fees/VCH-INTEGRATION-A/pay', adminToken, {
+      method: 'PUT',
+      body: { amount: 1000, method: 'Cash', transaction_id: 'COUNTER-INTEGRATION-CONCURRENT-A' },
+    }),
+    request('/fees/VCH-INTEGRATION-A/pay', adminToken, {
+      method: 'PUT',
+      body: { amount: 1000, method: 'Cash', transaction_id: 'COUNTER-INTEGRATION-CONCURRENT-B' },
+    }),
+  ]);
+  assert.deepEqual(concurrentCounterPayments.map(result => result.status).sort((a, b) => a - b), [200, 409]);
+  feeA = await FeeModel.findOne({ voucher_id: 'VCH-INTEGRATION-A' }).lean();
+  assert.equal(feeA?.paid_amount, 1500);
+  assert.equal(feeA?.pending_amount, 2500);
+  assert.equal(feeA?.payment_history.length, 2);
+  assert.equal(await FeePaymentModel.countDocuments({ fee_id: 'VCH-INTEGRATION-A' }), 3);
+  assert.equal(await FeePaymentModel.countDocuments({
+    fee_id: 'VCH-INTEGRATION-A',
+    transaction_id: { $in: ['COUNTER-INTEGRATION-CONCURRENT-A', 'COUNTER-INTEGRATION-CONCURRENT-B'] },
+  }), 1);
+
   const blockedPayment = await request('/parent/payments/initiate', parentToken, {
     method: 'POST',
     body: {
