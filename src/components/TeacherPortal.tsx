@@ -460,12 +460,12 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
     setAttendanceRoster(prev => prev.map(r => ({ ...r, status })));
   };
 
-  const handleQrAttendanceCheckin = async (qrValue: string) => {
+  const handleQrAttendanceCheckin = async (qrValue: string): Promise<AttendanceRecord> => {
     const result = await api.teacherQrAttendanceCheckin(qrValue);
-    setAttendanceMsg({ type: 'success', text: result.message });
+    setAttendanceMsg({ type: 'success', text: `${result.record.student_name} marked present successfully.` });
     await loadAttendance(selectedClass);
+    return result.record;
   };
-
   const handleSaveAttendance = async () => {
     if (!selectedClass || attendanceRoster.length === 0) return;
     setAttendanceSaveLoading(true);
