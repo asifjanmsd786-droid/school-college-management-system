@@ -7935,7 +7935,7 @@ router.post('/admin/payments/:id/approve', authenticateToken, requireRole(['supe
         ), { status: 400 });
       }
 
-      receiptNo = `REC-${Date.now().toString().slice(-6)}${Math.floor(100 + Math.random() * 900)}`;
+      const receiptNo = `REC-${Date.now().toString().slice(-6)}${Math.floor(100 + Math.random() * 900)}`;
       const nextPaid = currentPaid + paymentDoc.amount;
       const nextPending = Math.max(0, currentTotal - nextPaid);
       const nextStatus: FeeVoucherStatus = nextPending === 0 ? 'Paid' : 'Partial';
@@ -7987,13 +7987,19 @@ router.post('/admin/payments/:id/approve', authenticateToken, requireRole(['supe
         `Verified deposit of PKR ${paymentResult.amount} for ${paymentResult.student_name}. Receipt: ${receiptNo}`,
         session,
       );
-      approvedPayment = paymentResult;
-      updatedFee = await FeeModel.findById(feeDoc._id).session(session);
     });
 
-    if (!approvedPayment || !updatedFee) {
-      return res.status(500).json({ error: 'Payment approval could not be confirmed.' });
+    // Read the committed records after the transaction boundary; this also avoids
+    // retaining any document from a transaction attempt that MongoDB retried.
+    const approvedPayment = await FeePaymentModel.findById(paymentId).lean();
+    if (!approvedPayment) {
+      return res.status(500).json({ error: 'Payment approval committed but its payment record could not be reloaded.' });
     }
+    const updatedFee = await FeeModel.findOne(buildFeeLookupFilter(approvedPayment.fee_id)).lean();
+    if (!updatedFee) {
+      return res.status(500).json({ error: 'Payment approval committed but its fee voucher could not be reloaded.' });
+    }
+    const receiptNo = approvedPayment.receipt_no || '';
 
     // External messaging is deliberately outside the financial transaction.
     // A provider outage must not undo or misreport a committed payment.
