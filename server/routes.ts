@@ -1967,39 +1967,53 @@ router.post('/auth/register-teacher', authRateLimiter, async (req: Request, res:
     const chosenSubject = String(subject || specialization || 'General').trim();
     const chosenSpec = String(specialization || subject || '').trim();
 
-    // 1. Create Teacher profile in 'Pending' state
-    const teacherDoc = await TeacherModel.create({
-      record_id: newTeacherId,
-      user_id: newUserId,
-      name: String(full_name).trim(),
-      father_name: father_name ? String(father_name).trim() : '',
-      cnic: cnic ? String(cnic).trim() : '',
-      profile_photo: profile_photo ? String(profile_photo).trim() : '',
-      qualification: String(qualification).trim(),
-      subject: chosenSubject,
-      specialization: chosenSpec,
-      classes: [],
-      contact_no: cleanPhone,
-      email: cleanEmail,
-      joining_date: new Date().toISOString().split('T')[0],
-      experience: experience ? String(experience).trim() : '',
-      status: 'Pending',
-      bio: bio ? String(bio).trim() : '',
-    });
+    // Keep the teacher profile and login account atomic: neither may exist alone.
+    const session = await mongoose.startSession();
+    let teacherDto: TeacherDto | null = null;
+    try {
+      await session.withTransaction(async () => {
+        const teacherDoc = new TeacherModel({
+          record_id: newTeacherId,
+          user_id: newUserId,
+          name: String(full_name).trim(),
+          father_name: father_name ? String(father_name).trim() : '',
+          cnic: cnic ? String(cnic).trim() : '',
+          profile_photo: profile_photo ? String(profile_photo).trim() : '',
+          qualification: String(qualification).trim(),
+          subject: chosenSubject,
+          specialization: chosenSpec,
+          classes: [],
+          contact_no: cleanPhone,
+          email: cleanEmail,
+          joining_date: new Date().toISOString().split('T')[0],
+          experience: experience ? String(experience).trim() : '',
+          status: 'Pending',
+          bio: bio ? String(bio).trim() : '',
+        });
+        await teacherDoc.save({ session });
 
-    // 2. Create User account strictly with role: 'teacher' and status: 'pending'
-    await UserModel.create({
-      record_id: newUserId,
-      email: cleanEmail,
-      name: String(full_name).trim(),
-      password_hash,
-      role: 'teacher',
-      status: 'pending',
-      linked_id: newTeacherId,
-      phone: cleanPhone,
-    });
+        const userDoc = new UserModel({
+          record_id: newUserId,
+          email: cleanEmail,
+          name: String(full_name).trim(),
+          password_hash,
+          role: 'teacher',
+          status: 'pending',
+          linked_id: newTeacherId,
+          phone: cleanPhone,
+        });
+        await userDoc.save({ session });
+        teacherDto = toTeacherDto(teacherDoc);
+      });
+    } finally {
+      await session.endSession();
+    }
 
-    // 3. Log to AuditLog
+    if (!teacherDto) {
+      throw new Error('Teacher registration transaction completed without a profile.');
+    }
+
+    // Non-critical notifications are deliberately sent only after the account transaction commits.
     await AuditLogModel.create({
       log_id: `aud_${ts}_${randSuffix}`,
       user_id: newUserId,
@@ -2010,7 +2024,6 @@ router.post('/auth/register-teacher', authRateLimiter, async (req: Request, res:
       ip_address: req.ip || '',
     }).catch(() => {});
 
-    // 4. Create Notification for School Admin
     await NotificationModel.create({
       notification_id: `notif_${ts}_${randSuffix}`,
       user_id: 'admin',
@@ -2025,7 +2038,7 @@ router.post('/auth/register-teacher', authRateLimiter, async (req: Request, res:
       success: true,
       message:
         'Your teacher registration request has been submitted successfully! The School Administration must review and approve your account before access is granted. Please check back later or contact the administration office.',
-      teacher: toTeacherDto(teacherDoc),
+      teacher: teacherDto,
     });
   } catch (err: any) {
     if (err?.code === 11000) {

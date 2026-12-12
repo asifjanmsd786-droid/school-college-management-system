@@ -467,3 +467,20 @@ test('teacher dashboard timetable uses exact teacher-name matching', () => {
   assert.match(route, /=== String\(teacher\.name/);
   assert.doesNotMatch(route, /teacher_name\.toLowerCase\(\)\.includes/);
 });
+
+
+test('teacher self-registration creates the teacher profile and login account in one MongoDB transaction', () => {
+  const start = routes.indexOf("router.post('/auth/register-teacher'");
+  const end = routes.indexOf('// Helper matching functions for parent-child verification', start);
+  assert.ok(start >= 0 && end > start);
+  const route = routes.slice(start, end);
+  assert.match(route, /const session = await mongoose\.startSession\(\)/);
+  assert.match(route, /await session\.withTransaction\(async \(\) => \{/);
+  assert.match(route, /await teacherDoc\.save\(\{ session \}\)/);
+  assert.match(route, /await userDoc\.save\(\{ session \}\)/);
+  assert.match(route, /await session\.endSession\(\)/);
+  assert.ok(route.indexOf('await session.withTransaction') < route.indexOf('AuditLogModel.create'));
+  assert.ok(route.indexOf('await session.withTransaction') < route.indexOf('NotificationModel.create'));
+  assert.doesNotMatch(route, /TeacherModel\.create\(/);
+  assert.doesNotMatch(route, /UserModel\.create\(/);
+});
