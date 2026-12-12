@@ -154,7 +154,7 @@ test('detects ledger balance, refund, history, and audit inconsistencies', () =>
     fee_id: 'VCH-LEDGER-BAD',
     total_amount: 10000,
     paid_amount: 9000,
-    pending_amount: 1000,
+    pending_amount: 500,
     payment_history: [],
     refund_history: [],
     payments: [{
