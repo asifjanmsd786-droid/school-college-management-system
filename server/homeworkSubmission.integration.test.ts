@@ -82,18 +82,20 @@ before(async () => {
   const app = express();
   app.use(express.json());
   app.use(router);
-  server = app.listen(0, '127.0.0.1');
+  const listeningServer = app.listen(0, '127.0.0.1');
+  server = listeningServer;
   await new Promise<void>((resolve, reject) => {
-    server.once('listening', resolve);
-    server.once('error', reject);
+    listeningServer.once('listening', resolve);
+    listeningServer.once('error', reject);
   });
-  const address = server.address();
+  const address = listeningServer.address();
   if (!address || typeof address === 'string') throw new Error('Test server did not expose a TCP address.');
   baseUrl = 'http://127.0.0.1:' + address.port;
 });
 
 after(async () => {
-  if (server) await new Promise<void>((resolve, reject) => server.close((error: Error | undefined) => error ? reject(error) : resolve()));
+  const activeServer = server;
+  if (activeServer) await new Promise<void>((resolve, reject) => activeServer.close((error: Error | undefined) => error ? reject(error) : resolve()));
   if (mongoose.connection.readyState === 1) {
     await mongoose.disconnect();
   }
@@ -263,7 +265,7 @@ test('real MongoDB: student ownership, unique submissions, teacher scope, atomic
   const unauthorizedList = await request('/teacher/homework/HW-MATH-1/submissions', otherTeacherToken);
   assert.equal(unauthorizedList.status, 404);
 
-  const submissionId = first.body.submission.submission_id;
+  const submissionId = stringProperty(objectProperty(first.body, 'submission'), 'submission_id');
   const studentCannotReview = await request('/teacher/homework-submissions/' + submissionId + '/review', studentToken, {
     method: 'PATCH', body: { marks_awarded: 8, teacher_feedback: 'Wrong role' },
   });
