@@ -11,6 +11,7 @@ import { getJwtSecret } from './server/auth.ts';
 import { isProductionEnvironment } from './server/config/runtime.ts';
 import { isAdminBootstrapEnabled } from './server/config/adminBootstrapPolicy.ts';
 import { isAllowedProductionOrigin } from './server/config/corsOriginPolicy.ts';
+import { resolveTrustProxySetting } from './server/config/trustProxyPolicy.ts';
 import { bootstrapInitialSuperAdmin } from './server/services/bootstrapService.ts';
 import { UserModel } from './server/models/index.ts';
 
@@ -108,14 +109,11 @@ async function startServer() {
 
   const app = express();
   app.disable('x-powered-by');
-  const rawTrustProxy = String(process.env.TRUST_PROXY || '').trim().toLowerCase();
-  const trustProxySetting =
-    rawTrustProxy === 'true'
-      ? true
-      : rawTrustProxy && !isNaN(Number(rawTrustProxy))
-      ? Number(rawTrustProxy)
-      : 1;
-  app.set('trust proxy', trustProxySetting);
+  const trustProxyResolution = resolveTrustProxySetting(process.env.TRUST_PROXY);
+  if (trustProxyResolution.usedDefault) {
+    console.warn('[Configuration] Invalid TRUST_PROXY value. Falling back to one trusted proxy hop.');
+  }
+  app.set('trust proxy', trustProxyResolution.value);
 
   app.use(express.json({ limit: '10mb' }));
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
