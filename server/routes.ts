@@ -7898,9 +7898,6 @@ router.post('/admin/payments/:id/approve', authenticateToken, requireRole(['supe
   }
 
   const session = await mongoose.startSession();
-  let approvedPayment: IFeePayment | null = null;
-  let updatedFee: IFee | null = null;
-  let receiptNo = '';
 
   try {
     // Payment state, voucher balance, and audit record commit or roll back together.
