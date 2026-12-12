@@ -316,9 +316,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
           }
         }
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       if (scopeVersion === homeworkScopeVersionRef.current) {
-        setHomeworkError(error?.message || 'Unable to load homework.');
+        setHomeworkError(error instanceof Error ? error.message : 'Unable to load homework.');
       }
     } finally {
       if (scopeVersion === homeworkScopeVersionRef.current) setHomeworkLoading(false);
@@ -348,9 +348,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         setHomeworkSubmissionMessages(prev => ({ ...prev, [homeworkId]: result.message }));
         setHomeworkSubmissionErrorIds(prev => ({ ...prev, [homeworkId]: false }));
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       if (scopeVersion === homeworkScopeVersionRef.current) {
-        setHomeworkSubmissionMessages(prev => ({ ...prev, [homeworkId]: error?.message || 'Submission failed. Please try again.' }));
+        setHomeworkSubmissionMessages(prev => ({ ...prev, [homeworkId]: error instanceof Error ? error.message : 'Submission failed. Please try again.' }));
         setHomeworkSubmissionErrorIds(prev => ({ ...prev, [homeworkId]: true }));
       }
     } finally {
