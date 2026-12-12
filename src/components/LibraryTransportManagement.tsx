@@ -44,6 +44,7 @@ export const LibraryTransportManagement: React.FC = () => {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [bookForm, setBookForm] = useState({ title: '', author: '', category: '', isbn: '', publisher: '', shelf_location: '', total_copies: '1' });
+  const [editingBookId, setEditingBookId] = useState<string | null>(null);
   const [issueForm, setIssueForm] = useState({ book_id: '', student_id: '', due_date: '' });
   const [vehicleForm, setVehicleForm] = useState({ registration_no: '', vehicle_type: '', capacity: '20', driver_name: '', driver_phone: '' });
   const [routeForm, setRouteForm] = useState({ name: '', area: '', vehicle_id: '', pickup_points: '', monthly_fee: '0' });
@@ -77,7 +78,7 @@ export const LibraryTransportManagement: React.FC = () => {
   const activeStudents = useMemo(() => students.filter(student => student.academic_status === 'Active'), [students]);
   const activeRoutes = useMemo(() => transport.routes.filter(route => route.active), [transport.routes]);
 
-  const runAction = async (action: () => Promise<unknown>, success: string, reload: () => Promise<void>) => {
+  const runAction = async (action: () => Promise<unknown>, success: string, reload: () => Promise<void>): Promise<boolean> => {
     setSaving(true);
     setError('');
     setNotice('');
@@ -85,21 +86,51 @@ export const LibraryTransportManagement: React.FC = () => {
       await action();
       setNotice(success);
       await reload();
+      return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The operation could not be completed.');
+      return false;
     } finally {
       setSaving(false);
     }
   };
 
-  const createBook = async (event: React.FormEvent) => {
+  const resetBookForm = () => {
+    setEditingBookId(null);
+    setBookForm({ title: '', author: '', category: '', isbn: '', publisher: '', shelf_location: '', total_copies: '1' });
+  };
+
+  const editBook = (book: LibraryBook) => {
+    setEditingBookId(book.book_id);
+    setBookForm({
+      title: book.title,
+      author: book.author,
+      category: book.category,
+      isbn: book.isbn || '',
+      publisher: book.publisher || '',
+      shelf_location: book.shelf_location || '',
+      total_copies: String(book.total_copies),
+    });
+  };
+
+  const saveBook = async (event: React.FormEvent) => {
     event.preventDefault();
-    await runAction(
-      () => api.createLibraryBook({ ...bookForm, total_copies: Number(bookForm.total_copies) }),
-      'Book added to the catalogue.',
+    const data = { ...bookForm, total_copies: Number(bookForm.total_copies) };
+    const saved = await runAction(
+      () => editingBookId ? api.updateLibraryBook(editingBookId, data) : api.createLibraryBook(data),
+      editingBookId ? 'Book details updated.' : 'Book added to the catalogue.',
       loadLibrary,
     );
-    setBookForm({ title: '', author: '', category: '', isbn: '', publisher: '', shelf_location: '', total_copies: '1' });
+    if (saved) resetBookForm();
+  };
+
+  const archiveBook = async (book: LibraryBook) => {
+    const archived = await runAction(
+      () => api.archiveLibraryBook(book.book_id),
+      'Book archived from the active catalogue.',
+      loadLibrary,
+    );
+    if (archived && editingBookId === book.book_id) resetBookForm();
   };
 
   const issueBook = async (event: React.FormEvent) => {
@@ -171,8 +202,8 @@ export const LibraryTransportManagement: React.FC = () => {
           </div>
 
           <div className="grid gap-6 xl:grid-cols-2">
-            <form onSubmit={createBook} className="space-y-3 rounded-2xl border border-neutral-200 bg-white p-5">
-              <h3 className="font-bold text-neutral-900">Add a book</h3>
+            <form onSubmit={saveBook} className="space-y-3 rounded-2xl border border-neutral-200 bg-white p-5">
+              <h3 className="font-bold text-neutral-900">{editingBookId ? 'Edit book details' : 'Add a book'}</h3>
               <div className="grid gap-3 sm:grid-cols-2">
                 <input required aria-label="Book title" placeholder="Book title" className={fieldClass} value={bookForm.title} onChange={e => setBookForm({ ...bookForm, title: e.target.value })} />
                 <input required aria-label="Author" placeholder="Author" className={fieldClass} value={bookForm.author} onChange={e => setBookForm({ ...bookForm, author: e.target.value })} />
@@ -182,7 +213,7 @@ export const LibraryTransportManagement: React.FC = () => {
                 <input aria-label="Shelf location" placeholder="Shelf location" className={fieldClass} value={bookForm.shelf_location} onChange={e => setBookForm({ ...bookForm, shelf_location: e.target.value })} />
                 <input required min="1" max="100000" type="number" aria-label="Total copies" placeholder="Total copies" className={fieldClass} value={bookForm.total_copies} onChange={e => setBookForm({ ...bookForm, total_copies: e.target.value })} />
               </div>
-              <button disabled={saving} className={buttonClass}><Plus className="h-4 w-4" /> Add book</button>
+              <div className="flex flex-wrap gap-2"><button disabled={saving} className={buttonClass}><Plus className="h-4 w-4" /> {editingBookId ? 'Save changes' : 'Add book'}</button>{editingBookId && <button type="button" disabled={saving} onClick={resetBookForm} className="rounded-xl border border-neutral-300 px-4 py-2.5 text-sm font-semibold text-neutral-700">Cancel edit</button>}</div>
             </form>
 
             <form onSubmit={issueBook} className="space-y-3 rounded-2xl border border-neutral-200 bg-white p-5">
@@ -205,8 +236,8 @@ export const LibraryTransportManagement: React.FC = () => {
             <div className="border-b border-neutral-200 px-5 py-4"><h3 className="font-bold">Book catalogue</h3></div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[650px] text-left text-sm">
-                <thead className="bg-neutral-50 text-xs uppercase text-neutral-500"><tr><th className="px-4 py-3">Book</th><th className="px-4 py-3">Category</th><th className="px-4 py-3">ISBN</th><th className="px-4 py-3">Stock</th></tr></thead>
-                <tbody>{books.map(book => <tr key={book.book_id} className="border-t border-neutral-100"><td className="px-4 py-3"><p className="font-semibold">{book.title}</p><p className="text-xs text-neutral-500">{book.author}</p></td><td className="px-4 py-3">{book.category}</td><td className="px-4 py-3">{book.isbn || '—'}</td><td className="px-4 py-3 font-semibold">{book.available_copies} / {book.total_copies}</td></tr>)}</tbody>
+                <thead className="bg-neutral-50 text-xs uppercase text-neutral-500"><tr><th className="px-4 py-3">Book</th><th className="px-4 py-3">Category</th><th className="px-4 py-3">ISBN</th><th className="px-4 py-3">Stock</th><th className="px-4 py-3">Actions</th></tr></thead>
+                <tbody>{books.map(book => <tr key={book.book_id} className="border-t border-neutral-100"><td className="px-4 py-3"><p className="font-semibold">{book.title}</p><p className="text-xs text-neutral-500">{book.author}</p></td><td className="px-4 py-3">{book.category}</td><td className="px-4 py-3">{book.isbn || '—'}</td><td className="px-4 py-3 font-semibold">{book.available_copies} / {book.total_copies}</td><td className="px-4 py-3"><div className="flex items-center gap-2"><button type="button" disabled={saving} onClick={() => editBook(book)} className="rounded-lg border border-neutral-300 px-2.5 py-1.5 text-xs font-semibold text-neutral-700">Edit</button><button type="button" disabled={saving || book.available_copies !== book.total_copies} onClick={() => void archiveBook(book)} title={book.available_copies !== book.total_copies ? 'Return all issued copies before archiving.' : 'Archive book'} className="rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs font-semibold text-rose-700 disabled:opacity-40">Archive</button></div></td></tr>)}</tbody>
               </table>
               {books.length === 0 && <p className="p-5 text-sm text-neutral-500">No books have been added yet.</p>}
             </div>
