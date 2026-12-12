@@ -551,6 +551,7 @@ export interface VerifiedFeeCollectionRecord {
   id: string;
   date: string;
   amount: number;
+  transaction_type: 'payment' | 'refund';
   original_amount?: number;
   refunded_amount?: number;
   method: string;

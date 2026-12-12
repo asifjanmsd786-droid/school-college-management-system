@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   calculateFinanceCashPosition,
+  buildFeeCollectionActivity,
   calculateFeeCollectionStats,
   calculatePayrollNet,
   buildVerifiedFeeCollectionFilter,
@@ -224,4 +225,78 @@ test('fee collection reporting rejects an invalid reporting date', () => {
     () => calculateFeeCollectionStats([], [], new Date('invalid')),
     RangeError,
   );
+});
+
+test('finance collection activity records refunds on refund issue dates, including refunds against older receipts', () => {
+  const activity = buildFeeCollectionActivity([
+    {
+      id: 'payment-november',
+      date: '2026-11-30',
+      amount: 1000,
+      method: 'Bank Transfer',
+      receipt_no: 'REC-100',
+      student_id: 'std-100',
+      student_name: 'Test Student',
+      class_name: 'Class 8',
+      fee_month: 'November',
+      year: 2026,
+      verification_status: 'Verified',
+    },
+    {
+      id: 'payment-december',
+      date: '2026-12-12',
+      amount: 500,
+      method: 'Cash',
+      receipt_no: 'REC-101',
+      student_id: 'std-101',
+      student_name: 'Another Student',
+      class_name: 'Class 9',
+      fee_month: 'December',
+      year: 2026,
+      verification_status: 'Verified',
+    },
+  ], [
+    {
+      refund_id: 'refund-december',
+      payment_id: 'payment-november',
+      amount: 300,
+      created_at: '2026-12-02T09:30:00.000Z',
+    },
+  ]);
+
+  assert.deepEqual(activity.map(row => ({
+    id: row.id,
+    date: row.date,
+    amount: row.amount,
+    transaction_type: row.transaction_type,
+    class_name: row.class_name,
+  })), [
+    { id: 'payment-december', date: '2026-12-12', amount: 500, transaction_type: 'payment', class_name: 'Class 9' },
+    { id: 'refund-december', date: '2026-12-02', amount: -300, transaction_type: 'refund', class_name: 'Class 8' },
+    { id: 'payment-november', date: '2026-11-30', amount: 1000, transaction_type: 'payment', class_name: 'Class 8' },
+  ]);
+  assert.equal(activity.reduce((sum, row) => sum + row.amount, 0), 1200);
+});
+
+test('finance collection activity ignores orphaned, invalid-date and non-positive refunds', () => {
+  const activity = buildFeeCollectionActivity([{
+    id: 'payment-1',
+    date: '2026-12-12',
+    amount: 100,
+    method: 'Cash',
+    receipt_no: 'REC-1',
+    student_id: 'std-1',
+    student_name: 'Student',
+    class_name: 'Class 1',
+    fee_month: 'December',
+    year: 2026,
+    verification_status: 'Verified',
+  }], [
+    { refund_id: 'orphan', payment_id: 'missing', amount: 10, created_at: '2026-12-12T10:00:00.000Z' },
+    { refund_id: 'bad-date', payment_id: 'payment-1', amount: 10, created_at: 'invalid' },
+    { refund_id: 'zero', payment_id: 'payment-1', amount: 0, created_at: '2026-12-12T10:00:00.000Z' },
+  ]);
+
+  assert.equal(activity.length, 1);
+  assert.equal(activity[0].amount, 100);
 });

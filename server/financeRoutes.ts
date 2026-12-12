@@ -1,8 +1,8 @@
 import express, { type Response } from 'express';
 import mongoose from 'mongoose';
 import { authenticateToken, requireRole, type AuthenticatedRequest } from './auth.ts';
-import { ExpenseModel, PayrollModel, AuditLogModel, FeePaymentModel, TeacherModel } from './models/index.ts';
-import { calculatePayrollNet, getPayrollStatus, isValidIsoDate, isValidPaymentIdempotencyKey } from './financeUtils.ts';
+import { ExpenseModel, PayrollModel, AuditLogModel, FeePaymentModel, FeeRefundModel, TeacherModel } from './models/index.ts';
+import { buildFeeCollectionActivity, calculatePayrollNet, getPayrollStatus, isValidIsoDate, isValidPaymentIdempotencyKey } from './financeUtils.ts';
 
 export const financeRouter = express.Router();
 financeRouter.use(authenticateToken, requireRole(['super_admin', 'admin']));
@@ -58,29 +58,65 @@ financeRouter.get('/expenses', async (req: AuthenticatedRequest, res: Response) 
 financeRouter.get('/collections', async (req: AuthenticatedRequest, res: Response) => {
   if (!dbReady(res)) return;
   try {
-    const filter: Record<string, any> = { status: { $in: ['Paid', 'Partially Refunded', 'Refunded'] }, verification_status: 'Verified' };
+    const filter: Record<string, any> = {
+      status: { $in: ['Paid', 'Partially Refunded', 'Refunded'] },
+      verification_status: 'Verified',
+    };
     const month = cleanText(req.query.month, 7);
+    let refundDateFilter: Record<string, Date> | undefined;
     if (month) {
-      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return res.status(400).json({ error: 'Month must use YYYY-MM format.' });
-      filter.date = { $gte: `${month}-01`, $lte: `${month}-31` };
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+        return res.status(400).json({ error: 'Month must use YYYY-MM format.' });
+      }
+      const [year, monthNumber] = month.split('-').map(Number);
+      const monthStart = new Date(Date.UTC(year, monthNumber - 1, 1));
+      const nextMonthStart = new Date(Date.UTC(year, monthNumber, 1));
+      const nextMonthKey = nextMonthStart.toISOString().slice(0, 10);
+      refundDateFilter = { $gte: monthStart, $lt: nextMonthStart };
+      const refundsInMonth = await FeeRefundModel.find({ created_at: refundDateFilter })
+        .select('payment_id')
+        .lean();
+      const refundedPaymentIds = refundsInMonth.map(refund => refund.payment_id);
+      filter.$or = [
+        { date: { $gte: `${month}-01`, $lt: nextMonthKey } },
+        { _id: { $in: refundedPaymentIds } },
+      ];
     }
     if (req.query.class_name) filter.class_name = cleanText(req.query.class_name, 100);
-    const rows = await FeePaymentModel.find(filter).sort({ date: -1, created_at: -1 }).limit(5000).lean();
-    return res.json(rows.map(row => ({
-      id: String(row._id),
-      date: row.date,
-      amount: Math.max(0, Number(row.amount || 0) - Number(row.refunded_amount || 0)),
-      original_amount: Number(row.amount || 0),
-      refunded_amount: Number(row.refunded_amount || 0),
-      method: row.method,
-      receipt_no: row.receipt_no || '',
-      student_id: row.student_id,
-      student_name: row.student_name || '',
-      class_name: row.class_name || '',
-      fee_month: row.fee_month || '',
-      year: row.year || null,
-      verification_status: row.verification_status,
-    })));
+
+    const rows = await FeePaymentModel.find(filter)
+      .sort({ date: -1, created_at: -1 })
+      .limit(5000)
+      .lean();
+    const paymentIds = rows.map(row => String(row._id));
+    const refundFilter: Record<string, unknown> = { payment_id: { $in: paymentIds } };
+    if (refundDateFilter) refundFilter.created_at = refundDateFilter;
+    const refunds = paymentIds.length
+      ? await FeeRefundModel.find(refundFilter).sort({ created_at: -1 }).lean()
+      : [];
+
+    const activity = buildFeeCollectionActivity(
+      rows.map(row => ({
+        id: String(row._id),
+        date: String(row.date || ''),
+        amount: Number(row.amount || 0),
+        method: String(row.method || ''),
+        receipt_no: String(row.receipt_no || ''),
+        student_id: String(row.student_id || ''),
+        student_name: String(row.student_name || ''),
+        class_name: String(row.class_name || ''),
+        fee_month: String(row.fee_month || ''),
+        year: typeof row.year === 'number' ? row.year : null,
+        verification_status: 'Verified' as const,
+      })),
+      refunds.map(refund => ({
+        refund_id: refund.refund_id,
+        payment_id: refund.payment_id,
+        amount: Number(refund.amount || 0),
+        created_at: refund.created_at,
+      })),
+    );
+    return res.json(activity);
   } catch {
     return res.status(500).json({ error: 'Unable to load verified fee collections.' });
   }
