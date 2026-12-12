@@ -22,3 +22,10 @@ test('development keeps local cookies usable without Secure', () => {
     secure: false,
   });
 });
+
+test('session creation and clearing both apply the shared Secure flag', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const authSource = await readFile(new URL('../auth.ts', import.meta.url), 'utf8');
+  assert.equal((authSource.match(/if \(secure\)/g) || []).length, 2);
+  assert.doesNotMatch(authSource, /useSecure/);
+});
