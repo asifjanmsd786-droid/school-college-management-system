@@ -168,6 +168,18 @@ financeRouter.get('/reconciliation', async (_req: AuthenticatedRequest, res: Res
     const billed = fees.reduce((sum, fee) => sum + Number(fee.total_amount || 0), 0);
     const voucherPaid = fees.reduce((sum, fee) => sum + Number(fee.paid_amount || 0), 0);
     const voucherPending = fees.reduce((sum, fee) => sum + Number(fee.pending_amount || 0), 0);
+    const feesWithLedgerPayments = new Set(payments.map(payment => String(payment.fee_id)));
+    const legacyOnlyFees = fees.filter(fee =>
+      !feesWithLedgerPayments.has(String(fee.voucher_id || fee._id)) &&
+      !feesWithLedgerPayments.has(String(fee._id)) &&
+      Array.isArray(fee.payment_history) &&
+      fee.payment_history.length > 0,
+    );
+    const legacyEmbeddedNet = legacyOnlyFees.reduce((sum, fee) =>
+      sum +
+      (fee.payment_history || []).reduce((paymentSum, entry) => paymentSum + Number(entry.amount || 0), 0) -
+      (fee.refund_history || []).reduce((refundSum, entry) => refundSum + Number(entry.amount || 0), 0),
+    0);
     const grossCollections = verifiedPayments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
     const refundTotal = verifiedRefunds.reduce((sum, refund) => sum + Number(refund.amount || 0), 0);
     const ledgerNetCollections = grossCollections - refundTotal;
@@ -192,6 +204,8 @@ financeRouter.get('/reconciliation', async (_req: AuthenticatedRequest, res: Res
         total_billed: roundMoney(billed),
         voucher_paid_amount: roundMoney(voucherPaid),
         voucher_pending_amount: roundMoney(voucherPending),
+        legacy_only_vouchers: legacyOnlyFees.length,
+        legacy_embedded_net: roundMoney(legacyEmbeddedNet),
         verified_payments: verifiedPayments.length,
         verified_payment_gross: roundMoney(grossCollections),
         verified_refunds: verifiedRefunds.length,
