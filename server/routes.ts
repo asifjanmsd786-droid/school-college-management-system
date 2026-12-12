@@ -12256,8 +12256,8 @@ router.get('/homework', authenticateToken, requireExactRole(['student', 'parent'
     if (req.user?.role === 'student') {
       // Prefer the student record owned by this live account. A stale or incorrect
       // linked_id must never override a conflicting user_id ownership record.
-      const liveStudentUser = await findUserByAnyId(req.user!.id);
-      const studentUserIds = [req.user!.id, liveStudentUser?._id?.toString()]
+      const liveStudentUser = await findUserByAnyId(req.user.id);
+      const studentUserIds = [req.user.id, liveStudentUser?._id?.toString()]
         .filter((value): value is string => Boolean(value));
       const ownStudentByUser = await StudentModel.findOne({
         user_id: { $in: studentUserIds },
@@ -12311,6 +12311,11 @@ router.get('/homework', authenticateToken, requireExactRole(['student', 'parent'
   }
 });
 
+function getUnknownErrorProperty(error: unknown, key: string): unknown {
+  if (typeof error !== 'object' || error === null) return undefined;
+  return Reflect.get(error, key);
+}
+
 // Read the authenticated account from MongoDB, optionally in the same transaction.
 async function findLiveHomeworkUser(req: AuthenticatedRequest, session?: mongoose.ClientSession) {
   const rawId = String(req.user?.id || '').trim();
@@ -12330,7 +12335,7 @@ async function getLiveHomeworkStudent(req: AuthenticatedRequest, session?: mongo
   const userDoc = await findLiveHomeworkUser(req, session);
   if (!userDoc || userDoc.role !== 'student' || userDoc.status !== 'active') return null;
   const userIds = Array.from(new Set([
-    String(req.user!.id || ''),
+    String(req.user?.id || ''),
     String(userDoc.record_id || ''),
     String(userDoc._id || ''),
   ].filter(Boolean)));
@@ -12418,7 +12423,7 @@ router.get('/student/homework/submissions/mine', authenticateToken, requireExact
     const submissions = await HomeworkSubmissionModel.find({ student_id: studentId })
       .sort({ submitted_at: -1 }).limit(100).lean();
     return res.json({ submissions });
-  } catch (err: any) {
+  } catch (err: unknown) {
     return sendRouteError(res, err, 'Failed to fetch homework submissions.');
   }
 });
@@ -12478,9 +12483,11 @@ router.post('/student/homework/:id/submit', authenticateToken, requireExactRole(
       await recordMongoAudit(req.user!, 'Submitted Homework', 'HomeworkSubmission', submissionId, 'Homework: ' + homework.homework_id, session);
     });
     return res.status(200).json({ success: true, message: 'Homework submitted successfully.', submission });
-  } catch (err: any) {
-    if (err?.status) return res.status(err.status).json({ error: err.message });
-    if (err?.code === 11000) return res.status(409).json({ error: 'A submission already exists or has already been reviewed. Refresh and try again.' });
+  } catch (err: unknown) {
+    const status = getUnknownErrorProperty(err, 'status');
+    const code = getUnknownErrorProperty(err, 'code');
+    if (typeof status === 'number') return res.status(status).json({ error: err instanceof Error ? err.message : 'Homework submission failed.' });
+    if (code === 11000) return res.status(409).json({ error: 'A submission already exists or has already been reviewed. Refresh and try again.' });
     return sendRouteError(res, err, 'Failed to submit homework. No changes were committed.');
   } finally {
     await session.endSession();
@@ -12507,7 +12514,7 @@ router.get('/teacher/homework/:id/submissions', authenticateToken, requireExactR
     const submissions = await HomeworkSubmissionModel.find({ homework_id: homework.homework_id })
       .sort({ submitted_at: -1 }).limit(500).lean();
     return res.json({ submissions });
-  } catch (err: any) {
+  } catch (err: unknown) {
     return sendRouteError(res, err, 'Failed to fetch homework submissions.');
   }
 });
@@ -12559,8 +12566,9 @@ router.patch('/teacher/homework-submissions/:id/review', authenticateToken, requ
       await recordMongoAudit(req.user!, 'Reviewed Homework Submission', 'HomeworkSubmission', submissionId, 'Marks: ' + marks + '/' + maxMarks, session);
     });
     return res.json({ success: true, submission: reviewedSubmission });
-  } catch (err: any) {
-    if (err?.status) return res.status(err.status).json({ error: err.message });
+  } catch (err: unknown) {
+    const status = getUnknownErrorProperty(err, 'status');
+    if (typeof status === 'number') return res.status(status).json({ error: err instanceof Error ? err.message : 'Homework review failed.' });
     return sendRouteError(res, err, 'Failed to review homework submission. No changes were committed.');
   } finally {
     await session.endSession();
