@@ -386,3 +386,32 @@ test('flags refunds greater than the payment amount and invalid payment amounts'
   assert.ok(codes.includes('invalid_payment_refunded_amount'));
   assert.ok(codes.includes('refunds_exceed_payment_amount'));
 });
+
+test('reconciles payroll salary arithmetic, payment history and status', () => {
+  assert.deepEqual(reconcilePayrollLedger({
+    record_id: 'PAYROLL-OK',
+    basic_salary: 50000,
+    allowances: 5000,
+    deductions: 2000,
+    net_salary: 53000,
+    paid_amount: 20000,
+    status: 'Partially Paid',
+    payment_history: [{ amount: 10000 }, { amount: 10000 }],
+  }), []);
+
+  const findings = reconcilePayrollLedger({
+    record_id: 'PAYROLL-BAD',
+    basic_salary: 50000,
+    allowances: 5000,
+    deductions: 2000,
+    net_salary: 54000,
+    paid_amount: 55000,
+    status: 'Unpaid',
+    payment_history: [{ amount: 40000 }],
+  });
+  const codes = findings.map(finding => finding.code);
+  assert.ok(codes.includes('payroll_net_salary_mismatch'));
+  assert.ok(codes.includes('payroll_overpayment'));
+  assert.ok(codes.includes('payroll_payment_history_mismatch'));
+  assert.ok(codes.includes('payroll_status_mismatch'));
+});
