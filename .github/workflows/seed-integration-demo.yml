@@ -42,8 +42,9 @@ jobs:
           test -n "$DEMO_SEED_PASSWORD" || { echo "::error::Repository secret DEMO_SEED_PASSWORD is missing."; exit 1; }
           node --input-type=module -e '
             const uri = process.env.MONGODB_URI;
-            const path = uri.replace(/^mongodb(?:\\+srv)?:\\/\\//i, "").slice(uri.lastIndexOf("@") + 1);
-            const db = path.includes("/") ? decodeURIComponent(path.slice(path.indexOf("/") + 1).split(/[?#]/, 1)[0]) : "";
+            const authorityAndPath = uri.slice(uri.indexOf("://") + 3);
+            const hostAndPath = authorityAndPath.slice(authorityAndPath.lastIndexOf("@") + 1);
+            const db = hostAndPath.includes("/") ? decodeURIComponent(hostAndPath.split("/")[1].split(/[?#]/, 1)[0]) : "";
             if (!uri.startsWith("mongodb+srv://") || db !== "school_management_integration_test") {
               console.error("::error::The configured URI must target only school_management_integration_test on Atlas.");
               process.exit(1);
