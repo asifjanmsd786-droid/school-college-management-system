@@ -7674,7 +7674,7 @@ router.post('/admin/payments/:id/refunds', authenticateToken, requireRole(['supe
     await session.withTransaction(async () => {
       const existing = await FeeRefundModel.findOne({ idempotency_key: idempotencyKey }).session(session).lean();
       if (existing) {
-        if (existing.payment_id !== paymentId || existing.refunded_by_id !== actor.id) {
+        if (existing.payment_id !== paymentId || existing.refunded_by_id !== actor.id || existing.amount !== refundAmount || existing.reason !== reason) {
           throw Object.assign(new Error('This idempotency key has already been used for another refund.'), { status: 409 });
         }
         transactionResults.push({
@@ -7846,7 +7846,7 @@ router.post('/admin/payments/:id/refunds', authenticateToken, requireRole(['supe
     const duplicateKey = typeof error === 'object' && error !== null && 'code' in error && error.code === 11000;
     if (duplicateKey) {
       const existing = await FeeRefundModel.findOne({ idempotency_key: idempotencyKey }).lean();
-      if (existing && existing.payment_id === paymentId && existing.refunded_by_id === actor.id) {
+      if (existing && existing.payment_id === paymentId && existing.refunded_by_id === actor.id && existing.amount === refundAmount && existing.reason === reason) {
         const [currentPayment, currentFee] = await Promise.all([
           FeePaymentModel.findById(paymentId).lean(),
           FeeModel.findOne(buildFeeLookupFilter(existing.fee_id)).lean(),
