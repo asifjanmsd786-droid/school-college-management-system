@@ -38,6 +38,6 @@ test('admin teacher UI and API contract require a strong password without exposi
   assert.match(adminUi, /name="password"[\s\S]*minLength=\{12\}/);
   assert.match(adminUi, /Minimum 12 characters/);
   const createTeacherApi = api.slice(api.indexOf('createTeacher:'), api.indexOf('updateTeacher:', api.indexOf('createTeacher:')));
-  assert.match(createTeacherApi, /account_created\?: boolean/);
+  assert.match(createTeacherApi, /account_created: boolean/);
   assert.doesNotMatch(createTeacherApi, /temporary_password/);
 });
