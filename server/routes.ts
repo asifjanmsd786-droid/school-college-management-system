@@ -4146,94 +4146,152 @@ router.put('/teachers/:id', authenticateToken, requireRole(['super_admin', 'admi
   }
   if (!ensureMongoReady(res)) return;
 
+  const existing = await findTeacherByAnyId(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Teacher not found' });
+
+  const body = req.body || {};
+  const requestedStatus = body.status;
+  const allowedStatuses = ['Active', 'On Leave', 'Resigned', 'Suspended'] as const;
+  const shouldUpdateStatus = typeof requestedStatus === 'string'
+    && allowedStatuses.some(status => status === requestedStatus);
+
+  if (body.email !== undefined) {
+    const cleanEmail = body.email && String(body.email).trim()
+      ? String(body.email).trim().toLowerCase()
+      : '';
+    if (cleanEmail && !validateEmail(cleanEmail)) {
+      return res.status(400).json({ error: 'Please provide a valid email address' });
+    }
+  }
+
+  const session = await mongoose.startSession();
+  const updateState: { teacher: TeacherDto | null } = { teacher: null };
   try {
-    const existing = await findTeacherByAnyId(req.params.id);
-    if (!existing) {
-      return res.status(404).json({ error: 'Teacher not found' });
-    }
+    await session.withTransaction(async () => {
+      const teacherDoc = await TeacherModel.findById(existing._id).session(session);
+      if (!teacherDoc) throw new Error('TEACHER_NOT_FOUND');
 
-    const body = req.body || {};
-    if (body.email !== undefined) {
-      const cleanEmail = body.email && String(body.email).trim() ? String(body.email).trim().toLowerCase() : '';
-      if (cleanEmail && !validateEmail(cleanEmail)) {
-        return res.status(400).json({ error: 'Please provide a valid email address' });
-      }
-      if (cleanEmail && cleanEmail !== existing.email) {
-        const dupTeacher = await TeacherModel.findOne({ _id: { $ne: existing._id }, email: cleanEmail }).lean();
-        if (dupTeacher) {
-          return res.status(409).json({ error: 'Another teacher profile with this email already exists' });
-        }
-      }
-      existing.email = cleanEmail || undefined;
-    }
-
-    if (body.name !== undefined) {
-      const cleanName = sanitizePlainText(body.name, 150);
-      if (!cleanName) return res.status(400).json({ error: 'Teacher name cannot be empty' });
-      existing.name = cleanName;
-    }
-    if (body.qualification !== undefined) {
-      const cleanQual = sanitizePlainText(body.qualification, 200);
-      if (!cleanQual) return res.status(400).json({ error: 'Qualification cannot be empty' });
-      existing.qualification = cleanQual;
-    }
-    if (body.subject !== undefined) {
-      const cleanSubj = sanitizePlainText(body.subject, 150);
-      if (!cleanSubj) return res.status(400).json({ error: 'Subject cannot be empty' });
-      existing.subject = cleanSubj;
-    }
-    if (body.classes !== undefined) {
-      existing.classes = Array.isArray(body.classes)
-        ? body.classes.map((c: unknown) => sanitizePlainText(c, 120)).filter(Boolean)
-        : body.classes
-        ? [sanitizePlainText(body.classes, 120)].filter(Boolean)
-        : [];
-    }
-    if (body.contact_no !== undefined) existing.contact_no = sanitizePlainText(body.contact_no, 40);
-    if (body.joining_date !== undefined) existing.joining_date = sanitizePlainText(body.joining_date, 20);
-    if (body.experience !== undefined) existing.experience = sanitizePlainText(body.experience, 80);
-    if (body.status !== undefined && ['Active', 'On Leave', 'Resigned'].includes(body.status)) {
-      existing.status = body.status;
-    }
-    if (body.bio !== undefined) existing.bio = sanitizePlainText(body.bio, 2000);
-    if (body.profile_photo !== undefined) existing.profile_photo = String(body.profile_photo).trim();
-
-    await existing.save();
-    const dto = toTeacherDto(existing);
-
-    // Sync linked user account name, phone, email, and status if present
-    const linkedUserPatch: Record<string, any> = {
-      name: dto.name,
-      phone: dto.contact_no,
-      ...(dto.status === 'Resigned' ? { status: 'inactive' } : {}),
-    };
-    if (dto.email) {
-      linkedUserPatch.email = dto.email;
-    }
-    await UserModel.updateMany(
-      {
+      const teacherDto = toTeacherDto(teacherDoc);
+      const teacherIds = [teacherDto.id, teacherDoc._id.toString()];
+      const linkedUserClauses = [
+        { linked_id: { $in: teacherIds } },
+        ...(teacherDoc.user_id ? [{ record_id: teacherDoc.user_id }] : []),
+      ];
+      const linkedUsers = await UserModel.find({
         role: 'teacher',
-        $or: [
-          { linked_id: dto.id },
-          ...(existing.user_id ? [{ record_id: existing.user_id }] : []),
-        ],
-      },
-      { $set: linkedUserPatch }
-    );
+        $or: linkedUserClauses,
+      }).session(session);
 
-    // Sync teacher_name on TeacherAssignmentModel
-    await TeacherAssignmentModel.updateMany(
-      { teacher_id: { $in: [dto.id, existing._id.toString()] } },
-      { $set: { teacher_name: dto.name } }
-    );
+      if (body.email !== undefined) {
+        const cleanEmail = body.email && String(body.email).trim()
+          ? String(body.email).trim().toLowerCase()
+          : '';
+        if (!cleanEmail && linkedUsers.length > 0) {
+          throw new Error('LINKED_TEACHER_EMAIL_REQUIRED');
+        }
+        if (cleanEmail) {
+          const duplicateTeacher = await TeacherModel.findOne({
+            email: cleanEmail,
+            _id: { $ne: teacherDoc._id },
+          }).session(session).lean();
+          if (duplicateTeacher) throw new Error('TEACHER_EMAIL_CONFLICT');
 
-    await recordMongoAudit(req.user!, 'Updated Teacher Record', 'Teacher', dto.id, `Name: ${dto.name}`);
-    return res.json(dto);
-  } catch (err: any) {
-    if (err?.code === 11000) {
+          const linkedUserIds = linkedUsers.map(user => user._id);
+          const duplicateUser = await UserModel.findOne({
+            email: cleanEmail,
+            _id: { $nin: linkedUserIds },
+          }).session(session).lean();
+          if (duplicateUser) throw new Error('TEACHER_EMAIL_CONFLICT');
+        }
+        teacherDoc.email = cleanEmail || undefined;
+      }
+
+      if (body.name !== undefined) {
+        const cleanName = sanitizePlainText(body.name, 150);
+        if (!cleanName) throw new Error('TEACHER_NAME_REQUIRED');
+        teacherDoc.name = cleanName;
+      }
+      if (body.qualification !== undefined) {
+        const cleanQualification = sanitizePlainText(body.qualification, 200);
+        if (!cleanQualification) throw new Error('TEACHER_QUALIFICATION_REQUIRED');
+        teacherDoc.qualification = cleanQualification;
+      }
+      if (body.subject !== undefined) {
+        const cleanSubject = sanitizePlainText(body.subject, 150);
+        if (!cleanSubject) throw new Error('TEACHER_SUBJECT_REQUIRED');
+        teacherDoc.subject = cleanSubject;
+      }
+      if (body.classes !== undefined) {
+        teacherDoc.classes = Array.isArray(body.classes)
+          ? body.classes.map((value: unknown) => sanitizePlainText(value, 120)).filter(Boolean)
+          : body.classes
+          ? [sanitizePlainText(body.classes, 120)].filter(Boolean)
+          : [];
+      }
+      if (body.contact_no !== undefined) teacherDoc.contact_no = sanitizePlainText(body.contact_no, 40);
+      if (body.joining_date !== undefined) teacherDoc.joining_date = sanitizePlainText(body.joining_date, 20);
+      if (body.experience !== undefined) teacherDoc.experience = sanitizePlainText(body.experience, 80);
+      if (shouldUpdateStatus) teacherDoc.status = requestedStatus;
+      if (body.bio !== undefined) teacherDoc.bio = sanitizePlainText(body.bio, 2000);
+      if (body.profile_photo !== undefined) teacherDoc.profile_photo = String(body.profile_photo).trim();
+
+      await teacherDoc.save({ session });
+
+      for (const linkedUser of linkedUsers) {
+        linkedUser.name = teacherDoc.name;
+        linkedUser.phone = teacherDoc.contact_no;
+        if (teacherDoc.email) linkedUser.email = teacherDoc.email;
+        if (shouldUpdateStatus) {
+          linkedUser.status = teacherDoc.status === 'Resigned'
+            ? 'inactive'
+            : teacherDoc.status === 'Suspended'
+            ? 'suspended'
+            : 'active';
+        }
+        await linkedUser.save({ session });
+      }
+
+      const assignments = await TeacherAssignmentModel.find({
+        teacher_id: { $in: teacherIds },
+      }).session(session);
+      for (const assignment of assignments) {
+        assignment.teacher_name = teacherDoc.name;
+        await assignment.save({ session });
+      }
+
+      const updatedDto = toTeacherDto(teacherDoc);
+      await recordMongoAudit(
+        req.user!,
+        'Updated Teacher Record',
+        'Teacher',
+        updatedDto.id,
+        `Name: ${updatedDto.name}`,
+        session
+      );
+      updateState.teacher = updatedDto;
+    });
+
+    if (!updateState.teacher) {
+      return res.status(500).json({ error: 'Teacher update did not complete.' });
+    }
+    return res.json(updateState.teacher);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to update teacher';
+    if (message === 'TEACHER_NOT_FOUND') return res.status(404).json({ error: 'Teacher not found' });
+    if (message === 'TEACHER_NAME_REQUIRED') return res.status(400).json({ error: 'Teacher name cannot be empty' });
+    if (message === 'TEACHER_QUALIFICATION_REQUIRED') return res.status(400).json({ error: 'Qualification cannot be empty' });
+    if (message === 'TEACHER_SUBJECT_REQUIRED') return res.status(400).json({ error: 'Subject cannot be empty' });
+    if (message === 'LINKED_TEACHER_EMAIL_REQUIRED') {
+      return res.status(400).json({ error: 'A linked teacher login must keep a valid email address.' });
+    }
+    if (message === 'TEACHER_EMAIL_CONFLICT' || (
+      typeof err === 'object' && err !== null && 'code' in err && err.code === 11000
+    )) {
       return res.status(409).json({ error: 'Email conflict while updating teacher profile' });
     }
-    return res.status(500).json({ error: sanitizeErrorMessage(err?.message || 'Failed to update teacher') });
+    return res.status(500).json({ error: sanitizeErrorMessage(message) });
+  } finally {
+    await session.endSession();
   }
 });
 
@@ -4242,53 +4300,66 @@ router.delete('/teachers/:id', authenticateToken, requireRole(['super_admin', 'a
     return res.status(400).json({ error: 'Invalid teacher ID format' });
   }
   if (!ensureMongoReady(res)) return;
+  if (req.query.permanent === 'true') {
+    return res.status(400).json({
+      error: 'Permanent teacher deletion is disabled. Deactivate the teacher to preserve academic history.',
+    });
+  }
 
+  const existing = await findTeacherByAnyId(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Teacher not found' });
+
+  const session = await mongoose.startSession();
+  const deactivationState: { teacher: TeacherDto | null } = { teacher: null };
   try {
-    const existing = await findTeacherByAnyId(req.params.id);
-    if (!existing) {
-      return res.status(404).json({ error: 'Teacher not found' });
-    }
+    await session.withTransaction(async () => {
+      const teacherDoc = await TeacherModel.findById(existing._id).session(session);
+      if (!teacherDoc) throw new Error('TEACHER_NOT_FOUND');
 
-    const isPermanent = req.query.permanent === 'true';
-    const dto = toTeacherDto(existing);
-    const teacherIds = [dto.id, existing._id.toString()];
-
-    if (isPermanent) {
-      await TeacherModel.deleteOne({ _id: existing._id });
-      await TeacherAssignmentModel.deleteMany({ teacher_id: { $in: teacherIds } });
-      await UserModel.deleteMany({
+      const dto = toTeacherDto(teacherDoc);
+      const teacherIds = [dto.id, teacherDoc._id.toString()];
+      const linkedUserClauses = [
+        { linked_id: { $in: teacherIds } },
+        ...(teacherDoc.user_id ? [{ record_id: teacherDoc.user_id }] : []),
+      ];
+      const linkedUsers = await UserModel.find({
         role: 'teacher',
-        $or: [
-          { linked_id: { $in: teacherIds } },
-          ...(existing.user_id ? [{ record_id: existing.user_id }] : []),
-          ...(dto.email ? [{ email: dto.email.toLowerCase() }] : []),
-        ],
-      });
+        $or: linkedUserClauses,
+      }).session(session);
 
-      await recordMongoAudit(req.user!, 'Permanently Deleted Teacher', 'Teacher', dto.id, `Name: ${dto.name}`);
-      return res.json({ message: 'Teacher permanently deleted', teacher: dto });
-    } else {
-      existing.status = 'Resigned';
-      await existing.save();
+      teacherDoc.status = 'Resigned';
+      await teacherDoc.save({ session });
 
-      await UserModel.updateMany(
-        {
-          role: 'teacher',
-          $or: [
-            { linked_id: { $in: teacherIds } },
-            ...(existing.user_id ? [{ record_id: existing.user_id }] : []),
-            ...(dto.email ? [{ email: dto.email.toLowerCase() }] : []),
-          ],
-        },
-        { $set: { status: 'inactive' } }
+      for (const linkedUser of linkedUsers) {
+        linkedUser.status = 'inactive';
+        await linkedUser.save({ session });
+      }
+
+      const updatedDto = toTeacherDto(teacherDoc);
+      await recordMongoAudit(
+        req.user!,
+        'Deactivated Teacher',
+        'Teacher',
+        updatedDto.id,
+        'Status set to Resigned; linked login disabled; academic assignments retained',
+        session
       );
+      deactivationState.teacher = updatedDto;
+    });
 
-      const updatedDto = toTeacherDto(existing);
-      await recordMongoAudit(req.user!, 'Deactivated Teacher', 'Teacher', updatedDto.id, 'Status set to Resigned');
-      return res.json({ message: 'Teacher status set to Resigned', teacher: updatedDto });
+    if (!deactivationState.teacher) {
+      return res.status(500).json({ error: 'Teacher deactivation did not complete.' });
     }
-  } catch (err: any) {
-    return res.status(500).json({ error: sanitizeErrorMessage(err?.message || 'Failed to delete teacher') });
+    return res.json({
+      message: 'Teacher status set to Resigned; linked login deactivated',
+      teacher: deactivationState.teacher,
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to deactivate teacher';
+    if (message === 'TEACHER_NOT_FOUND') return res.status(404).json({ error: 'Teacher not found' });
+    return res.status(500).json({ error: sanitizeErrorMessage(message) });
+  } finally {
+    await session.endSession();
   }
 });
 
