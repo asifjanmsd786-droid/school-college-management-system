@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Activity, AlertTriangle, ArrowDownToLine, CalendarDays, ChartNoAxesCombined, FileSpreadsheet, Printer, RefreshCw, Sparkles, Wallet } from 'lucide-react';
 import { api } from '../services/api';
-import type { AttendanceRecord, ExpenseRecord, FeeRecord, PayrollRecord, Student, Teacher, VerifiedFeeCollectionRecord } from '../types';
+import type { AttendanceRecord, ExpenseRecord, FeeRecord, FinanceLedgerReconciliationReport, PayrollRecord, Student, Teacher, VerifiedFeeCollectionRecord } from '../types';
 import { sumPayrollPayments } from '../utils/finance';
 
 type ReportTab = 'overview' | 'fees' | 'defaulters' | 'attendance' | 'sessions' | 'expenses' | 'payroll';
@@ -72,6 +72,7 @@ export const FinanceReports: React.FC<FinanceReportsProps> = ({ onAskAI }) => {
   const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
   const [payroll, setPayroll] = useState<PayrollRecord[]>([]);
   const [collections, setCollections] = useState<VerifiedFeeCollectionRecord[]>([]);
+  const [ledgerReconciliation, setLedgerReconciliation] = useState<FinanceLedgerReconciliationReport | null>(null);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [enrollments, setEnrollments] = useState<any[]>([]);
   const [expenseDraft, setExpenseDraft] = useState({ title: '', category: 'Utilities', amount: '', expense_date: new Date().toISOString().slice(0, 10), payment_method: 'Cash' });
@@ -87,7 +88,7 @@ export const FinanceReports: React.FC<FinanceReportsProps> = ({ onAskAI }) => {
     if (quiet) setRefreshing(true); else setLoading(true);
     setError('');
     try {
-      const [feeRows, studentRows, attendanceRows, expenseRows, payrollRows, collectionRows, teacherRows, enrollmentRows] = await Promise.all([
+      const [feeRows, studentRows, attendanceRows, expenseRows, payrollRows, collectionRows, teacherRows, enrollmentRows, reconciliation] = await Promise.all([
         api.getFees(),
         api.getStudents(),
         api.getAttendance(),
@@ -96,6 +97,7 @@ export const FinanceReports: React.FC<FinanceReportsProps> = ({ onAskAI }) => {
         api.getFinanceCollections({ month: monthFilter || undefined }),
         api.getTeachers(),
         api.getEnrollments(),
+        api.getFinanceLedgerReconciliation(),
       ]);
       setFees(Array.isArray(feeRows) ? feeRows : []);
       setStudents(Array.isArray(studentRows) ? studentRows : []);
@@ -103,6 +105,7 @@ export const FinanceReports: React.FC<FinanceReportsProps> = ({ onAskAI }) => {
       setExpenses(Array.isArray(expenseRows) ? expenseRows : []);
       setPayroll(Array.isArray(payrollRows) ? payrollRows : []);
       setCollections(Array.isArray(collectionRows) ? collectionRows : []);
+      setLedgerReconciliation(reconciliation);
       setTeachers(Array.isArray(teacherRows) ? teacherRows : []);
       setEnrollments(Array.isArray(enrollmentRows) ? enrollmentRows : []);
     } catch (err: any) {
@@ -355,6 +358,31 @@ export const FinanceReports: React.FC<FinanceReportsProps> = ({ onAskAI }) => {
       </nav>
 
       {tab === 'overview' && <>
+        {ledgerReconciliation && <section className="rounded-2xl border border-neutral-200 bg-white p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div><h3 className="font-bold text-neutral-900">Financial ledger reconciliation</h3><p className="mt-1 text-xs text-neutral-500">Read-only comparison of fee vouchers, verified payments, refunds, expenses and actual payroll payments. Generated {new Date(ledgerReconciliation.generated_at).toLocaleString()}.</p></div>
+            <div className="flex gap-2 text-xs"><span className="rounded-full bg-neutral-100 px-3 py-1 font-semibold">{ledgerReconciliation.finding_counts.total} findings</span><span className={`rounded-full px-3 py-1 font-semibold ${ledgerReconciliation.finding_counts.errors > 0 ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'}`}>{ledgerReconciliation.finding_counts.errors} errors</span><span className="rounded-full bg-amber-100 px-3 py-1 font-semibold text-amber-800">{ledgerReconciliation.finding_counts.warnings} warnings</span></div>
+          </div>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {[
+              ['Voucher paid', ledgerReconciliation.summary.voucher_paid_amount],
+              ['Verified ledger net', ledgerReconciliation.summary.verified_ledger_net],
+              ['Outstanding', ledgerReconciliation.summary.voucher_pending_amount],
+              ['Legacy embedded net', ledgerReconciliation.summary.legacy_embedded_net],
+              ['Voucher vs ledger gap', ledgerReconciliation.summary.voucher_vs_ledger_difference],
+              ['Verified refunds', ledgerReconciliation.summary.verified_refund_total],
+              ['Operating expenses', ledgerReconciliation.summary.operating_expenses],
+              ['Payroll committed', ledgerReconciliation.summary.payroll_net_committed],
+              ['Payroll outstanding', ledgerReconciliation.summary.payroll_outstanding],
+              ['Payroll paid', ledgerReconciliation.summary.payroll_paid],
+              ['Lifetime cash position', ledgerReconciliation.summary.cash_position],
+            ].map(([label, amount]) => <div key={String(label)} className="rounded-xl bg-neutral-50 p-3"><p className="text-[11px] text-neutral-500">{label}</p><p className="mt-1 text-sm font-bold text-neutral-900">{money(Number(amount))}</p></div>)}
+          </div>
+          {ledgerReconciliation.findings.length > 0 ? <div className="mt-4 space-y-2">
+            {ledgerReconciliation.findings.slice(0, 12).map((finding, index) => <div key={`${finding.fee_id}-${finding.code}-${index}`} className="rounded-xl border border-neutral-200 p-3"><div className="flex flex-wrap items-center gap-2"><span className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase ${finding.severity === 'error' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'}`}>{finding.severity}</span><span className="text-[11px] font-semibold text-neutral-500">{finding.code}</span><span className="text-[11px] text-neutral-400">{finding.fee_id}</span></div><p className="mt-1 text-xs text-neutral-700">{finding.message}</p></div>)}
+            {ledgerReconciliation.finding_counts.total > 12 && <p className="text-xs text-neutral-500">Showing first 12 of {ledgerReconciliation.finding_counts.total} findings. {ledgerReconciliation.findings_truncated ? 'The report is capped at 500 findings.' : ''}</p>}
+          </div> : <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-xs font-medium text-emerald-800">No ledger inconsistencies detected in the records checked.</p>}
+        </section>}
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {[
             { label: 'Total fee billed', value: money(totals.billed), hint: `${filteredFees.length} fee vouchers` },

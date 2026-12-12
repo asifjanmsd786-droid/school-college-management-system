@@ -191,3 +191,78 @@ export function calculateFeeCollectionStats(
     monthly_collected: Number((monthlyPayments - monthlyRefunds).toFixed(2)),
   };
 }
+
+export interface PayrollLedgerReconciliationInput {
+  record_id: string;
+  basic_salary: number;
+  allowances: number;
+  deductions: number;
+  net_salary: number;
+  paid_amount: number;
+  status: string;
+  payment_history: readonly { amount: number }[];
+}
+
+export interface PayrollLedgerFinding {
+  code: string;
+  severity: 'error' | 'warning';
+  message: string;
+}
+
+/** Read-only checks for salary arithmetic, cash payment history and payroll status. */
+export function reconcilePayrollLedger(input: PayrollLedgerReconciliationInput): PayrollLedgerFinding[] {
+  const findings: PayrollLedgerFinding[] = [];
+  const amounts = [
+    input.basic_salary,
+    input.allowances,
+    input.deductions,
+    input.net_salary,
+    input.paid_amount,
+  ];
+  if (!amounts.every(value => Number.isFinite(value) && value >= 0)) {
+    findings.push({
+      code: 'invalid_payroll_amount',
+      severity: 'error',
+      message: `Payroll ${input.record_id} contains a negative or non-finite salary amount.`,
+    });
+    return findings;
+  }
+
+  const expectedNet = Number((input.basic_salary + input.allowances - input.deductions).toFixed(2));
+  if (expectedNet !== Number(input.net_salary.toFixed(2))) {
+    findings.push({
+      code: 'payroll_net_salary_mismatch',
+      severity: 'error',
+      message: `Payroll ${input.record_id}: net_salary is ${input.net_salary}, but basic salary plus allowances minus deductions is ${expectedNet}.`,
+    });
+  }
+  if (input.paid_amount > input.net_salary) {
+    findings.push({
+      code: 'payroll_overpayment',
+      severity: 'error',
+      message: `Payroll ${input.record_id}: paid amount exceeds the net salary.`,
+    });
+  }
+
+  if (input.payment_history.length > 0) {
+    const historyTotal = Number(input.payment_history.reduce((sum, payment) => sum + payment.amount, 0).toFixed(2));
+    if (!input.payment_history.every(payment => Number.isFinite(payment.amount) && payment.amount > 0) ||
+      historyTotal !== Number(input.paid_amount.toFixed(2))) {
+      findings.push({
+        code: 'payroll_payment_history_mismatch',
+        severity: 'error',
+        message: `Payroll ${input.record_id}: payment_history does not match paid_amount.`,
+      });
+    }
+  }
+
+  const expectedStatus = getPayrollStatus(input.net_salary, input.paid_amount);
+  if (input.status !== expectedStatus) {
+    findings.push({
+      code: 'payroll_status_mismatch',
+      severity: 'warning',
+      message: `Payroll ${input.record_id}: status is ${input.status}; expected ${expectedStatus} from net_salary and paid_amount.`,
+    });
+  }
+  return findings;
+}

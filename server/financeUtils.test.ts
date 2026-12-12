@@ -9,6 +9,7 @@ import {
   getPayrollStatus,
   isValidIsoDate,
   isValidPaymentIdempotencyKey,
+  reconcilePayrollLedger,
 } from './financeUtils.ts';
 import { sumPayrollPayments } from '../src/utils/finance.ts';
 
@@ -120,6 +121,7 @@ test('reconciles voucher balances, payment/refund histories, and audit links wit
         refunded_amount: 3000,
         status: 'Partially Refunded',
         verification_status: 'Verified',
+        verified_at: '2026-12-01T10:00:00.000Z',
       },
       {
         id: 'payment-mongo-id-2',
@@ -130,6 +132,7 @@ test('reconciles voucher balances, payment/refund histories, and audit links wit
         refunded_amount: 0,
         status: 'Paid',
         verification_status: 'Verified',
+        verified_at: '2026-12-01T10:05:00.000Z',
       },
     ],
     refunds: [
@@ -182,7 +185,7 @@ test('detects ledger balance, refund, history, and audit inconsistencies', () =>
   const codes = findings.map(finding => finding.code);
   assert.ok(codes.includes('payment_refund_total_mismatch'));
   assert.ok(codes.includes('refund_audit_count_mismatch'));
-  assert.ok(codes.includes('payment_approval_audit_count_mismatch'));
+  assert.ok(codes.includes('payment_audit_count_mismatch'));
   assert.ok(codes.includes('voucher_paid_total_mismatch'));
   assert.ok(codes.includes('voucher_pending_total_mismatch'));
   assert.ok(codes.includes('payment_history_mismatch'));
@@ -299,4 +302,117 @@ test('finance collection activity ignores orphaned, invalid-date and non-positiv
 
   assert.equal(activity.length, 1);
   assert.equal(activity[0].amount, 100);
+});
+
+test('reconciles counter-collected payments against their Fee voucher audit events', () => {
+  const findings = reconcileFeeLedger({
+    fee_id: 'VCH-COUNTER-1',
+    total_amount: 5000,
+    paid_amount: 2000,
+    pending_amount: 3000,
+    payment_history: [{ receipt_no: 'REC-COUNTER-1', amount: 2000 }],
+    refund_history: [],
+    payments: [{
+      id: 'payment-counter-1',
+      fee_id: 'VCH-COUNTER-1',
+      payment_reference: 'REC-COUNTER-1',
+      receipt_no: 'REC-COUNTER-1',
+      amount: 2000,
+      refunded_amount: 0,
+      status: 'Paid',
+      verification_status: 'Verified',
+    }],
+    refunds: [],
+    audit_logs: [{
+      action: 'Recorded Fee Payment',
+      target_type: 'Fee',
+      target_id: 'VCH-COUNTER-1',
+      details: 'Amount: PKR 2000, Receipt: REC-COUNTER-1',
+    }],
+  });
+  assert.deepEqual(findings, []);
+});
+
+test('treats vouchers with only embedded legacy payment history as a supported legacy ledger', () => {
+  const findings = reconcileFeeLedger({
+    fee_id: 'VCH-LEGACY-1',
+    total_amount: 5000,
+    paid_amount: 1500,
+    pending_amount: 3500,
+    payment_history: [{ receipt_no: 'REC-LEGACY-1', amount: 2000 }],
+    refund_history: [{
+      refund_id: 'REF-LEGACY-1',
+      payment_reference: 'REC-LEGACY-1',
+      amount: 500,
+    }],
+    payments: [],
+    refunds: [],
+    audit_logs: [],
+  });
+  assert.deepEqual(findings.map(finding => finding.code), ['legacy_fee_payment_history_only']);
+});
+
+test('flags refunds greater than the payment amount and invalid payment amounts', () => {
+  const findings = reconcileFeeLedger({
+    fee_id: 'VCH-OVER-REFUND',
+    total_amount: 1000,
+    paid_amount: 0,
+    pending_amount: 1000,
+    payment_history: [],
+    refund_history: [],
+    payments: [{
+      id: 'payment-over-refund',
+      fee_id: 'VCH-OVER-REFUND',
+      payment_reference: 'PAY-OVER-REFUND',
+      amount: 100,
+      refunded_amount: 120,
+      status: 'Refunded',
+      verification_status: 'Verified',
+      verified_at: '2026-12-01T10:00:00.000Z',
+    }],
+    refunds: [{
+      refund_id: 'REF-OVER-REFUND',
+      payment_id: 'payment-over-refund',
+      payment_reference: 'PAY-OVER-REFUND',
+      fee_id: 'VCH-OVER-REFUND',
+      amount: 120,
+    }],
+    audit_logs: [{
+      action: 'Issued Fee Refund',
+      target_type: 'FeePayment',
+      target_id: 'payment-over-refund',
+    }],
+  });
+  const codes = findings.map(finding => finding.code);
+  assert.ok(codes.includes('invalid_payment_refunded_amount'));
+  assert.ok(codes.includes('refunds_exceed_payment_amount'));
+});
+
+test('reconciles payroll salary arithmetic, payment history and status', () => {
+  assert.deepEqual(reconcilePayrollLedger({
+    record_id: 'PAYROLL-OK',
+    basic_salary: 50000,
+    allowances: 5000,
+    deductions: 2000,
+    net_salary: 53000,
+    paid_amount: 20000,
+    status: 'Partially Paid',
+    payment_history: [{ amount: 10000 }, { amount: 10000 }],
+  }), []);
+
+  const findings = reconcilePayrollLedger({
+    record_id: 'PAYROLL-BAD',
+    basic_salary: 50000,
+    allowances: 5000,
+    deductions: 2000,
+    net_salary: 54000,
+    paid_amount: 55000,
+    status: 'Unpaid',
+    payment_history: [{ amount: 40000 }],
+  });
+  const codes = findings.map(finding => finding.code);
+  assert.ok(codes.includes('payroll_net_salary_mismatch'));
+  assert.ok(codes.includes('payroll_overpayment'));
+  assert.ok(codes.includes('payroll_payment_history_mismatch'));
+  assert.ok(codes.includes('payroll_status_mismatch'));
 });

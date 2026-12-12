@@ -563,3 +563,42 @@ export interface VerifiedFeeCollectionRecord {
   year: number | null;
   verification_status: 'Verified';
 }
+
+export interface FinanceLedgerReconciliationFinding {
+  fee_id: string;
+  code: string;
+  severity: 'error' | 'warning';
+  message: string;
+}
+
+export interface FinanceLedgerReconciliationReport {
+  generated_at: string;
+  summary: {
+    fee_vouchers: number;
+    total_billed: number;
+    voucher_paid_amount: number;
+    voucher_pending_amount: number;
+    legacy_only_vouchers: number;
+    legacy_embedded_net: number;
+    verified_payments: number;
+    verified_payment_gross: number;
+    verified_refunds: number;
+    verified_refund_total: number;
+    verified_ledger_net: number;
+    voucher_vs_ledger_difference: number;
+    expenses: number;
+    expense_total: number;
+    operating_expenses: number;
+    payroll_records: number;
+    payroll_net_committed: number;
+    payroll_outstanding: number;
+    payroll_paid: number;
+    cash_outflow: number;
+    cash_position: number;
+    pending_verification_payments: number;
+    rejected_payments: number;
+  };
+  findings: FinanceLedgerReconciliationFinding[];
+  findings_truncated: boolean;
+  finding_counts: { errors: number; warnings: number; total: number };
+}
