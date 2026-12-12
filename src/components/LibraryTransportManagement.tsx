@@ -47,7 +47,9 @@ export const LibraryTransportManagement: React.FC = () => {
   const [editingBookId, setEditingBookId] = useState<string | null>(null);
   const [issueForm, setIssueForm] = useState({ book_id: '', student_id: '', due_date: '' });
   const [vehicleForm, setVehicleForm] = useState({ registration_no: '', vehicle_type: '', capacity: '20', driver_name: '', driver_phone: '' });
+  const [editingVehicleId, setEditingVehicleId] = useState<string | null>(null);
   const [routeForm, setRouteForm] = useState({ name: '', area: '', vehicle_id: '', pickup_points: '', monthly_fee: '0' });
+  const [editingRouteId, setEditingRouteId] = useState<string | null>(null);
   const [assignmentForm, setAssignmentForm] = useState({ student_id: '', route_id: '', pickup_point: '' });
 
   const loadLibrary = useCallback(async () => {
@@ -139,25 +141,77 @@ export const LibraryTransportManagement: React.FC = () => {
     setIssueForm({ book_id: '', student_id: '', due_date: '' });
   };
 
-  const addVehicle = async (event: React.FormEvent) => {
-    event.preventDefault();
-    await runAction(
-      () => api.createTransportVehicle({ ...vehicleForm, capacity: Number(vehicleForm.capacity) }),
-      'Vehicle added.',
-      loadTransport,
-    );
+  const resetVehicleForm = () => {
+    setEditingVehicleId(null);
     setVehicleForm({ registration_no: '', vehicle_type: '', capacity: '20', driver_name: '', driver_phone: '' });
   };
 
-  const addRoute = async (event: React.FormEvent) => {
+  const editVehicle = (vehicle: Vehicle) => {
+    setEditingVehicleId(vehicle.vehicle_id);
+    setVehicleForm({
+      registration_no: vehicle.registration_no,
+      vehicle_type: vehicle.vehicle_type,
+      capacity: String(vehicle.capacity),
+      driver_name: vehicle.driver_name,
+      driver_phone: vehicle.driver_phone || '',
+    });
+  };
+
+  const saveVehicle = async (event: React.FormEvent) => {
     event.preventDefault();
-    const pickup_points = routeForm.pickup_points.split(/[\n,]/).map(point => point.trim()).filter(Boolean);
-    await runAction(
-      () => api.createTransportRoute({ ...routeForm, monthly_fee: Number(routeForm.monthly_fee), pickup_points }),
-      'Route created.',
+    const data = { ...vehicleForm, capacity: Number(vehicleForm.capacity) };
+    const saved = await runAction(
+      () => editingVehicleId ? api.updateTransportVehicle(editingVehicleId, data) : api.createTransportVehicle(data),
+      editingVehicleId ? 'Vehicle details updated.' : 'Vehicle added.',
       loadTransport,
     );
+    if (saved) resetVehicleForm();
+  };
+
+  const deactivateVehicle = async (vehicle: Vehicle) => {
+    await runAction(
+      () => api.deactivateTransportVehicle(vehicle.vehicle_id),
+      'Vehicle deactivated. Historical records were retained.',
+      loadTransport,
+    );
+    if (editingVehicleId === vehicle.vehicle_id) resetVehicleForm();
+  };
+
+  const resetRouteForm = () => {
+    setEditingRouteId(null);
     setRouteForm({ name: '', area: '', vehicle_id: '', pickup_points: '', monthly_fee: '0' });
+  };
+
+  const editRoute = (route: Route) => {
+    setEditingRouteId(route.route_id);
+    setRouteForm({
+      name: route.name,
+      area: route.area || '',
+      vehicle_id: route.vehicle_id,
+      pickup_points: route.pickup_points.join('\n'),
+      monthly_fee: String(route.monthly_fee),
+    });
+  };
+
+  const saveRoute = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const pickup_points = routeForm.pickup_points.split(/[\n,]/).map(point => point.trim()).filter(Boolean);
+    const data = { ...routeForm, monthly_fee: Number(routeForm.monthly_fee), pickup_points };
+    const saved = await runAction(
+      () => editingRouteId ? api.updateTransportRoute(editingRouteId, data) : api.createTransportRoute(data),
+      editingRouteId ? 'Route details updated.' : 'Route created.',
+      loadTransport,
+    );
+    if (saved) resetRouteForm();
+  };
+
+  const deactivateRoute = async (route: Route) => {
+    await runAction(
+      () => api.deactivateTransportRoute(route.route_id),
+      'Route deactivated. Historical assignments were retained.',
+      loadTransport,
+    );
+    if (editingRouteId === route.route_id) resetRouteForm();
   };
 
   const assignTransport = async (event: React.FormEvent) => {
@@ -265,8 +319,8 @@ export const LibraryTransportManagement: React.FC = () => {
           </div>
 
           <div className="grid gap-6 xl:grid-cols-2">
-            <form onSubmit={addVehicle} className="space-y-3 rounded-2xl border border-neutral-200 bg-white p-5">
-              <h3 className="font-bold">Add vehicle</h3>
+            <form onSubmit={saveVehicle} className="space-y-3 rounded-2xl border border-neutral-200 bg-white p-5">
+              <h3 className="font-bold">{editingVehicleId ? 'Edit vehicle' : 'Add vehicle'}</h3>
               <input required aria-label="Registration number" placeholder="Registration number" className={fieldClass} value={vehicleForm.registration_no} onChange={e => setVehicleForm({ ...vehicleForm, registration_no: e.target.value })} />
               <input required aria-label="Vehicle type" placeholder="Vehicle type (e.g. Bus, Van)" className={fieldClass} value={vehicleForm.vehicle_type} onChange={e => setVehicleForm({ ...vehicleForm, vehicle_type: e.target.value })} />
               <div className="grid gap-3 sm:grid-cols-2">
@@ -274,20 +328,20 @@ export const LibraryTransportManagement: React.FC = () => {
                 <input required aria-label="Driver name" placeholder="Driver name" className={fieldClass} value={vehicleForm.driver_name} onChange={e => setVehicleForm({ ...vehicleForm, driver_name: e.target.value })} />
               </div>
               <input aria-label="Driver phone" placeholder="Driver phone" className={fieldClass} value={vehicleForm.driver_phone} onChange={e => setVehicleForm({ ...vehicleForm, driver_phone: e.target.value })} />
-              <button disabled={saving} className={buttonClass}><Plus className="h-4 w-4" /> Save vehicle</button>
+              <div className="flex flex-wrap gap-2"><button disabled={saving} className={buttonClass}><Plus className="h-4 w-4" /> {editingVehicleId ? 'Save vehicle changes' : 'Save vehicle'}</button>{editingVehicleId && <button type="button" disabled={saving} onClick={resetVehicleForm} className="rounded-xl border border-neutral-300 px-4 py-2.5 text-sm font-semibold text-neutral-700">Cancel edit</button>}</div>
             </form>
 
-            <form onSubmit={addRoute} className="space-y-3 rounded-2xl border border-neutral-200 bg-white p-5">
-              <h3 className="font-bold">Create route</h3>
+            <form onSubmit={saveRoute} className="space-y-3 rounded-2xl border border-neutral-200 bg-white p-5">
+              <h3 className="font-bold">{editingRouteId ? 'Edit route' : 'Create route'}</h3>
               <input required aria-label="Route name" placeholder="Route name" className={fieldClass} value={routeForm.name} onChange={e => setRouteForm({ ...routeForm, name: e.target.value })} />
               <input aria-label="Area" placeholder="Area / locality" className={fieldClass} value={routeForm.area} onChange={e => setRouteForm({ ...routeForm, area: e.target.value })} />
-              <select required aria-label="Vehicle" className={fieldClass} value={routeForm.vehicle_id} onChange={e => setRouteForm({ ...routeForm, vehicle_id: e.target.value })}>
+              <select required aria-label="Vehicle" disabled={Boolean(editingRouteId && transport.routes.find(route => route.route_id === editingRouteId)?.active_assignments_count)} className={fieldClass} value={routeForm.vehicle_id} onChange={e => setRouteForm({ ...routeForm, vehicle_id: e.target.value })}>
                 <option value="">Select vehicle</option>
                 {transport.vehicles.map(vehicle => <option key={vehicle.vehicle_id} value={vehicle.vehicle_id}>{vehicle.registration_no} · capacity {vehicle.capacity}</option>)}
               </select>
               <textarea required aria-label="Pickup points" placeholder="Pickup points (one per line or comma separated)" className={fieldClass} rows={3} value={routeForm.pickup_points} onChange={e => setRouteForm({ ...routeForm, pickup_points: e.target.value })} />
               <input required type="number" min="0" aria-label="Monthly fee" placeholder="Monthly fee (PKR)" className={fieldClass} value={routeForm.monthly_fee} onChange={e => setRouteForm({ ...routeForm, monthly_fee: e.target.value })} />
-              <button disabled={saving || transport.vehicles.length === 0} className={buttonClass}><Plus className="h-4 w-4" /> Create route</button>
+              <div className="flex flex-wrap gap-2"><button disabled={saving || transport.vehicles.length === 0} className={buttonClass}><Plus className="h-4 w-4" /> {editingRouteId ? 'Save route changes' : 'Create route'}</button>{editingRouteId && <button type="button" disabled={saving} onClick={resetRouteForm} className="rounded-xl border border-neutral-300 px-4 py-2.5 text-sm font-semibold text-neutral-700">Cancel edit</button>}</div>
             </form>
 
             <form onSubmit={assignTransport} className="space-y-3 rounded-2xl border border-neutral-200 bg-white p-5 xl:col-span-2">
@@ -313,6 +367,14 @@ export const LibraryTransportManagement: React.FC = () => {
           <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white">
             <div className="border-b border-neutral-200 px-5 py-4"><h3 className="font-bold">Vehicles and routes</h3></div>
             <div className="grid gap-4 p-5 md:grid-cols-2">
+              {transport.vehicles.map(vehicle => {
+                const assignedRoute = transport.routes.find(route => route.vehicle_id === vehicle.vehicle_id);
+                return <div key={vehicle.vehicle_id} className="rounded-xl border border-neutral-200 p-4">
+                  <div className="flex items-start justify-between gap-3"><div><p className="font-semibold">{vehicle.registration_no}</p><p className="text-xs text-neutral-500">{vehicle.vehicle_type} · {vehicle.driver_name}</p></div><span className="text-xs font-semibold text-neutral-700">{vehicle.capacity} seats</span></div>
+                  <p className="mt-2 text-xs text-neutral-500">{vehicle.driver_phone || 'No driver phone'}{assignedRoute ? ` · Route: ${assignedRoute.name}` : ' · No active route'}</p>
+                  <div className="mt-3 flex gap-2"><button type="button" disabled={saving} onClick={() => editVehicle(vehicle)} className="rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-semibold text-neutral-700">Edit</button><button type="button" disabled={saving || Boolean(assignedRoute)} title={assignedRoute ? 'Deactivate the active route first.' : 'Deactivate vehicle'} onClick={() => void deactivateVehicle(vehicle)} className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-700 disabled:opacity-40">Deactivate</button></div>
+                </div>;
+              })}
               {transport.routes.map(route => {
                 const vehicle = transport.vehicles.find(item => item.vehicle_id === route.vehicle_id);
                 return <div key={route.route_id} className="rounded-xl border border-neutral-200 p-4">
@@ -320,6 +382,7 @@ export const LibraryTransportManagement: React.FC = () => {
                   <p className="mt-3 text-sm">{vehicle?.registration_no || route.vehicle_label} · {vehicle?.capacity || '—'} seats</p>
                   <p className="mt-1 flex items-center gap-1 text-xs text-neutral-500"><MapPin className="h-3 w-3" /> {route.pickup_points.join(' · ')}</p>
                   <p className="mt-2 text-sm font-semibold">PKR {route.monthly_fee.toLocaleString()} / month</p>
+                  <div className="mt-3 flex gap-2"><button type="button" disabled={saving} onClick={() => editRoute(route)} className="rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-semibold text-neutral-700">Edit</button><button type="button" disabled={saving || route.active_assignments_count > 0} title={route.active_assignments_count > 0 ? 'Cancel active student assignments before deactivating.' : 'Deactivate route'} onClick={() => void deactivateRoute(route)} className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-700 disabled:opacity-40">Deactivate</button></div>
                 </div>;
               })}
               {transport.routes.length === 0 && <p className="text-sm text-neutral-500">No transport routes yet.</p>}
