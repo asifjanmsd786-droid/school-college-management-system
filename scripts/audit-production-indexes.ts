@@ -8,6 +8,8 @@ type AuditCheck = {
   pipeline: Document[];
 };
 
+const auditStartedAt = new Date();
+
 const checks: AuditCheck[] = [
   {
     collection: 'librarybooks',
@@ -75,11 +77,27 @@ const checks: AuditCheck[] = [
   },
   {
     collection: 'qrattendancetokens',
-    label: 'Multiple unused QR attendance tokens for one student',
+    label: 'Multiple active (unexpired and unused) QR attendance tokens for one student',
     pipeline: [
-      { $match: { is_used: false } },
+      { $match: { is_used: false, expires_at: { $type: 'date', $gt: auditStartedAt } } },
       { $group: { _id: '$student_id', count: { $sum: 1 }, token_ids: { $push: '$_id' } } },
       { $match: { count: { $gt: 1 } } },
+    ],
+  },
+  {
+    collection: 'qrattendancetokens',
+    label: 'Expired unused QR attendance tokens (diagnostic only)',
+    pipeline: [
+      { $match: { is_used: false, expires_at: { $type: 'date', $lte: auditStartedAt } } },
+      { $group: { _id: '$student_id', count: { $sum: 1 }, token_ids: { $push: '$_id' }, latest_expiry: { $max: '$expires_at' } } },
+    ],
+  },
+  {
+    collection: 'qrattendancetokens',
+    label: 'Unused QR attendance tokens with missing or invalid expiry (diagnostic only)',
+    pipeline: [
+      { $match: { is_used: false, expires_at: { $not: { $type: 'date' } } } },
+      { $group: { _id: '$student_id', count: { $sum: 1 }, token_ids: { $push: '$_id' } } },
     ],
   },
   {
