@@ -1,6 +1,6 @@
 # School and College Management System with AI Assistant
 
-**Live Demo:** [Open the production app](https://school-collegemanagment-system-production.up.railway.app/)
+**Live Demo:** [Open the production frontend](https://school-college-management-system-phi.vercel.app/)
 
 A full-stack School and College Management System with an integrated AI Assistant, built with React, TypeScript, Vite, Node.js, Express, and MongoDB/Mongoose.
 
@@ -39,11 +39,11 @@ The application is designed to support day-to-day academic and administrative wo
 
 ## Run locally
 
-1. Clone the repository:
+1. Clone the active repository:
 
    ```bash
-   git clone https://github.com/asifgul21704-arch/school-college_managment-system.git
-   cd school-college_managment-system
+   git clone https://github.com/asifjanmsd786-droid/school-college-management-system.git
+   cd school-college-management-system
    ```
 
 2. Install dependencies:
@@ -99,7 +99,7 @@ Never commit `.env`, database credentials, JWT secrets, SMTP passwords, or API k
 
 ## Deployment notes
 
-The repository includes Railway configuration. Configure the production environment variables in the hosting dashboard, use a strong unique JWT secret, restrict CORS to trusted frontend origins, and attach persistent storage if uploads are enabled. Do not enable production seeding unless you have reviewed the seed guard settings and data impact.
+The frontend is hosted on Vercel and the backend is hosted on Railway. Configure production environment variables in the respective hosting dashboards, use a strong unique JWT secret, restrict CORS to trusted frontend origins, and attach persistent storage if uploads are enabled. Do not enable production seeding unless you have reviewed the seed guard settings and data impact.
 
 ## Security and engineering notes
 
@@ -110,4 +110,4 @@ The repository includes Railway configuration. Configure the production environm
 
 ## Project status
 
-Production deployment is hosted on Railway. Automated unit/static tests, isolated MongoDB integration tests, TypeScript checks, and the frontend production build run through GitHub Actions. Build, lint, database connectivity, and role-based runtime behavior should be verified in the target environment before each release.
+Automated unit/static tests, isolated MongoDB integration tests, TypeScript checks, and the frontend production build are configured through GitHub Actions. Build, lint, database connectivity, and role-based runtime behavior should be verified in the target deployment before each release.
