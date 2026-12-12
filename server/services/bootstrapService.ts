@@ -78,7 +78,7 @@ export async function bootstrapInitialSuperAdmin(params: {
   password: string;
   name: string;
   phone?: string;
-  source: 'cli' | 'api';
+  source: 'cli' | 'api' | 'environment';
   ipAddress?: string;
 }): Promise<UserDto> {
   const cleanEmail = String(params.email || '').trim().toLowerCase();
