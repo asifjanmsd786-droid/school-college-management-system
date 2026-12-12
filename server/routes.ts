@@ -135,6 +135,7 @@ import {
 } from './services/passwordResetEmailService.ts';
 
 import { buildFeePaymentBalanceFilter } from './feePaymentConcurrency.ts';
+import { buildVerifiedFeeCollectionFilter } from './financeUtils.ts';
 import { financeRouter } from './financeRoutes.ts';
 import { libraryRouter } from './libraryRoutes.ts';
 import { transportRouter } from './transportRoutes.ts';
@@ -7545,7 +7546,7 @@ router.get('/admin/payments', authenticateToken, requireRole(['super_admin', 'ad
         .limit(Math.min(200, Math.max(1, parseInt(String(limit), 10) || 100)))
         .lean(),
       FeePaymentModel.countDocuments(filter),
-      FeePaymentModel.find({ status: { $in: ['Paid', 'Partially Refunded', 'Refunded'] } }).select('amount refunded_amount date status').lean(),
+      FeePaymentModel.find(buildVerifiedFeeCollectionFilter()).select('amount refunded_amount date status verification_status').lean(),
       FeePaymentModel.countDocuments({ verification_status: 'Pending' }),
       FeePaymentModel.countDocuments({ verification_status: 'Rejected' }),
       FeeModel.find({}).select('pending_amount paid_amount').lean(),
