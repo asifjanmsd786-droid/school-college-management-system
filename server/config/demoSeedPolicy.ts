@@ -10,10 +10,26 @@ export type DemoSeedPolicy =
   | { allowed: true }
   | { allowed: false; reason: string };
 
+const INTEGRATION_DEMO_DATABASE = 'school_management_integration_test';
+
+function getMongoDatabaseName(uri: string): string {
+  try {
+    const withoutProtocol = uri.replace(/^mongodb(?:\+srv)?:\/\//i, '');
+    const hostAndPath = withoutProtocol.slice(withoutProtocol.lastIndexOf('@') + 1);
+    const slashIndex = hostAndPath.indexOf('/');
+    if (slashIndex < 0) return '';
+    const rawName = hostAndPath.slice(slashIndex + 1).split(/[?#]/, 1)[0]?.trim() || '';
+    return decodeURIComponent(rawName);
+  } catch {
+    return '';
+  }
+}
+
 /**
- * Demo records are for isolated local development only.
- * Production environments and MongoDB Atlas targets are always rejected,
- * even when ENABLE_DEMO_SEED is explicitly set.
+ * Demo records may be seeded into a fresh local database, or into the one
+ * explicitly designated integration-test Atlas database. Production and all
+ * other Atlas databases remain prohibited. The seeder independently refuses
+ * to write if ANY application collection already contains a record.
  */
 export function getDemoSeedPolicy(env: DemoSeedEnvironment): DemoSeedPolicy {
   const nodeEnv = String(env.NODE_ENV || '').trim().toLowerCase();
@@ -22,13 +38,17 @@ export function getDemoSeedPolicy(env: DemoSeedEnvironment): DemoSeedPolicy {
     return { allowed: false, reason: 'Demo seeding is prohibited in production.' };
   }
 
-  const mongoUri = String(env.MONGODB_URI || '').trim().toLowerCase();
-  if (mongoUri.startsWith('mongodb+srv://') || mongoUri.includes('.mongodb.net')) {
-    return { allowed: false, reason: 'Demo seeding is prohibited against MongoDB Atlas.' };
+  const mongoUri = String(env.MONGODB_URI || '').trim();
+  const isAtlas = /^mongodb\+srv:\/\//i.test(mongoUri) || mongoUri.toLowerCase().includes('.mongodb.net');
+  if (isAtlas && (nodeEnv !== 'test' || getMongoDatabaseName(mongoUri) !== INTEGRATION_DEMO_DATABASE)) {
+    return {
+      allowed: false,
+      reason: 'Atlas demo seeding is allowed only in NODE_ENV=test against the explicitly designated integration-test database.',
+    };
   }
 
   if (env.ENABLE_DEMO_SEED !== 'true') {
-    return { allowed: false, reason: 'Set ENABLE_DEMO_SEED=true for an isolated local development database.' };
+    return { allowed: false, reason: 'Set ENABLE_DEMO_SEED=true for an isolated demo database.' };
   }
 
   if (String(env.DEMO_SEED_PASSWORD || '').trim().length < 12) {
