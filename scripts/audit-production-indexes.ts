@@ -1,10 +1,11 @@
 import mongoose from 'mongoose';
+import type { Document } from 'mongodb';
 import { connectDB, sanitizeErrorMessage } from '../server/config/db.ts';
 
 type AuditCheck = {
   collection: string;
   label: string;
-  pipeline: Record<string, unknown>[];
+  pipeline: Document[];
 };
 
 const checks: AuditCheck[] = [
