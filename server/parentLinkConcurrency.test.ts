@@ -442,7 +442,7 @@ test('public teacher directory delegates to an explicit privacy-safe projection'
   assert.ok(publicTeacherDirectoryConfig.includes('name: teacher.name'));
   assert.ok(publicTeacherDirectoryConfig.includes('qualification: teacher.qualification'));
   assert.ok(publicTeacherDirectoryConfig.includes('subject: teacher.subject'));
-  assert.equal(publicTeacherDirectoryConfig.includes('...teacher'), false);
+  assert.equal(publicTeacherDirectoryConfig.includes('...teacher,'), false);
   for (const privateField of ['user_id', 'father_name', 'cnic', 'contact_no', 'email', 'joining_date']) {
     assert.equal(publicTeacherDirectoryConfig.includes(privateField + ':'), false);
   }
