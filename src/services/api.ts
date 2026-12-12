@@ -506,6 +506,14 @@ export const api = {
     const query = new URLSearchParams(params as Record<string, string>).toString();
     return request<AttendanceRecord[]>(`/attendance${query ? `?${query}` : ''}`);
   },
+  teacherQrAttendanceCheckin: (qr_value: string) => {
+    const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    return request<{ success: boolean; message: string; record: AttendanceRecord }>('/teacher/attendance/qr-checkin', {
+      method: 'POST',
+      body: JSON.stringify({ qr_value, date }),
+    });
+  },
+
   saveBatchAttendance: (date: string, records: any[]) =>
     request<{ message: string }>('/attendance/batch', {
       method: 'POST',
@@ -516,6 +524,9 @@ export const api = {
       summary: { total: number; present: number; absent: number; late: number; leave: number; percentage: number };
       records: AttendanceRecord[];
     }>(`/attendance/student/${studentId}`),
+
+  createStudentAttendanceQr: () =>
+    request<{ qr_value: string; expires_at: string; expires_in_seconds: number }>('/student/attendance/qr-token', { method: 'POST' }),
 
   // Fees
   getFees: (params?: { student_id?: string; class_name?: string; status?: string; month?: string }) => {
@@ -1133,6 +1144,34 @@ export const api = {
     request<{ success: boolean; message: string }>(`/teacher/homework/${id}`, {
       method: 'DELETE',
     }),
+
+  // Library management (admin-only API)
+  getLibraryBooks: () =>
+    request<Array<{ book_id: string; id: string; title: string; author: string; category: string; isbn: string; publisher: string; shelf_location: string; total_copies: number; available_copies: number; active: boolean }>>('/library/books'),
+  createLibraryBook: (data: { title: string; author: string; category: string; isbn?: string; publisher?: string; shelf_location?: string; total_copies: number }) =>
+    request<{ book_id: string; id: string }>('/library/books', { method: 'POST', body: JSON.stringify(data) }),
+  getLibraryLoans: () =>
+    request<Array<{ loan_id: string; id: string; book_id: string; book_title: string; student_id: string; student_name: string; admission_no: string; class_name: string; section: string; issued_at: string; due_date: string; returned_at?: string; status: 'Issued' | 'Returned'; display_status: 'Issued' | 'Overdue' | 'Returned' }>>('/library/loans'),
+  issueLibraryBook: (data: { book_id: string; student_id: string; due_date: string }) =>
+    request<{ loan_id: string }>('/library/loans', { method: 'POST', body: JSON.stringify(data) }),
+  returnLibraryBook: (id: string) =>
+    request<{ success: boolean; message: string }>(`/library/loans/${encodeURIComponent(id)}/return`, { method: 'POST' }),
+
+  // Transport management (admin-only API)
+  getTransportOverview: () =>
+    request<{
+      vehicles: Array<{ vehicle_id: string; registration_no: string; vehicle_type: string; capacity: number; driver_name: string; driver_phone: string; active: boolean }>;
+      routes: Array<{ route_id: string; name: string; area: string; pickup_points: string[]; monthly_fee: number; vehicle_id: string; vehicle_label: string; active_assignments_count: number; active: boolean }>;
+      assignments: Array<{ assignment_id: string; student_id: string; student_name: string; admission_no: string; class_name: string; section: string; route_id: string; route_name: string; pickup_point: string; status: 'Active' | 'Inactive' }>;
+    }>('/transport/overview'),
+  createTransportVehicle: (data: { registration_no: string; vehicle_type: string; capacity: number; driver_name: string; driver_phone?: string }) =>
+    request<{ vehicle_id: string }>('/transport/vehicles', { method: 'POST', body: JSON.stringify(data) }),
+  createTransportRoute: (data: { name: string; area?: string; vehicle_id: string; pickup_points: string[]; monthly_fee: number }) =>
+    request<{ route_id: string }>('/transport/routes', { method: 'POST', body: JSON.stringify(data) }),
+  createTransportAssignment: (data: { student_id: string; route_id: string; pickup_point: string }) =>
+    request<{ assignment_id: string }>('/transport/assignments', { method: 'POST', body: JSON.stringify(data) }),
+  cancelTransportAssignment: (id: string) =>
+    request<{ success: boolean; message: string }>(`/transport/assignments/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
 
   // Finance operations (admin-only API)
   getFinanceCollections: (params?: { month?: string; class_name?: string }) => {

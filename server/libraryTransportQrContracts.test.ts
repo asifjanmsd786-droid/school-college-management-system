@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+const library = read('./libraryRoutes.ts');
+const transport = read('./transportRoutes.ts');
+const qr = read('./qrAttendanceRoutes.ts');
+const routes = read('./routes.ts');
+const studentModel = read('./models/Student.ts');
+
+test('Library routes keep issue, stock and audit writes in MongoDB transactions', () => {
+  assert.match(routes, /router\.use\('\/library', libraryRouter\)/);
+  assert.match(library, /requireRole\(\['super_admin', 'admin'\]\)/);
+  assert.match(library, /session\.withTransaction\(async \(\) =>/);
+  assert.match(library, /LibraryBookModel\.findOneAndUpdate\([\s\S]*available_copies: \{ \$gt: 0 \}[\s\S]*\$inc: \{ available_copies: -1 \}[\s\S]*session/);
+  assert.match(library, /LibraryLoanModel\.create\(\[[\s\S]*\], \{ session \}\)/);
+  assert.match(library, /writeAudit\(\s*session/);
+  assert.match(library, /LibraryLoanModel\.findOneAndUpdate\([\s\S]*status: 'Issued'[\s\S]*status: 'Returned'[\s\S]*session/);
+  assert.match(library, /available_copies: 1/);
+});
+
+test('Library issue API accepts only canonical Student.record_id identifiers', () => {
+  assert.match(library, /StudentModel\.findOne\(\{ record_id: studentId \}\)/);
+  assert.match(library, /student_id: student\.record_id/);
+  assert.doesNotMatch(library, /StudentModel\.findOne\(\{\s*\$or/);
+  assert.doesNotMatch(library, /student\._id/);
+});
+
+test('Transport assignment capacity reservation and cancellation are atomic', () => {
+  assert.match(routes, /router\.use\('\/transport', transportRouter\)/);
+  assert.match(transport, /session\.withTransaction\(async \(\) =>/);
+  assert.match(transport, /StudentModel\.findOne\(\{ record_id: studentId \}\)/);
+  assert.match(transport, /student_id: student\.record_id/);
+  assert.match(transport, /active_assignments_count: \{ \$lt: vehicle\.capacity \}/);
+  assert.match(transport, /\$inc: \{ active_assignments_count: 1 \}/);
+  assert.match(transport, /\$inc: \{ active_assignments_count: -1 \}/);
+  assert.match(transport, /writeAudit\(\s*session/);
+  assert.doesNotMatch(transport, /updateMany\s*\(/);
+  assert.doesNotMatch(transport, /student\._id/);
+});
+
+test('QR attendance stores canonical IDs and atomically consumes token, creates attendance and audit', () => {
+  assert.match(routes, /router\.use\(qrAttendanceRouter\)/);
+  assert.match(qr, /createHash\('sha256'\)\.update\(rawToken\)\.digest\('hex'\)/);
+  assert.match(qr, /student_id: student\.record_id/);
+  assert.match(qr, /record_id: student\.record_id/);
+  assert.match(qr, /QrAttendanceTokenModel\.findOneAndUpdate\([\s\S]*is_used: false[\s\S]*session/);
+  assert.match(qr, /AttendanceModel\.create\(\[[\s\S]*student_id: student\.record_id[\s\S]*\], \{ session \}\)/);
+  assert.match(qr, /writeAudit\(\s*session/);
+  assert.match(qr, /supportsTransactions\(\)/);
+  assert.doesNotMatch(qr, /student\._id/);
+  assert.match(studentModel, /qr_token_revision:\s*\{/);
+});

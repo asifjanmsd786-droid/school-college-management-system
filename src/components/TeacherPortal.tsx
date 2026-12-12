@@ -35,6 +35,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { AiResponseRenderer } from './ui/AiResponseRenderer';
+import { TeacherQrAttendanceScanner } from './TeacherQrAttendanceScanner';
 import { Teacher, Student, AttendanceRecord, TimetableEntry, Exam, ResultRecord, Announcement, TeacherTask, HomeworkItem } from '../types';
 
 interface TeacherPortalProps {
@@ -388,6 +389,12 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
 
   const handleMarkAllRoster = (status: 'Present' | 'Absent') => {
     setAttendanceRoster(prev => prev.map(r => ({ ...r, status })));
+  };
+
+  const handleQrAttendanceCheckin = async (qrValue: string) => {
+    const result = await api.teacherQrAttendanceCheckin(qrValue);
+    setAttendanceMsg({ type: 'success', text: result.message });
+    await loadAttendance(selectedClass);
   };
 
   const handleSaveAttendance = async () => {
@@ -1494,6 +1501,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
         {/* ==================================================== */}
         {activeTab === 'attendance' && (
           <div className="space-y-6">
+            <TeacherQrAttendanceScanner onCheckIn={handleQrAttendanceCheckin} />
             <div className="bg-white rounded-2xl border border-neutral-200 p-6 sm:p-8 shadow-xs space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-neutral-200">
                 <div>
