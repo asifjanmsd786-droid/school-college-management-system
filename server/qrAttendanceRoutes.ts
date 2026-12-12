@@ -106,7 +106,7 @@ qrAttendanceRouter.post(
     const session = await mongoose.startSession();
     try {
       let qrValue = '';
-      let expiresAt: Date | null = null;
+      let expiresAtIso = '';
       await session.withTransaction(async () => {
         const studentQuery = req.user?.linked_id
           ? { $or: [{ user_id: req.user.id }, { record_id: req.user.linked_id }] }
@@ -144,7 +144,8 @@ qrAttendanceRouter.post(
 
         const rawToken = randomBytes(32).toString('base64url');
         const tokenHash = createHash('sha256').update(rawToken).digest('hex');
-        expiresAt = new Date(Date.now() + 90_000);
+        const expiresAt = new Date(Date.now() + 90_000);
+        expiresAtIso = expiresAt.toISOString();
         await QrAttendanceTokenModel.create([{
           token_hash: tokenHash,
           student_id: student.record_id,
@@ -161,7 +162,7 @@ qrAttendanceRouter.post(
 
       return res.status(201).json({
         qr_value: qrValue,
-        expires_at: expiresAt?.toISOString(),
+        expires_at: expiresAtIso,
         expires_in_seconds: 90,
       });
     } catch (error: unknown) {
