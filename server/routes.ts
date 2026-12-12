@@ -29,6 +29,7 @@ import {
   clearSessionCookie,
 } from './auth.ts';
 import { buildStudentParentClaimFilter } from './parentAccess.ts';
+import { canTrackInquiry, createInquiryReference } from './contactTrackerSecurity.ts';
 import { validateAdminTeacherInitialPassword } from './adminTeacherAccountPolicy.ts';
 import { isClassAssignedToTeacher, normalizeClassAccessLabel } from './classAccess.ts';
 import { toPublicTeacherDirectory } from './publicTeacherDirectory.ts';
@@ -9981,8 +9982,8 @@ router.post('/contact', contactRateLimiter, authenticateOptionalToken, async (re
   }
 
   try {
-    const randomSuffix = Math.floor(1000 + Math.random() * 9000);
-    const referenceNo = `INQ-${new Date().getFullYear()}-${randomSuffix}`;
+    const randomSuffix = crypto.randomBytes(8).toString('hex');
+    const referenceNo = createInquiryReference();
     const recordId = `msg_${Date.now()}_${randomSuffix}`;
     
     // Automatically bind authenticated parent if session is present
@@ -10023,12 +10024,12 @@ router.get('/contact/track/:ref', contactRateLimiter, async (req: Request, res: 
   if (!ensureMongoReady(res)) return;
 
   const rawRef = req.params.ref ? String(req.params.ref).trim() : '';
-  if (!rawRef || rawRef.length < 4) {
+  if (!rawRef || rawRef.length < 8 || rawRef.length > 80 || !/^[a-zA-Z0-9-]+$/.test(rawRef)) {
     return res.status(400).json({ error: 'Valid inquiry reference number is required' });
   }
 
   try {
-    const lookupRegex = new RegExp(`^${rawRef.replace(/[^a-zA-Z0-9-]/g, '')}$`, 'i');
+    const lookupRegex = new RegExp(`^${escapeRegexLiteral(rawRef)}$`, 'i');
     const doc = await ContactMessageModel.findOne({
       $or: [
         { reference_no: lookupRegex },
@@ -10036,13 +10037,16 @@ router.get('/contact/track/:ref', contactRateLimiter, async (req: Request, res: 
       ],
     }).lean();
 
-    if (!doc) {
-      return res.status(404).json({ error: 'Inquiry not found. Please check your reference number.' });
-    }
-
-    const emailQuery = req.query.email ? String(req.query.email).trim().toLowerCase() : '';
-    if (emailQuery && doc.email && doc.email.toLowerCase() !== emailQuery) {
-      return res.status(404).json({ error: 'Inquiry not found matching this reference number and email.' });
+    const emailQuery = typeof req.query.email === 'string' ? req.query.email.trim().toLowerCase() : '';
+    if (
+      !doc ||
+      !canTrackInquiry({
+        referenceNo: String(doc.reference_no || ''),
+        storedEmail: String(doc.email || ''),
+        suppliedEmail: emailQuery,
+      })
+    ) {
+      return res.status(404).json({ error: 'Inquiry not found. Please check your reference number and verification details.' });
     }
 
     const replies = Array.isArray(doc.replies)

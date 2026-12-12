@@ -46,6 +46,7 @@ export const ContactLocationSection: React.FC<ContactLocationSectionProps> = ({ 
         message: message.trim(),
       });
       const generatedRef = res.reference_no || null;
+      setTrackEmail(email.trim());
       setSubmittedRef(generatedRef);
       if (generatedRef) {
         setTrackRef(generatedRef);
@@ -337,7 +338,7 @@ export const ContactLocationSection: React.FC<ContactLocationSectionProps> = ({ 
 
                   <div>
                     <label htmlFor="track-email" className="block text-xs font-semibold text-neutral-700 mb-1.5">
-                      Contact Email (Optional for Verification)
+                      Contact Email (Required if you supplied one with your inquiry)
                     </label>
                     <input
                       id="track-email"
@@ -347,6 +348,9 @@ export const ContactLocationSection: React.FC<ContactLocationSectionProps> = ({ 
                       onChange={e => setTrackEmail(e.target.value)}
                       className="w-full text-xs py-2.5 px-3 bg-white border border-neutral-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-700"
                     />
+                    <p className="mt-1 text-[11px] text-neutral-500">
+                      Enter the same email address used when submitting. If you submitted without an email, your secure reference number is sufficient.
+                    </p>
                   </div>
 
                   <button
