@@ -1,4 +1,31 @@
 import test, { before, after } from 'node:test';
+import type { Server } from 'node:http';
+
+function objectProperty(value: unknown, key: string): unknown {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error(`Expected an object while reading ${key}.`);
+  }
+  return Reflect.get(value, key);
+}
+
+function arrayProperty(value: unknown, key: string): unknown[] {
+  const result = objectProperty(value, key);
+  if (!Array.isArray(result)) throw new Error(`Expected an array at ${key}.`);
+  return result;
+}
+
+function stringProperty(value: unknown, key: string): string {
+  const result = objectProperty(value, key);
+  if (typeof result !== 'string') throw new Error(`Expected a string at ${key}.`);
+  return result;
+}
+
+function booleanProperty(value: unknown, key: string): boolean {
+  const result = objectProperty(value, key);
+  if (typeof result !== 'boolean') throw new Error(`Expected a boolean at ${key}.`);
+  return result;
+}
+
 import assert from 'node:assert/strict';
 import express from 'express';
 import mongoose from 'mongoose';
@@ -11,7 +38,7 @@ import { HomeworkModel } from './models/Homework.ts';
 
 const TEST_DATABASE_NAME = `school_mgmt_hw_access_${process.pid}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
-let server: any;
+let server: Server | null = null;
 let baseUrl = '';
 
 function token(user: { id: string; email: string; role: 'student' | 'parent' | 'teacher' | 'super_admin'; name: string; linked_id?: string; linked_student_ids?: string[] }) {
@@ -23,8 +50,8 @@ async function request(path: string, auth?: string) {
     headers: auth ? { Authorization: 'Bearer ' + auth } : {},
   });
   const raw = await response.text();
-  let body: any = null;
-  try { body = raw ? JSON.parse(raw) : null; } catch { body = raw; }
+  let body: unknown = null;
+  try { body = raw ? JSON.parse(raw) as unknown : null; } catch { body = raw; }
   return {
     status: response.status,
     body,
@@ -54,7 +81,9 @@ before(async () => {
     server.once('listening', resolve);
     server.once('error', reject);
   });
-  baseUrl = 'http://127.0.0.1:' + server.address().port;
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Test server did not expose a TCP address.');
+  baseUrl = 'http://127.0.0.1:' + address.port;
 });
 
 after(async () => {
@@ -157,7 +186,7 @@ test('real MongoDB: homework feed requires auth and is scoped to current student
   const studentFeed = await request('/homework?class_name=Class%207&section=C', studentToken);
   assert.equal(studentFeed.status, 200, JSON.stringify(studentFeed.body));
   assert.match(studentFeed.cacheControl, /no-store/i);
-  assert.deepEqual(studentFeed.body.homework.map((item: any) => item.homework_id), ['HW-ASSIGN-A']);
+  assert.deepEqual(arrayProperty(studentFeed.body, 'homework').map(item => stringProperty(item, 'homework_id')), ['HW-ASSIGN-A']);
 
   // Legacy profiles without user_id must follow the live account link, not a stale JWT linked_id.
   const legacyStudentToken = token({
@@ -167,7 +196,7 @@ test('real MongoDB: homework feed requires auth and is scoped to current student
   const legacyStudentFeed = await request('/homework?class_name=Class%209&section=B', legacyStudentToken);
   assert.equal(legacyStudentFeed.status, 200, JSON.stringify(legacyStudentFeed.body));
   assert.deepEqual(
-    legacyStudentFeed.body.homework.map((item: any) => item.homework_id),
+    arrayProperty(legacyStudentFeed.body, 'homework').map(item => stringProperty(item, 'homework_id')),
     ['HW-LEGACY-A-WORK'],
   );
 
@@ -175,10 +204,10 @@ test('real MongoDB: homework feed requires auth and is scoped to current student
   assert.equal(parentFeed.status, 200, JSON.stringify(parentFeed.body));
   assert.match(parentFeed.cacheControl, /no-store/i);
   assert.deepEqual(
-    new Set(parentFeed.body.homework.map((item: any) => item.homework_id)),
+    new Set(arrayProperty(parentFeed.body, 'homework').map(item => stringProperty(item, 'homework_id'))),
     new Set(['HW-ASSIGN-A', 'HW-ASSIGN-B']),
   );
-  assert.equal(parentFeed.body.homework.some((item: any) => item.homework_id === 'HW-ASSIGN-C'), false);
+  assert.equal(arrayProperty(parentFeed.body, 'homework').some(item => stringProperty(item, 'homework_id') === 'HW-ASSIGN-C'), false);
 
   // Remove child B from the live account records. The pre-existing JWT must not preserve stale access.
   await UserModel.updateOne(
@@ -196,5 +225,5 @@ test('real MongoDB: homework feed requires auth and is scoped to current student
 
   const parentFeedAfterUnlink = await request('/homework', parentToken);
   assert.equal(parentFeedAfterUnlink.status, 200, JSON.stringify(parentFeedAfterUnlink.body));
-  assert.deepEqual(parentFeedAfterUnlink.body.homework.map((item: any) => item.homework_id), ['HW-ASSIGN-A']);
+  assert.deepEqual(arrayProperty(parentFeedAfterUnlink.body, 'homework').map(item => stringProperty(item, 'homework_id')), ['HW-ASSIGN-A']);
 });
