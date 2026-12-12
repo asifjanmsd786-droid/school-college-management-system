@@ -29,7 +29,7 @@ import {
   clearSessionCookie,
 } from './auth.ts';
 import { buildStudentParentClaimFilter } from './parentAccess.ts';
-import { canTrackInquiry } from './contactTrackerSecurity.ts';
+import { canTrackInquiry, createInquiryReference } from './contactTrackerSecurity.ts';
 import { validateAdminTeacherInitialPassword } from './adminTeacherAccountPolicy.ts';
 import { isClassAssignedToTeacher, normalizeClassAccessLabel } from './classAccess.ts';
 import { toPublicTeacherDirectory } from './publicTeacherDirectory.ts';
@@ -9983,7 +9983,7 @@ router.post('/contact', contactRateLimiter, authenticateOptionalToken, async (re
 
   try {
     const randomSuffix = crypto.randomBytes(8).toString('hex');
-    const referenceNo = `INQ-${new Date().getFullYear()}-${crypto.randomBytes(16).toString('hex').toUpperCase()}`;
+    const referenceNo = createInquiryReference();
     const recordId = `msg_${Date.now()}_${randomSuffix}`;
     
     // Automatically bind authenticated parent if session is present
