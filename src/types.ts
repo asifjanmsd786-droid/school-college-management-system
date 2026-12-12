@@ -578,6 +578,8 @@ export interface FinanceLedgerReconciliationReport {
     total_billed: number;
     voucher_paid_amount: number;
     voucher_pending_amount: number;
+    legacy_only_vouchers: number;
+    legacy_embedded_net: number;
     verified_payments: number;
     verified_payment_gross: number;
     verified_refunds: number;
