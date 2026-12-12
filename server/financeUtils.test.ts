@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   calculateFinanceCashPosition,
+  calculateFeeCollectionStats,
   calculatePayrollNet,
   buildVerifiedFeeCollectionFilter,
   getPayrollStatus,
@@ -185,4 +186,42 @@ test('detects ledger balance, refund, history, and audit inconsistencies', () =>
   assert.ok(codes.includes('voucher_pending_total_mismatch'));
   assert.ok(codes.includes('payment_history_mismatch'));
   assert.ok(codes.includes('refund_history_mismatch'));
+});
+
+
+test('fee collection reports subtract refunds on their actual issue dates', () => {
+  const stats = calculateFeeCollectionStats([
+    { date: '2026-11-30', amount: 1000, refunded_amount: 300 },
+    { date: '2026-12-02', amount: 500, refunded_amount: 0 },
+    { date: '2026-12-12', amount: 250, refunded_amount: 100 },
+  ], [
+    { amount: 300, created_at: new Date('2026-12-02T09:30:00.000Z') },
+    { amount: 100, created_at: new Date('2026-12-12T11:15:00.000Z') },
+    { amount: 50, created_at: new Date('2026-11-30T08:00:00.000Z') },
+  ], new Date('2026-12-12T18:00:00.000Z'));
+
+  assert.deepEqual(stats, {
+    total_collected: 1350,
+    today_collected: 150,
+    monthly_collected: 350,
+  });
+});
+
+test('fee collection reporting preserves refund outflows when they exceed same-day receipts', () => {
+  const stats = calculateFeeCollectionStats([
+    { date: '2026-12-12', amount: 200, refunded_amount: 200 },
+  ], [
+    { amount: 300, created_at: '2026-12-12T10:00:00.000Z' },
+  ], new Date('2026-12-12T18:00:00.000Z'));
+
+  assert.equal(stats.total_collected, 0);
+  assert.equal(stats.today_collected, -100);
+  assert.equal(stats.monthly_collected, -100);
+});
+
+test('fee collection reporting rejects an invalid reporting date', () => {
+  assert.throws(
+    () => calculateFeeCollectionStats([], [], new Date('invalid')),
+    RangeError,
+  );
 });

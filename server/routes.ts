@@ -135,7 +135,7 @@ import {
 } from './services/passwordResetEmailService.ts';
 
 import { buildFeePaymentBalanceFilter } from './feePaymentConcurrency.ts';
-import { buildVerifiedFeeCollectionFilter } from './financeUtils.ts';
+import { buildVerifiedFeeCollectionFilter, calculateFeeCollectionStats } from './financeUtils.ts';
 import { financeRouter } from './financeRoutes.ts';
 import { libraryRouter } from './libraryRoutes.ts';
 import { transportRouter } from './transportRoutes.ts';
@@ -7554,22 +7554,33 @@ router.get('/admin/payments', authenticateToken, requireRole(['super_admin', 'ad
         .limit(Math.min(200, Math.max(1, parseInt(String(limit), 10) || 100)))
         .lean(),
       FeePaymentModel.countDocuments(filter),
-      FeePaymentModel.find(buildVerifiedFeeCollectionFilter()).select('amount refunded_amount date status verification_status').lean(),
+      FeePaymentModel.find(buildVerifiedFeeCollectionFilter()).select('_id amount refunded_amount date status verification_status').lean(),
       FeePaymentModel.countDocuments({ verification_status: 'Pending' }),
       FeePaymentModel.countDocuments({ verification_status: 'Rejected' }),
       FeeModel.find({}).select('pending_amount paid_amount').lean(),
     ]);
 
-    const todayStr = new Date().toISOString().split('T')[0];
-    const currentYearMonth = todayStr.slice(0, 7);
+    const reportingDate = new Date();
+    const monthStart = new Date(Date.UTC(reportingDate.getUTCFullYear(), reportingDate.getUTCMonth(), 1));
+    const nextMonthStart = new Date(Date.UTC(reportingDate.getUTCFullYear(), reportingDate.getUTCMonth() + 1, 1));
+    const refundsInReportingMonth = await FeeRefundModel.find({
+      payment_id: { $in: allPaidPayments.map(payment => String(payment._id)) },
+      created_at: { $gte: monthStart, $lt: nextMonthStart },
+    }).select('amount created_at').lean();
 
-    const total_collected = allPaidPayments.reduce((sum, p) => sum + Math.max(0, (Number(p.amount) || 0) - (Number(p.refunded_amount) || 0)), 0);
-    const today_collected = allPaidPayments
-      .filter(p => p.date === todayStr)
-      .reduce((sum, p) => sum + Math.max(0, (Number(p.amount) || 0) - (Number(p.refunded_amount) || 0)), 0);
-    const monthly_collected = allPaidPayments
-      .filter(p => p.date && p.date.startsWith(currentYearMonth))
-      .reduce((sum, p) => sum + Math.max(0, (Number(p.amount) || 0) - (Number(p.refunded_amount) || 0)), 0);
+    const collectionStats = calculateFeeCollectionStats(
+      allPaidPayments.map(payment => ({
+        date: String(payment.date || ''),
+        amount: Number(payment.amount) || 0,
+        refunded_amount: Number(payment.refunded_amount) || 0,
+      })),
+      refundsInReportingMonth.map(refund => ({
+        amount: Number(refund.amount) || 0,
+        created_at: refund.created_at,
+      })),
+      reportingDate,
+    );
+    const { total_collected, today_collected, monthly_collected } = collectionStats;
 
     const total_outstanding = feeVouchers.reduce((sum, f) => sum + (Number(f.pending_amount) || 0), 0);
 

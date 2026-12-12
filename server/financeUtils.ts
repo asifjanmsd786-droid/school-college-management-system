@@ -67,3 +67,64 @@ export function buildVerifiedFeeCollectionFilter(): {
     verification_status: 'Verified',
   };
 }
+
+
+export interface FeeCollectionPayment {
+  date: string;
+  amount: number;
+  refunded_amount?: number;
+}
+
+export interface FeeCollectionRefund {
+  amount: number;
+  created_at: Date | string;
+}
+
+export interface FeeCollectionStats {
+  total_collected: number;
+  today_collected: number;
+  monthly_collected: number;
+}
+
+function toUtcDateKey(value: Date | string): string | null {
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
+}
+
+/**
+ * Calculates net fee cash movement using payment dates for receipts and refund
+ * creation dates for refunds. Callers must supply only verified, settled
+ * payments and refunds belonging to those payments.
+ */
+export function calculateFeeCollectionStats(
+  payments: readonly FeeCollectionPayment[],
+  refunds: readonly FeeCollectionRefund[],
+  asOf: Date = new Date(),
+): FeeCollectionStats {
+  const today = toUtcDateKey(asOf);
+  if (!today) throw new RangeError('A valid reporting date is required.');
+  const month = today.slice(0, 7);
+
+  const totalCollected = payments.reduce(
+    (sum, payment) => sum + Math.max(0, payment.amount - (payment.refunded_amount || 0)),
+    0,
+  );
+  const todayPayments = payments
+    .filter(payment => payment.date === today)
+    .reduce((sum, payment) => sum + payment.amount, 0);
+  const monthlyPayments = payments
+    .filter(payment => payment.date.startsWith(month))
+    .reduce((sum, payment) => sum + payment.amount, 0);
+  const todayRefunds = refunds
+    .filter(refund => toUtcDateKey(refund.created_at) === today)
+    .reduce((sum, refund) => sum + refund.amount, 0);
+  const monthlyRefunds = refunds
+    .filter(refund => toUtcDateKey(refund.created_at)?.startsWith(month) === true)
+    .reduce((sum, refund) => sum + refund.amount, 0);
+
+  return {
+    total_collected: Number(totalCollected.toFixed(2)),
+    today_collected: Number((todayPayments - todayRefunds).toFixed(2)),
+    monthly_collected: Number((monthlyPayments - monthlyRefunds).toFixed(2)),
+  };
+}
