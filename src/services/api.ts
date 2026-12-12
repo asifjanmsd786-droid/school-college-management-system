@@ -517,6 +517,9 @@ export const api = {
       records: AttendanceRecord[];
     }>(`/attendance/student/${studentId}`),
 
+  createStudentAttendanceQr: () =>
+    request<{ qr_value: string; expires_at: string; expires_in_seconds: number }>('/student/attendance/qr-token', { method: 'POST' }),
+
   // Fees
   getFees: (params?: { student_id?: string; class_name?: string; status?: string; month?: string }) => {
     const query = new URLSearchParams(params as Record<string, string>).toString();
