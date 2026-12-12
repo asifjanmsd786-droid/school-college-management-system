@@ -265,9 +265,9 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
       if (scopeVersion === homeworkSubmissionScopeRef.current) {
         setHomeworkSubmissions(prev => ({ ...prev, [homeworkId]: Array.isArray(result.submissions) ? result.submissions : [] }));
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       if (scopeVersion === homeworkSubmissionScopeRef.current) {
-        setHomeworkMsg({ type: 'error', text: error?.message || 'Unable to load student submissions.' });
+        setHomeworkMsg({ type: 'error', text: error instanceof Error ? error.message : 'Unable to load student submissions.' });
       }
     } finally {
       if (scopeVersion === homeworkSubmissionScopeRef.current) setHomeworkSubmissionsLoading(null);
@@ -302,9 +302,9 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
         }));
         setHomeworkMsg({ type: 'success', text: 'Submission reviewed and marks saved.' });
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       if (scopeVersion === homeworkSubmissionScopeRef.current) {
-        setHomeworkMsg({ type: 'error', text: error?.message || 'Unable to save review.' });
+        setHomeworkMsg({ type: 'error', text: error instanceof Error ? error.message : 'Unable to save review.' });
       }
     } finally {
       if (scopeVersion === homeworkSubmissionScopeRef.current) setHomeworkReviewingId(null);
