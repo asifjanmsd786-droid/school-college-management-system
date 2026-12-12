@@ -67,3 +67,15 @@ test('QR scanner displays the verified student identity returned by the check-in
   assert.match(teacherPortal, /const handleQrAttendanceCheckin = async \(qrValue: string\): Promise<AttendanceRecord>/);
   assert.match(teacherPortal, /return result\.record/);
 });
+
+const productionAudit = read('../scripts/audit-production-indexes.ts');
+
+test('QR token audit counts only unexpired unused tokens as active duplicates', () => {
+  assert.match(productionAudit, /is_used: false, expires_at: \{ \$type: 'date', \$gt: auditStartedAt \}/);
+  assert.match(productionAudit, /Expired unused QR attendance tokens \(diagnostic only\)/);
+  assert.match(productionAudit, /expires_at: \{ \$type: 'date', \$lte: auditStartedAt \}/);
+  assert.match(productionAudit, /Unused QR attendance tokens with missing or invalid expiry \(diagnostic only\)/);
+  assert.match(productionAudit, /expires_at: \{ \$not: \{ \$type: 'date' \} \}/);
+  assert.doesNotMatch(productionAudit, /label: 'Multiple unused QR attendance tokens for one student'/);
+  assert.doesNotMatch(productionAudit, /deleteMany\s*\(|updateMany\s*\(|bulkWrite\s*\(|createIndex\s*\(/);
+});
