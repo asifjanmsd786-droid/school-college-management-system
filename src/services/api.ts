@@ -506,6 +506,14 @@ export const api = {
     const query = new URLSearchParams(params as Record<string, string>).toString();
     return request<AttendanceRecord[]>(`/attendance${query ? `?${query}` : ''}`);
   },
+  teacherQrAttendanceCheckin: (qr_value: string) => {
+    const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    return request<{ success: boolean; message: string; record: AttendanceRecord }>('/teacher/attendance/qr-checkin', {
+      method: 'POST',
+      body: JSON.stringify({ qr_value, date }),
+    });
+  },
+
   saveBatchAttendance: (date: string, records: any[]) =>
     request<{ message: string }>('/attendance/batch', {
       method: 'POST',
