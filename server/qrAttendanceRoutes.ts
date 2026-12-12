@@ -8,6 +8,7 @@ import { AttendanceModel } from './models/Attendance.ts';
 import { QrAttendanceTokenModel } from './models/QrAttendanceToken.ts';
 import { StudentModel } from './models/Student.ts';
 import { TeacherModel } from './models/Teacher.ts';
+import { UserModel } from './models/User.ts';
 
 export const qrAttendanceRouter = express.Router();
 qrAttendanceRouter.use((_req, res, next) => {
@@ -108,10 +109,19 @@ qrAttendanceRouter.post(
       let qrValue = '';
       let expiresAtIso = '';
       await session.withTransaction(async () => {
-        const studentQuery = req.user?.linked_id
-          ? { $or: [{ user_id: req.user.id }, { record_id: req.user.linked_id }] }
-          : { user_id: req.user?.id };
-        const student = await StudentModel.findOne(studentQuery).session(session).lean();
+        const userIdFilters: Record<string, unknown>[] = [{ record_id: req.user!.id }];
+        if (mongoose.Types.ObjectId.isValid(req.user!.id) && /^[a-fA-F0-9]{24}$/.test(req.user!.id)) {
+          userIdFilters.push({ _id: new mongoose.Types.ObjectId(req.user!.id) });
+        }
+        const liveUser = await UserModel.findOne({ $or: userIdFilters }).select('record_id').session(session).lean();
+        const userIds = Array.from(new Set([
+          req.user!.id,
+          String(liveUser?.record_id || ''),
+          liveUser?._id ? liveUser._id.toString() : '',
+        ].filter(Boolean)));
+        const studentIdentity: Record<string, unknown>[] = [{ user_id: { $in: userIds } }];
+        if (req.user?.linked_id) studentIdentity.push({ record_id: req.user.linked_id });
+        const student = await StudentModel.findOne({ $or: studentIdentity }).session(session).lean();
         if (!student || !student.record_id || student.academic_status !== 'Active') {
           throw new QrAttendanceOperationError(404, 'Your active student profile is not linked to this account.');
         }
@@ -195,8 +205,20 @@ qrAttendanceRouter.post(
       return res.status(400).json({ error: 'QR check-in can only mark attendance for the current school date.' });
     }
 
+    const teacherUserFilters: Record<string, unknown>[] = [{ record_id: req.user!.id }];
+    if (mongoose.Types.ObjectId.isValid(req.user!.id) && /^[a-fA-F0-9]{24}$/.test(req.user!.id)) {
+      teacherUserFilters.push({ _id: new mongoose.Types.ObjectId(req.user!.id) });
+    }
+    const liveTeacherUser = await UserModel.findOne({ $or: teacherUserFilters }).select('record_id').lean();
+    const teacherUserIds = Array.from(new Set([
+      req.user!.id,
+      String(liveTeacherUser?.record_id || ''),
+      liveTeacherUser?._id ? liveTeacherUser._id.toString() : '',
+    ].filter(Boolean)));
+    const teacherIdentity: Record<string, unknown>[] = [{ user_id: { $in: teacherUserIds } }];
+    if (req.user?.linked_id) teacherIdentity.push({ record_id: req.user.linked_id });
     const teacher = await TeacherModel.findOne({
-      $or: [{ user_id: req.user!.id }, ...(req.user?.linked_id ? [{ record_id: req.user.linked_id }] : [])],
+      $or: teacherIdentity,
       status: 'Active',
     }).lean();
     if (!teacher) return res.status(404).json({ error: 'Active teacher profile is not linked to this account.' });
