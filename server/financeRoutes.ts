@@ -77,7 +77,6 @@ financeRouter.get('/reconciliation', async (_req: AuthenticatedRequest, res: Res
     ]);
 
     const feeIds = new Set(fees.flatMap(fee => [String(fee.voucher_id || ''), String(fee._id)]));
-    const paymentIds = new Set(payments.map(payment => String(payment._id)));
     const paymentById = new Map(payments.map(payment => [String(payment._id), payment]));
     const findings = fees.flatMap(fee => {
       const feeId = String(fee.voucher_id || fee._id);
@@ -86,6 +85,12 @@ financeRouter.get('/reconciliation', async (_req: AuthenticatedRequest, res: Res
       const feePaymentIds = new Set(feePayments.map(payment => String(payment._id)));
       const feeRefunds = refunds.filter(refund =>
         acceptedIds.has(String(refund.fee_id)) || feePaymentIds.has(String(refund.payment_id)),
+      );
+      const feePaymentReferences = new Set(feePayments.map(payment => String(payment.payment_reference || '')));
+      const feeAuditLogs = auditLogs.filter(log =>
+        (log.target_type === 'Fee' && String(log.target_id || '') === feeId) ||
+        (log.target_type === 'FeePayment' && feePaymentReferences.has(String(log.target_id || ''))) ||
+        (log.target_type === 'FeePayment' && feePaymentIds.has(String(log.target_id || '')),
       );
       const normalizedPayments = feePayments.map(payment => ({
         id: String(payment._id),
@@ -121,7 +126,7 @@ financeRouter.get('/reconciliation', async (_req: AuthenticatedRequest, res: Res
         })),
         payments: normalizedPayments,
         refunds: normalizedRefunds,
-        audit_logs: auditLogs.map(log => ({
+        audit_logs: feeAuditLogs.map(log => ({
           action: String(log.action || ''),
           target_type: String(log.target_type || ''),
           target_id: String(log.target_id || ''),
