@@ -7914,7 +7914,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <input
                     type="password"
                     name="password"
-                    placeholder="Minimum 6 characters"
+                    placeholder="Minimum 12 characters"
+                    minLength={12}
+                    maxLength={72}
+                    autoComplete="new-password"
                     className="w-full text-xs py-2 px-3 border border-neutral-300 rounded-lg"
                     required
                   />

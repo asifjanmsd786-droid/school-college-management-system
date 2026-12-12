@@ -29,6 +29,7 @@ import {
   clearSessionCookie,
 } from './auth.ts';
 import { buildStudentParentClaimFilter } from './parentAccess.ts';
+import { validateAdminTeacherInitialPassword } from './adminTeacherAccountPolicy.ts';
 import { isClassAssignedToTeacher, normalizeClassAccessLabel } from './classAccess.ts';
 import { toPublicTeacherDirectory } from './publicTeacherDirectory.ts';
 import { canAssignTeacherHomework, getTeacherAssignmentScopes, isTeacherAssignedToClassSection, isTeacherSubjectAssigned } from './teacherHomeworkAccess.ts';
@@ -4020,18 +4021,8 @@ router.post('/teachers', authenticateToken, requireRole(['super_admin', 'admin']
   if (!ensureMongoReady(res)) return;
   try {
     const {
-      name,
-      qualification,
-      subject,
-      classes,
-      contact_no,
-      email,
-      password,
-      experience,
-      bio,
-      profile_photo,
-      joining_date,
-      status,
+      name, qualification, subject, classes, contact_no, email, password,
+      experience, bio, profile_photo, joining_date, status,
     } = req.body || {};
 
     const cleanName = sanitizePlainText(name, 150);
@@ -4045,8 +4036,15 @@ router.post('/teachers', authenticateToken, requireRole(['super_admin', 'admin']
     if (cleanEmail && !validateEmail(cleanEmail)) {
       return res.status(400).json({ error: 'Please provide a valid email address' });
     }
+    if (!cleanEmail && password !== undefined && password !== '') {
+      return res.status(400).json({ error: 'A password can only be provided when a teacher login email is supplied.' });
+    }
 
     if (cleanEmail) {
+      const passwordCheck = validateAdminTeacherInitialPassword(password);
+      if (!passwordCheck.valid) {
+        return res.status(400).json({ error: passwordCheck.message || 'A valid initial password is required.' });
+      }
       const [existingUser, existingTeacher] = await Promise.all([
         UserModel.findOne({ email: cleanEmail }).lean(),
         TeacherModel.findOne({ email: cleanEmail }).lean(),
@@ -4059,6 +4057,7 @@ router.post('/teachers', authenticateToken, requireRole(['super_admin', 'admin']
     const ts = Date.now();
     const randSuffix = Math.random().toString(36).slice(2, 6);
     const newTeacherId = `tch_${ts}_${randSuffix}`;
+    const newUserId = cleanEmail ? `usr_${ts}_${randSuffix}` : '';
 
     const normalizedClasses = Array.isArray(classes)
       ? classes.map((c: unknown) => sanitizePlainText(c, 120)).filter(Boolean)
@@ -4068,73 +4067,70 @@ router.post('/teachers', authenticateToken, requireRole(['super_admin', 'admin']
 
     const allowedStatuses = ['Active', 'On Leave', 'Resigned'] as const;
     const resolvedStatus = allowedStatuses.includes(status) ? status : 'Active';
+    const passwordHash = cleanEmail
+      ? await bcrypt.hash(String(password), await bcrypt.genSalt(10))
+      : '';
 
-    let createdUserDoc: any = null;
-    let newUserId = '';
-    let generatedPassword = '';
-
-    if (cleanEmail) {
-      newUserId = `usr_${ts}_${randSuffix}`;
-      const rawPass =
-        password && String(password).trim().length >= 6
-          ? String(password).trim()
-          : `Teacher${Math.floor(1000 + Math.random() * 9000)}!`;
-      generatedPassword = rawPass;
-      const salt = await bcrypt.genSalt(10);
-      const password_hash = await bcrypt.hash(rawPass, salt);
-
-      createdUserDoc = await UserModel.create({
-        record_id: newUserId,
-        email: cleanEmail,
-        password_hash,
-        name: cleanName,
-        role: 'teacher',
-        phone: contact_no ? sanitizePlainText(contact_no, 40) : '',
-        linked_id: newTeacherId,
-        linked_student_ids: [],
-        status: resolvedStatus === 'Resigned' ? 'inactive' : 'active',
-      });
-    }
-
-    let createdTeacher: any;
+    const session = await mongoose.startSession();
+    const creationState: { teacher: TeacherDto | null } = { teacher: null };
     try {
-      createdTeacher = await TeacherModel.create({
-        record_id: newTeacherId,
-        ...(newUserId ? { user_id: newUserId } : {}),
-        name: cleanName,
-        profile_photo: profile_photo ? String(profile_photo).trim() : '',
-        qualification: cleanQualification,
-        subject: cleanSubject,
-        classes: normalizedClasses,
-        contact_no: contact_no ? sanitizePlainText(contact_no, 40) : '',
-        ...(cleanEmail ? { email: cleanEmail } : {}),
-        joining_date: joining_date
-          ? sanitizePlainText(joining_date, 20)
-          : new Date().toISOString().split('T')[0],
-        experience: experience ? sanitizePlainText(experience, 80) : '3+ Years',
-        status: resolvedStatus,
-        bio: bio ? sanitizePlainText(bio, 2000) : '',
+      await session.withTransaction(async () => {
+        const teacherDoc = new TeacherModel({
+          record_id: newTeacherId,
+          ...(newUserId ? { user_id: newUserId } : {}),
+          name: cleanName,
+          profile_photo: profile_photo ? String(profile_photo).trim() : '',
+          qualification: cleanQualification,
+          subject: cleanSubject,
+          classes: normalizedClasses,
+          contact_no: contact_no ? sanitizePlainText(contact_no, 40) : '',
+          ...(cleanEmail ? { email: cleanEmail } : {}),
+          joining_date: joining_date
+            ? sanitizePlainText(joining_date, 20)
+            : new Date().toISOString().split('T')[0],
+          experience: experience ? sanitizePlainText(experience, 80) : '3+ Years',
+          status: resolvedStatus,
+          bio: bio ? sanitizePlainText(bio, 2000) : '',
+        });
+        await teacherDoc.save({ session });
+
+        if (cleanEmail) {
+          const userDoc = new UserModel({
+            record_id: newUserId,
+            email: cleanEmail,
+            password_hash: passwordHash,
+            name: cleanName,
+            role: 'teacher',
+            phone: contact_no ? sanitizePlainText(contact_no, 40) : '',
+            linked_id: newTeacherId,
+            linked_student_ids: [],
+            status: resolvedStatus === 'Resigned' ? 'inactive' : 'active',
+          });
+          await userDoc.save({ session });
+        }
+
+        const teacherDto = toTeacherDto(teacherDoc);
+        await recordMongoAudit(
+          req.user!,
+          'Created Teacher Profile',
+          'Teacher',
+          teacherDto.id,
+          `Name: ${teacherDto.name} (${cleanEmail || 'No email'})`,
+          session
+        );
+        creationState.teacher = teacherDto;
       });
-    } catch (teacherCreateErr) {
-      if (createdUserDoc) {
-        await UserModel.deleteOne({ _id: createdUserDoc._id }).catch(() => {});
-      }
-      throw teacherCreateErr;
+    } finally {
+      await session.endSession();
     }
 
-    const dto = toTeacherDto(createdTeacher);
-    await recordMongoAudit(
-      req.user!,
-      'Created Teacher Profile',
-      'Teacher',
-      dto.id,
-      `Name: ${dto.name} (${cleanEmail || 'No email'})`
-    );
+    if (!creationState.teacher) {
+      return res.status(500).json({ error: 'Teacher profile creation did not complete.' });
+    }
 
     return res.status(201).json({
-      teacher: dto,
+      teacher: creationState.teacher,
       account_created: Boolean(cleanEmail),
-      temporary_password: generatedPassword || undefined,
     });
   } catch (err: any) {
     if (err?.code === 11000) {

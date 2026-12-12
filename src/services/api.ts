@@ -424,7 +424,7 @@ export const api = {
   // Teachers
   getTeachers: () => request<Teacher[]>('/teachers'),
   createTeacher: (teacher: Partial<Teacher> & { password?: string }) =>
-    request<{ teacher: Teacher; account_created?: boolean; temporary_password?: string }>('/teachers', {
+    request<{ teacher: Teacher; account_created: boolean }>('/teachers', {
       method: 'POST',
       body: JSON.stringify(teacher),
     }),
