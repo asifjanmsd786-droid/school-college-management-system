@@ -120,9 +120,7 @@ export const TeacherQrAttendanceScanner: React.FC<TeacherQrAttendanceScannerProp
           </button>
         )}
       </div>
-      {cameraActive && (
-        <video ref={videoRef} muted playsInline className="w-full max-w-md rounded-xl border border-neutral-200 bg-neutral-950" />
-      )}
+      <video ref={videoRef} muted playsInline className={cameraActive ? 'w-full max-w-md rounded-xl border border-neutral-200 bg-neutral-950' : 'hidden'} />
       {cameraError && <p role="alert" className="text-xs text-amber-800">{cameraError}</p>}
       <form onSubmit={event => { event.preventDefault(); void submitValue(manualValue); }} className="flex flex-col gap-2 sm:flex-row">
         <input
