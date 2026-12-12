@@ -372,6 +372,8 @@ export const FinanceReports: React.FC<FinanceReportsProps> = ({ onAskAI }) => {
               ['Voucher vs ledger gap', ledgerReconciliation.summary.voucher_vs_ledger_difference],
               ['Verified refunds', ledgerReconciliation.summary.verified_refund_total],
               ['Operating expenses', ledgerReconciliation.summary.operating_expenses],
+              ['Payroll committed', ledgerReconciliation.summary.payroll_net_committed],
+              ['Payroll outstanding', ledgerReconciliation.summary.payroll_outstanding],
               ['Payroll paid', ledgerReconciliation.summary.payroll_paid],
               ['Lifetime cash position', ledgerReconciliation.summary.cash_position],
             ].map(([label, amount]) => <div key={String(label)} className="rounded-xl bg-neutral-50 p-3"><p className="text-[11px] text-neutral-500">{label}</p><p className="mt-1 text-sm font-bold text-neutral-900">{money(Number(amount))}</p></div>)}
