@@ -1185,8 +1185,16 @@ export const api = {
     }>('/transport/overview'),
   createTransportVehicle: (data: { registration_no: string; vehicle_type: string; capacity: number; driver_name: string; driver_phone?: string }) =>
     request<{ vehicle_id: string }>('/transport/vehicles', { method: 'POST', body: JSON.stringify(data) }),
+  updateTransportVehicle: (id: string, data: Partial<{ registration_no: string; vehicle_type: string; capacity: number; driver_name: string; driver_phone: string }>) =>
+    request<{ vehicle_id: string }>(`/transport/vehicles/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  deactivateTransportVehicle: (id: string) =>
+    request<{ success: boolean; message: string }>(`/transport/vehicles/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   createTransportRoute: (data: { name: string; area?: string; vehicle_id: string; pickup_points: string[]; monthly_fee: number }) =>
     request<{ route_id: string }>('/transport/routes', { method: 'POST', body: JSON.stringify(data) }),
+  updateTransportRoute: (id: string, data: Partial<{ name: string; area: string; vehicle_id: string; pickup_points: string[]; monthly_fee: number }>) =>
+    request<{ route_id: string }>(`/transport/routes/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  deactivateTransportRoute: (id: string) =>
+    request<{ success: boolean; message: string }>(`/transport/routes/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   createTransportAssignment: (data: { student_id: string; route_id: string; pickup_point: string }) =>
     request<{ assignment_id: string }>('/transport/assignments', { method: 'POST', body: JSON.stringify(data) }),
   cancelTransportAssignment: (id: string) =>
