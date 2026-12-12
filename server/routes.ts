@@ -4391,7 +4391,7 @@ router.post('/admin/teacher-requests/:id/approve', authenticateToken, requireRol
       const teacherDto = toTeacherDto(teacherDoc);
       if (Array.isArray(assignments) && assignments.length > 0) {
         for (const rawAssignment of assignments) {
-          const asg = rawAssignment as { class_name?: unknown; section?: unknown; subject?: unknown; is_class_teacher?: unknown };
+          const asg = rawAssignment;
           if (!asg.class_name || !asg.section || !asg.subject) continue;
           const className = String(asg.class_name).trim();
           const section = String(asg.section).trim();
