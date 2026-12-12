@@ -91,3 +91,98 @@ test('fee collection reporting includes only settled and verified payment record
     verification_status: 'Verified',
   });
 });
+
+
+import { reconcileFeeLedger } from './feeLedgerReconciliation.ts';
+
+test('reconciles voucher balances, payment/refund histories, and audit links without findings', () => {
+  const snapshot = {
+    fee_id: 'VCH-LEDGER-1',
+    total_amount: 10000,
+    paid_amount: 7000,
+    pending_amount: 3000,
+    payment_history: [
+      { receipt_no: 'REC-LEDGER-1', amount: 5000 },
+      { receipt_no: 'REC-LEDGER-2', amount: 5000 },
+    ],
+    refund_history: [
+      { refund_id: 'REF-LEDGER-1', payment_reference: 'PAY-LEDGER-1', amount: 3000 },
+    ],
+    payments: [
+      {
+        id: 'payment-mongo-id-1',
+        fee_id: 'VCH-LEDGER-1',
+        payment_reference: 'PAY-LEDGER-1',
+        receipt_no: 'REC-LEDGER-1',
+        amount: 5000,
+        refunded_amount: 3000,
+        status: 'Partially Refunded',
+        verification_status: 'Verified',
+      },
+      {
+        id: 'payment-mongo-id-2',
+        fee_id: 'VCH-LEDGER-1',
+        payment_reference: 'PAY-LEDGER-2',
+        receipt_no: 'REC-LEDGER-2',
+        amount: 5000,
+        refunded_amount: 0,
+        status: 'Paid',
+        verification_status: 'Verified',
+      },
+    ],
+    refunds: [
+      {
+        refund_id: 'REF-LEDGER-1',
+        payment_id: 'payment-mongo-id-1',
+        payment_reference: 'PAY-LEDGER-1',
+        fee_id: 'VCH-LEDGER-1',
+        amount: 3000,
+      },
+    ],
+    audit_logs: [
+      { action: 'Approved Fee Payment', target_type: 'FeePayment', target_id: 'PAY-LEDGER-1' },
+      { action: 'Approved Fee Payment', target_type: 'FeePayment', target_id: 'PAY-LEDGER-2' },
+      { action: 'Issued Fee Refund', target_type: 'FeePayment', target_id: 'payment-mongo-id-1' },
+    ],
+  };
+
+  assert.deepEqual(reconcileFeeLedger(snapshot), []);
+});
+
+test('detects ledger balance, refund, history, and audit inconsistencies', () => {
+  const findings = reconcileFeeLedger({
+    fee_id: 'VCH-LEDGER-BAD',
+    total_amount: 10000,
+    paid_amount: 9000,
+    pending_amount: 500,
+    payment_history: [],
+    refund_history: [],
+    payments: [{
+      id: 'payment-mongo-id-bad',
+      fee_id: 'VCH-LEDGER-BAD',
+      payment_reference: 'PAY-LEDGER-BAD',
+      receipt_no: 'REC-LEDGER-BAD',
+      amount: 5000,
+      refunded_amount: 1000,
+      status: 'Partially Refunded',
+      verification_status: 'Verified',
+    }],
+    refunds: [{
+      refund_id: 'REF-LEDGER-BAD',
+      payment_id: 'payment-mongo-id-bad',
+      payment_reference: 'PAY-LEDGER-BAD',
+      fee_id: 'VCH-LEDGER-BAD',
+      amount: 500,
+    }],
+    audit_logs: [],
+  });
+
+  const codes = findings.map(finding => finding.code);
+  assert.ok(codes.includes('payment_refund_total_mismatch'));
+  assert.ok(codes.includes('refund_audit_count_mismatch'));
+  assert.ok(codes.includes('payment_approval_audit_count_mismatch'));
+  assert.ok(codes.includes('voucher_paid_total_mismatch'));
+  assert.ok(codes.includes('voucher_pending_total_mismatch'));
+  assert.ok(codes.includes('payment_history_mismatch'));
+  assert.ok(codes.includes('refund_history_mismatch'));
+});
