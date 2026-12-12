@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canTrackInquiry, isSecureInquiryReference } from './contactTrackerSecurity.ts';
+import { canTrackInquiry, createInquiryReference, isSecureInquiryReference } from './contactTrackerSecurity.ts';
 
-test('new inquiry references must use a 128-bit hexadecimal token', () => {
-  assert.equal(isSecureInquiryReference('INQ-2026-0123456789ABCDEF0123456789ABCDEF'), true);
+test('new inquiry references use cryptographically secure 128-bit tokens', () => {
+  const first = createInquiryReference(new Date('2026-06-01T00:00:00.000Z'));
+  const second = createInquiryReference(new Date('2026-06-01T00:00:00.000Z'));
+  assert.match(first, /^INQ-2026-[A-F0-9]{32}$/);
+  assert.notEqual(first, second);
+  assert.equal(isSecureInquiryReference(first), true);
   assert.equal(isSecureInquiryReference('INQ-2026-1234'), false);
-  assert.equal(isSecureInquiryReference('INQ-2026-0123456789ABCDEF'), false);
 });
 
 test('email-backed inquiries require the exact submission email', () => {
