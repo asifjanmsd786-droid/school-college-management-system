@@ -6,6 +6,7 @@ import { isClassAssignedToTeacher, normalizeClassAccessLabel } from './classAcce
 import { isTeacherSubjectAssigned, isTeacherAssignedToClassSection } from './teacherHomeworkAccess.ts';
 
 const routes = readFileSync(new URL('./routes.ts', import.meta.url), 'utf8');
+const publicTeacherDirectoryConfig = readFileSync(new URL('./publicTeacherDirectory.ts', import.meta.url), 'utf8');
 const envConfig = readFileSync(new URL('./config/env.ts', import.meta.url), 'utf8');
 const authConfig = readFileSync(new URL('./auth.ts', import.meta.url), 'utf8');
 const aiServiceConfig = readFileSync(new URL('./services/aiAssistantService.ts', import.meta.url), 'utf8');
@@ -427,19 +428,24 @@ test('public parent signup uses atomic child claim instead of overwriting an exi
   assert.match(route, /parent_user_id: newUserId[\s\S]*parent_user_id: ''/);
 });
 
-test('public teacher directory excludes private identity and contact fields', () => {
+test('public teacher directory delegates to an explicit privacy-safe projection', () => {
   const start = routes.indexOf("router.get('/teachers'");
   const end = routes.indexOf('\n});', start) + 4;
   assert.ok(start >= 0 && end > start);
   const route = routes.slice(start, end);
-  assert.match(route, /const publicTeachers = teachers\.map\(t => \(\{/);
-  assert.doesNotMatch(route, /\.\.\.t/);
+  assert.ok(route.includes("TeacherModel.find(isAdminCaller ? {} : { status: 'Active' })"));
+  assert.ok(route.includes('toPublicTeacherDirectory(teachers)'));
+  assert.equal(route.includes('const publicTeachers = teachers.map'), false);
+
+  assert.ok(publicTeacherDirectoryConfig.includes("status === 'Active'"));
+  assert.ok(publicTeacherDirectoryConfig.includes('id: teacher.id'));
+  assert.ok(publicTeacherDirectoryConfig.includes('name: teacher.name'));
+  assert.ok(publicTeacherDirectoryConfig.includes('qualification: teacher.qualification'));
+  assert.ok(publicTeacherDirectoryConfig.includes('subject: teacher.subject'));
+  assert.equal(publicTeacherDirectoryConfig.includes('...teacher,'), false);
   for (const privateField of ['user_id', 'father_name', 'cnic', 'contact_no', 'email', 'joining_date']) {
-    assert.doesNotMatch(route, new RegExp('\\b' + privateField + '\\s*:'));
+    assert.equal(publicTeacherDirectoryConfig.includes(privateField + ':'), false);
   }
-  assert.match(route, /name: t\.name/);
-  assert.match(route, /qualification: t\.qualification/);
-  assert.match(route, /subject: t\.subject/);
 });
 
 test('full teacher profile endpoint is limited to admins and the teacher role', () => {
