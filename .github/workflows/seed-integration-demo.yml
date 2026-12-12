@@ -1,6 +1,15 @@
-name: Seed integration demo data
+name: Integration demo data safety
 
 on:
+  pull_request:
+    paths:
+      - 'server/config/demoSeedPolicy.ts'
+      - 'server/config/demoSeedPolicy.test.ts'
+      - 'server/config/demoSeedDatabaseGuard.ts'
+      - 'scripts/seed-demo-data.ts'
+      - '.github/workflows/seed-integration-demo.yml'
+      - 'package.json'
+      - 'package-lock.json'
   workflow_dispatch:
     inputs:
       confirmation:
@@ -16,11 +25,33 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validate:
+    name: Validate demo seeder safety and project build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Unit and security tests
+        run: npm test
+      - name: TypeScript checks
+        run: npm run lint
+      - name: Frontend production build
+        run: npm run build
+
   seed:
     name: Seed isolated integration-test database
+    needs: validate
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.confirmation == 'SEED EMPTY INTEGRATION TEST DB' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    if: ${{ inputs.confirmation == 'SEED EMPTY INTEGRATION TEST DB' }}
     env:
       NODE_ENV: test
       RAILWAY_ENVIRONMENT_NAME: test
