@@ -193,7 +193,7 @@ libraryRouter.patch('/books/:id', async (req: AuthenticatedRequest, res: Respons
       responseBook = book.toObject() as unknown as Record<string, unknown>;
       await writeAudit(session, req, 'LIBRARY_BOOK_UPDATED', 'LibraryBook', book.book_id, `Updated catalogue details for "${book.title}".`);
     });
-    return res.json({ ...responseBook, id: req.params.id });
+    return res.json(Object.assign({}, responseBook, { id: req.params.id }));
   } catch (error: unknown) {
     return respondWithFailure(res, error, 'Unable to update book. No changes were committed.');
   } finally {
