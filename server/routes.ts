@@ -9609,8 +9609,10 @@ router.put(
 router.get('/announcements/acknowledgements/mine', authenticateToken, requireRole(['student', 'parent']), async (req: AuthenticatedRequest, res: Response) => {
   res.set('Cache-Control', 'private, no-store');
   if (!ensureMongoReady(res)) return;
+  const actor = req.user;
+  if (!actor) return res.status(401).json({ error: 'Authentication required.' });
   try {
-    const rows = await AnnouncementAcknowledgementModel.find({ user_id: req.user!.id })
+    const rows = await AnnouncementAcknowledgementModel.find({ user_id: actor.id })
       .select('announcement_id acknowledged_at')
       .lean();
     return res.json(rows.map(row => ({
@@ -9630,7 +9632,9 @@ router.post('/announcements/:id/acknowledge', authenticateToken, requireRole(['s
   if (!announcementId || announcementId.length > 128) {
     return res.status(400).json({ error: 'Invalid announcement ID' });
   }
-  const audiences = req.user!.role === 'parent'
+  const actor = req.user;
+  if (!actor) return res.status(401).json({ error: 'Authentication required.' });
+  const audiences = actor.role === 'parent'
     ? ['All', 'Students', 'Parents']
     : ['All', 'Students'];
   const session = await mongoose.startSession();
@@ -9651,14 +9655,14 @@ router.post('/announcements/:id/acknowledge', authenticateToken, requireRole(['s
       }
 
       const receipt = await AnnouncementAcknowledgementModel.findOneAndUpdate(
-        { announcement_id: announcementId, user_id: req.user!.id },
-        { $setOnInsert: { announcement_id: announcementId, user_id: req.user!.id, acknowledged_at: new Date() } },
+        { announcement_id: announcementId, user_id: actor.id },
+        { $setOnInsert: { announcement_id: announcementId, user_id: actor.id, acknowledged_at: new Date() } },
         { upsert: true, new: true, setDefaultsOnInsert: true, session },
       ).lean();
       acknowledgedAt = receipt?.acknowledged_at;
 
       await recordMongoAudit(
-        req.user!,
+        actor,
         'Acknowledged School Notice',
         'Announcement',
         announcementId,
