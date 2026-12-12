@@ -112,6 +112,11 @@ const targetCollections = [
 
 async function runReadOnlyAudit(): Promise<void> {
   await connectDB();
+  if (mongoose.connection.name !== 'school_management') {
+    throw new Error(
+      `Refusing to audit database "${mongoose.connection.name}". Expected production database "school_management".`,
+    );
+  }
   const database = mongoose.connection.db;
   if (!database) {
     throw new Error('MongoDB connection is ready but the database handle is unavailable.');
