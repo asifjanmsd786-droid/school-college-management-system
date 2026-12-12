@@ -195,6 +195,13 @@ export function reconcileFeeLedger(snapshot: FeeLedgerSnapshot): FeeLedgerFindin
     snapshot.payment_history.reduce((sum, entry) => sum + entry.amount, 0) -
     snapshot.refund_history.reduce((sum, entry) => sum + entry.amount, 0),
   );
+  if (relatedPayments.length === 0 && snapshot.payment_history.length > 0) {
+    findings.push({
+      code: 'legacy_fee_payment_history_only',
+      severity: 'warning',
+      message: 'This voucher has embedded legacy payment history but no separate FeePayment ledger records; it is excluded from verified payment ledger totals.',
+    });
+  }
   const expectedPaid = relatedPayments.length === 0
     ? legacyEmbeddedNet
     : money(settledPayments.reduce(
