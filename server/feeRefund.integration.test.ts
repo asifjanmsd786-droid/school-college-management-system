@@ -269,3 +269,161 @@ test('real MongoDB: concurrent manual approvals atomically credit one voucher pa
     action: 'Approved Fee Payment',
   }), 1);
 });
+
+
+test('real MongoDB: concurrent refunds cannot over-refund one payment and serialize shared voucher balances', async () => {
+  const admin = await UserModel.create({
+    record_id: 'REFUND-CONCURRENCY-ADMIN-1',
+    email: 'refund.concurrency.admin@example.test',
+    password_hash: 'integration-only-hash',
+    name: 'Refund Concurrency Administrator',
+    role: 'super_admin',
+    status: 'active',
+  });
+  const adminToken = authToken({
+    id: admin.record_id!,
+    email: admin.email,
+    role: 'super_admin',
+    name: admin.name,
+  });
+
+  const singleFee = await FeeModel.create({
+    voucher_id: 'VCH-REFUND-CONCURRENT-SINGLE',
+    student_id: 'STU-REFUND-CONCURRENT-SINGLE',
+    student_name: 'Concurrent Refund Student',
+    class_name: 'Class 6',
+    fee_month: 'January',
+    year: 2027,
+    total_amount: 5000,
+    paid_amount: 5000,
+    pending_amount: 0,
+    due_date: '2027-01-31',
+    status: 'Paid',
+    payment_history: [{
+      receipt_no: 'REC-REFUND-CONCURRENT-SINGLE',
+      date: '2026-12-12',
+      amount: 5000,
+      method: 'Bank Deposit',
+    }],
+  });
+  const singlePayment = await FeePaymentModel.create({
+    fee_id: 'VCH-REFUND-CONCURRENT-SINGLE',
+    student_id: 'STU-REFUND-CONCURRENT-SINGLE',
+    payment_reference: 'PAY-REFUND-CONCURRENT-SINGLE',
+    receipt_no: 'REC-REFUND-CONCURRENT-SINGLE',
+    date: '2026-12-12',
+    amount: 5000,
+    refunded_amount: 0,
+    method: 'Bank Deposit',
+    status: 'Paid',
+    verification_status: 'Verified',
+    student_name: 'Concurrent Refund Student',
+    class_name: 'Class 6',
+  });
+
+  const samePaymentResults = await Promise.all([
+    request('/admin/payments/' + singlePayment._id + '/refunds', adminToken, {
+      method: 'POST',
+      body: { amount: 3000, reason: 'Concurrent refund request A', idempotency_key: 'refund-concurrent-single-a-001' },
+    }),
+    request('/admin/payments/' + singlePayment._id + '/refunds', adminToken, {
+      method: 'POST',
+      body: { amount: 3000, reason: 'Concurrent refund request B', idempotency_key: 'refund-concurrent-single-b-001' },
+    }),
+  ]);
+  assert.equal(samePaymentResults.filter(result => result.status === 201).length, 1);
+  assert.equal(samePaymentResults.filter(result => result.status === 409).length, 1);
+
+  const [storedSinglePayment, storedSingleFee] = await Promise.all([
+    FeePaymentModel.findById(singlePayment._id).lean(),
+    FeeModel.findById(singleFee._id).lean(),
+  ]);
+  assert.equal(storedSinglePayment?.refunded_amount, 3000);
+  assert.equal(storedSinglePayment?.status, 'Partially Refunded');
+  assert.equal(storedSingleFee?.paid_amount, 2000);
+  assert.equal(storedSingleFee?.pending_amount, 3000);
+  assert.equal(await FeeRefundModel.countDocuments({ payment_id: String(singlePayment._id) }), 1);
+  assert.equal(await AuditLogModel.countDocuments({
+    target_type: 'FeePayment',
+    target_id: String(singlePayment._id),
+    action: 'Issued Fee Refund',
+  }), 1);
+
+  const sharedFee = await FeeModel.create({
+    voucher_id: 'VCH-REFUND-CONCURRENT-SHARED',
+    student_id: 'STU-REFUND-CONCURRENT-SHARED',
+    student_name: 'Shared Voucher Refund Student',
+    class_name: 'Class 7',
+    fee_month: 'February',
+    year: 2027,
+    total_amount: 6000,
+    paid_amount: 6000,
+    pending_amount: 0,
+    due_date: '2027-02-28',
+    status: 'Paid',
+    payment_history: [
+      { receipt_no: 'REC-REFUND-SHARED-A', date: '2026-12-12', amount: 3000, method: 'Bank Deposit' },
+      { receipt_no: 'REC-REFUND-SHARED-B', date: '2026-12-12', amount: 3000, method: 'Bank Deposit' },
+    ],
+  });
+  const sharedPayments = await FeePaymentModel.create([
+    {
+      fee_id: 'VCH-REFUND-CONCURRENT-SHARED',
+      student_id: 'STU-REFUND-CONCURRENT-SHARED',
+      payment_reference: 'PAY-REFUND-SHARED-A',
+      receipt_no: 'REC-REFUND-SHARED-A',
+      date: '2026-12-12',
+      amount: 3000,
+      refunded_amount: 0,
+      method: 'Bank Deposit',
+      status: 'Paid',
+      verification_status: 'Verified',
+      student_name: 'Shared Voucher Refund Student',
+      class_name: 'Class 7',
+    },
+    {
+      fee_id: 'VCH-REFUND-CONCURRENT-SHARED',
+      student_id: 'STU-REFUND-CONCURRENT-SHARED',
+      payment_reference: 'PAY-REFUND-SHARED-B',
+      receipt_no: 'REC-REFUND-SHARED-B',
+      date: '2026-12-12',
+      amount: 3000,
+      refunded_amount: 0,
+      method: 'Bank Deposit',
+      status: 'Paid',
+      verification_status: 'Verified',
+      student_name: 'Shared Voucher Refund Student',
+      class_name: 'Class 7',
+    },
+  ]);
+
+  const sharedVoucherResults = await Promise.all(
+    sharedPayments.map((payment, index) =>
+      request('/admin/payments/' + payment._id + '/refunds', adminToken, {
+        method: 'POST',
+        body: {
+          amount: 3000,
+          reason: 'Concurrent shared voucher refund ' + index,
+          idempotency_key: 'refund-concurrent-shared-' + index + '-0001',
+        },
+      }),
+    ),
+  );
+  assert.equal(sharedVoucherResults.filter(result => result.status === 201).length, 2);
+
+  const [storedSharedFee, storedSharedPayments] = await Promise.all([
+    FeeModel.findById(sharedFee._id).lean(),
+    FeePaymentModel.find({ _id: { $in: sharedPayments.map(payment => payment._id) } }).lean(),
+  ]);
+  assert.equal(storedSharedFee?.paid_amount, 0);
+  assert.equal(storedSharedFee?.pending_amount, 6000);
+  assert.equal(storedSharedFee?.status, 'Unpaid');
+  assert.equal(storedSharedFee?.refund_history.length, 2);
+  assert.equal(storedSharedPayments.reduce((sum, payment) => sum + Number(payment.refunded_amount || 0), 0), 6000);
+  assert.equal(await FeeRefundModel.countDocuments({ fee_id: 'VCH-REFUND-CONCURRENT-SHARED' }), 2);
+  assert.equal(await AuditLogModel.countDocuments({
+    target_type: 'FeePayment',
+    target_id: { $in: sharedPayments.map(payment => String(payment._id)) },
+    action: 'Issued Fee Refund',
+  }), 2);
+});
