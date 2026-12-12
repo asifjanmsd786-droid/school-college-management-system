@@ -356,7 +356,11 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
   assert.equal(feeA?.paid_amount, 1500);
   assert.equal(feeA?.pending_amount, 2500);
   assert.equal(feeA?.payment_history.length, 2);
-  assert.equal(await FeePaymentModel.countDocuments({ fee_id: 'VCH-INTEGRATION-A' }), 2);
+  assert.equal(await FeePaymentModel.countDocuments({ fee_id: 'VCH-INTEGRATION-A' }), 3);
+  assert.equal(await FeePaymentModel.countDocuments({
+    fee_id: 'VCH-INTEGRATION-A',
+    transaction_id: { $in: ['COUNTER-INTEGRATION-CONCURRENT-A', 'COUNTER-INTEGRATION-CONCURRENT-B'] },
+  }), 1);
 
   const blockedPayment = await request('/parent/payments/initiate', parentToken, {
     method: 'POST',
