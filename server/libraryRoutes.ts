@@ -128,7 +128,7 @@ libraryRouter.post('/books', async (req: AuthenticatedRequest, res: Response) =>
   const session = await mongoose.startSession();
   const bookId = makeId('book');
   try {
-    let responseBook: Record<string, unknown> | null = null;
+    let responseBook: Record<string, unknown> = {};
     await session.withTransaction(async () => {
       if (isbn) {
         const duplicate = await LibraryBookModel.findOne({ isbn }).session(session).select('_id').lean();
@@ -267,7 +267,7 @@ libraryRouter.post('/loans', async (req: AuthenticatedRequest, res: Response) =>
   const session = await mongoose.startSession();
   const loanId = makeId('loan');
   try {
-    let responseLoan: Record<string, unknown> | null = null;
+    let responseLoan: Record<string, unknown> = {};
     await session.withTransaction(async () => {
       const student = await StudentModel.findOne({ record_id: studentId }).session(session).lean();
       if (!student || !student.record_id) {
