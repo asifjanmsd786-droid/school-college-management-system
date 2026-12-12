@@ -7,6 +7,7 @@ export interface ITransportVehicle extends Document {
   capacity: number;
   driver_name: string;
   driver_phone: string;
+  route_assignment_revision: number;
   active: boolean;
   created_at: Date;
   updated_at: Date;
@@ -49,6 +50,7 @@ const VehicleSchema = new Schema<ITransportVehicle>({
   capacity: { type: Number, required: true, min: 1, max: 200 },
   driver_name: { type: String, required: true, trim: true },
   driver_phone: { type: String, default: '' },
+  route_assignment_revision: { type: Number, default: 0, min: 0 },
   active: { type: Boolean, default: true, index: true },
 }, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }, autoIndex: false });
 VehicleSchema.index({ registration_no: 1 }, { unique: true });
