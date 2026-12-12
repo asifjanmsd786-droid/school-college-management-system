@@ -29,10 +29,11 @@ import {
 } from '../server/models/index.ts';
 import { connectDB, closeDB, sanitizeErrorMessage } from '../server/config/db.ts';
 import { getDemoSeedPolicy } from '../server/config/demoSeedPolicy.ts';
+import { assertDemoSeedDatabaseIsEmpty } from '../server/config/demoSeedDatabaseGuard.ts';
 
 /**
- * Idempotent, safe demo database seed script for Shawan School & College.
- * Populates realistic academic, student, faculty, attendance, fee, exam and admission records.
+ * One-time demo seed for a fresh, isolated local/test database only.
+ * Existing application data is never overwritten; non-empty databases are rejected.
  */
 export async function seedDemoDatabase(): Promise<{
   success: boolean;
@@ -51,6 +52,17 @@ export async function seedDemoDatabase(): Promise<{
   console.log('[Demo Seed] Initializing MongoDB connection...');
   await connectDB();
   console.log(`[Demo Seed] Connected to database: "${mongoose.connection.name}"`);
+
+  const database = mongoose.connection.db;
+  if (!database) throw new Error('[Demo Seed Guard] MongoDB database handle is unavailable.');
+  const collections = await database.listCollections({}, { nameOnly: true }).toArray();
+  const populatedCollections: string[] = [];
+  for (const collection of collections) {
+    if (collection.name.startsWith('system.')) continue;
+    const existingRecord = await database.collection(collection.name).findOne({}, { projection: { _id: 1 } });
+    if (existingRecord) populatedCollections.push(collection.name);
+  }
+  assertDemoSeedDatabaseIsEmpty(populatedCollections);
 
   const counts: Record<string, number> = {};
 
