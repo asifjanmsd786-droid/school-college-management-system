@@ -1201,6 +1201,8 @@ export const api = {
     request<{ success: boolean; message: string }>(`/transport/assignments/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
 
   // Finance operations (admin-only API)
+  getFinanceLedgerReconciliation: () =>
+    request<FinanceLedgerReconciliationReport>('/finance/reconciliation'),
   getFinanceCollections: (params?: { month?: string; class_name?: string }) => {
     const query = new URLSearchParams(params as Record<string, string>).toString();
     return request<VerifiedFeeCollectionRecord[]>(`/finance/collections${query ? `?${query}` : ''}`);
