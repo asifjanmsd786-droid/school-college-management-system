@@ -169,12 +169,12 @@ export const LibraryTransportManagement: React.FC = () => {
   };
 
   const deactivateVehicle = async (vehicle: Vehicle) => {
-    await runAction(
+    const deactivated = await runAction(
       () => api.deactivateTransportVehicle(vehicle.vehicle_id),
       'Vehicle deactivated. Historical records were retained.',
       loadTransport,
     );
-    if (editingVehicleId === vehicle.vehicle_id) resetVehicleForm();
+    if (deactivated && editingVehicleId === vehicle.vehicle_id) resetVehicleForm();
   };
 
   const resetRouteForm = () => {
@@ -206,12 +206,12 @@ export const LibraryTransportManagement: React.FC = () => {
   };
 
   const deactivateRoute = async (route: Route) => {
-    await runAction(
+    const deactivated = await runAction(
       () => api.deactivateTransportRoute(route.route_id),
       'Route deactivated. Historical assignments were retained.',
       loadTransport,
     );
-    if (editingRouteId === route.route_id) resetRouteForm();
+    if (deactivated && editingRouteId === route.route_id) resetRouteForm();
   };
 
   const assignTransport = async (event: React.FormEvent) => {
