@@ -1,4 +1,25 @@
 import test, { before, after } from 'node:test';
+import type { Server } from 'node:http';
+function objectProperty(value: unknown, key: string): unknown {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error(`Expected object at ${key}.`);
+  return Reflect.get(value, key);
+}
+function arrayProperty(value: unknown, key: string): unknown[] {
+  const result = objectProperty(value, key);
+  if (!Array.isArray(result)) throw new Error(`Expected array at ${key}.`);
+  return result;
+}
+function stringProperty(value: unknown, key: string): string {
+  const result = objectProperty(value, key);
+  if (typeof result !== 'string') throw new Error(`Expected string at ${key}.`);
+  return result;
+}
+function booleanProperty(value: unknown, key: string): boolean {
+  const result = objectProperty(value, key);
+  if (typeof result !== 'boolean') throw new Error(`Expected boolean at ${key}.`);
+  return result;
+}
+
 import assert from 'node:assert/strict';
 import express from 'express';
 import mongoose from 'mongoose';
@@ -14,7 +35,7 @@ import { AuditLogModel } from './models/AuditLog.ts';
 
 const TEST_DATABASE_NAME = `school_mgmt_hw_submission_${process.pid}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
-let server: any;
+let server: Server | null = null;
 let baseUrl = '';
 
 function token(user: { id: string; email: string; role: 'student' | 'teacher' | 'parent'; name: string; linked_id?: string }) {
@@ -28,8 +49,8 @@ async function request(path: string, auth: string, init: { method?: string; body
     ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
   });
   const raw = await response.text();
-  let body: any = null;
-  try { body = raw ? JSON.parse(raw) : null; } catch { body = raw; }
+  let body: unknown = null;
+  try { body = raw ? JSON.parse(raw) as unknown : null; } catch { body = raw; }
   return { status: response.status, body, cacheControl: response.headers.get('cache-control') || '' };
 }
 
@@ -40,8 +61,8 @@ async function requestAnonymous(path: string, init: { method?: string; body?: un
     ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
   });
   const raw = await response.text();
-  let body: any = null;
-  try { body = raw ? JSON.parse(raw) : null; } catch { body = raw; }
+  let body: unknown = null;
+  try { body = raw ? JSON.parse(raw) as unknown : null; } catch { body = raw; }
   return { status: response.status, body, cacheControl: response.headers.get('cache-control') || '' };
 }
 
@@ -66,7 +87,9 @@ before(async () => {
     server.once('listening', resolve);
     server.once('error', reject);
   });
-  baseUrl = 'http://127.0.0.1:' + server.address().port;
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Test server did not expose a TCP address.');
+  baseUrl = 'http://127.0.0.1:' + address.port;
 });
 
 after(async () => {
@@ -165,35 +188,35 @@ test('real MongoDB: student ownership, unique submissions, teacher scope, atomic
   assert.equal(legacyStaleLinkSubmit.status, 404);
   const legacyHistory = await request('/student/homework/submissions/mine', legacyStudentToken);
   assert.equal(legacyHistory.status, 200);
-  assert.deepEqual(legacyHistory.body.submissions.map((item: any) => item.homework_id), ['HW-LEGACY-A-WORK']);
+  assert.deepEqual(arrayProperty(legacyHistory.body, 'submissions').map(item => stringProperty(item, 'homework_id')), ['HW-LEGACY-A-WORK']);
 
-  const originalAuditCreate=(AuditLogModel as any).create;
-  (AuditLogModel as any).create=async()=>{throw new Error('simulated homework submission audit failure');};
+  const originalAuditCreate = AuditLogModel.create;
+  Object.defineProperty(AuditLogModel, 'create', { configurable: true, value: async () => { throw new Error('simulated homework submission audit failure'); } });
   try{
     const failedSubmit=await request('/student/homework/HW-MATH-AUDIT/submit',studentToken,{method:'POST',body:{answer_text:'Must roll back'}});
     assert.equal(failedSubmit.status,500);
-  }finally{(AuditLogModel as any).create=originalAuditCreate;}
+  } finally { Object.defineProperty(AuditLogModel, 'create', { configurable: true, value: originalAuditCreate }); }
   assert.equal(await HomeworkSubmissionModel.countDocuments({homework_id:'HW-MATH-AUDIT'}),0,'Failed audit must roll back homework submission.');
 
   const first = await request('/student/homework/HW-MATH-1/submit', studentToken, { method: 'POST', body: { answer_text: 'Initial answer' } });
   assert.equal(first.status, 200, JSON.stringify(first.body));
-  assert.equal(first.body.submission.status, 'Submitted');
+  assert.equal(stringProperty(objectProperty(first.body, 'submission'), 'status'), 'Submitted');
   assert.match(first.cacheControl,/no-store/i);
   const ownHistory = await request('/student/homework/submissions/mine', studentToken);
   assert.equal(ownHistory.status, 200);
   assert.match(ownHistory.cacheControl, /no-store/i);
-  assert.deepEqual(ownHistory.body.submissions.map((item: any) => item.homework_id), ['HW-MATH-1']);
+  assert.deepEqual(arrayProperty(ownHistory.body, 'submissions').map(item => stringProperty(item, 'homework_id')), ['HW-MATH-1']);
   const otherHistory = await request('/student/homework/submissions/mine', otherStudentToken);
   assert.equal(otherHistory.status, 200);
-  assert.deepEqual(otherHistory.body.submissions, []);
+  assert.deepEqual(arrayProperty(otherHistory.body, 'submissions'), []);
   const updated = await request('/student/homework/HW-MATH-1/submit', studentToken, { method: 'POST', body: { answer_text: 'Updated answer before review' } });
   assert.equal(updated.status, 200, JSON.stringify(updated.body));
-  assert.equal(updated.body.submission.submission_id, first.body.submission.submission_id);
-  assert.equal(updated.body.submission.answer_text, 'Updated answer before review');
+  assert.equal(stringProperty(objectProperty(updated.body, 'submission'), 'submission_id'), stringProperty(objectProperty(first.body, 'submission'), 'submission_id'));
+  assert.equal(stringProperty(objectProperty(updated.body, 'submission'), 'answer_text'), 'Updated answer before review');
 
   const late = await request('/student/homework/HW-MATH-LATE/submit', studentToken, { method: 'POST', body: { answer_text: 'Late answer' } });
   assert.equal(late.status, 200, JSON.stringify(late.body));
-  assert.equal(late.body.submission.is_late, true);
+  assert.equal(booleanProperty(objectProperty(late.body, 'submission'), 'is_late'), true);
 
   // Simultaneous submissions must never create more than one row for a student/homework pair.
   const concurrent = await Promise.all([
@@ -212,7 +235,7 @@ test('real MongoDB: student ownership, unique submissions, teacher scope, atomic
   const teacherList = await request('/teacher/homework/HW-MATH-1/submissions', teacherToken);
   assert.equal(teacherList.status, 200);
   assert.match(teacherList.cacheControl,/no-store/i);
-  assert.equal(teacherList.body.submissions.length, 1);
+  assert.equal(arrayProperty(teacherList.body, 'submissions').length, 1);
 
   const staleLinkTeacherList = await request('/teacher/homework/HW-MATH-1/submissions', staleTeacherToken);
   assert.equal(staleLinkTeacherList.status, 200, JSON.stringify(staleLinkTeacherList.body));
@@ -263,12 +286,12 @@ test('real MongoDB: student ownership, unique submissions, teacher scope, atomic
   });
   assert.equal(missingMarks.status, 400);
 
-  const originalAuditForReview=(AuditLogModel as any).create;
-  (AuditLogModel as any).create=async()=>{throw new Error('simulated homework review audit failure');};
+  const originalAuditForReview = AuditLogModel.create;
+  Object.defineProperty(AuditLogModel, 'create', { configurable: true, value: async () => { throw new Error('simulated homework review audit failure'); } });
   try{
     const failedReview=await request('/teacher/homework-submissions/'+submissionId+'/review',teacherToken,{method:'PATCH',body:{marks_awarded:8,teacher_feedback:'Audit rollback'}});
     assert.equal(failedReview.status,500);
-  }finally{(AuditLogModel as any).create=originalAuditForReview;}
+  } finally { Object.defineProperty(AuditLogModel, 'create', { configurable: true, value: originalAuditForReview }); }
   const pendingAfterAuditFailure=await HomeworkSubmissionModel.findOne({submission_id:submissionId}).lean();
   assert.equal(pendingAfterAuditFailure?.status,'Submitted','Failed review audit must roll back review status.');
 
@@ -288,7 +311,7 @@ test('real MongoDB: student ownership, unique submissions, teacher scope, atomic
   const audits = await AuditLogModel.find({ target_type: 'HomeworkSubmission' }).lean();
   assert.ok(audits.some(row => row.action === 'Submitted Homework'));
   assert.equal(audits.filter(row => row.action === 'Reviewed Homework Submission').length, 1);
-  const uniqueIndex = HomeworkSubmissionModel.schema.indexes().find(([keys, options]: any) =>
+  const uniqueIndex = HomeworkSubmissionModel.schema.indexes().find(([keys, options]) =>
     keys.homework_id === 1 && keys.student_id === 1 && options.unique === true
   );
   assert.ok(uniqueIndex, 'A compound unique index must enforce one submission per student/homework pair.');
