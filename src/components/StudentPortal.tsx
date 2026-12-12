@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
 import {
   User as UserIcon,
   Calendar,
@@ -69,9 +70,30 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const [selectedStudentId, setSelectedStudentId] = useState<string>(user?.linked_id || '');
 
   // Attendance filters: 'all' | 'month' | 'week' | 'custom'
+  const [liveQrValue, setLiveQrValue] = useState('');
+  const [liveQrExpiresAt, setLiveQrExpiresAt] = useState<string | null>(null);
+  const [liveQrLoading, setLiveQrLoading] = useState(false);
+  const [liveQrError, setLiveQrError] = useState('');
+
   const [attendanceFilter, setAttendanceFilter] = useState<'all' | 'month' | 'week' | 'custom'>('all');
   const [customStartDate, setCustomStartDate] = useState<string>('');
   const [customEndDate, setCustomEndDate] = useState<string>('');
+
+  const createLiveAttendanceQr = async () => {
+    setLiveQrLoading(true);
+    setLiveQrError('');
+    try {
+      const result = await api.createStudentAttendanceQr();
+      setLiveQrValue(result.qr_value);
+      setLiveQrExpiresAt(result.expires_at);
+    } catch (error) {
+      setLiveQrError(error instanceof Error ? error.message : 'Unable to generate your attendance QR.');
+      setLiveQrValue('');
+      setLiveQrExpiresAt(null);
+    } finally {
+      setLiveQrLoading(false);
+    }
+  };
 
   // Timetable day filter
   const [timetableDayFilter, setTimetableDayFilter] = useState<string>('all');
@@ -2002,6 +2024,41 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                 Filtered Rate: {filteredPercentage}% ({filteredPresentCount}/{filteredAttendance.length} days)
               </div>
             </div>
+
+            {user?.role === 'student' && student && (
+              <section className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 sm:p-5">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="max-w-xl">
+                    <h4 className="text-sm font-bold text-neutral-900">Live attendance QR</h4>
+                    <p className="mt-1 text-xs leading-5 text-neutral-600">
+                      Generate a one-time QR for your teacher to scan. It expires after 90 seconds and can only be used once.
+                    </p>
+                    {liveQrExpiresAt && (
+                      <p className="mt-2 text-[11px] font-semibold text-emerald-900">
+                        Expires: {new Date(liveQrExpiresAt).toLocaleTimeString()}
+                      </p>
+                    )}
+                    {liveQrError && <p role="alert" className="mt-2 text-xs text-rose-700">{liveQrError}</p>}
+                    <button
+                      type="button"
+                      onClick={createLiveAttendanceQr}
+                      disabled={liveQrLoading}
+                      className="mt-3 inline-flex items-center gap-2 rounded-xl bg-emerald-950 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50"
+                    >
+                      {liveQrLoading ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                      {liveQrLoading ? 'Generating…' : liveQrValue ? 'Refresh one-time QR' : 'Generate attendance QR'}
+                    </button>
+                  </div>
+                  {liveQrValue && (
+                    <div className="flex flex-col items-center gap-2 self-start rounded-xl border border-neutral-200 bg-white p-3">
+                      <QRCodeSVG value={liveQrValue} size={176} level="M" marginSize={4} title="One-time student attendance QR" />
+                      <span className="text-[10px] font-semibold text-neutral-500">Show this QR to your teacher</span>
+                      <button type="button" onClick={() => void navigator.clipboard?.writeText(liveQrValue)} className="text-[11px] font-semibold text-emerald-800 underline">Copy code</button>
+                    </div>
+                  )}
+                </div>
+              </section>
+            )}
 
             {/* Attendance Filter Controls */}
             <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl bg-neutral-50 border border-neutral-200">
