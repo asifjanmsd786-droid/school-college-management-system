@@ -8,6 +8,7 @@ export type PaymentLifecycleStatus =
   | 'Paid'
   | 'Failed'
   | 'Rejected'
+  | 'Partially Refunded'
   | 'Refunded';
 
 export type PaymentVerificationStatus = 'Pending' | 'Verified' | 'Rejected';
@@ -20,6 +21,7 @@ export interface IFeePayment extends Document {
   transaction_id?: string;
   date: string;
   amount: number;
+  refunded_amount?: number;
   method: FeePaymentMethod;
   status: PaymentLifecycleStatus;
   verification_status: PaymentVerificationStatus;
@@ -59,6 +61,7 @@ export interface FeePaymentDto {
   transaction_id?: string;
   date: string;
   amount: number;
+  refunded_amount: number;
   method: FeePaymentMethod;
   status: PaymentLifecycleStatus;
   verification_status: PaymentVerificationStatus;
@@ -129,6 +132,11 @@ const FeePaymentSchema = new Schema<IFeePayment>(
       required: true,
       min: [1, 'Payment amount must be greater than zero'],
     },
+    refunded_amount: {
+      type: Number,
+      default: 0,
+      min: [0, 'Refunded amount cannot be negative'],
+    },
     method: {
       type: String,
       enum: ['Cash', 'Bank Deposit', 'Bank Transfer', 'Easypaisa / JazzCash', 'Online Slip'],
@@ -136,7 +144,7 @@ const FeePaymentSchema = new Schema<IFeePayment>(
     },
     status: {
       type: String,
-      enum: ['Initiated', 'Pending Verification', 'Processing', 'Paid', 'Failed', 'Rejected', 'Refunded'],
+      enum: ['Initiated', 'Pending Verification', 'Processing', 'Paid', 'Failed', 'Rejected', 'Partially Refunded', 'Refunded'],
       default: 'Paid',
       index: true,
     },
@@ -260,6 +268,7 @@ export function toFeePaymentDto(doc: any): FeePaymentDto {
     ...(doc.transaction_id ? { transaction_id: String(doc.transaction_id) } : {}),
     date: String(doc.date || ''),
     amount: Number(doc.amount || 0),
+    refunded_amount: Number(doc.refunded_amount || 0),
     method: (doc.method || 'Cash') as FeePaymentMethod,
     status: (doc.status || (doc.verification_status === 'Pending' ? 'Pending Verification' : 'Paid')) as PaymentLifecycleStatus,
     verification_status: (doc.verification_status || (doc.status === 'Paid' ? 'Verified' : 'Pending')) as PaymentVerificationStatus,
