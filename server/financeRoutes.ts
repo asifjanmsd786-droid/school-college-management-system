@@ -135,6 +135,16 @@ financeRouter.get('/reconciliation', async (_req: AuthenticatedRequest, res: Res
       }).map(finding => ({ ...finding, fee_id: feeId }));
     });
 
+    const orphanPayments = payments.filter(payment => !feeIds.has(String(payment.fee_id)));
+    for (const payment of orphanPayments) {
+      findings.push({
+        fee_id: String(payment.fee_id || ''),
+        code: 'orphan_payment_record',
+        severity: 'error',
+        message: `Payment ${payment.payment_reference} references a fee voucher that does not exist.`,
+      });
+    }
+
     const orphanRefunds = refunds.filter(refund => {
       const payment = paymentById.get(String(refund.payment_id));
       return !payment || !feeIds.has(String(refund.fee_id)) || payment.fee_id !== refund.fee_id;
