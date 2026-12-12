@@ -8,6 +8,8 @@ const transport = read('./transportRoutes.ts');
 const qr = read('./qrAttendanceRoutes.ts');
 const routes = read('./routes.ts');
 const studentModel = read('./models/Student.ts');
+const qrScanner = read('../src/components/TeacherQrAttendanceScanner.tsx');
+const teacherPortal = read('../src/components/TeacherPortal.tsx');
 
 test('Library routes keep issue, stock and audit writes in MongoDB transactions', () => {
   assert.match(routes, /router\.use\('\/library', libraryRouter\)/);
@@ -51,4 +53,17 @@ test('QR attendance stores canonical IDs and atomically consumes token, creates 
   assert.match(qr, /supportsTransactions\(\)/);
   assert.doesNotMatch(qr, /student\._id/);
   assert.match(studentModel, /qr_token_revision:\s*\{/);
+});
+
+
+test('QR scanner displays the verified student identity returned by the check-in API', () => {
+  assert.match(qr, /student_name: record\.student_name/);
+  assert.match(qrScanner, /onCheckIn: \(value: string\) => Promise<AttendanceRecord>/);
+  assert.match(qrScanner, /const record = await onCheckIn\(cleanValue\)/);
+  assert.match(qrScanner, /setScannedRecord\(record\)/);
+  assert.match(qrScanner, /\{scannedRecord\.student_name \|\| scannedRecord\.student_id\}/);
+  assert.match(qrScanner, /\{scannedRecord\.class_name\}/);
+  assert.match(qrScanner, /\{scannedRecord\.section\}/);
+  assert.match(teacherPortal, /const handleQrAttendanceCheckin = async \(qrValue: string\): Promise<AttendanceRecord>/);
+  assert.match(teacherPortal, /return result\.record/);
 });
