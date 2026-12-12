@@ -12,7 +12,7 @@ const SECURE_REFERENCE_PATTERN = /^INQ-\d{4}-[A-F0-9]{32}$/i;
  * submission email as a second factor.
  */
 export function isSecureInquiryReference(referenceNo: string): boolean {
-const SECURE_REFERENCE_PATTERN = /^INQ-\d{4}-[A-F0-9]{32}$/i;
+  return SECURE_REFERENCE_PATTERN.test(referenceNo.trim());
 }
 
 export function canTrackInquiry(identity: InquiryTrackerIdentity): boolean {
