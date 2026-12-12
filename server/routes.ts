@@ -7885,151 +7885,141 @@ router.post('/admin/payments/:id/refunds', authenticateToken, requireRole(['supe
 router.post('/admin/payments/:id/approve', authenticateToken, requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res: Response) => {
   if (!ensureMongoReady(res)) return;
   const paymentId = String(req.params.id || '').trim();
-  let paymentLocked = false;
-  let feeBalanceApplied = false;
+  if (!mongoose.Types.ObjectId.isValid(paymentId)) {
+    return res.status(400).json({ error: 'Invalid payment ID' });
+  }
 
-  const releasePaymentLock = async (id: unknown) => {
-    await FeePaymentModel.updateOne(
-      { _id: id, status: 'Processing', verification_status: 'Pending' },
-      { $set: { status: 'Pending Verification' } }
-    );
-  };
+  const session = await mongoose.startSession();
+  let approvedPayment: Awaited<ReturnType<typeof FeePaymentModel.findOneAndUpdate>> = null;
+  let updatedFee: Awaited<ReturnType<typeof FeeModel.findOneAndUpdate>> = null;
+  let receiptNo = '';
 
   try {
-    // Compare-and-set lock: only one administrator can approve a pending payment.
-    const paymentDoc = await FeePaymentModel.findOneAndUpdate(
-      { _id: paymentId, status: 'Pending Verification', verification_status: 'Pending' },
-      { $set: { status: 'Processing' } },
-      { returnDocument: 'after' }
-    );
+    // Payment state, voucher balance, and audit record commit or roll back together.
+    await session.withTransaction(async () => {
+      const paymentDoc = await FeePaymentModel.findOneAndUpdate(
+        { _id: paymentId, status: 'Pending Verification', verification_status: 'Pending' },
+        { $set: { status: 'Processing' } },
+        { returnDocument: 'after', session },
+      );
 
-    if (!paymentDoc) {
-      const existingPayment = await FeePaymentModel.findById(paymentId).lean();
-      if (!existingPayment) {
-        return res.status(404).json({ error: 'Payment record not found' });
+      if (!paymentDoc) {
+        const existingPayment = await FeePaymentModel.findById(paymentId).session(session).lean();
+        if (!existingPayment) {
+          throw Object.assign(new Error('Payment record not found'), { status: 404 });
+        }
+        throw Object.assign(new Error('This payment is already being processed or has already been reviewed.'), { status: 409 });
       }
-      return res.status(409).json({ error: 'This payment is already being processed or has already been reviewed.' });
-    }
-    paymentLocked = true;
 
-    const feeDoc = await FeeModel.findOne(buildFeeLookupFilter(paymentDoc.fee_id)).lean();
-    if (!feeDoc) {
-      await releasePaymentLock(paymentDoc._id);
-      paymentLocked = false;
-      return res.status(404).json({ error: 'Associated fee voucher not found in database' });
-    }
+      const feeDoc = await FeeModel.findOne(buildFeeLookupFilter(paymentDoc.fee_id)).session(session).lean();
+      if (!feeDoc) {
+        throw Object.assign(new Error('Associated fee voucher not found in database'), { status: 404 });
+      }
 
-    const currentPending = Number(feeDoc.pending_amount) || 0;
-    const currentPaid = Number(feeDoc.paid_amount) || 0;
-    const currentTotal = Number(feeDoc.total_amount) || 0;
+      const currentPending = Number(feeDoc.pending_amount) || 0;
+      const currentPaid = Number(feeDoc.paid_amount) || 0;
+      const currentTotal = Number(feeDoc.total_amount) || 0;
+      if (paymentDoc.amount > currentPending) {
+        throw Object.assign(new Error(
+          `Approved payment amount (PKR ${paymentDoc.amount.toLocaleString()}) exceeds current remaining balance (PKR ${currentPending.toLocaleString()}).`,
+        ), { status: 400 });
+      }
 
-    if (paymentDoc.amount > currentPending) {
-      await releasePaymentLock(paymentDoc._id);
-      paymentLocked = false;
-      return res.status(400).json({
-        error: `Approved payment amount (PKR ${paymentDoc.amount.toLocaleString()}) exceeds current remaining balance (PKR ${currentPending.toLocaleString()}).`,
-      });
-    }
+      receiptNo = `REC-${Date.now().toString().slice(-6)}${Math.floor(100 + Math.random() * 900)}`;
+      const nextPaid = currentPaid + paymentDoc.amount;
+      const nextPending = Math.max(0, currentTotal - nextPaid);
+      const nextStatus: FeeVoucherStatus = nextPending === 0 ? 'Paid' : 'Partial';
+      const paymentRecord = {
+        receipt_no: receiptNo,
+        date: new Date().toISOString().split('T')[0],
+        amount: paymentDoc.amount,
+        method: paymentDoc.method,
+        transaction_id: paymentDoc.deposit_slip_ref || paymentDoc.payment_reference,
+        notes: `Bank Deposit Approved by ${req.user!.name} (Ref: ${paymentDoc.payment_reference})`,
+      };
 
-    const receiptNo = `REC-${Date.now().toString().slice(-6)}${Math.floor(100 + Math.random() * 900)}`;
-    const nextPaid = currentPaid + paymentDoc.amount;
-    const nextPending = Math.max(0, currentTotal - nextPaid);
-    const nextStatus: FeeVoucherStatus = nextPending === 0 ? 'Paid' : 'Partial';
-
-    const paymentRecord = {
-      receipt_no: receiptNo,
-      date: new Date().toISOString().split('T')[0],
-      amount: paymentDoc.amount,
-      method: paymentDoc.method,
-      transaction_id: paymentDoc.deposit_slip_ref || paymentDoc.payment_reference,
-      notes: `Bank Deposit Approved by ${req.user!.name} (Ref: ${paymentDoc.payment_reference})`,
-    };
-
-    // Optimistic balance check prevents stale concurrent approvals from overwriting totals.
-    const updatedFee = await FeeModel.findOneAndUpdate(
-      { _id: feeDoc._id, pending_amount: currentPending, paid_amount: currentPaid },
-      {
-        $set: {
-          paid_amount: nextPaid,
-          pending_amount: nextPending,
-          status: nextStatus,
+      const feeResult = await FeeModel.findOneAndUpdate(
+        { _id: feeDoc._id, paid_amount: currentPaid, pending_amount: currentPending },
+        {
+          $set: { paid_amount: nextPaid, pending_amount: nextPending, status: nextStatus },
+          $push: { payment_history: paymentRecord },
         },
-        $push: { payment_history: paymentRecord },
-      },
-      { returnDocument: 'after' }
-    ).lean();
+        { returnDocument: 'after', runValidators: true, session },
+      ).lean();
+      if (!feeResult) {
+        throw Object.assign(new Error('Voucher balance changed during approval. Refresh and review the latest balance.'), { status: 409 });
+      }
 
-    if (!updatedFee) {
-      await releasePaymentLock(paymentDoc._id);
-      paymentLocked = false;
-      return res.status(409).json({
-        error: 'Voucher balance changed during approval. Payment remains pending; refresh and review the latest balance.',
-      });
-    }
-    feeBalanceApplied = true;
-
-    // Finalize only after the voucher balance has been updated successfully.
-    const approvedPayment = await FeePaymentModel.findOneAndUpdate(
-      { _id: paymentDoc._id, status: 'Processing', verification_status: 'Pending' },
-      {
-        $set: {
-          status: 'Paid',
-          verification_status: 'Verified',
-          receipt_no: receiptNo,
-          verified_by_id: req.user!.id,
-          verified_by_name: req.user!.name,
-          verified_at: new Date().toISOString(),
-          received_by: req.user!.name,
-        },
-      },
-      { returnDocument: 'after' }
-    );
-    if (!approvedPayment) {
-      throw new Error('Fee balance was updated but payment finalization failed; manual reconciliation is required.');
-    }
-
-    // Send SMS Confirmation to parent
-    const smsResult = await sendPaymentApprovalSms({
-      payment_reference: approvedPayment.payment_reference,
-      receipt_no: receiptNo,
-      amount: approvedPayment.amount,
-      parent_name: approvedPayment.parent_name,
-      parent_phone: approvedPayment.parent_phone,
-      student_name: approvedPayment.student_name || feeDoc.student_name,
-      class_name: approvedPayment.class_name || feeDoc.class_name,
-    });
-
-    if (smsResult.sent) {
-      await FeePaymentModel.updateOne(
-        { _id: approvedPayment._id },
+      const paymentResult = await FeePaymentModel.findOneAndUpdate(
+        { _id: paymentDoc._id, status: 'Processing', verification_status: 'Pending' },
         {
           $set: {
-            sms_status: smsResult.status,
-            sms_message: smsResult.message,
-            sms_sent_at: smsResult.timestamp,
+            status: 'Paid',
+            verification_status: 'Verified',
+            receipt_no: receiptNo,
+            verified_by_id: req.user!.id,
+            verified_by_name: req.user!.name,
+            verified_at: new Date().toISOString(),
+            received_by: req.user!.name,
           },
-        }
+        },
+        { returnDocument: 'after', runValidators: true, session },
       );
+      if (!paymentResult) {
+        throw new Error('Payment finalization failed; the voucher update was rolled back.');
+      }
+
+      await recordMongoAudit(
+        req.user!,
+        'Approved Fee Payment',
+        'FeePayment',
+        paymentResult.payment_reference,
+        `Verified deposit of PKR ${paymentResult.amount} for ${paymentResult.student_name}. Receipt: ${receiptNo}`,
+        session,
+      );
+      approvedPayment = paymentResult;
+      updatedFee = await FeeModel.findById(feeDoc._id).session(session);
+    });
+
+    if (!approvedPayment || !updatedFee) {
+      return res.status(500).json({ error: 'Payment approval could not be confirmed.' });
     }
 
-    // Notify Parent in-app
-    if (approvedPayment.parent_user_id) {
-      await NotificationModel.create({
-        user_id: approvedPayment.parent_user_id,
-        role: 'parent',
-        title: 'Fee Payment Approved & Receipt Issued',
-        message: `Your deposit of PKR ${approvedPayment.amount.toLocaleString()} for ${approvedPayment.student_name || feeDoc.student_name} has been verified. Official Receipt: ${receiptNo}.`,
-        link: '/student-portal',
+    // External messaging is deliberately outside the financial transaction.
+    // A provider outage must not undo or misreport a committed payment.
+    try {
+      const smsResult = await sendPaymentApprovalSms({
+        payment_reference: approvedPayment.payment_reference,
+        receipt_no: receiptNo,
+        amount: approvedPayment.amount,
+        parent_name: approvedPayment.parent_name,
+        parent_phone: approvedPayment.parent_phone,
+        student_name: approvedPayment.student_name || updatedFee.student_name,
+        class_name: approvedPayment.class_name || updatedFee.class_name,
       });
+      if (smsResult.sent) {
+        await FeePaymentModel.updateOne(
+          { _id: approvedPayment._id },
+          { $set: { sms_status: smsResult.status, sms_message: smsResult.message, sms_sent_at: smsResult.timestamp } },
+        );
+      }
+    } catch (smsError: unknown) {
+      console.error('[FeePayment] Approval SMS dispatch failed after committed approval:', smsError);
     }
 
-    await recordMongoAudit(
-      req.user!,
-      'Approved Fee Payment',
-      'FeePayment',
-      approvedPayment.payment_reference,
-      `Verified deposit of PKR ${approvedPayment.amount} for ${approvedPayment.student_name}. Receipt: ${receiptNo}`
-    );
+    if (approvedPayment.parent_user_id) {
+      try {
+        await NotificationModel.create({
+          user_id: approvedPayment.parent_user_id,
+          role: 'parent',
+          title: 'Fee Payment Approved & Receipt Issued',
+          message: `Your deposit of PKR ${approvedPayment.amount.toLocaleString()} for ${approvedPayment.student_name || updatedFee.student_name} has been verified. Official Receipt: ${receiptNo}.`,
+          link: '/student-portal',
+        });
+      } catch (notificationError: unknown) {
+        console.error('[FeePayment] Approval notification dispatch failed after committed approval:', notificationError);
+      }
+    }
 
     return res.json({
       message: 'Payment verified and approved successfully',
@@ -8037,13 +8027,17 @@ router.post('/admin/payments/:id/approve', authenticateToken, requireRole(['supe
       fee: toFeeDto(updatedFee),
       receipt_no: receiptNo,
     });
-  } catch (err: any) {
-    // Before voucher settlement, release the lock so a transient failure can be retried.
-    // After settlement, keep Processing if finalization failed to prevent duplicate crediting.
-    if (paymentLocked && !feeBalanceApplied) {
-      await releasePaymentLock(paymentId).catch(() => {});
+  } catch (error: unknown) {
+    const status = typeof error === 'object' && error !== null && 'status' in error && typeof error.status === 'number'
+      ? error.status
+      : null;
+    if (status) {
+      const message = error instanceof Error ? error.message : 'Payment approval could not be completed.';
+      return res.status(status).json({ error: message });
     }
-    return sendRouteError(res, err, 'Failed to approve payment');
+    return sendRouteError(res, error instanceof Error ? error : new Error('Failed to approve payment'), 'Failed to approve payment');
+  } finally {
+    await session.endSession();
   }
 });
 
