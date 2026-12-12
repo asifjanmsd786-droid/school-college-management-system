@@ -57,6 +57,7 @@ import { ConfirmDialog } from './ui/ConfirmDialog';
 import { PaymentReceiptModal } from './ui/PaymentReceiptModal';
 import { FinanceReports } from './FinanceReports';
 import { LibraryTransportManagement } from './LibraryTransportManagement';
+import { TeacherManagementPanel } from './admin/TeacherManagementPanel';
 import {
   Student,
   Teacher,
@@ -4279,60 +4280,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             {/* Sub-tab 1: Active Faculty Directory */}
             {activeTeacherSubTab === 'directory' && (
-              <div className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                  {teachers.map(tch => (
-                    <div key={tch.id} className="bg-white p-5 rounded-2xl border border-neutral-200 shadow-xs space-y-3 hover:border-emerald-200 transition-colors">
-                      <div className="flex items-start justify-between">
-                        <div>
-                          <h4 className="text-sm font-bold text-neutral-900 font-display">{tch.name}</h4>
-                          <span className="text-xs text-emerald-800 font-medium">{tch.subject}</span>
-                          {tch.father_name && (
-                            <div className="text-[11px] text-neutral-400">S/D/W/o: {tch.father_name}</div>
-                          )}
-                        </div>
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                          tch.status === 'Active'
-                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                            : tch.status === 'Pending'
-                            ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                            : 'bg-neutral-100 text-neutral-600'
-                        }`}>
-                          {tch.status}
-                        </span>
-                      </div>
-
-                      <div className="text-xs text-neutral-600 space-y-1">
-                        <div><strong className="text-neutral-700">Qualification:</strong> {tch.qualification || 'N/A'}</div>
-                        <div><strong className="text-neutral-700">Experience:</strong> {tch.experience || 'Not specified'}</div>
-                        {tch.classes && tch.classes.length > 0 && (
-                          <div className="flex flex-wrap gap-1 pt-1">
-                            {tch.classes.map(c => (
-                              <span key={c} className="text-[10px] bg-neutral-100 text-neutral-700 px-1.5 py-0.5 rounded">
-                                {c}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="text-[11px] text-neutral-500 border-t border-neutral-100 pt-2.5 flex items-center justify-between">
-                        <span>{tch.contact_no ? `Tel: ${tch.contact_no}` : tch.email}</span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setTaskForm(prev => ({ ...prev, teacher_id: tch.id }));
-                            setShowAssignTaskModal(true);
-                          }}
-                          className="text-[11px] font-semibold text-emerald-800 hover:text-emerald-950 cursor-pointer"
-                        >
-                          + Assign Task
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <TeacherManagementPanel
+                teachers={teachers}
+                onTeachersChanged={refreshTeacherData}
+                onSuccess={showNotification}
+                onError={showError}
+              />
             )}
 
             {/* Sub-tab 2: Pending Teacher Signup Requests */}
