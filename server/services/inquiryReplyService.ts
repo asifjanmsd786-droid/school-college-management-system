@@ -10,6 +10,7 @@ import {
   AuditLogModel,
   SchoolSettingsModel,
   type IContactMessage,
+  type IStudent,
 } from '../models/index.ts';
 import { getGeminiClient } from './aiAssistantService.ts';
 import { detectInquiryIntent } from '../inquiryIntent.ts';
@@ -85,7 +86,7 @@ export interface FamilyAttendanceInquiryReport {
 }
 
 /** Fetch all saved attendance entries for the verified parent's linked children only. */
-export async function fetchLinkedStudentsAttendanceRecords(students: any[]): Promise<FamilyAttendanceInquiryReport> {
+export async function fetchLinkedStudentsAttendanceRecords(students: IStudent[]): Promise<FamilyAttendanceInquiryReport> {
   const idsByStudent = students.map(student => new Set(
     [
       String(student.record_id || ''),
