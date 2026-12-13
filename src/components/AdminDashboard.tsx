@@ -1664,6 +1664,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const isTeacher = user?.role === 'teacher';
   const navItems = isTeacher ? allNavItems.filter(item => item.teacherAllowed) : allNavItems;
 
+  const navGroups = [
+    { id: 'overview', label: 'Overview', items: navItems.filter(item => item.id === 'dashboard') },
+    { id: 'academics', label: 'Academic Management', items: navItems.filter(item => ['classes', 'timetable', 'exams'].includes(item.id)) },
+    { id: 'students', label: 'Student Management', items: navItems.filter(item => ['students', 'parent-links', 'admissions', 'attendance'].includes(item.id)) },
+    { id: 'staff', label: 'Staff Management', items: navItems.filter(item => ['teachers'].includes(item.id)) },
+    { id: 'finance', label: 'Finance Management', items: navItems.filter(item => ['fees', 'payments'].includes(item.id)) },
+    { id: 'operations', label: 'School Operations', items: navItems.filter(item => ['library-transport', 'events', 'gallery'].includes(item.id)) },
+    { id: 'communication', label: 'Communication & Intelligence', items: navItems.filter(item => ['ai-assistant', 'reports', 'announcements', 'messages'].includes(item.id)) },
+    { id: 'system', label: 'System & Security', items: navItems.filter(item => ['mongodb', 'settings'].includes(item.id)) },
+  ].filter(group => group.items.length > 0);
+
   const activeNavLabel = navItems.find(n => n.id === activeSection)?.label || 'Dashboard';
 
   return (
@@ -1774,35 +1785,46 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
           {/* Nav List */}
           <nav className="px-2.5 pb-3 space-y-0.5 flex-1 overflow-y-auto no-scrollbar">
-            {navItems.map(item => {
-              const Icon = item.icon;
-              const isActive = activeSection === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveSection(item.id);
-                    setMobileSidebarOpen(false);
-                  }}
-                  className={`w-full min-h-[38px] py-2 px-3 text-xs font-medium rounded-xl flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-                    isActive
-                      ? 'bg-emerald-900 text-white font-semibold'
-                      : 'text-neutral-400 hover:text-white hover:bg-neutral-900'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{item.label}</span>
-                  </div>
-                  {item.badge ? (
-                    <span className="text-[10px] font-mono tabular-nums font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 shrink-0">
-                      {item.badge}
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })}
+            {navGroups.map(group => (
+              <details key={group.id} className="mb-2 group" defaultOpen={group.items.some(item => item.id === activeSection)}>
+                <summary className="list-none cursor-pointer select-none rounded-xl px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-neutral-500 hover:text-neutral-200 hover:bg-neutral-900 flex items-center justify-between gap-2">
+                  <span>{group.label}</span>
+                  <span aria-hidden="true" className="text-neutral-500 transition-transform group-open:rotate-180">⌄</span>
+                </summary>
+                <div className="mt-1 space-y-0.5">
+                  {group.items.map(item => {
+                    const Icon = item.icon;
+                    const isActive = activeSection === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveSection(item.id);
+                          setMobileSidebarOpen(false);
+                        }}
+                        aria-current={isActive ? 'page' : undefined}
+                        className={`w-full min-h-[38px] py-2 px-3 text-xs font-medium rounded-xl flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                          isActive
+                            ? 'bg-emerald-900 text-white font-semibold'
+                            : 'text-neutral-400 hover:text-white hover:bg-neutral-900'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <Icon className="w-4 h-4 shrink-0" />
+                          <span className="truncate">{item.label}</span>
+                        </div>
+                        {item.badge ? (
+                          <span className="text-[10px] font-mono tabular-nums font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 shrink-0">
+                            {item.badge}
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              </details>
+            ))}
           </nav>
         </div>
 
