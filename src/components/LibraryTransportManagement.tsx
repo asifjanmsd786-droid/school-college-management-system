@@ -86,15 +86,23 @@ export const LibraryTransportManagement: React.FC = () => {
     setNotice('');
     try {
       await action();
-      setNotice(success);
-      await reload();
-      return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The operation could not be completed.');
+      setSaving(false);
       return false;
+    }
+
+    setNotice(success);
+    try {
+      await reload();
+    } catch (cause) {
+      setError(cause instanceof Error
+        ? `The change was saved, but the list could not refresh: ${cause.message}`
+        : 'The change was saved, but the list could not refresh. Use Refresh before retrying.');
     } finally {
       setSaving(false);
     }
+    return true;
   };
 
   const resetBookForm = () => {
