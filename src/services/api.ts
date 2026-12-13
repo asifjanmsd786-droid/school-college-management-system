@@ -530,6 +530,10 @@ export const api = {
 
   createStudentAttendanceQr: () =>
     request<{ qr_value: string; expires_at: string; expires_in_seconds: number }>('/student/attendance/qr-token', { method: 'POST' }),
+  getStudentAttendanceCardQr: (studentId: string) =>
+    request<{ qr_value: string; revision: number }>(`/admin/students/${encodeURIComponent(studentId)}/attendance-card-qr`),
+  regenerateStudentAttendanceCardQr: (studentId: string) =>
+    request<{ qr_value: string; revision: number; message: string }>(`/admin/students/${encodeURIComponent(studentId)}/attendance-card-qr/regenerate`, { method: 'POST' }),
 
   // Fees
   getFees: (params?: { student_id?: string; class_name?: string; status?: string; month?: string }) => {

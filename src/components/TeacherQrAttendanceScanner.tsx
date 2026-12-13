@@ -37,9 +37,9 @@ export const TeacherQrAttendanceScanner: React.FC<TeacherQrAttendanceScannerProp
   const submitValue = async (value: string) => {
     const cleanValue = value.trim();
     if (!cleanValue || submitting || busyRef.current) return;
-    if (!cleanValue.startsWith('SHW-ATTENDANCE:')) {
+    if (!cleanValue.startsWith('SHW-ATTENDANCE:') && !cleanValue.startsWith('SHW-IDCARD:')) {
       setScannedRecord(null);
-      setMessage('This is not a live attendance QR. Ask the student to refresh the QR in their portal.');
+      setMessage('This is not a valid Shawan attendance QR. Check the student ID card or student portal QR.');
       return;
     }
     busyRef.current = true;
@@ -90,7 +90,7 @@ export const TeacherQrAttendanceScanner: React.FC<TeacherQrAttendanceScannerProp
         if (!videoRef.current || !detectorRef.current || busyRef.current) return;
         try {
           const detected = await detectorRef.current.detect(videoRef.current);
-          const match = detected.find(item => item.rawValue.startsWith('SHW-ATTENDANCE:'));
+          const match = detected.find(item => item.rawValue.startsWith('SHW-ATTENDANCE:') || item.rawValue.startsWith('SHW-IDCARD:'));
           if (match) {
             await submitValue(match.rawValue);
             return;

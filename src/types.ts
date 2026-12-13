@@ -178,6 +178,8 @@ export interface AttendanceRecord {
   status: 'Present' | 'Absent' | 'Late' | 'Leave';
   remarks?: string;
   marked_by?: string;
+  check_in_at?: string;
+  check_in_method?: 'qr' | 'manual';
 }
 
 export interface FeeRefundHistory {

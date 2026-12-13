@@ -79,3 +79,29 @@ test('QR token audit counts only unexpired unused tokens as active duplicates', 
   assert.doesNotMatch(productionAudit, /label: 'Multiple unused QR attendance tokens for one student'/);
   assert.doesNotMatch(productionAudit, /deleteMany\s*\(|updateMany\s*\(|bulkWrite\s*\(|createIndex\s*\(/);
 });
+
+
+test('QR check-in records arrival time and atomically notifies linked parent accounts in-app', () => {
+  assert.match(qr, /check_in_at: new Date\(\)/);
+  assert.match(qr, /check_in_method: 'qr'/);
+  assert.match(qr, /ParentModel\.find\(\{[\s\S]*linked_students: student\.record_id[\s\S]*\.session\(session\)/);
+  assert.match(qr, /NotificationModel\.create\([\s\S]*role: 'parent'[\s\S]*\{ session \}\)/);
+  assert.match(qr, /title: 'Student arrived at school'/);
+  assert.match(qr, /student\.record_id/);
+  assert.match(qr, /student\.parent_user_id/);
+});
+
+
+test('Printed student ID card QR is signed, admin-controlled, revocable, and teacher-scannable', () => {
+  const cardQr = read('./cardAttendanceQr.ts');
+  assert.match(cardQr, /createHmac\('sha256'/);
+  assert.match(cardQr, /timingSafeEqual/);
+  assert.match(qr, /\/admin\/students\/:id\/attendance-card-qr/);
+  assert.match(qr, /\/admin\/students\/:id\/attendance-card-qr\/regenerate/);
+  assert.match(qr, /requireExactRole\(\['super_admin', 'admin'\]\)/);
+  assert.match(qr, /card_qr_revision/);
+  assert.match(qr, /verifyCardAttendanceQr\(rawValue, getJwtSecret\(\)\)/);
+  assert.match(qr, /STUDENT_CARD_QR_ATTENDANCE_CHECKIN/);
+  assert.match(qrScanner, /cleanValue\.startsWith\('SHW-IDCARD:'\)/);
+  assert.match(studentModel, /card_qr_revision:\s*\{/);
+});

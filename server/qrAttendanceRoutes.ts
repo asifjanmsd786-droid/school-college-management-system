@@ -1,10 +1,13 @@
 import express, { type Response } from 'express';
 import mongoose, { type ClientSession } from 'mongoose';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { authenticateToken, requireExactRole, type AuthenticatedRequest } from './auth.ts';
+import { authenticateToken, getJwtSecret, requireExactRole, type AuthenticatedRequest } from './auth.ts';
+import { createCardAttendanceQr, verifyCardAttendanceQr } from './cardAttendanceQr.ts';
 import { getTeacherAssignmentScopes, isTeacherAssignedToClassSection } from './teacherHomeworkAccess.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
 import { AttendanceModel } from './models/Attendance.ts';
+import { NotificationModel } from './models/Notification.ts';
+import { ParentModel } from './models/Parent.ts';
 import { QrAttendanceTokenModel } from './models/QrAttendanceToken.ts';
 import { StudentModel } from './models/Student.ts';
 import { TeacherModel } from './models/Teacher.ts';
@@ -91,6 +94,98 @@ async function writeAudit(
     timestamp: new Date().toISOString(),
   }], { session });
 }
+
+
+qrAttendanceRouter.get(
+  '/admin/students/:id/attendance-card-qr',
+  authenticateToken,
+  requireExactRole(['super_admin', 'admin']),
+  async (req: AuthenticatedRequest, res: Response) => {
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({ error: 'Attendance service is unavailable.' });
+    }
+    const studentId = clean(req.params.id, 80);
+    if (!/^[A-Za-z0-9_-]{2,80}$/.test(studentId)) {
+      return res.status(400).json({ error: 'A valid student record ID is required.' });
+    }
+    try {
+      const student = await StudentModel.findOne({
+        record_id: studentId,
+        academic_status: 'Active',
+      }).select('record_id card_qr_revision').lean();
+      if (!student?.record_id) return res.status(404).json({ error: 'Active student record not found.' });
+      const revision = Number(student.card_qr_revision || 0);
+      return res.json({
+        qr_value: createCardAttendanceQr(student.record_id, revision, getJwtSecret()),
+        revision,
+      });
+    } catch {
+      return res.status(500).json({ error: 'Unable to issue the student ID card QR.' });
+    }
+  }
+);
+
+qrAttendanceRouter.post(
+  '/admin/students/:id/attendance-card-qr/regenerate',
+  authenticateToken,
+  requireExactRole(['super_admin', 'admin']),
+  async (req: AuthenticatedRequest, res: Response) => {
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({ error: 'Attendance service is unavailable. No card QR was changed.' });
+    }
+    if (!(await supportsTransactions())) {
+      return res.status(503).json({ error: 'Card QR regeneration requires MongoDB transaction support.' });
+    }
+    const studentId = clean(req.params.id, 80);
+    if (!/^[A-Za-z0-9_-]{2,80}$/.test(studentId)) {
+      return res.status(400).json({ error: 'A valid student record ID is required.' });
+    }
+    const session = await mongoose.startSession();
+    try {
+      let qrValue = '';
+      let revision = 0;
+      await session.withTransaction(async () => {
+        const currentStudent = await StudentModel.findOne({
+          record_id: studentId,
+          academic_status: 'Active',
+        }).session(session).lean();
+        if (!currentStudent?.record_id) {
+          throw new QrAttendanceOperationError(404, 'Active student record not found.');
+        }
+        const currentRevision = Number(currentStudent.card_qr_revision || 0);
+        const updatedStudent = await StudentModel.findOneAndUpdate(
+          {
+            record_id: studentId,
+            academic_status: 'Active',
+            $or: [
+              { card_qr_revision: currentRevision },
+              { card_qr_revision: { $exists: false } },
+            ],
+          },
+          { $inc: { card_qr_revision: 1 } },
+          { returnDocument: 'after', session },
+        ).lean();
+        if (!updatedStudent) {
+          throw new QrAttendanceOperationError(409, 'The student card QR changed concurrently. Please retry.');
+        }
+        revision = Number(updatedStudent.card_qr_revision || currentRevision + 1);
+        qrValue = createCardAttendanceQr(studentId, revision, getJwtSecret());
+        await writeAudit(
+          session,
+          req,
+          'STUDENT_ATTENDANCE_CARD_QR_REISSUED',
+          studentId,
+          `Regenerated the attendance QR for student ${studentId}; previous printed cards are now invalid.`,
+        );
+      });
+      return res.json({ qr_value: qrValue, revision, message: 'Student attendance QR regenerated. Previous card QR is revoked.' });
+    } catch (error: unknown) {
+      return respondWithFailure(res, error, 'Unable to regenerate the student ID card QR. No changes were committed.');
+    } finally {
+      await session.endSession();
+    }
+  }
+);
 
 qrAttendanceRouter.post(
   '/student/attendance/qr-token',
@@ -198,8 +293,10 @@ qrAttendanceRouter.post(
     const body = bodyOf(req);
     const rawValue = clean(body.qr_value, 160);
     const date = clean(body.date, 10);
-    if (!/^SHW-ATTENDANCE:[A-Za-z0-9_-]{43}$/.test(rawValue)) {
-      return res.status(400).json({ error: 'A valid live student attendance QR is required.' });
+    const isCardQr = rawValue.startsWith('SHW-IDCARD:');
+    const cardPayload = isCardQr ? verifyCardAttendanceQr(rawValue, getJwtSecret()) : null;
+    if ((isCardQr && !cardPayload) || (!isCardQr && !/^SHW-ATTENDANCE:[A-Za-z0-9_-]{43}$/.test(rawValue))) {
+      return res.status(400).json({ error: 'A valid student attendance QR is required.' });
     }
     if (date !== schoolToday()) {
       return res.status(400).json({ error: 'QR check-in can only mark attendance for the current school date.' });
@@ -225,22 +322,35 @@ qrAttendanceRouter.post(
 
     const teacherIds = Array.from(new Set([teacher.record_id || '', teacher.user_id || '', req.user!.id].filter(Boolean)));
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
-    const rawToken = rawValue.slice('SHW-ATTENDANCE:'.length);
-    const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+    const rawToken = isCardQr ? '' : rawValue.slice('SHW-ATTENDANCE:'.length);
+    const tokenHash = isCardQr ? '' : createHash('sha256').update(rawToken).digest('hex');
     const session = await mongoose.startSession();
 
     try {
       let responseRecord: Record<string, unknown> | null = null;
       await session.withTransaction(async () => {
-        const token = await QrAttendanceTokenModel.findOne({
-          token_hash: tokenHash,
-          is_used: false,
-          expires_at: { $gt: new Date() },
-        }).session(session).lean();
-        if (!token) throw new QrAttendanceOperationError(409, 'This QR has expired or has already been used. Ask the student to refresh it.');
+        let studentId = '';
+        if (cardPayload) {
+          const cardStudent = await StudentModel.findOne({
+            record_id: cardPayload.studentId,
+            academic_status: 'Active',
+          }).select('record_id card_qr_revision').session(session).lean();
+          if (!cardStudent?.record_id || Number(cardStudent.card_qr_revision || 0) !== cardPayload.revision) {
+            throw new QrAttendanceOperationError(409, 'This student ID card QR has been revoked or is no longer valid. Contact the school office.');
+          }
+          studentId = cardPayload.studentId;
+        } else {
+          const token = await QrAttendanceTokenModel.findOne({
+            token_hash: tokenHash,
+            is_used: false,
+            expires_at: { $gt: new Date() },
+          }).session(session).lean();
+          if (!token) throw new QrAttendanceOperationError(409, 'This QR has expired or has already been used. Ask the student to refresh it.');
+          studentId = token.student_id;
+        }
 
         const student = await StudentModel.findOne({
-          record_id: token.student_id,
+          record_id: studentId,
           academic_status: 'Active',
         }).session(session).lean();
         if (!student || !student.record_id) throw new QrAttendanceOperationError(404, 'Active student record not found for this QR.');
@@ -259,17 +369,19 @@ qrAttendanceRouter.post(
         }).session(session).select('_id').lean();
         if (existing) throw new QrAttendanceOperationError(409, 'Attendance is already recorded for this student today.');
 
-        const consumed = await QrAttendanceTokenModel.findOneAndUpdate(
-          {
-            token_hash: tokenHash,
-            student_id: student.record_id,
-            is_used: false,
-            expires_at: { $gt: new Date() },
-          },
-          { $set: { is_used: true, used_at: new Date(), used_by_teacher_user_id: req.user!.id } },
-          { returnDocument: 'after', session },
-        ).lean();
-        if (!consumed) throw new QrAttendanceOperationError(409, 'This QR has already been used or has expired.');
+        if (!cardPayload) {
+          const consumed = await QrAttendanceTokenModel.findOneAndUpdate(
+            {
+              token_hash: tokenHash,
+              student_id: student.record_id,
+              is_used: false,
+              expires_at: { $gt: new Date() },
+            },
+            { $set: { is_used: true, used_at: new Date(), used_by_teacher_user_id: req.user!.id } },
+            { returnDocument: 'after', session },
+          ).lean();
+          if (!consumed) throw new QrAttendanceOperationError(409, 'This QR has already been used or has expired.');
+        }
 
         const [record] = await AttendanceModel.create([{
           record_id: `att_qr_${randomUUID()}`,
@@ -279,8 +391,10 @@ qrAttendanceRouter.post(
           section: student.section || 'A',
           date,
           status: 'Present',
-          remarks: 'One-time live QR check-in',
+          remarks: cardPayload ? 'Student ID card QR check-in' : 'One-time live QR check-in',
           marked_by: teacher.name,
+          check_in_at: new Date(),
+          check_in_method: 'qr',
         }], { session });
         responseRecord = {
           id: record.record_id || String(record._id),
@@ -291,16 +405,42 @@ qrAttendanceRouter.post(
           date: record.date,
           status: record.status,
           marked_by: record.marked_by || '',
+          check_in_at: record.check_in_at instanceof Date ? record.check_in_at.toISOString() : new Date().toISOString(),
+          check_in_method: 'qr',
         };
+
+        const parentProfiles = await ParentModel.find({
+          $or: [
+            { linked_students: student.record_id },
+            ...(student.parent_user_id ? [{ record_id: student.parent_user_id }] : []),
+          ],
+        })
+          .select('user_id')
+          .session(session)
+          .lean();
+        const parentUserIds = Array.from(new Set(
+          parentProfiles.map(parent => String(parent.user_id || '')).filter(Boolean)
+        ));
+        if (parentUserIds.length > 0) {
+          await NotificationModel.create(parentUserIds.map(userId => ({
+            user_id: userId,
+            role: 'parent',
+            title: 'Student arrived at school',
+            message: `${student.full_name} has been marked present in ${student.class_name} / ${student.section || 'A'} at ${new Intl.DateTimeFormat('en-PK', { timeZone: 'Asia/Karachi', hour: '2-digit', minute: '2-digit', hour12: true }).format(new Date())}.`,
+            read: false,
+            link: '/parent/attendance',
+          })), { session });
+        }
+
         await writeAudit(
-          session, req, 'LIVE_QR_ATTENDANCE_CHECKIN', student.record_id,
-          `Marked ${student.full_name} present in ${student.class_name} / ${student.section} on ${date}.`
+          session, req, cardPayload ? 'STUDENT_CARD_QR_ATTENDANCE_CHECKIN' : 'LIVE_QR_ATTENDANCE_CHECKIN', student.record_id,
+          `Marked ${student.full_name} present in ${student.class_name} / ${student.section} on ${date} using ${cardPayload ? 'student ID card QR' : 'live student QR'}.`
         );
       });
 
       return res.status(201).json({
         success: true,
-        message: 'Attendance marked present.',
+        message: isCardQr ? 'Student ID card scanned. Attendance marked present.' : 'Attendance marked present.',
         record: responseRecord,
       });
     } catch (error: unknown) {

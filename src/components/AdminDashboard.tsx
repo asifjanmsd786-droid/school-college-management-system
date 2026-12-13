@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
 import {
   Users,
   GraduationCap,
@@ -244,12 +245,58 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [isEditingStudent, setIsEditingStudent] = useState(false);
   const [editStudentForm, setEditStudentForm] = useState<Partial<Student>>({});
   const [showPrintIdCard, setShowPrintIdCard] = useState(false);
+  const [studentCardQrValue, setStudentCardQrValue] = useState('');
+  const [studentCardQrLoading, setStudentCardQrLoading] = useState(false);
+  const [studentCardQrError, setStudentCardQrError] = useState('');
+  const [studentCardQrRegenerating, setStudentCardQrRegenerating] = useState(false);
   const [showAddStudentModal, setShowAddStudentModal] = useState(false);
   const [showAddTeacherModal, setShowAddTeacherModal] = useState(false);
   const [showAddClassModal, setShowAddClassModal] = useState(false);
   const [showAddNoticeModal, setShowAddNoticeModal] = useState(false);
   const [showAddEventModal, setShowAddEventModal] = useState(false);
   const [showRecordFeeModal, setShowRecordFeeModal] = useState<FeeRecord | null>(null);
+
+
+  useEffect(() => {
+    if (!showPrintIdCard || !selectedStudentForModal?.id) {
+      setStudentCardQrValue('');
+      setStudentCardQrError('');
+      return;
+    }
+    let cancelled = false;
+    setStudentCardQrLoading(true);
+    setStudentCardQrError('');
+    api.getStudentAttendanceCardQr(selectedStudentForModal.id)
+      .then(result => {
+        if (!cancelled) setStudentCardQrValue(result.qr_value);
+      })
+      .catch(error => {
+        if (!cancelled) {
+          setStudentCardQrValue('');
+          setStudentCardQrError(error instanceof Error ? error.message : 'Unable to load the student attendance QR.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setStudentCardQrLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [showPrintIdCard, selectedStudentForModal?.id]);
+
+  const handleRegenerateStudentCardQr = async () => {
+    if (!selectedStudentForModal?.id || studentCardQrRegenerating) return;
+    const confirmed = window.confirm('Regenerate this student QR? Any previously printed ID card QR will stop working.');
+    if (!confirmed) return;
+    setStudentCardQrRegenerating(true);
+    setStudentCardQrError('');
+    try {
+      const result = await api.regenerateStudentAttendanceCardQr(selectedStudentForModal.id);
+      setStudentCardQrValue(result.qr_value);
+    } catch (error) {
+      setStudentCardQrError(error instanceof Error ? error.message : 'Unable to regenerate the student QR.');
+    } finally {
+      setStudentCardQrRegenerating(false);
+    }
+  };
 
   // Parent-Child Guardian Relationship Management States
   const [parentLinksData, setParentLinksData] = useState<{
@@ -7627,15 +7674,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </div>
                   </div>
                 </div>
+                <div className="shrink-0 rounded-lg bg-white p-2 text-center">
+                  {studentCardQrValue ? (
+                    <QRCodeSVG value={studentCardQrValue} size={76} level="H" includeMargin />
+                  ) : (
+                    <div className="h-[92px] w-[92px] flex items-center justify-center text-[9px] text-neutral-600">
+                      {studentCardQrLoading ? 'Loading QR…' : 'QR unavailable'}
+                    </div>
+                  )}
+                  <p className="mt-1 text-[7px] font-bold tracking-wide text-emerald-950">SCHOOL CHECK-IN</p>
+                </div>
               </div>
 
               <div className="mt-4 pt-3 border-t border-white/20 flex items-center justify-between text-[10px] text-emerald-200">
                 <span>Emergency: {selectedStudentForModal.contact_no}</span>
-                <span className="font-mono tracking-widest bg-white/15 px-2 py-0.5 rounded text-white">|||| | ||||| ||| |||</span>
+                <span className="font-mono tracking-widest bg-white/15 px-2 py-0.5 rounded text-white">ID: {selectedStudentForModal.admission_no}</span>
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2">
+            {studentCardQrError && <p role="alert" className="text-xs text-rose-700">{studentCardQrError}</p>}
+            <div className="flex items-center justify-between gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => void handleRegenerateStudentCardQr()}
+                disabled={studentCardQrRegenerating || !studentCardQrValue}
+                className="px-3 py-2 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg disabled:opacity-50"
+              >
+                {studentCardQrRegenerating ? 'Regenerating…' : 'Reissue QR (revoke old card)'}
+              </button>
+              <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setShowPrintIdCard(false)}
@@ -7645,6 +7712,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </button>
               <button
                 type="button"
+                disabled={studentCardQrLoading || !studentCardQrValue || Boolean(studentCardQrError)}
                 onClick={() => {
                   window.print();
                 }}
@@ -7653,6 +7721,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <Printer className="w-4 h-4" />
                 <span>Print Document</span>
               </button>
+              </div>
             </div>
           </div>
         </div>
