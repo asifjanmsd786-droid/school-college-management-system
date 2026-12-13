@@ -6434,7 +6434,7 @@ router.get('/attendance', authenticateToken, requireRole(['super_admin', 'admin'
         return !isNaN(ts) && ts <= parsedEnd.getTime();
       });
     }
-    if (class_name) result = result.filter(a => a.class_name.toLowerCase() === String(class_name).toLowerCase());
+    if (class_name) result = result.filter(a => normalizeAcademicClassName(a.class_name) === normalizeAcademicClassName(class_name));
     if (section) result = result.filter(a => a.section.toLowerCase() === String(section).toLowerCase());
     if (studentFilterIds) result = result.filter(a => studentFilterIds!.has(a.student_id));
     if (req.query.teacher || req.query.marked_by) {
