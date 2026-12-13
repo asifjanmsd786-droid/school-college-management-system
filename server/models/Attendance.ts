@@ -15,6 +15,7 @@ export interface IAttendance extends Document {
   academic_session?: string;
   check_in_at?: Date;
   check_in_method?: 'qr' | 'manual';
+  absence_notified_at?: Date;
   created_at: Date;
   updated_at: Date;
 }
@@ -32,6 +33,7 @@ export interface AttendanceDto {
   academic_session?: string;
   check_in_at?: string;
   check_in_method?: 'qr' | 'manual';
+  absence_notified_at?: string;
 }
 
 const AttendanceSchema = new Schema<IAttendance>(
@@ -95,6 +97,9 @@ const AttendanceSchema = new Schema<IAttendance>(
       type: String,
       enum: ['qr', 'manual'],
     },
+    absence_notified_at: {
+      type: Date,
+    },
   },
   {
     timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
@@ -122,6 +127,7 @@ export function toAttendanceDto(doc: any): AttendanceDto {
     ...(doc.academic_session ? { academic_session: String(doc.academic_session) } : {}),
     ...(doc.check_in_at ? { check_in_at: doc.check_in_at instanceof Date ? doc.check_in_at.toISOString() : String(doc.check_in_at) } : {}),
     ...(doc.check_in_method === 'qr' || doc.check_in_method === 'manual' ? { check_in_method: doc.check_in_method } : {}),
+    ...(doc.absence_notified_at ? { absence_notified_at: doc.absence_notified_at instanceof Date ? doc.absence_notified_at.toISOString() : String(doc.absence_notified_at) } : {}),
   };
 }
 
