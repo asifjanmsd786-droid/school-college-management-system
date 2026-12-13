@@ -550,14 +550,15 @@ export async function generateAiInquiryReply(
       } else if (feeData && feeData.hasFeeRecords && feeData.students.length > 0) {
         const studentLines = feeData.students
           .map(
-            s =>
-              `• ${s.student_name} (${s.class_name}, Roll No: ${s.roll_no || 'N/A'}):\n` +
-              `  - Tuition Fee: PKR ${s.tuition_fee.toLocaleString()}\n` +
-              `  - Other Applicable Charges: PKR ${s.other_charges.toLocaleString()}\n` +
-              `  - Total Voucher: PKR ${s.total_amount.toLocaleString()}\n` +
-              `  - Amount Paid: PKR ${s.paid_amount.toLocaleString()}\n` +
-              `  - Remaining Balance: PKR ${s.pending_amount.toLocaleString()}\n` +
-              `  - Due Date: ${s.due_date} [Status: ${s.status}]`
+            s => s.status === 'Not generated'
+              ? `• ${s.student_name} (${s.class_name}, Roll No: ${s.roll_no || 'N/A'}): No fee voucher is saved; amount and payment status are unconfirmed.`
+              : `• ${s.student_name} (${s.class_name}, Roll No: ${s.roll_no || 'N/A'}):\n` +
+                `  - Tuition Fee: PKR ${s.tuition_fee.toLocaleString()}\n` +
+                `  - Other Applicable Charges: PKR ${s.other_charges.toLocaleString()}\n` +
+                `  - Total Voucher: PKR ${s.total_amount.toLocaleString()}\n` +
+                `  - Amount Paid: PKR ${s.paid_amount.toLocaleString()}\n` +
+                `  - Remaining Balance: PKR ${s.pending_amount.toLocaleString()}\n` +
+                `  - Due Date: ${s.due_date} [Status: ${s.status}]`
           )
           .join('\n\n');
 
@@ -581,6 +582,18 @@ export async function generateAiInquiryReply(
           '',
           'Sincerely,',
           'Office of Accounts & Student Records',
+          settings.school_name,
+        ].join('\n');
+      } else if (parentVerification.verified && parentVerification.students.length === 0) {
+        draftReply = [
+          `Assalam-o-Alaikum ${parentVerification.parentName || inquiry.name || 'Respected Parent'},`,
+          '',
+          'Your parent account is verified, but no student is currently linked to it. Please link your child in the Parent Portal before requesting a fee statement.',
+          '',
+          'No fee amount or payment status can be confirmed until the correct student record is linked and the Accounts Office has saved the official voucher.',
+          '',
+          'Regards,',
+          'Office of Accounts & Administration',
           settings.school_name,
         ].join('\n');
       } else if (feeData && !feeData.hasFeeRecords) {
