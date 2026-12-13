@@ -329,6 +329,7 @@ qrAttendanceRouter.post(
 
     try {
       let responseRecord: Record<string, unknown> | null = null;
+      let attendanceStatus: 'Present' | 'Late' = 'Present';
       await session.withTransaction(async () => {
         let studentId = '';
         if (cardPayload) {
@@ -388,6 +389,7 @@ qrAttendanceRouter.post(
 
         const checkInAt = new Date();
         const arrivalStatus = getArrivalAttendanceStatus(checkInAt);
+        attendanceStatus = arrivalStatus;
         const attendanceRemarks = existing?.status === 'Absent'
           ? (arrivalStatus === 'Late'
             ? 'Student arrived after the 09:00 Asia/Karachi absence cutoff; attendance updated to Late.'
@@ -465,7 +467,7 @@ qrAttendanceRouter.post(
 
       return res.status(201).json({
         success: true,
-        message: isCardQr ? `Student ID card scanned. Attendance marked ${String(responseRecord?.status || 'present').toLowerCase()}.` : `Attendance marked ${String(responseRecord?.status || 'present').toLowerCase()}.`,
+        message: isCardQr ? `Student ID card scanned. Attendance marked ${attendanceStatus.toLowerCase()}.` : `Attendance marked ${attendanceStatus.toLowerCase()}.`,
         record: responseRecord,
       });
     } catch (error: unknown) {
