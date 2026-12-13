@@ -65,7 +65,7 @@ function normalizeAcademicClassName(value: unknown): string {
   return String(value ?? '')
     .normalize('NFKC')
     .trim()
-    .replace(/^(?:class|grade)\\s*[-:]?\\s*/i, '')
+    .replace(/^(?:class|grade)\s*[-:]?\s*/i, '')
     .replace(/[^a-z0-9]/gi, '')
     .toLowerCase();
 }
