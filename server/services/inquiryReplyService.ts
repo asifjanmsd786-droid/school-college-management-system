@@ -527,7 +527,7 @@ export async function generateAiInquiryReply(
         'Regards,',
         'Office of Accounts & Student Records',
         settings.school_name,
-      ].join('\\n');
+      ].join('\n');
     }
   } else if (isFeeInquiry || isAttendanceInquiry) {
     // Only the authenticated parent account ID may authorize linked-child records.
