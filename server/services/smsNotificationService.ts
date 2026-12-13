@@ -62,7 +62,7 @@ export const DEFAULT_PAYMENT_SETTINGS = {
       'Please deposit the fee into our official Askari Bank or Bank of Khyber account. After deposit, upload or submit the deposit slip / transaction ID via this portal. Your receipt will be verified and stamped within 24 business hours.',
   },
   sms: {
-    enabled: true,
+    enabled: false,
     provider: 'simulated' as const,
     template_submission:
       'Dear {parent_name}, fee payment of PKR {amount} for {student_name} ({class_name}) with Ref: {ref} has been submitted and is pending verification. - Shawan School & College',
@@ -154,6 +154,16 @@ export async function sendPaymentSubmissionSms(payment: {
     };
   }
 
+  if (settings.sms.provider === 'simulated') {
+    return {
+      sent: false,
+      message: 'SMS provider is simulated. No SMS was sent or delivered.',
+      status: 'Skipped',
+      destination_phone: payment.parent_phone,
+      timestamp,
+    };
+  }
+
   const parentPhone = payment.parent_phone?.trim() || '';
   if (!parentPhone) {
     return {
@@ -207,6 +217,16 @@ export async function sendPaymentApprovalSms(payment: {
     };
   }
 
+  if (settings.sms.provider === 'simulated') {
+    return {
+      sent: false,
+      message: 'SMS provider is simulated. No SMS was sent or delivered.',
+      status: 'Skipped',
+      destination_phone: payment.parent_phone,
+      timestamp,
+    };
+  }
+
   const parentPhone = payment.parent_phone?.trim() || '';
   if (!parentPhone) {
     return {
@@ -253,6 +273,16 @@ export async function sendPaymentRejectionSms(payment: {
     return {
       sent: false,
       message: 'SMS notifications disabled in school settings',
+      status: 'Skipped',
+      destination_phone: payment.parent_phone,
+      timestamp,
+    };
+  }
+
+  if (settings.sms.provider === 'simulated') {
+    return {
+      sent: false,
+      message: 'SMS provider is simulated. No SMS was sent or delivered.',
       status: 'Skipped',
       destination_phone: payment.parent_phone,
       timestamp,
