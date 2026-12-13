@@ -59,6 +59,7 @@ export interface FamilyFeeAggregate {
   totalPaid: number;
   totalRemainingBalance: number;
   allPaid: boolean;
+  hasFeeRecords: boolean;
   dueDate: string;
 }
 
@@ -376,7 +377,7 @@ export async function fetchLinkedStudentsFeeRecords(students: any[]): Promise<Fa
         paid_amount: 0,
         pending_amount: 0,
         due_date: '10th of the month',
-        status: 'Paid',
+        status: 'Not generated',
       });
     }
   }
@@ -388,8 +389,9 @@ export async function fetchLinkedStudentsFeeRecords(students: any[]): Promise<Fa
     totalPayable,
     totalPaid,
     totalRemainingBalance,
-    allPaid: totalRemainingBalance <= 0,
-    dueDate: commonDueDate || '10th of the month',
+    allPaid: summaries.length > 0 && summaries.every(summary => summary.status === 'Paid'),
+    hasFeeRecords: summaries.some(summary => summary.status !== 'Not generated'),
+    dueDate: commonDueDate || '',
   };
 }
 
@@ -488,7 +490,7 @@ export async function generateAiInquiryReply(
             `PARENT VERIFICATION STATUS: VERIFIED (${parentVerification.parentName}), but no active student records are linked to this profile.`,
             'Politely explain that their parent account is verified but has zero linked students. Ask them to link their child using Admission Number & DOB in the portal or contact the registrar.'
           );
-        } else if (feeData) {
+        } else if (feeData?.hasFeeRecords) {
           promptParts.push(
             `PARENT VERIFICATION STATUS: VERIFIED GUARDIAN (${parentVerification.parentName}).`,
             'ACTUAL MONGODB DATABASE FEE RECORDS (Use ONLY these exact numbers, NEVER guess or modify):',
@@ -545,7 +547,7 @@ export async function generateAiInquiryReply(
           'Office of Accounts & Administration',
           settings.school_name,
         ].join('\n');
-      } else if (feeData && feeData.students.length > 0) {
+      } else if (feeData && feeData.hasFeeRecords && feeData.students.length > 0) {
         const studentLines = feeData.students
           .map(
             s =>
@@ -582,6 +584,18 @@ export async function generateAiInquiryReply(
           settings.school_name,
         ].join('\n');
       }
+    } else if (isFeeInquiry && feeData && !feeData.hasFeeRecords) {
+      draftReply = [
+        `Assalam-o-Alaikum ${parentVerification.parentName || inquiry.name || 'Respected Parent'},`,
+        '',
+        `Your guardian account is verified, but no fee voucher or fee ledger entry is currently saved for your linked child or children in ${settings.school_name}.`,
+        '',
+        'This does not mean the fee balance is zero or that the fees are paid. The Accounts Office must generate or verify the official voucher before an amount or payment status can be confirmed.',
+        '',
+        'Regards,',
+        'Office of Accounts & Administration',
+        settings.school_name,
+      ].join('\\n');
     } else {
       draftReply = [
         `Assalam-o-Alaikum ${inquiry.name || 'Respected Visitor'},`,
