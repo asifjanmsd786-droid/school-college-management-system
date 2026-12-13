@@ -6,6 +6,9 @@ import type { Server } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { router } from './routes.ts';
 import { getArrivalAttendanceStatus } from './attendanceAbsencePolicy.ts';
+import { runAttendanceAbsenceSweep } from './services/attendanceAbsenceScheduler.ts';
+import { ParentModel } from './models/Parent.ts';
+import { NotificationModel } from './models/Notification.ts';
 import { generateToken } from './auth.ts';
 import { UserModel } from './models/User.ts';
 import { StudentModel } from './models/Student.ts';
@@ -94,6 +97,8 @@ before(async () => {
     TeacherModel.init(),
     TeacherAssignmentModel.init(),
     AttendanceModel.init(),
+    ParentModel.init(),
+    NotificationModel.init(),
     AuditLogModel.init(),
     LibraryBookModel.init(),
     LibraryLoanModel.init(),
@@ -325,6 +330,50 @@ test('real MongoDB: Transport enforces one active student assignment and route c
   assert.equal(routeDeactivated.status, 200);
   const newVehicleDeactivated = await callApi(`/transport/vehicles/${encodeURIComponent(secondVehicleId)}`, adminToken, 'DELETE');
   assert.equal(newVehicleDeactivated.status, 200);
+});
+
+
+test('real MongoDB: absence alert stays pending until a parent account is linked, then sends exactly once', async () => {
+  const cutoff = new Date('2026-12-14T04:00:00.000Z');
+  const date = '2026-12-14';
+
+  const firstSweep = await runAttendanceAbsenceSweep(cutoff);
+  assert.equal(firstSweep.completed, false);
+  assert.equal(firstSweep.reason, 'parent_not_linked');
+  assert.equal(firstSweep.processedCount, 0);
+
+  const absentRecord = await AttendanceModel.findOne({
+    student_id: 'std_library_transport_001',
+    date,
+  }).lean();
+  assert.equal(absentRecord?.status, 'Absent');
+  assert.equal(absentRecord?.absence_notified_at, undefined);
+  assert.equal(await NotificationModel.countDocuments({ user_id: 'usr_library_transport_parent' }), 0);
+
+  await ParentModel.create({
+    record_id: 'par_library_transport_001',
+    user_id: 'usr_library_transport_parent',
+    name: 'Integration Parent',
+    phone: '03000000003',
+    email: 'integration-parent@example.test',
+    linked_students: ['std_library_transport_001'],
+  });
+
+  const secondSweep = await runAttendanceAbsenceSweep(cutoff);
+  assert.equal(secondSweep.completed, true);
+  assert.equal(secondSweep.processedCount, 1);
+
+  const notifiedRecord = await AttendanceModel.findOne({
+    student_id: 'std_library_transport_001',
+    date,
+  }).lean();
+  assert.ok(notifiedRecord?.absence_notified_at instanceof Date);
+  assert.equal(await NotificationModel.countDocuments({ user_id: 'usr_library_transport_parent' }), 1);
+
+  const retrySweep = await runAttendanceAbsenceSweep(cutoff);
+  assert.equal(retrySweep.completed, true);
+  assert.equal(retrySweep.processedCount, 0);
+  assert.equal(await NotificationModel.countDocuments({ user_id: 'usr_library_transport_parent' }), 1);
 });
 
 test('real MongoDB: student live QR is one-time and attendance/audit are transactional', async () => {
