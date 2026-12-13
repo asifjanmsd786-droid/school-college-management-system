@@ -35,8 +35,8 @@ import { isClassAssignedToTeacher, normalizeClassAccessLabel } from './classAcce
 import { toPublicTeacherDirectory } from './publicTeacherDirectory.ts';
 import { canAssignTeacherHomework, getTeacherAssignmentScopes, isTeacherAssignedToClassSection, isTeacherSubjectAssigned } from './teacherHomeworkAccess.ts';
 import { buildTeacherClassSectionFilter, buildTeacherTimetableFilter } from './teacherDashboardScope.ts';
+import { detectInquiryIntent } from './inquiryIntent.ts';
 import {
-  detectInquiryIntent,
   verifyInquiryParent,
   generateAiInquiryReply,
   dispatchApprovedReply,
@@ -105,6 +105,7 @@ import {
   toGalleryItemDto,
   ContactMessageModel,
   toContactMessageDto,
+  normalizeInquiryTimestamp,
   SchoolSettingsModel,
   toSchoolSettingsDto,
   NotificationModel,
@@ -10003,8 +10004,18 @@ router.post('/contact', contactRateLimiter, authenticateOptionalToken, async (re
     const referenceNo = createInquiryReference();
     const recordId = `msg_${Date.now()}_${randomSuffix}`;
     
-    // Automatically bind authenticated parent if session is present
-    const parentUserId = req.user && req.user.role === 'parent' ? req.user.id : undefined;
+    // Bind the sender identity from the verified session, never from client-supplied role fields.
+    const senderRole = req.user && ['student', 'parent', 'teacher', 'admin', 'super_admin'].includes(req.user.role)
+      ? req.user.role
+      : 'public';
+    const senderUserId = req.user?.id ? String(req.user.id) : '';
+    const parentUserId = senderRole === 'parent' ? senderUserId : undefined;
+    const senderStudent = senderRole === 'student' && senderUserId
+      ? await StudentModel.findOne({ user_id: senderUserId }).select('record_id _id full_name').lean()
+      : null;
+    const senderStudentId = senderStudent
+      ? String(senderStudent.record_id || senderStudent._id)
+      : '';
 
     // Detect inquiry intent
     const { intent } = detectInquiryIntent(cleanSubject, cleanMessage);
@@ -10012,7 +10023,7 @@ router.post('/contact', contactRateLimiter, authenticateOptionalToken, async (re
     const created = await ContactMessageModel.create({
       record_id: recordId,
       reference_no: referenceNo,
-      name: cleanName,
+      name: senderRole === 'student' && senderStudent?.full_name ? senderStudent.full_name : cleanName,
       email: cleanEmail,
       phone: cleanPhone,
       subject: cleanSubject,
@@ -10022,6 +10033,9 @@ router.post('/contact', contactRateLimiter, authenticateOptionalToken, async (re
       status: 'Pending',
       intent,
       parent_user_id: parentUserId,
+      sender_role: senderRole === 'super_admin' || senderRole === 'admin' ? 'admin' : senderRole,
+      sender_user_id: senderUserId,
+      sender_student_id: senderStudentId,
       replies: [],
     });
 
@@ -10073,10 +10087,7 @@ router.get('/contact/track/:ref', contactRateLimiter, async (req: Request, res: 
             id: String(r.id || r._id || ''),
             sender_name: 'School Administration',
             message: String(r.message || ''),
-            created_at:
-              r.created_at instanceof Date
-                ? r.created_at.toISOString()
-                : String(r.created_at || new Date().toISOString()),
+            created_at: normalizeInquiryTimestamp(r.created_at) || '',
           }))
       : [];
 
@@ -10094,7 +10105,7 @@ router.get('/contact/track/:ref', contactRateLimiter, async (req: Request, res: 
     return res.json({
       reference_no: doc.reference_no || (doc.record_id ? `INQ-${String(doc.record_id).slice(-6).toUpperCase()}` : 'INQ'),
       subject: doc.subject || 'Inquiry',
-      created_at: doc.created_at ? new Date(doc.created_at).toISOString() : new Date().toISOString(),
+      created_at: normalizeInquiryTimestamp(doc.created_at) || '',
       status: doc.status || (doc.replied ? 'Replied' : 'Pending'),
       status_description: statusDescription,
       has_replies: replies.length > 0,
@@ -10114,18 +10125,19 @@ router.get(
     if (!ensureMongoReady(res)) return;
 
     try {
-      const userEmail = req.user?.email ? req.user.email.toLowerCase() : '';
-      const userId = req.user?.id;
-
-      const orConditions: any[] = [];
-      if (userId) orConditions.push({ parent_user_id: userId });
-      if (userEmail) orConditions.push({ email: userEmail });
-
-      if (orConditions.length === 0) {
+      const userId = req.user?.id ? String(req.user.id) : '';
+      if (!userId) {
         return res.json([]);
       }
 
-      const docs = await ContactMessageModel.find({ $or: orConditions })
+      // Never use email as an ownership key: a student's inquiry may share a guardian's email.
+      // Only inquiries created by this authenticated parent account belong in this list.
+      const docs = await ContactMessageModel.find({
+        $or: [
+          { parent_user_id: userId },
+          { sender_role: 'parent', sender_user_id: userId },
+        ],
+      })
         .sort({ created_at: -1, _id: -1 })
         .lean();
 
@@ -10214,7 +10226,7 @@ router.post(
         return res.status(404).json({ error: 'Inquiry not found' });
       }
 
-      const result = await verifyInquiryParent(doc);
+      const result = await verifyInquiryParent(doc, true);
 
       if (result.verified) {
         doc.verified_parent_id = result.parentId;
@@ -10271,6 +10283,7 @@ router.post(
         parentVerified: result.parentVerified,
         verificationNotes: result.verificationNotes,
         feeData: result.feeData,
+        attendanceData: result.attendanceData,
         inquiry: toContactMessageDto(doc),
       });
     } catch (err: any) {
@@ -11354,8 +11367,8 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
         const rate = total > 0 ? Math.round((presents / total) * 100) : 100;
 
         let reply = `### 📊 Your Attendance Record: ${student.full_name}\n`;
-        reply += `* **Overall Attendance:** **${rate}%** (${presents} Present / ${absents.length} Absent out of ${total} recorded days)\n`;
-        reply += `* **Status:** ${rate >= 75 ? '✅ Satisfactory (meets institutional requirement)' : '⚠️ Warning: Below 75% minimum threshold'}\n`;
+        reply += total === 0 ? '* **Overall Attendance:** No saved attendance entries are available yet.\n' : `* **Overall Attendance:** **${rate}%** (${presents} Present / ${absents.length} Absent out of ${total} recorded days)\n`;
+        reply += total === 0 ? '* **Status:** Cannot be assessed until attendance is recorded.\n' : `* **Status:** ${rate >= 75 ? '✅ Satisfactory (meets institutional requirement)' : '⚠️ Warning: Below 75% minimum threshold'}\n`;
         if (absents.length > 0) {
           reply += `\n**Recent Absence Dates:**\n`;
           absents.slice(0, 5).forEach(a => {
@@ -11400,8 +11413,11 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
         const totalPending = pending.reduce((sum, f) => sum + f.pending_amount, 0);
 
         let reply = `### 💳 Fee & Account Balance: ${student.full_name}\n`;
+        if (fees.length === 0) {
+          return res.json({ text: `No fee vouchers are saved for ${student.full_name}. The balance and payment status cannot be confirmed until Accounts records the official voucher.`, toolUsed: 'studentFeesRecord' });
+        }
         reply += `* **Outstanding Balance:** **PKR ${totalPending.toLocaleString()}**\n`;
-        reply += `* **Payment Status:** ${totalPending === 0 ? '✅ All dues cleared' : '⚠️ Pending payment required'}\n`;
+        reply += `* **Payment Status:** ${totalPending === 0 ? '✅ All recorded dues cleared' : '⚠️ Pending payment required'}\n`;
         if (pending.length > 0) {
           reply += `\n**Pending Vouchers:**\n`;
           pending.forEach(f => {
@@ -11447,6 +11463,14 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
         return res.json({ text: reply, toolUsed: 'studentAnnouncementsRecord' });
       }
 
+      // Only return a dossier for an explicit overview/profile request.
+      if (!['profile', 'overview', 'my record', 'my details', 'student details'].some(term => lower.includes(term))) {
+        return res.json({
+          text: 'I could not match this question to a verified student record. I can answer attendance, published results, fee vouchers, class timetable, and published school announcements. Please ask a specific question; if a record is not saved, I will say so rather than guess.',
+          toolUsed: 'studentPortalUnsupportedIntent',
+        });
+      }
+
       // Default comprehensive dossier
       const [attDocs, feeDocs, resDocs] = await Promise.all([
         AttendanceModel.find({ student_id: { $in: studentAliasIds } }).lean(),
@@ -11465,8 +11489,8 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
 
       let reply = `### 🎓 Student Profile Dossier: ${student.full_name}\n`;
       reply += `* **Class:** ${student.class_name} (Section ${student.section}) | **Roll No:** ${student.roll_no}\n`;
-      reply += `* **Attendance:** **${rate}%** (${presents}/${total} days recorded)\n`;
-      reply += `* **Fee Status:** ${pendingFees.length > 0 ? `PKR ${pendingFees.reduce((a, b) => a + b.pending_amount, 0).toLocaleString()} pending` : 'All dues cleared'}\n`;
+      reply += total === 0 ? '* **Attendance:** No saved attendance entries are available yet.\n' : `* **Attendance:** **${rate}%** (${presents}/${total} days recorded)\n`;
+      reply += fees.length === 0 ? '* **Fee Status:** No fee vouchers saved; payment status is unconfirmed.\n' : `* **Fee Status:** ${pendingFees.length > 0 ? `PKR ${pendingFees.reduce((a, b) => a + b.pending_amount, 0).toLocaleString()} pending` : 'All recorded dues cleared'}\n`;
       if (results.length > 0) {
         reply += `* **Latest Exam Result:** ${results[0].exam_title}: ${results[0].obtained_marks}/${results[0].total_marks} (${results[0].percentage}%) - Grade ${results[0].overall_grade}\n`;
       }
@@ -11532,15 +11556,19 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
           const total = att.length;
           const presents = att.filter(a => a.status === 'Present').length;
           const rate = total > 0 ? Math.round((presents / total) * 100) : 100;
-          if (rate < 75) {
+          if (total === 0) {
+            reply += `* **${child.full_name}** (${child.class_name}): No attendance records saved yet; percentage unavailable.\n`;
+          } else if (rate < 75) {
             lowFound++;
             reply += `* **${child.full_name}** (${child.class_name}): **${rate}%** (${presents}/${total} days) - ⚠️ Requires attention\n`;
           } else {
             reply += `* **${child.full_name}** (${child.class_name}): **${rate}%** (${presents}/${total} days) - ✅ Satisfactory\n`;
           }
         }
-        if (lowFound === 0) {
-          reply += `\nGood news: None of your linked children currently have attendance below the 75% institutional requirement.`;
+        if (lowFound === 0 && parentAttendance.length > 0) {
+          reply += `\nNo linked child with saved attendance records is currently below the 75% institutional requirement.`;
+        } else if (parentAttendance.length === 0) {
+          reply += `\nNo attendance entries are currently saved for your linked children.`;
         }
         return res.json({ text: reply, toolUsed: 'parentAttendanceScan' });
       }
@@ -11551,13 +11579,16 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
         let totalDue = 0;
         for (const child of linkedStudents) {
           const aliases = getChildAliases(child);
-          const childFees = parentFees.filter(f => aliases.has(f.student_id) && f.status !== 'Paid');
+          const childAllFees = parentFees.filter(f => aliases.has(f.student_id));
+          const childFees = childAllFees.filter(f => f.status !== 'Paid');
           const childDue = childFees.reduce((sum, f) => sum + f.pending_amount, 0);
           totalDue += childDue;
-          if (childFees.length > 0) {
+          if (childAllFees.length === 0) {
+            reply += `* **${child.full_name}** (${child.class_name}): No fee vouchers saved; payment status is unconfirmed.\n`;
+          } else if (childFees.length > 0) {
             reply += `* **${child.full_name}** (${child.class_name}): **PKR ${childDue.toLocaleString()}** pending (${childFees.length} voucher)\n`;
           } else {
-            reply += `* **${child.full_name}** (${child.class_name}): ✅ All dues cleared\n`;
+            reply += `* **${child.full_name}** (${child.class_name}): All recorded dues are cleared.\n`;
           }
         }
         reply += `\n* **Total Household Dues:** **PKR ${totalDue.toLocaleString()}**`;
@@ -11603,8 +11634,8 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
         const rate = total > 0 ? Math.round((presents / total) * 100) : 100;
         let reply = `### 📊 Attendance Status: ${targetChild.full_name}\n`;
         reply += `* **Class:** ${targetChild.class_name} | **Roll No:** ${targetChild.roll_no}\n`;
-        reply += `* **Attendance Rate:** **${rate}%** (${presents} Present out of ${total} days)\n`;
-        reply += `* **Compliance:** ${rate >= 75 ? '✅ Above 75% requirement' : '⚠️ Below 75% requirement'}\n`;
+        reply += total === 0 ? '* **Attendance Rate:** No saved attendance entries are available yet.\n' : `* **Attendance Rate:** **${rate}%** (${presents} Present out of ${total} days)\n`;
+        reply += total === 0 ? '* **Compliance:** Cannot be assessed without saved attendance records.\n' : `* **Compliance:** ${rate >= 75 ? '✅ Above 75% requirement' : '⚠️ Below 75% requirement'}\n`;
         return res.json({ text: reply, toolUsed: 'parentChildAttendance' });
       }
 
@@ -11642,6 +11673,14 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
         return res.json({ text: reply, toolUsed: 'parentChildTimetable' });
       }
 
+      // Do not answer an unrelated question with a household dossier.
+      if (!['overview', 'family', 'household', 'my children', 'linked children', 'my account'].some(term => lower.includes(term))) {
+        return res.json({
+          text: 'I could not match this question to a verified record for your family. I can answer linked-child attendance, published results, fee vouchers, and class timetable. Please ask a specific question; missing records will be reported as unavailable, not guessed.',
+          toolUsed: 'parentPortalUnsupportedIntent',
+        });
+      }
+
       // General Parent Household Overview
       let reply = `### 👨‍👩‍👦 Parent Portal Household Overview\n`;
       for (const child of linkedStudents) {
@@ -11654,8 +11693,9 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
         const due = childFees.reduce((sum, f) => sum + f.pending_amount, 0);
 
         reply += `#### 👦 ${child.full_name} (${child.class_name} - Roll #${child.roll_no})\n`;
-        reply += `* **Attendance:** **${rate}%** (${presents}/${total} days)\n`;
-        reply += `* **Pending Fees:** PKR ${due.toLocaleString()}\n`;
+        reply += total === 0 ? '* **Attendance:** No saved attendance entries are available yet.\n' : `* **Attendance:** **${rate}%** (${presents}/${total} days)\n`;
+        const childAllFees = parentFees.filter(f => aliases.has(f.student_id));
+        reply += childAllFees.length === 0 ? '* **Fee Status:** No fee vouchers saved; payment status is unconfirmed.\n' : `* **Pending Fees:** PKR ${due.toLocaleString()}\n`;
       }
       return res.json({ text: reply, toolUsed: 'parentPortalOverview' });
     }
@@ -13313,7 +13353,9 @@ router.post('/teacher/ai/query', aiRateLimiter, authenticateToken, requireExactR
         }
       }
       if (lowCount === 0) {
-        reply += `No students currently have attendance below the 75% threshold in your assigned classes.`;
+        reply += allAttDocs.length === 0
+          ? 'No attendance records are saved for your assigned classes yet; attendance status cannot be assessed.'
+          : 'No students with saved attendance records currently fall below the 75% threshold in your assigned classes.';
       }
       return res.json({ text: reply, toolUsed: 'getLowAttendanceStudents' });
     }

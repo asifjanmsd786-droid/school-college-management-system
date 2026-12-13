@@ -724,6 +724,20 @@ export const api = {
       verificationNotes: string;
       feeData?: any;
       fee_data?: any;
+      attendanceData?: {
+        students: Array<{
+          student_name: string;
+          class_name: string;
+          section: string;
+          total: number;
+          present: number;
+          absent: number;
+          late: number;
+          leave: number;
+          percentage: number | null;
+          records: Array<{ date: string; status: string; class_name: string; section: string; remarks: string }>;
+        }>;
+      };
       inquiry: ContactMessage;
     }>(`/contact/${id}/ai-generate-reply`, { method: 'POST', body: JSON.stringify(options || {}) }),
   approveAndSendInquiryReply: (

@@ -70,6 +70,14 @@ function normalizeAcademicClassName(value: unknown): string {
     .toLowerCase();
 }
 
+function formatInquiryTimestamp(value: unknown, includeTime = false): string {
+  if (typeof value !== 'string' && !(value instanceof Date)) return 'Date unavailable';
+  if (typeof value === 'string' && !value.trim()) return 'Date unavailable';
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Date unavailable';
+  return includeTime ? date.toLocaleString() : date.toLocaleDateString();
+}
+
 export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite }) => {
   const { user, studentProfile, refreshUser, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<
@@ -3080,7 +3088,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                       </div>
 
                       <span className="text-[11px] text-neutral-400 font-mono">
-                        Submitted: {new Date(inq.created_at).toLocaleDateString()}
+                        Submitted: {formatInquiryTimestamp(inq.created_at)}
                       </span>
                     </div>
 
@@ -3109,10 +3117,10 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                             >
                               <div className="flex items-center justify-between text-[11px]">
                                 <span className="font-bold text-emerald-950">
-                                  {reply.sent_by || 'Shawan School & College Administration'}
+                                  {reply.sender_name || reply.sent_by || 'Shawan School & College Administration'}
                                 </span>
                                 <span className="text-neutral-500 font-mono">
-                                  {new Date(reply.sent_at).toLocaleString()}
+                                  {formatInquiryTimestamp(reply.created_at || reply.sent_at, true)}
                                 </span>
                               </div>
                               <p className="text-neutral-900 whitespace-pre-wrap leading-relaxed">
