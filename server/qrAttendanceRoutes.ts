@@ -409,9 +409,12 @@ qrAttendanceRouter.post(
           check_in_method: 'qr',
         };
 
-        const parentFilters: Record<string, unknown>[] = [{ linked_students: student.record_id }];
-        if (student.parent_user_id) parentFilters.push({ record_id: student.parent_user_id });
-        const parentProfiles = await ParentModel.find({ $or: parentFilters })
+        const parentProfiles = await ParentModel.find({
+          $or: [
+            { linked_students: student.record_id },
+            ...(student.parent_user_id ? [{ record_id: student.parent_user_id }] : []),
+          ],
+        })
           .select('user_id')
           .session(session)
           .lean();
