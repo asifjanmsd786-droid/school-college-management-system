@@ -1201,7 +1201,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                 {id:'ai',label:user?.role === 'parent' ? 'Parent AI Assistant' : 'AI Study Assistant',icon:Sparkles},
               ]},
             ].map(group => (
-              <details key={group.id} className="ssc-role-nav-group" defaultOpen={group.items.some(item => item.id === activeTab)}>
+              <details key={group.id} className="ssc-role-nav-group" open={group.items.some(item => item.id === activeTab)}>
                 <summary className="ssc-role-nav-group-title"><span>{group.label}</span><span aria-hidden="true">⌄</span></summary>
                 <div className="ssc-role-nav-group-items">
                   {group.items.map(item => {
