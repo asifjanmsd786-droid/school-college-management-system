@@ -35,8 +35,8 @@ import { isClassAssignedToTeacher, normalizeClassAccessLabel } from './classAcce
 import { toPublicTeacherDirectory } from './publicTeacherDirectory.ts';
 import { canAssignTeacherHomework, getTeacherAssignmentScopes, isTeacherAssignedToClassSection, isTeacherSubjectAssigned } from './teacherHomeworkAccess.ts';
 import { buildTeacherClassSectionFilter, buildTeacherTimetableFilter } from './teacherDashboardScope.ts';
+import { detectInquiryIntent } from './inquiryIntent.ts';
 import {
-  detectInquiryIntent,
   verifyInquiryParent,
   generateAiInquiryReply,
   dispatchApprovedReply,
@@ -10271,6 +10271,7 @@ router.post(
         parentVerified: result.parentVerified,
         verificationNotes: result.verificationNotes,
         feeData: result.feeData,
+        attendanceData: result.attendanceData,
         inquiry: toContactMessageDto(doc),
       });
     } catch (err: any) {
