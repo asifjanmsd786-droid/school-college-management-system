@@ -11355,8 +11355,8 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
         const rate = total > 0 ? Math.round((presents / total) * 100) : 100;
 
         let reply = `### 📊 Your Attendance Record: ${student.full_name}\n`;
-        reply += `* **Overall Attendance:** **${rate}%** (${presents} Present / ${absents.length} Absent out of ${total} recorded days)\n`;
-        reply += `* **Status:** ${rate >= 75 ? '✅ Satisfactory (meets institutional requirement)' : '⚠️ Warning: Below 75% minimum threshold'}\n`;
+        reply += total === 0 ? '* **Overall Attendance:** No saved attendance entries are available yet.\n' : `* **Overall Attendance:** **${rate}%** (${presents} Present / ${absents.length} Absent out of ${total} recorded days)\n`;
+        reply += total === 0 ? '* **Status:** Cannot be assessed until attendance is recorded.\n' : `* **Status:** ${rate >= 75 ? '✅ Satisfactory (meets institutional requirement)' : '⚠️ Warning: Below 75% minimum threshold'}\n`;
         if (absents.length > 0) {
           reply += `\n**Recent Absence Dates:**\n`;
           absents.slice(0, 5).forEach(a => {
@@ -11401,8 +11401,8 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
         const totalPending = pending.reduce((sum, f) => sum + f.pending_amount, 0);
 
         let reply = `### 💳 Fee & Account Balance: ${student.full_name}\n`;
-        reply += `* **Outstanding Balance:** **PKR ${totalPending.toLocaleString()}**\n`;
-        reply += `* **Payment Status:** ${totalPending === 0 ? '✅ All dues cleared' : '⚠️ Pending payment required'}\n`;
+        if (fees.length === 0) {\n          return res.json({ text: `No fee vouchers are saved for ${student.full_name}. The balance and payment status cannot be confirmed until Accounts records the official voucher.`, toolUsed: 'studentFeesRecord' });\n        }\n        reply += `* **Outstanding Balance:** **PKR ${totalPending.toLocaleString()}**\n`;
+        reply += `* **Payment Status:** ${totalPending === 0 ? '✅ All recorded dues cleared' : '⚠️ Pending payment required'}\n`;
         if (pending.length > 0) {
           reply += `\n**Pending Vouchers:**\n`;
           pending.forEach(f => {
@@ -11466,8 +11466,8 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
 
       let reply = `### 🎓 Student Profile Dossier: ${student.full_name}\n`;
       reply += `* **Class:** ${student.class_name} (Section ${student.section}) | **Roll No:** ${student.roll_no}\n`;
-      reply += `* **Attendance:** **${rate}%** (${presents}/${total} days recorded)\n`;
-      reply += `* **Fee Status:** ${pendingFees.length > 0 ? `PKR ${pendingFees.reduce((a, b) => a + b.pending_amount, 0).toLocaleString()} pending` : 'All dues cleared'}\n`;
+      reply += total === 0 ? '* **Attendance:** No saved attendance entries are available yet.\n' : `* **Attendance:** **${rate}%** (${presents}/${total} days recorded)\n`;
+      reply += fees.length === 0 ? '* **Fee Status:** No fee vouchers saved; payment status is unconfirmed.\n' : `* **Fee Status:** ${pendingFees.length > 0 ? `PKR ${pendingFees.reduce((a, b) => a + b.pending_amount, 0).toLocaleString()} pending` : 'All recorded dues cleared'}\n`;
       if (results.length > 0) {
         reply += `* **Latest Exam Result:** ${results[0].exam_title}: ${results[0].obtained_marks}/${results[0].total_marks} (${results[0].percentage}%) - Grade ${results[0].overall_grade}\n`;
       }
@@ -11604,8 +11604,8 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
         const rate = total > 0 ? Math.round((presents / total) * 100) : 100;
         let reply = `### 📊 Attendance Status: ${targetChild.full_name}\n`;
         reply += `* **Class:** ${targetChild.class_name} | **Roll No:** ${targetChild.roll_no}\n`;
-        reply += `* **Attendance Rate:** **${rate}%** (${presents} Present out of ${total} days)\n`;
-        reply += `* **Compliance:** ${rate >= 75 ? '✅ Above 75% requirement' : '⚠️ Below 75% requirement'}\n`;
+        reply += total === 0 ? '* **Attendance Rate:** No saved attendance entries are available yet.\n' : `* **Attendance Rate:** **${rate}%** (${presents} Present out of ${total} days)\n`;
+        reply += total === 0 ? '* **Compliance:** Cannot be assessed without saved attendance records.\n' : `* **Compliance:** ${rate >= 75 ? '✅ Above 75% requirement' : '⚠️ Below 75% requirement'}\n`;
         return res.json({ text: reply, toolUsed: 'parentChildAttendance' });
       }
 
@@ -11655,8 +11655,8 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
         const due = childFees.reduce((sum, f) => sum + f.pending_amount, 0);
 
         reply += `#### 👦 ${child.full_name} (${child.class_name} - Roll #${child.roll_no})\n`;
-        reply += `* **Attendance:** **${rate}%** (${presents}/${total} days)\n`;
-        reply += `* **Pending Fees:** PKR ${due.toLocaleString()}\n`;
+        reply += total === 0 ? '* **Attendance:** No saved attendance entries are available yet.\n' : `* **Attendance:** **${rate}%** (${presents}/${total} days)\n`;
+        const childAllFees = parentFees.filter(f => aliases.has(f.student_id));\n        reply += childAllFees.length === 0 ? '* **Fee Status:** No fee vouchers saved; payment status is unconfirmed.\n' : `* **Pending Fees:** PKR ${due.toLocaleString()}\n`;
       }
       return res.json({ text: reply, toolUsed: 'parentPortalOverview' });
     }
