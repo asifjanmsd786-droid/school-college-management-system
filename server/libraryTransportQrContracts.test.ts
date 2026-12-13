@@ -84,7 +84,7 @@ test('QR token audit counts only unexpired unused tokens as active duplicates', 
 test('QR check-in records arrival time and atomically notifies linked parent accounts in-app', () => {
   assert.match(qr, /check_in_at: new Date\(\)/);
   assert.match(qr, /check_in_method: 'qr'/);
-  assert.match(qr, /ParentModel\.find\(\{ \$or: parentFilters \}\)[\s\S]*\.session\(session\)/);
+  assert.match(qr, /ParentModel\.find\(\{[\s\S]*linked_students: student\.record_id[\s\S]*\.session\(session\)/);
   assert.match(qr, /NotificationModel\.create\([\s\S]*role: 'parent'[\s\S]*\{ session \}\)/);
   assert.match(qr, /title: 'Student arrived at school'/);
   assert.match(qr, /student\.record_id/);
