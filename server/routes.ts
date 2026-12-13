@@ -10003,8 +10003,18 @@ router.post('/contact', contactRateLimiter, authenticateOptionalToken, async (re
     const referenceNo = createInquiryReference();
     const recordId = `msg_${Date.now()}_${randomSuffix}`;
     
-    // Automatically bind authenticated parent if session is present
-    const parentUserId = req.user && req.user.role === 'parent' ? req.user.id : undefined;
+    // Bind the sender identity from the verified session, never from client-supplied role fields.
+    const senderRole = req.user && ['student', 'parent', 'teacher', 'admin', 'super_admin'].includes(req.user.role)
+      ? req.user.role
+      : 'public';
+    const senderUserId = req.user?.id ? String(req.user.id) : '';
+    const parentUserId = senderRole === 'parent' ? senderUserId : undefined;
+    const senderStudent = senderRole === 'student' && senderUserId
+      ? await StudentModel.findOne({ user_id: senderUserId }).select('record_id _id full_name').lean()
+      : null;
+    const senderStudentId = senderStudent
+      ? String(senderStudent.record_id || senderStudent._id)
+      : '';
 
     // Detect inquiry intent
     const { intent } = detectInquiryIntent(cleanSubject, cleanMessage);
@@ -10012,7 +10022,7 @@ router.post('/contact', contactRateLimiter, authenticateOptionalToken, async (re
     const created = await ContactMessageModel.create({
       record_id: recordId,
       reference_no: referenceNo,
-      name: cleanName,
+      name: senderRole === 'student' && senderStudent?.full_name ? senderStudent.full_name : cleanName,
       email: cleanEmail,
       phone: cleanPhone,
       subject: cleanSubject,
@@ -10022,6 +10032,9 @@ router.post('/contact', contactRateLimiter, authenticateOptionalToken, async (re
       status: 'Pending',
       intent,
       parent_user_id: parentUserId,
+      sender_role: senderRole === 'super_admin' || senderRole === 'admin' ? 'admin' : senderRole,
+      sender_user_id: senderUserId,
+      sender_student_id: senderStudentId,
       replies: [],
     });
 
@@ -10214,7 +10227,7 @@ router.post(
         return res.status(404).json({ error: 'Inquiry not found' });
       }
 
-      const result = await verifyInquiryParent(doc);
+      const result = await verifyInquiryParent(doc, true);
 
       if (result.verified) {
         doc.verified_parent_id = result.parentId;
