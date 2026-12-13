@@ -1664,15 +1664,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const isTeacher = user?.role === 'teacher';
   const navItems = isTeacher ? allNavItems.filter(item => item.teacherAllowed) : allNavItems;
 
+  // Keep the Admin Console navigation aligned with the school's actual module structure.
   const navGroups = [
-    { id: 'overview', label: 'Overview', items: navItems.filter(item => item.id === 'dashboard') },
+    { id: 'overview', label: 'Dashboard', items: navItems.filter(item => item.id === 'dashboard') },
+    { id: 'intelligence', label: 'AI & Analytics', items: navItems.filter(item => ['ai-assistant', 'reports'].includes(item.id)) },
+    { id: 'people', label: 'People Management', items: navItems.filter(item => ['students', 'parent-links', 'teachers'].includes(item.id)) },
     { id: 'academics', label: 'Academic Management', items: navItems.filter(item => ['classes', 'timetable', 'exams'].includes(item.id)) },
-    { id: 'students', label: 'Student Management', items: navItems.filter(item => ['students', 'parent-links', 'admissions', 'attendance'].includes(item.id)) },
-    { id: 'staff', label: 'Staff Management', items: navItems.filter(item => ['teachers'].includes(item.id)) },
+    { id: 'operations', label: 'Student Operations', items: navItems.filter(item => ['admissions', 'attendance', 'library-transport'].includes(item.id)) },
     { id: 'finance', label: 'Finance Management', items: navItems.filter(item => ['fees', 'payments'].includes(item.id)) },
-    { id: 'operations', label: 'School Operations', items: navItems.filter(item => ['library-transport', 'events', 'gallery'].includes(item.id)) },
-    { id: 'communication', label: 'Communication & Intelligence', items: navItems.filter(item => ['ai-assistant', 'reports', 'announcements', 'messages'].includes(item.id)) },
-    { id: 'system', label: 'System & Security', items: navItems.filter(item => ['mongodb', 'settings'].includes(item.id)) },
+    { id: 'communication', label: 'Communication', items: navItems.filter(item => ['announcements', 'events', 'messages'].includes(item.id)) },
+    { id: 'website', label: 'Website Management', items: navItems.filter(item => ['gallery', 'settings'].includes(item.id)) },
+    { id: 'system', label: 'System Management', items: navItems.filter(item => item.id === 'mongodb') },
   ].filter(group => group.items.length > 0);
 
   const activeNavLabel = navItems.find(n => n.id === activeSection)?.label || 'Dashboard';
@@ -1747,7 +1749,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       <aside
         id="admin-sidebar-drawer"
         aria-label="Administrative sections"
-        className={`ssc-admin-sidebar fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] bg-neutral-950 text-neutral-300 flex flex-col justify-between shrink-0 border-r border-neutral-800 transition-transform duration-200 lg:static lg:w-64 lg:max-w-none lg:translate-x-0 ${
+        className={`ssc-admin-sidebar fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] bg-neutral-950 text-neutral-300 flex flex-col justify-between shrink-0 border-r border-neutral-800 transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:self-start lg:w-64 lg:max-w-none lg:translate-x-0 ${
           mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -1838,7 +1840,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       </aside>
 
       {/* Main Administrative Viewport */}
-      <main id="main-content" className="ssc-admin-main flex-1 min-w-0 p-4 sm:p-6 lg:p-8 overflow-y-auto lg:max-h-screen">
+      <main id="main-content" className="ssc-admin-main flex-1 min-w-0 min-h-0 p-4 sm:p-6 lg:p-8 overflow-y-auto lg:h-screen lg:max-h-screen">
         {/* ==================================================== */}
         {/* 1. DASHBOARD OVERVIEW */}
         {/* ==================================================== */}
