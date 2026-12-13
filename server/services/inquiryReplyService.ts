@@ -781,13 +781,15 @@ export async function dispatchApprovedReply(
   let emailSent = false;
   let notificationSent = false;
 
-  // 1. Send in-app notification if parent account is linked
-  const targetParentUserId = inquiry.parent_user_id;
-  if (targetParentUserId) {
+  // 1. Deliver the reply only to the authenticated account that submitted the inquiry.
+  const isStudentInquiry = inquiry.sender_role === 'student';
+  const targetUserId = isStudentInquiry ? inquiry.sender_user_id : inquiry.parent_user_id;
+  const targetRole = isStudentInquiry ? 'student' : 'parent';
+  if (targetUserId) {
     try {
       await NotificationModel.create({
-        user_id: targetParentUserId,
-        role: 'parent',
+        user_id: targetUserId,
+        role: targetRole,
         title: `Reply: ${inquiry.subject || 'School Inquiry'}`,
         message: cleanReply.length > 180 ? `${cleanReply.slice(0, 180)}...` : cleanReply,
         read: false,
@@ -799,8 +801,9 @@ export async function dispatchApprovedReply(
     }
   }
 
-  // 2. Send email via SMTP if configured and requested
-  if (sendEmail && inquiry.email && isSmtpConfigured()) {
+  // Student inquiries are delivered in their own portal, not to a guardian email
+  // address that may have been shared on the student's contact profile.
+  if (!isStudentInquiry && sendEmail && inquiry.email && isSmtpConfigured()) {
     try {
       const transport = await openAuthenticatedSmtpTransport();
       await transport.sendInquiryReplyMail({
