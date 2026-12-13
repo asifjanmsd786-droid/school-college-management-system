@@ -594,7 +594,7 @@ export async function generateAiInquiryReply(
         'Regards,',
         'Office of Accounts & Administration',
         settings.school_name,
-      ].join('\\n');
+      ].join('\n');
     } else {
       draftReply = [
         `Assalam-o-Alaikum ${inquiry.name || 'Respected Visitor'},`,
