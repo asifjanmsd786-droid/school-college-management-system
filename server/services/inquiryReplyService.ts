@@ -217,6 +217,67 @@ function buildAttendanceInquiryReply(
   ].join('\n');
 }
 
+function buildStudentAttendanceInquiryReply(
+  student: IStudent | null,
+  report: FamilyAttendanceInquiryReport | undefined,
+  inquiryName: string,
+  schoolName: string
+): string {
+  if (!student) {
+    return [
+      `Assalam-o-Alaikum ${inquiryName || 'Student'},`,
+      '',
+      `Thank you for contacting ${schoolName}.`,
+      '',
+      'We could not verify a student profile linked to the authenticated sender account. No parent or other student records have been accessed. Please sign in with the correct Student Portal account or contact the school office.',
+      '',
+      'Regards,',
+      'Student Records Office',
+      schoolName,
+    ].join('\\n');
+  }
+
+  const summary = report?.students[0];
+  if (!summary || summary.total === 0) {
+    return [
+      `Assalam-o-Alaikum ${student.full_name},`,
+      '',
+      `Your student account is verified in ${schoolName}.`,
+      '',
+      'No attendance entries are currently saved for your student record. This is not a 100% attendance result; the percentage cannot be calculated until attendance is recorded.',
+      '',
+      'Regards,',
+      'Attendance & Student Records Office',
+      schoolName,
+    ].join('\\n');
+  }
+
+  const rows = summary.records.length
+    ? summary.records.map(record =>
+        `- ${record.date}: ${record.status} (Class: ${record.class_name || student.class_name}, Section: ${record.section || student.section})${record.remarks ? ` — ${record.remarks}` : ''}`
+      )
+    : ['- No saved records.'];
+
+  return [
+    `Assalam-o-Alaikum ${student.full_name},`,
+    '',
+    `Your student account is verified in ${schoolName}. This report contains only your own saved attendance entries.`,
+    '',
+    `Class: ${student.class_name} | Roll No: ${student.roll_no} | Section: ${student.section}`,
+    `Recorded days: ${summary.total} | Present: ${summary.present} | Absent: ${summary.absent} | Late: ${summary.late} | Leave: ${summary.leave}`,
+    `Attendance: ${summary.percentage === null ? 'Unavailable' : `${summary.percentage}%`}`,
+    '',
+    'Saved attendance history (newest first):',
+    ...rows,
+    '',
+    'This report reflects the attendance entries saved in the school database when it was prepared.',
+    '',
+    'Regards,',
+    'Attendance & Student Records Office',
+    schoolName,
+  ].join('\\n');
+}
+
 /**
  * 2. Verify parent using authenticated account identity or existing verified parent-child relationship
  */
@@ -420,22 +481,69 @@ export async function generateAiInquiryReply(
   let parentVerification: ParentVerificationResult = {
     verified: false,
     students: [],
-    notes: 'Inquiry sender verification not yet executed.',
+    notes: 'Inquiry sender identity has not been verified as a parent.',
   };
 
   let feeData: FamilyFeeAggregate | undefined;
   let attendanceData: FamilyAttendanceInquiryReport | undefined;
   const isAttendanceInquiry = intent === 'attendance_inquiry';
+  const isStudentSender = inquiry.sender_role === 'student';
+  let studentSender: IStudent | null = null;
 
-  if (isFeeInquiry || isAttendanceInquiry) {
-    // Attendance details require the authenticated parent account binding;
-    // public email/phone matches alone must never disclose student records.
-    parentVerification = isAttendanceInquiry
-      ? await verifyInquiryParent(inquiry, true)
-      : await verifyInquiryParent(inquiry);
+  if (isStudentSender && inquiry.sender_user_id) {
+    studentSender = await StudentModel.findOne({ user_id: String(inquiry.sender_user_id) });
+    if (!studentSender && inquiry.sender_student_id) {
+      const studentId = String(inquiry.sender_student_id);
+      const studentLookup: Record<string, unknown>[] = [{ record_id: studentId }];
+      if (mongoose.Types.ObjectId.isValid(studentId)) {
+        studentLookup.push({ _id: new mongoose.Types.ObjectId(studentId) });
+      }
+      studentSender = await StudentModel.findOne({ $or: studentLookup });
+    }
+  }
+
+  let draftReply = '';
+
+  if (isStudentSender) {
+    // Student inquiries must never fall back to a parent matched by email or phone.
+    if (isAttendanceInquiry) {
+      if (studentSender) {
+        attendanceData = await fetchLinkedStudentsAttendanceRecords([studentSender]);
+      }
+      draftReply = buildStudentAttendanceInquiryReply(
+        studentSender,
+        attendanceData,
+        inquiry.name,
+        settings.school_name
+      );
+    } else if (isFeeInquiry) {
+      draftReply = [
+        `Assalam-o-Alaikum ${studentSender?.full_name || inquiry.name || 'Student'},`,
+        '',
+        `Thank you for contacting ${settings.school_name}.`,
+        '',
+        'This student inquiry cannot access a parent or guardian financial account. Please check your own Student Portal Fee section or contact the Accounts Office to verify your personal fee voucher. No parent fee details have been included in this reply.',
+        '',
+        'Regards,',
+        'Office of Accounts & Student Records',
+        settings.school_name,
+      ].join('\\n');
+    }
+  } else if (isFeeInquiry || isAttendanceInquiry) {
+    // Only the authenticated parent account ID may authorize linked-child records.
+    parentVerification = await verifyInquiryParent(inquiry, true);
     if (parentVerification.verified && parentVerification.students.length > 0) {
       if (isFeeInquiry) feeData = await fetchLinkedStudentsFeeRecords(parentVerification.students);
       if (isAttendanceInquiry) attendanceData = await fetchLinkedStudentsAttendanceRecords(parentVerification.students);
+    }
+    if (isAttendanceInquiry) {
+      draftReply = buildAttendanceInquiryReply(
+        parentVerification.parentName,
+        inquiry.name,
+        parentVerification,
+        attendanceData,
+        settings.school_name
+      );
     }
   }
 
