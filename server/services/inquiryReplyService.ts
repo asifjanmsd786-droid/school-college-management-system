@@ -720,7 +720,7 @@ export async function generateAiInquiryReply(
         'Regards,',
         'School Administration',
         settings.school_name,
-      ].join('\\n');
+      ].join('\n');
     }
   }
 
