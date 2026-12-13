@@ -28,6 +28,9 @@ export interface IContactMessage extends Document {
   status: InquiryStatus;
   intent?: string;
   parent_user_id?: string;
+  sender_role?: 'student' | 'parent' | 'teacher' | 'admin' | 'public';
+  sender_user_id?: string;
+  sender_student_id?: string;
   verified_parent_id?: string;
   verified_parent_name?: string;
   verified_student_ids?: string[];
@@ -46,13 +49,14 @@ export interface IContactMessage extends Document {
   updated_at: Date;
 }
 
+function validIsoDate(value: unknown): string | undefined {
+  if (!value) return undefined;
+  const date = value instanceof Date ? value : new Date(String(value));
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
+
 export function toContactMessageDto(doc: any) {
-  const createdIso =
-    doc.created_at instanceof Date
-      ? doc.created_at.toISOString()
-      : typeof doc.created_at === 'string' && doc.created_at
-      ? new Date(doc.created_at).toISOString()
-      : new Date().toISOString();
+  const createdIso = validIsoDate(doc.created_at) || '';
 
   const replies = Array.isArray(doc.replies)
     ? doc.replies.map((r: any) => ({
@@ -61,12 +65,7 @@ export function toContactMessageDto(doc: any) {
         sender_id: r.sender_id ? String(r.sender_id) : undefined,
         sender_name: String(r.sender_name || 'Administration'),
         message: String(r.message || ''),
-        created_at:
-          r.created_at instanceof Date
-            ? r.created_at.toISOString()
-            : typeof r.created_at === 'string' && r.created_at
-            ? r.created_at
-            : new Date().toISOString(),
+        created_at: validIsoDate(r.created_at) || '',
         sent_via_email: Boolean(r.sent_via_email),
         sent_via_notification: Boolean(r.sent_via_notification),
         approved_by_id: r.approved_by_id ? String(r.approved_by_id) : undefined,
@@ -88,14 +87,17 @@ export function toContactMessageDto(doc: any) {
     status: (doc.status || (doc.replied ? 'Replied' : 'Pending')) as InquiryStatus,
     intent: doc.intent || '',
     parent_user_id: doc.parent_user_id ? String(doc.parent_user_id) : undefined,
+    sender_role: doc.sender_role || undefined,
+    sender_user_id: doc.sender_user_id ? String(doc.sender_user_id) : undefined,
+    sender_student_id: doc.sender_student_id ? String(doc.sender_student_id) : undefined,
     verified_parent_id: doc.verified_parent_id ? String(doc.verified_parent_id) : undefined,
     verified_parent_name: doc.verified_parent_name || undefined,
     verified_student_ids: Array.isArray(doc.verified_student_ids) ? doc.verified_student_ids : [],
     ai_draft_reply: doc.ai_draft_reply || undefined,
-    ai_generated_at: doc.ai_generated_at ? new Date(doc.ai_generated_at).toISOString() : undefined,
+    ai_generated_at: validIsoDate(doc.ai_generated_at),
     ai_intent_analysis: doc.ai_intent_analysis || undefined,
     replies,
-    resolved_at: doc.resolved_at ? new Date(doc.resolved_at).toISOString() : undefined,
+    resolved_at: validIsoDate(doc.resolved_at),
     resolved_by: doc.resolved_by || undefined,
   };
 }
@@ -162,6 +164,22 @@ const ContactMessageSchema = new Schema<IContactMessage>(
       default: '',
     },
     parent_user_id: {
+      type: String,
+      default: '',
+      index: true,
+    },
+    sender_role: {
+      type: String,
+      enum: ['student', 'parent', 'teacher', 'admin', 'public'],
+      default: 'public',
+      index: true,
+    },
+    sender_user_id: {
+      type: String,
+      default: '',
+      index: true,
+    },
+    sender_student_id: {
       type: String,
       default: '',
       index: true,
