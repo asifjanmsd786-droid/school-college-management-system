@@ -5,6 +5,7 @@ import mongoose from 'mongoose';
 import type { Server } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { router } from './routes.ts';
+import { getArrivalAttendanceStatus } from './attendanceAbsencePolicy.ts';
 import { generateToken } from './auth.ts';
 import { UserModel } from './models/User.ts';
 import { StudentModel } from './models/Student.ts';
