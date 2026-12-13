@@ -49,14 +49,14 @@ export interface IContactMessage extends Document {
   updated_at: Date;
 }
 
-function validIsoDate(value: unknown): string | undefined {
+export function normalizeInquiryTimestamp(value: unknown): string | undefined {
   if (!value) return undefined;
   const date = value instanceof Date ? value : new Date(String(value));
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
 export function toContactMessageDto(doc: any) {
-  const createdIso = validIsoDate(doc.created_at) || '';
+  const createdIso = normalizeInquiryTimestamp(doc.created_at) || '';
 
   const replies = Array.isArray(doc.replies)
     ? doc.replies.map((r: any) => ({
@@ -65,7 +65,7 @@ export function toContactMessageDto(doc: any) {
         sender_id: r.sender_id ? String(r.sender_id) : undefined,
         sender_name: String(r.sender_name || 'Administration'),
         message: String(r.message || ''),
-        created_at: validIsoDate(r.created_at) || '',
+        created_at: normalizeInquiryTimestamp(r.created_at) || '',
         sent_via_email: Boolean(r.sent_via_email),
         sent_via_notification: Boolean(r.sent_via_notification),
         approved_by_id: r.approved_by_id ? String(r.approved_by_id) : undefined,
@@ -94,10 +94,10 @@ export function toContactMessageDto(doc: any) {
     verified_parent_name: doc.verified_parent_name || undefined,
     verified_student_ids: Array.isArray(doc.verified_student_ids) ? doc.verified_student_ids : [],
     ai_draft_reply: doc.ai_draft_reply || undefined,
-    ai_generated_at: validIsoDate(doc.ai_generated_at),
+    ai_generated_at: normalizeInquiryTimestamp(doc.ai_generated_at),
     ai_intent_analysis: doc.ai_intent_analysis || undefined,
     replies,
-    resolved_at: validIsoDate(doc.resolved_at),
+    resolved_at: normalizeInquiryTimestamp(doc.resolved_at),
     resolved_by: doc.resolved_by || undefined,
   };
 }
