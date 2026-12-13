@@ -7705,7 +7705,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setShowPrintIdCard(false)
+                onClick={() => setShowPrintIdCard(false)}
                 className="px-4 py-2 text-xs font-semibold text-neutral-600 bg-neutral-100 rounded-lg cursor-pointer"
               >
                 Close
