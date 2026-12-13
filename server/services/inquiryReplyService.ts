@@ -4,12 +4,15 @@ import {
   ParentModel,
   StudentModel,
   FeeModel,
+  AttendanceModel,
+  toAttendanceDto,
   NotificationModel,
   AuditLogModel,
   SchoolSettingsModel,
   type IContactMessage,
 } from '../models/index.ts';
 import { getGeminiClient } from './aiAssistantService.ts';
+import { detectInquiryIntent } from '../inquiryIntent.ts';
 import {
   openAuthenticatedSmtpTransport,
   isSmtpConfigured,
@@ -58,29 +61,158 @@ export interface FamilyFeeAggregate {
   dueDate: string;
 }
 
-/**
- * 1. Identify the inquiry intent
- */
-export function detectInquiryIntent(subject: string, message: string): {
-  intent: 'fee_inquiry' | 'admission_inquiry' | 'record_verification' | 'general_inquiry';
-  isFeeInquiry: boolean;
-} {
-  const combined = `${subject || ''} ${message || ''}`.toLowerCase();
-  
-  const feeRegex = /\b(fee|fees|dues|tuition|challan|voucher|balance|concession|discount|scholarship|payable|pending fee|monthly fee|charges|unpaid)\b/i;
-  const admissionRegex = /\b(admission|admissions|apply|eligibility|enrollment|prospectus|form submission|entry test|criteria)\b/i;
-  const recordRegex = /\b(verification|verify|certificate|character|leaving|transcript|dmc|result card|marksheet)\b/i;
+export interface StudentAttendanceInquirySummary {
+  student_name: string;
+  class_name: string;
+  section: string;
+  total: number;
+  present: number;
+  absent: number;
+  late: number;
+  leave: number;
+  percentage: number | null;
+  records: Array<{
+    date: string;
+    status: string;
+    class_name: string;
+    section: string;
+    remarks: string;
+  }>;
+}
 
-  if (feeRegex.test(combined)) {
-    return { intent: 'fee_inquiry', isFeeInquiry: true };
+export interface FamilyAttendanceInquiryReport {
+  students: StudentAttendanceInquirySummary[];
+}
+
+/** Fetch all saved attendance entries for the verified parent's linked children only. */
+export async function fetchLinkedStudentsAttendanceRecords(students: any[]): Promise<FamilyAttendanceInquiryReport> {
+  const idsByStudent = students.map(student => new Set(
+    [
+      String(student.record_id || ''),
+      String(student.admission_no || ''),
+      String(student._id || ''),
+    ].filter(Boolean)
+  ));
+  const allStudentIds = Array.from(new Set(idsByStudent.flatMap(ids => Array.from(ids))));
+  const attendanceDocs = allStudentIds.length
+    ? await AttendanceModel.find({ student_id: { $in: allStudentIds } })
+        .sort({ date: -1, _id: -1 })
+        .lean()
+    : [];
+
+  return {
+    students: students.map((student, index) => {
+      const studentIds = idsByStudent[index];
+      const records = attendanceDocs
+        .filter(record => studentIds.has(String(record.student_id || '')))
+        .map(record => {
+          const dto = toAttendanceDto(record);
+          return {
+            date: dto.date,
+            status: dto.status,
+            class_name: dto.class_name,
+            section: dto.section,
+            remarks: dto.remarks || '',
+          };
+        });
+      const total = records.length;
+      const present = records.filter(record => record.status === 'Present').length;
+      const absent = records.filter(record => record.status === 'Absent').length;
+      const late = records.filter(record => record.status === 'Late').length;
+      const leave = records.filter(record => record.status === 'Leave').length;
+
+      return {
+        student_name: String(student.full_name || student.name || 'Student'),
+        class_name: String(student.class_name || ''),
+        section: String(student.section || 'A'),
+        total,
+        present,
+        absent,
+        late,
+        leave,
+        percentage: total > 0 ? Math.round(((present + late * 0.8) / total) * 100) : null,
+        records,
+      };
+    }),
+  };
+}
+
+function buildAttendanceInquiryReply(
+  parentName: string | undefined,
+  inquiryName: string,
+  verification: ParentVerificationResult,
+  report: FamilyAttendanceInquiryReport | undefined,
+  schoolName: string
+): string {
+  const greeting = `Assalam-o-Alaikum ${parentName || inquiryName || 'Respected Parent'},`;
+  if (!verification.verified) {
+    return [
+      greeting,
+      '',
+      `Thank you for contacting ${schoolName}.`,
+      '',
+      'For student privacy, attendance details can only be shared with a verified parent or guardian. Please submit this request while signed in to your registered Parent Portal account, or contact the school office to verify your guardian account.',
+      '',
+      'Regards,',
+      'School Administration',
+      schoolName,
+    ].join('\n');
   }
-  if (admissionRegex.test(combined)) {
-    return { intent: 'admission_inquiry', isFeeInquiry: false };
+  if (verification.students.length === 0) {
+    return [
+      greeting,
+      '',
+      'Your parent account is verified, but no children are currently linked to it.',
+      'Please use “Link Another Child” in the Parent Portal. Attendance records will be available after the child is successfully linked.',
+      '',
+      'Regards,',
+      'School Administration',
+      schoolName,
+    ].join('\n');
   }
-  if (recordRegex.test(combined)) {
-    return { intent: 'record_verification', isFeeInquiry: false };
+  if (!report || report.students.every(student => student.total === 0)) {
+    return [
+      greeting,
+      '',
+      `Your parent account is verified. No attendance entries have been saved yet for your linked child or children in ${schoolName}.`,
+      'Please contact the school attendance office if you believe a register is missing.',
+      '',
+      'Regards,',
+      'Attendance & Student Records Office',
+      schoolName,
+    ].join('\n');
   }
-  return { intent: 'general_inquiry', isFeeInquiry: false };
+
+  const studentSections = report.students.map(student => {
+    const summary = student.total > 0
+      ? `Recorded days: ${student.total} | Present: ${student.present} | Absent: ${student.absent} | Late: ${student.late} | Leave: ${student.leave} | Attendance: ${student.percentage}%`
+      : 'No attendance entries have been saved for this child.';
+    const rows = student.records.length
+      ? student.records.map(record =>
+          `  - ${record.date}: ${record.status} (Class: ${record.class_name || student.class_name}, Section: ${record.section || student.section})${record.remarks ? ` — ${record.remarks}` : ''}`
+        ).join('\n')
+      : '  - No saved records.';
+    return [
+      `${student.student_name} — ${student.class_name || 'Class not recorded'} (Section ${student.section})`,
+      summary,
+      'Complete saved attendance history (newest first):',
+      rows,
+    ].join('\n');
+  }).join('\n\n');
+
+  return [
+    greeting,
+    '',
+    `Thank you for contacting ${schoolName}. Your guardian account is verified. Below is the attendance summary and complete saved attendance history for your linked child or children.`,
+    '',
+    studentSections,
+    '',
+    'This report includes saved attendance entries available in the school database at the time it was prepared.',
+    '',
+    'Sincerely,',
+    'Attendance & Student Records Office',
+    schoolName,
+  ].join('\n');
 }
 
 /**
@@ -273,6 +405,7 @@ export async function generateAiInquiryReply(
   parentVerified: boolean;
   verificationNotes: string;
   feeData?: FamilyFeeAggregate;
+  attendanceData?: FamilyAttendanceInquiryReport;
 }> {
   const { intent, isFeeInquiry } = detectInquiryIntent(inquiry.subject, inquiry.message);
   const settings = (await SchoolSettingsModel.findOne().lean()) || {
@@ -288,11 +421,18 @@ export async function generateAiInquiryReply(
   };
 
   let feeData: FamilyFeeAggregate | undefined;
+  let attendanceData: FamilyAttendanceInquiryReport | undefined;
+  const isAttendanceInquiry = intent === 'attendance_inquiry';
 
-  if (isFeeInquiry) {
-    parentVerification = await verifyInquiryParent(inquiry);
+  if (isFeeInquiry || isAttendanceInquiry) {
+    // Attendance details require the authenticated parent account binding;
+    // public email/phone matches alone must never disclose student records.
+    parentVerification = isAttendanceInquiry
+      ? await verifyInquiryParent({ ...inquiry, email: '', phone: '' })
+      : await verifyInquiryParent(inquiry);
     if (parentVerification.verified && parentVerification.students.length > 0) {
-      feeData = await fetchLinkedStudentsFeeRecords(parentVerification.students);
+      if (isFeeInquiry) feeData = await fetchLinkedStudentsFeeRecords(parentVerification.students);
+      if (isAttendanceInquiry) attendanceData = await fetchLinkedStudentsAttendanceRecords(parentVerification.students);
     }
   }
 
@@ -312,9 +452,19 @@ export async function generateAiInquiryReply(
 
   // Try Gemini generation first, fallback to institutional template if not available
   const ai = getGeminiClient();
-  let draftReply = '';
+  let draftReply = isAttendanceInquiry
+    ? buildAttendanceInquiryReply(
+        parentVerification.parentName,
+        inquiry.name,
+        parentVerification,
+        attendanceData,
+        settings.school_name
+      )
+    : '';
 
-  if (ai) {
+  // Attendance reports use database rows directly; AI is bypassed so it cannot
+  // invent dates, statuses, or attendance percentages.
+  if (ai && !isAttendanceInquiry) {
     try {
       const promptParts: string[] = [
         `You are the Senior Administrative and Accounts Officer at ${settings.school_name}, Paharpur, Dera Ismail Khan, Pakistan.`,
@@ -476,6 +626,7 @@ export async function generateAiInquiryReply(
     parentVerified: parentVerification.verified,
     verificationNotes: parentVerification.notes,
     feeData,
+    attendanceData,
   };
 }
 
