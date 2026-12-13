@@ -123,7 +123,7 @@ export async function fetchLinkedStudentsAttendanceRecords(students: IStudent[])
       const leave = records.filter(record => record.status === 'Leave').length;
 
       return {
-        student_name: String(student.full_name || student.name || 'Student'),
+        student_name: String(student.full_name || 'Student'),
         class_name: String(student.class_name || ''),
         section: String(student.section || 'A'),
         total,
