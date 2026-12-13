@@ -11533,15 +11533,19 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
           const total = att.length;
           const presents = att.filter(a => a.status === 'Present').length;
           const rate = total > 0 ? Math.round((presents / total) * 100) : 100;
-          if (rate < 75) {
+          if (total === 0) {
+            reply += `* **${child.full_name}** (${child.class_name}): No attendance records saved yet; percentage unavailable.\n`;
+          } else if (rate < 75) {
             lowFound++;
             reply += `* **${child.full_name}** (${child.class_name}): **${rate}%** (${presents}/${total} days) - ⚠️ Requires attention\n`;
           } else {
             reply += `* **${child.full_name}** (${child.class_name}): **${rate}%** (${presents}/${total} days) - ✅ Satisfactory\n`;
           }
         }
-        if (lowFound === 0) {
-          reply += `\nGood news: None of your linked children currently have attendance below the 75% institutional requirement.`;
+        if (lowFound === 0 && parentAttendance.length > 0) {
+          reply += `\nNo linked child with saved attendance records is currently below the 75% institutional requirement.`;
+        } else if (parentAttendance.length === 0) {
+          reply += `\nNo attendance entries are currently saved for your linked children.`;
         }
         return res.json({ text: reply, toolUsed: 'parentAttendanceScan' });
       }
@@ -11552,13 +11556,16 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
         let totalDue = 0;
         for (const child of linkedStudents) {
           const aliases = getChildAliases(child);
-          const childFees = parentFees.filter(f => aliases.has(f.student_id) && f.status !== 'Paid');
+          const childAllFees = parentFees.filter(f => aliases.has(f.student_id));
+          const childFees = childAllFees.filter(f => f.status !== 'Paid');
           const childDue = childFees.reduce((sum, f) => sum + f.pending_amount, 0);
           totalDue += childDue;
-          if (childFees.length > 0) {
+          if (childAllFees.length === 0) {
+            reply += `* **${child.full_name}** (${child.class_name}): No fee vouchers saved; payment status is unconfirmed.\n`;
+          } else if (childFees.length > 0) {
             reply += `* **${child.full_name}** (${child.class_name}): **PKR ${childDue.toLocaleString()}** pending (${childFees.length} voucher)\n`;
           } else {
-            reply += `* **${child.full_name}** (${child.class_name}): ✅ All dues cleared\n`;
+            reply += `* **${child.full_name}** (${child.class_name}): All recorded dues are cleared.\n`;
           }
         }
         reply += `\n* **Total Household Dues:** **PKR ${totalDue.toLocaleString()}**`;
