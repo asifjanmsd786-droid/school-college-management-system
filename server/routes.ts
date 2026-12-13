@@ -105,6 +105,7 @@ import {
   toGalleryItemDto,
   ContactMessageModel,
   toContactMessageDto,
+  normalizeInquiryTimestamp,
   SchoolSettingsModel,
   toSchoolSettingsDto,
   NotificationModel,
@@ -10086,10 +10087,7 @@ router.get('/contact/track/:ref', contactRateLimiter, async (req: Request, res: 
             id: String(r.id || r._id || ''),
             sender_name: 'School Administration',
             message: String(r.message || ''),
-            created_at:
-              r.created_at instanceof Date
-                ? r.created_at.toISOString()
-                : String(r.created_at || new Date().toISOString()),
+            created_at: normalizeInquiryTimestamp(r.created_at) || '',
           }))
       : [];
 
@@ -10107,7 +10105,7 @@ router.get('/contact/track/:ref', contactRateLimiter, async (req: Request, res: 
     return res.json({
       reference_no: doc.reference_no || (doc.record_id ? `INQ-${String(doc.record_id).slice(-6).toUpperCase()}` : 'INQ'),
       subject: doc.subject || 'Inquiry',
-      created_at: doc.created_at ? new Date(doc.created_at).toISOString() : new Date().toISOString(),
+      created_at: normalizeInquiryTimestamp(doc.created_at) || '',
       status: doc.status || (doc.replied ? 'Replied' : 'Pending'),
       status_description: statusDescription,
       has_replies: replies.length > 0,
