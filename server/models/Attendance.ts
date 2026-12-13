@@ -13,6 +13,8 @@ export interface IAttendance extends Document {
   remarks?: string;
   marked_by?: string;
   academic_session?: string;
+  check_in_at?: Date;
+  check_in_method?: 'qr' | 'manual';
   created_at: Date;
   updated_at: Date;
 }
@@ -28,6 +30,8 @@ export interface AttendanceDto {
   remarks?: string;
   marked_by: string;
   academic_session?: string;
+  check_in_at?: string;
+  check_in_method?: 'qr' | 'manual';
 }
 
 const AttendanceSchema = new Schema<IAttendance>(
@@ -84,6 +88,13 @@ const AttendanceSchema = new Schema<IAttendance>(
       trim: true,
       default: '',
     },
+    check_in_at: {
+      type: Date,
+    },
+    check_in_method: {
+      type: String,
+      enum: ['qr', 'manual'],
+    },
   },
   {
     timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
@@ -109,6 +120,8 @@ export function toAttendanceDto(doc: any): AttendanceDto {
     remarks: String(doc.remarks ?? ''),
     marked_by: String(doc.marked_by || ''),
     ...(doc.academic_session ? { academic_session: String(doc.academic_session) } : {}),
+    ...(doc.check_in_at ? { check_in_at: doc.check_in_at instanceof Date ? doc.check_in_at.toISOString() : String(doc.check_in_at) } : {}),
+    ...(doc.check_in_method === 'qr' || doc.check_in_method === 'manual' ? { check_in_method: doc.check_in_method } : {}),
   };
 }
 
