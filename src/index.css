@@ -160,6 +160,16 @@
 .ssc-role-sidebar-brand strong { display:block; color:#142747; font-size:13px; font-weight:850; }
 .ssc-role-sidebar-brand small { display:block; margin-top:3px; color:#8290a8; font-size:10px; }
 .ssc-role-nav { display:flex; flex-direction:column; gap:4px; padding:12px; }
+.ssc-role-nav-group { min-width:0; }
+.ssc-role-nav-group-title {
+  display:flex; align-items:center; justify-content:space-between; gap:10px; width:100%;
+  padding:9px 11px; border-radius:10px; color:#8793a8; cursor:pointer; list-style:none;
+  font-size:10px; font-weight:800; letter-spacing:.075em; text-transform:uppercase;
+}
+.ssc-role-nav-group-title::-webkit-details-marker { display:none; }
+.ssc-role-nav-group-title:hover { color:#315b91; background:#f4f8ff; }
+.ssc-role-nav-group[open] > .ssc-role-nav-group-title { color:#315b91; }
+.ssc-role-nav-group-items { display:flex; flex-direction:column; gap:3px; padding:3px 0 7px 7px; }
 .ssc-role-nav-item {
   display:flex; align-items:center; gap:11px; width:100%; min-height:42px; padding:9px 11px;
   border:1px solid transparent; border-radius:11px; color:#65738d; background:transparent;
@@ -179,7 +189,15 @@
   .ssc-portal-shell main { grid-template-columns:1fr; gap:14px; }
   .ssc-role-sidebar { position:static; }
   .ssc-role-sidebar-brand { display:none; }
-  .ssc-role-nav { flex-direction:row; overflow-x:auto; padding:9px; gap:6px; }
+  .ssc-role-nav { flex-direction:row; align-items:flex-start; overflow-x:auto; padding:9px; gap:6px; }
+  .ssc-role-nav-group { position:relative; flex:0 0 auto; min-width:max-content; }
+  .ssc-role-nav-group-title { min-height:38px; padding:8px 11px; white-space:nowrap; background:#f8fafc; }
+  .ssc-role-nav-group-items { display:none; }
+  .ssc-role-nav-group[open] > .ssc-role-nav-group-items {
+    display:flex; position:absolute; top:calc(100% + 4px); left:0; z-index:40; min-width:220px;
+    max-height:60vh; overflow-y:auto; padding:8px; border:1px solid #e2e8f0; border-radius:13px;
+    background:#fff; box-shadow:0 14px 32px rgba(15,23,42,.16);
+  }
   .ssc-role-nav-item { width:auto; flex:0 0 auto; min-height:38px; padding:8px 11px; white-space:nowrap; }
   .ssc-sidebar-foot { display:none; }
 }
