@@ -140,7 +140,9 @@
 .ssc-admin-sidebar .bg-emerald-900 { background:#1769e8; }
 .ssc-admin-sidebar .text-emerald-400 { color:#8bd8ff; }
 .ssc-admin-sidebar .text-emerald-300 { color:#a7e2ff; }
-.ssc-admin-main { background:#f1f5fb; }
+.ssc-admin-main { background:#f1f5fb; min-height:0; overscroll-behavior:contain; }
+.ssc-admin-sidebar { overscroll-behavior:contain; }
+.ssc-admin-sidebar nav { min-height:0; overscroll-behavior:contain; }
 .ssc-module-card {
   display:flex; align-items:center; gap:12px; min-width:0; padding:14px;
   border:1px solid #e7edf7; border-radius:16px; background:#fff; text-align:left;
