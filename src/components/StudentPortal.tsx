@@ -446,11 +446,20 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     if (user?.role === 'parent') {
       setPortalError(null);
       try {
-        const myKids = await api.getMyStudents();
-        setLinkedStudents(myKids);
-        if (myKids.length > 0) {
+        const [myKids, classCatalog] = await Promise.all([
+          api.getMyStudents(),
+          api.getClasses().catch(() => []),
+        ]);
+        const canonicalKids = myKids.map(child => {
+          const canonicalClass = classCatalog.find(
+            item => normalizeAcademicClassName(item.name) === normalizeAcademicClassName(child.class_name)
+          );
+          return canonicalClass ? { ...child, class_name: canonicalClass.name } : child;
+        });
+        setLinkedStudents(canonicalKids);
+        if (canonicalKids.length > 0) {
           const target =
-            selectedStudentId && myKids.some(k => k.id === selectedStudentId) ? selectedStudentId : myKids[0].id;
+            selectedStudentId && canonicalKids.some(k => k.id === selectedStudentId) ? selectedStudentId : canonicalKids[0].id;
           setSelectedStudentId(target);
           await loadPortalData(target);
         } else {
