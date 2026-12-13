@@ -586,18 +586,16 @@ export async function generateAiInquiryReply(
       draftReply = [
         `Assalam-o-Alaikum ${inquiry.name || 'Respected Visitor'},`,
         '',
-        `Thank you for reaching out to ${settings.school_name}, Paharpur.`,
+        `Thank you for contacting ${settings.school_name}.`,
         '',
-        `Regarding your inquiry regarding "${inquiry.subject}":`,
+        `We have received your message about "${inquiry.subject || 'your inquiry'}". The relevant school office must verify the requested information from official records before a factual answer can be provided.`,
         '',
-        'Our administrative office has received your message and will be glad to assist you. Admissions for Nursery through Class 12 (Matric, F.Sc Pre-Medical, Pre-Engineering, and ICS) are processed through our admissions office during working hours.',
+        'No unverified dates, fees, schedules, policies, or student details are being assumed in this reply. Your inquiry is awaiting review by the school administration. Please check the portal for an approved response or contact the school using its officially published contact details.',
         '',
-        `For immediate inquiries, you may also reach our campus office at ${settings.phone} or visit us at Main Rangpur Road, Paharpur, Dera Ismail Khan.`,
-        '',
-        'Best regards,',
-        'Office of Administration & Admissions',
+        'Regards,',
+        'School Administration',
         settings.school_name,
-      ].join('\n');
+      ].join('\\n');
     }
   }
 
