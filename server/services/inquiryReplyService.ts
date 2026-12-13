@@ -467,7 +467,7 @@ export async function generateAiInquiryReply(
 
   // Attendance reports use database rows directly; AI is bypassed so it cannot
   // invent dates, statuses, or attendance percentages.
-  if (ai && !isAttendanceInquiry) {
+  if (ai && isFeeInquiry && feeData?.hasFeeRecords && feeData.students.every(student => student.status !== 'Not generated')) {
     try {
       const promptParts: string[] = [
         `You are the Senior Administrative and Accounts Officer at ${settings.school_name}, Paharpur, Dera Ismail Khan, Pakistan.`,
