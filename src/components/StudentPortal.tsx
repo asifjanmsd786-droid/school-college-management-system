@@ -61,6 +61,15 @@ interface StudentPortalProps {
   onBackToWebsite: () => void;
 }
 
+function normalizeAcademicClassName(value: unknown): string {
+  return String(value ?? '')
+    .normalize('NFKC')
+    .trim()
+    .replace(/^(?:class|grade)\\s*[-:]?\\s*/i, '')
+    .replace(/[^a-z0-9]/gi, '')
+    .toLowerCase();
+}
+
 export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite }) => {
   const { user, studentProfile, refreshUser, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<
@@ -326,10 +335,10 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
       const result = await api.getHomework();
       if (scopeVersion !== homeworkScopeVersionRef.current) return;
       const availableHomework = Array.isArray(result?.homework) ? result.homework : [];
-      const selectedClass = String(student?.class_name || '').trim().toLowerCase();
+      const selectedClass = normalizeAcademicClassName(student?.class_name);
       const selectedSection = String(student?.section || 'A').trim().toLowerCase();
       setHomeworkItems(availableHomework.filter(item =>
-        String(item.class_name || '').trim().toLowerCase() === selectedClass &&
+        normalizeAcademicClassName(item.class_name) === selectedClass &&
         String(item.section || 'A').trim().toLowerCase() === selectedSection
       ));
       if (user?.role === 'student') {
