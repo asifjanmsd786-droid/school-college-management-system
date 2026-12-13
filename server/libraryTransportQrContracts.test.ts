@@ -90,3 +90,18 @@ test('QR check-in records arrival time and atomically notifies linked parent acc
   assert.match(qr, /student\.record_id/);
   assert.match(qr, /student\.parent_user_id/);
 });
+
+
+test('Printed student ID card QR is signed, admin-controlled, revocable, and teacher-scannable', () => {
+  const cardQr = read('./cardAttendanceQr.ts');
+  assert.match(cardQr, /createHmac\('sha256'/);
+  assert.match(cardQr, /timingSafeEqual/);
+  assert.match(qr, /\/admin\/students\/:id\/attendance-card-qr/);
+  assert.match(qr, /\/admin\/students\/:id\/attendance-card-qr\/regenerate/);
+  assert.match(qr, /requireExactRole\(\['super_admin', 'admin'\]\)/);
+  assert.match(qr, /card_qr_revision/);
+  assert.match(qr, /verifyCardAttendanceQr\(rawValue, getJwtSecret\(\)\)/);
+  assert.match(qr, /STUDENT_CARD_QR_ATTENDANCE_CHECKIN/);
+  assert.match(qrScanner, /cleanValue\.startsWith\('SHW-IDCARD:'\)/);
+  assert.match(studentModel, /card_qr_revision:\s*\{/);
+});
