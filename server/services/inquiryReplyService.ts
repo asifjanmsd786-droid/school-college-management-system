@@ -234,7 +234,7 @@ function buildStudentAttendanceInquiryReply(
       'Regards,',
       'Student Records Office',
       schoolName,
-    ].join('\\n');
+    ].join('\n');
   }
 
   const summary = report?.students[0];
@@ -249,7 +249,7 @@ function buildStudentAttendanceInquiryReply(
       'Regards,',
       'Attendance & Student Records Office',
       schoolName,
-    ].join('\\n');
+    ].join('\n');
   }
 
   const rows = summary.records.length
@@ -275,7 +275,7 @@ function buildStudentAttendanceInquiryReply(
     'Regards,',
     'Attendance & Student Records Office',
     schoolName,
-  ].join('\\n');
+  ].join('\n');
 }
 
 /**
@@ -563,16 +563,6 @@ export async function generateAiInquiryReply(
 
   // Try Gemini generation first, fallback to institutional template if not available
   const ai = getGeminiClient();
-  let draftReply = isAttendanceInquiry
-    ? buildAttendanceInquiryReply(
-        parentVerification.parentName,
-        inquiry.name,
-        parentVerification,
-        attendanceData,
-        settings.school_name
-      )
-    : '';
-
   // Attendance reports use database rows directly; AI is bypassed so it cannot
   // invent dates, statuses, or attendance percentages.
   if (ai && isFeeInquiry && feeData?.hasFeeRecords && feeData.students.every(student => student.status !== 'Not generated')) {
