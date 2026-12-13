@@ -583,8 +583,7 @@ export async function generateAiInquiryReply(
           'Office of Accounts & Student Records',
           settings.school_name,
         ].join('\n');
-      }
-    } else if (isFeeInquiry && feeData && !feeData.hasFeeRecords) {
+      } else if (feeData && !feeData.hasFeeRecords) {
       draftReply = [
         `Assalam-o-Alaikum ${parentVerification.parentName || inquiry.name || 'Respected Parent'},`,
         '',
