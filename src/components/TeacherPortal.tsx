@@ -773,24 +773,37 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
       <main id="main-content" className="max-w-7xl mx-auto w-full px-3 sm:px-6 lg:px-8 py-6 sm:py-8 flex-1">
         <aside className="ssc-role-sidebar" aria-label="Teacher portal navigation">
           <div className="ssc-role-sidebar-brand"><span className="ssc-brand-mark"><GraduationCap size={19}/></span><div><strong>Teacher Panel</strong><small>Faculty workspace</small></div></div>
-          <nav className="ssc-role-nav">
+          <nav className="ssc-role-nav" aria-label="Teacher modules">
             {[
-              {id:'overview',label:'Dashboard',icon:BookOpen},
-              {id:'classes',label:'My Classes',icon:Users},
-              {id:'students',label:'My Students',icon:GraduationCap},
-              {id:'attendance',label:'Attendance',icon:Calendar},
-              {id:'marks',label:'Marks & Results',icon:Award},
-              {id:'timetable',label:'Timetable',icon:Clock},
-              {id:'homework',label:'Homework',icon:FileText},
-              {id:'tasks',label:'Duties & Tasks',icon:ClipboardList},
-              {id:'profile',label:'My Profile',icon:UserIcon},
-              {id:'notices',label:'Announcements',icon:Bell},
-              {id:'notifications',label:'Notifications',icon:CheckCheck},
-              {id:'ai',label:'AI Assistant',icon:Sparkles},
-            ].map(item => {
-              const Icon = item.icon;
-              return <button type="button" key={item.id} onClick={() => setActiveTab(item.id as typeof activeTab)} className={`ssc-role-nav-item ${activeTab === item.id ? 'active' : ''}`}><Icon size={17}/><span>{item.label}</span></button>;
-            })}
+              {id:'teaching',label:'Teaching & Classes',items:[
+                {id:'overview',label:'Dashboard',icon:BookOpen},
+                {id:'classes',label:'My Classes',icon:Users},
+                {id:'students',label:'My Students',icon:GraduationCap},
+                {id:'attendance',label:'Attendance',icon:Calendar},
+                {id:'timetable',label:'Timetable',icon:Clock},
+              ]},
+              {id:'assessment',label:'Learning & Assessment',items:[
+                {id:'homework',label:'Homework',icon:FileText},
+                {id:'marks',label:'Marks & Results',icon:Award},
+                {id:'tasks',label:'Duties & Tasks',icon:ClipboardList},
+              ]},
+              {id:'workspace',label:'My Workspace',items:[
+                {id:'profile',label:'My Profile',icon:UserIcon},
+                {id:'notices',label:'Announcements',icon:Bell},
+                {id:'notifications',label:'Notifications',icon:CheckCheck},
+                {id:'ai',label:'AI Teaching Assistant',icon:Sparkles},
+              ]},
+            ].map(group => (
+              <details key={group.id} className="ssc-role-nav-group" defaultOpen={group.items.some(item => item.id === activeTab)}>
+                <summary className="ssc-role-nav-group-title"><span>{group.label}</span><span aria-hidden="true">⌄</span></summary>
+                <div className="ssc-role-nav-group-items">
+                  {group.items.map(item => {
+                    const Icon = item.icon;
+                    return <button type="button" key={item.id} onClick={() => setActiveTab(item.id as typeof activeTab)} aria-current={activeTab === item.id ? 'page' : undefined} className={`ssc-role-nav-item ${activeTab === item.id ? 'active' : ''}`}><Icon size={17}/><span>{item.label}</span></button>;
+                  })}
+                </div>
+              </details>
+            ))}
           </nav>
           <div className="ssc-sidebar-foot"><span className="ssc-online-dot"/> Faculty workspace</div>
         </aside>
