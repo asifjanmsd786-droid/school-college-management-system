@@ -137,8 +137,8 @@ export const LibraryTransportManagement: React.FC = () => {
 
   const issueBook = async (event: React.FormEvent) => {
     event.preventDefault();
-    await runAction(() => api.issueLibraryBook(issueForm), 'Book issued and stock updated.', loadLibrary);
-    setIssueForm({ book_id: '', student_id: '', due_date: '' });
+    const saved = await runAction(() => api.issueLibraryBook(issueForm), 'Book issued and stock updated.', loadLibrary);
+    if (saved) setIssueForm({ book_id: '', student_id: '', due_date: '' });
   };
 
   const resetVehicleForm = () => {
@@ -216,8 +216,8 @@ export const LibraryTransportManagement: React.FC = () => {
 
   const assignTransport = async (event: React.FormEvent) => {
     event.preventDefault();
-    await runAction(() => api.createTransportAssignment(assignmentForm), 'Student assigned to transport.', loadTransport);
-    setAssignmentForm({ student_id: '', route_id: '', pickup_point: '' });
+    const saved = await runAction(() => api.createTransportAssignment(assignmentForm), 'Student assigned to transport.', loadTransport);
+    if (saved) setAssignmentForm({ student_id: '', route_id: '', pickup_point: '' });
   };
 
   const selectedRoute = activeRoutes.find(route => route.route_id === assignmentForm.route_id);
