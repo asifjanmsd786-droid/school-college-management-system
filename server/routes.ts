@@ -2067,6 +2067,15 @@ function isStudentNameMatch(studentName: string, inputName: string): boolean {
   return false;
 }
 
+function normalizeAcademicClassName(value: unknown): string {
+  return String(value ?? '')
+    .normalize('NFKC')
+    .trim()
+    .replace(/^(?:class|grade)\\s*[-:]?\\s*/i, '')
+    .replace(/[^a-z0-9]/gi, '')
+    .toLowerCase();
+}
+
 function isStudentClassMatch(studentClass: string, inputClass: string): boolean {
   const s = String(studentClass || '').toLowerCase().trim();
   const inp = String(inputClass || '').toLowerCase().trim();
@@ -3399,7 +3408,7 @@ router.get('/students', authenticateToken, requireRole(['super_admin', 'admin', 
     }
 
     if (class_name) {
-      result = result.filter(s => s.class_name.toLowerCase() === String(class_name).toLowerCase());
+      result = result.filter(s => normalizeAcademicClassName(s.class_name) === normalizeAcademicClassName(class_name));
     }
 
     if (section) {
@@ -6377,7 +6386,7 @@ router.get('/attendance', authenticateToken, requireRole(['super_admin', 'admin'
         .filter(a => isTeacherAssignedToClassSection(
           assignedClasses, assignmentScopes, a.class_name, a.section || 'A'
         ));
-      if (class_name) result = result.filter(a => a.class_name.toLowerCase() === String(class_name).toLowerCase());
+      if (class_name) result = result.filter(a => normalizeAcademicClassName(a.class_name) === normalizeAcademicClassName(class_name));
       if (section) result = result.filter(a => a.section.toLowerCase() === String(section).toLowerCase());
       if (studentAliasIds) result = result.filter(a => studentAliasIds!.has(a.student_id));
       return res.json(result);
@@ -6523,7 +6532,7 @@ router.post('/attendance/batch', authenticateToken, requireRole(['super_admin', 
         const requestedClass = String(rec.class_name || studentClass);
         const requestedSection = String(rec.section || studentSection);
         if (
-          requestedClass.toLowerCase() !== studentClass.toLowerCase() ||
+          normalizeAcademicClassName(requestedClass) !== normalizeAcademicClassName(studentClass) ||
           requestedSection.toLowerCase() !== studentSection.toLowerCase() ||
           !isTeacherAssignedToClassSection(teacher.classes || [], assignmentScopes, studentClass, studentSection)
         ) {
