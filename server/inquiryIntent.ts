@@ -18,10 +18,10 @@ export interface InquiryIntentResult {
 export function detectInquiryIntent(subject: string, message: string): InquiryIntentResult {
   const combined = `${subject || ''} ${message || ''}`.toLowerCase();
 
-  const attendanceRegex = /\\b(attendance|attandance|attendence|attendances|absent|absence|present|late arrival|attendance record|attendance report|leave record)\\b/i;
-  const feeRegex = /\\b(fee|fees|dues|tuition|challan|voucher|balance|concession|discount|scholarship|payable|pending fee|monthly fee|charges|unpaid)\\b/i;
-  const admissionRegex = /\\b(admission|admissions|apply|eligibility|enrollment|prospectus|form submission|entry test|criteria)\\b/i;
-  const recordRegex = /\\b(verification|verify|certificate|character|leaving|transcript|dmc|result card|marksheet)\\b/i;
+  const attendanceRegex = /\b(attendance|attandance|attendence|attendances|absent|absence|present|late arrival|attendance record|attendance report|leave record)\b/i;
+  const feeRegex = /\b(fee|fees|dues|tuition|challan|voucher|balance|concession|discount|scholarship|payable|pending fee|monthly fee|charges|unpaid)\b/i;
+  const admissionRegex = /\b(admission|admissions|apply|eligibility|enrollment|prospectus|form submission|entry test|criteria)\b/i;
+  const recordRegex = /\b(verification|verify|certificate|character|leaving|transcript|dmc|result card|marksheet)\b/i;
 
   if (attendanceRegex.test(combined)) {
     return { intent: 'attendance_inquiry', isFeeInquiry: false };
