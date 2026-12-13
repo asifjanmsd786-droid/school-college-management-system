@@ -83,6 +83,15 @@ import {
   PaymentSettings,
 } from '../types';
 
+function normalizeAcademicClassName(value: unknown): string {
+  return String(value ?? '')
+    .normalize('NFKC')
+    .trim()
+    .replace(/^(?:class|grade)\s*[-:]?\s*/i, '')
+    .replace(/[^a-z0-9]/gi, '')
+    .toLowerCase();
+}
+
 interface AdminDashboardProps {
   onBackToWebsite: () => void;
   onRefreshSiteSettings?: () => void;
@@ -127,6 +136,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [subjects, setSubjects] = useState<SubjectItem[]>([]);
   const [admissions, setAdmissions] = useState<AdmissionApplication[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
+  const [attendanceStudents, setAttendanceStudents] = useState<Student[]>([]);
   const [fees, setFees] = useState<FeeRecord[]>([]);
   const [timetable, setTimetable] = useState<TimetableEntry[]>([]);
   const [exams, setExams] = useState<Exam[]>([]);
@@ -404,7 +414,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Attendance Form
   const [attDate, setAttDate] = useState<string>(new Date().toISOString().split('T')[0]);
-  const [attClass, setAttClass] = useState<string>('Grade 10 - Matric');
+  const [attClass, setAttClass] = useState<string>('');
   const [attBatch, setAttBatch] = useState<{ [id: string]: 'Present' | 'Absent' | 'Late' | 'Leave' }>({});
   const [attLoading, setAttLoading] = useState<boolean>(false);
 
@@ -458,7 +468,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (!targetClass || !targetDate) return;
     setAttLoading(true);
     try {
-      const records = await api.getAttendance({ date: targetDate, class_name: targetClass });
+      const [records, roster] = await Promise.all([
+        api.getAttendance({ date: targetDate, class_name: targetClass }),
+        api.getStudents({ class_name: targetClass, status: 'Active', limit: 200 }),
+      ]);
+      const selectedClassKey = normalizeAcademicClassName(targetClass);
+      const classRoster = (Array.isArray(roster) ? roster : []).filter(student =>
+        normalizeAcademicClassName(student.class_name) === selectedClassKey &&
+        String(student.academic_status || '').toLowerCase() === 'active'
+      );
+      setAttendanceStudents(classRoster);
       setAttendance(records || []);
       const nextBatch: { [id: string]: 'Present' | 'Absent' | 'Late' | 'Leave' } = {};
       (records || []).forEach(r => {
@@ -1326,15 +1345,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   }, [user]);
 
-  // Initialize attendance batch when class or students change
+  // Keep the attendance selector aligned with the canonical classes returned by MongoDB.
   useEffect(() => {
-    const classStudents = students.filter(s => s.class_name === attClass);
+    if (!classes.length) return;
+    const selectedClassExists = classes.some(
+      cls => normalizeAcademicClassName(cls.name) === normalizeAcademicClassName(attClass)
+    );
+    if (!selectedClassExists) setAttClass(classes[0].name);
+  }, [classes, attClass]);
+
+  // Initialize attendance only from the selected class roster returned by the API.
+  useEffect(() => {
     const initial: { [id: string]: 'Present' | 'Absent' | 'Late' | 'Leave' } = {};
-    classStudents.forEach(s => {
-      initial[s.id] = 'Present';
+    const savedStatuses = new Map(attendance.map(record => [record.student_id, record.status]));
+    attendanceStudents.forEach(student => {
+      const savedStatus = savedStatuses.get(student.id);
+      initial[student.id] =
+        savedStatus === 'Absent' || savedStatus === 'Late' || savedStatus === 'Leave'
+          ? savedStatus
+          : 'Present';
     });
     setAttBatch(initial);
-  }, [attClass, students]);
+  }, [attClass, attendanceStudents, attendance]);
 
   // Handle Admission Status update & optional student enrollment
   const handleUpdateAdmissionStatus = async (
@@ -1359,8 +1391,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Handle Attendance submission
   const handleSaveAttendance = async () => {
-    const classStudents = students.filter(s => s.class_name === attClass);
-    const records = classStudents.map(s => ({
+    const records = attendanceStudents.map(s => ({
       student_id: s.id,
       student_name: s.full_name,
       class_name: s.class_name,
@@ -2868,7 +2899,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <button
                     type="button"
                     onClick={handleSaveAttendance}
-                    className="w-full min-h-[40px] py-2.5 text-xs font-bold text-white bg-emerald-900 hover:bg-emerald-800 rounded-xl cursor-pointer flex items-center justify-center gap-1.5"
+                    disabled={attLoading || !attClass || attendanceStudents.length === 0}
+                    className="w-full min-h-[40px] py-2.5 text-xs font-bold text-white bg-emerald-900 hover:bg-emerald-800 rounded-xl cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
                   >
                     <Save className="w-4 h-4" />
                     <span>Save Attendance Register</span>
@@ -2883,18 +2915,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <span>Attendance Status</span>
                 </div>
 
-                {attLoading ? (
+                {classes.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-neutral-500">No academic classes are configured yet. Add a class before taking attendance.</div>
+                ) : attLoading ? (
                   <div className="p-8 text-center text-xs text-neutral-500">
                     Loading saved attendance register for {attClass} on {attDate}...
                   </div>
-                ) : students.filter(s => s.class_name === attClass).length === 0 ? (
+                ) : attendanceStudents.length === 0 ? (
                   <div className="p-8 text-center text-xs text-neutral-500">
                     No active students enrolled in {attClass}.
                   </div>
                 ) : (
-                  students
-                    .filter(s => s.class_name === attClass)
-                    .map(std => (
+                  attendanceStudents.map(std => (
                       <div
                         key={std.id}
                         className="p-3 sm:p-3.5 rounded-xl bg-neutral-50 border border-neutral-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"

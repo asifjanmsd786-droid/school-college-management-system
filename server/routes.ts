@@ -2067,6 +2067,15 @@ function isStudentNameMatch(studentName: string, inputName: string): boolean {
   return false;
 }
 
+function normalizeAcademicClassName(value: unknown): string {
+  return String(value ?? '')
+    .normalize('NFKC')
+    .trim()
+    .replace(/^(?:class|grade)\s*[-:]?\s*/i, '')
+    .replace(/[^a-z0-9]/gi, '')
+    .toLowerCase();
+}
+
 function isStudentClassMatch(studentClass: string, inputClass: string): boolean {
   const s = String(studentClass || '').toLowerCase().trim();
   const inp = String(inputClass || '').toLowerCase().trim();
@@ -3399,7 +3408,7 @@ router.get('/students', authenticateToken, requireRole(['super_admin', 'admin', 
     }
 
     if (class_name) {
-      result = result.filter(s => s.class_name.toLowerCase() === String(class_name).toLowerCase());
+      result = result.filter(s => normalizeAcademicClassName(s.class_name) === normalizeAcademicClassName(class_name));
     }
 
     if (section) {
@@ -3499,6 +3508,12 @@ router.get('/students/:id', authenticateToken, requireRole(['super_admin', 'admi
       req.user?.role === 'super_admin' ||
       req.user?.role === 'admin' ||
       req.user?.role === 'teacher';
+    const classCatalog = await ClassModel.find().select('name').lean();
+    const canonicalClassName =
+      classCatalog.find(item =>
+        normalizeAcademicClassName(item.name) === normalizeAcademicClassName(student.class_name)
+      )?.name || student.class_name;
+    const timetableClassNames = Array.from(new Set([student.class_name, canonicalClassName].filter(Boolean)));
 
     const [attDocs, feeDocs, resultDocs, enrDocs, ttDocs] = await Promise.all([
       AttendanceModel.find({ student_id: { $in: studentIdList } })
@@ -3518,9 +3533,11 @@ router.get('/students/:id', authenticateToken, requireRole(['super_admin', 'admi
       EnrollmentModel.find({ student_id: { $in: studentIdList } })
         .sort({ created_at: -1, _id: -1 })
         .lean(),
-      student.class_name
+      timetableClassNames.length > 0
         ? TimetableModel.find({
-            class_name: { $regex: new RegExp(`^${escapeRegexLiteral(student.class_name)}$`, 'i') },
+            $or: timetableClassNames.map(className => ({
+              class_name: { $regex: new RegExp('^' + escapeRegexLiteral(className) + '$', 'i') },
+            })),
           })
             .sort({ created_at: 1, _id: 1 })
             .lean()
@@ -3576,7 +3593,7 @@ router.get('/students/:id', authenticateToken, requireRole(['super_admin', 'admi
     };
 
     return res.json({
-      student,
+      student: { ...student, class_name: canonicalClassName },
       guardian,
       attendance,
       attendanceSummary,
@@ -6377,7 +6394,7 @@ router.get('/attendance', authenticateToken, requireRole(['super_admin', 'admin'
         .filter(a => isTeacherAssignedToClassSection(
           assignedClasses, assignmentScopes, a.class_name, a.section || 'A'
         ));
-      if (class_name) result = result.filter(a => a.class_name.toLowerCase() === String(class_name).toLowerCase());
+      if (class_name) result = result.filter(a => normalizeAcademicClassName(a.class_name) === normalizeAcademicClassName(class_name));
       if (section) result = result.filter(a => a.section.toLowerCase() === String(section).toLowerCase());
       if (studentAliasIds) result = result.filter(a => studentAliasIds!.has(a.student_id));
       return res.json(result);
@@ -6425,7 +6442,7 @@ router.get('/attendance', authenticateToken, requireRole(['super_admin', 'admin'
         return !isNaN(ts) && ts <= parsedEnd.getTime();
       });
     }
-    if (class_name) result = result.filter(a => a.class_name.toLowerCase() === String(class_name).toLowerCase());
+    if (class_name) result = result.filter(a => normalizeAcademicClassName(a.class_name) === normalizeAcademicClassName(class_name));
     if (section) result = result.filter(a => a.section.toLowerCase() === String(section).toLowerCase());
     if (studentFilterIds) result = result.filter(a => studentFilterIds!.has(a.student_id));
     if (req.query.teacher || req.query.marked_by) {
@@ -6523,7 +6540,7 @@ router.post('/attendance/batch', authenticateToken, requireRole(['super_admin', 
         const requestedClass = String(rec.class_name || studentClass);
         const requestedSection = String(rec.section || studentSection);
         if (
-          requestedClass.toLowerCase() !== studentClass.toLowerCase() ||
+          normalizeAcademicClassName(requestedClass) !== normalizeAcademicClassName(studentClass) ||
           requestedSection.toLowerCase() !== studentSection.toLowerCase() ||
           !isTeacherAssignedToClassSection(teacher.classes || [], assignmentScopes, studentClass, studentSection)
         ) {

@@ -403,7 +403,7 @@ export const api = {
     }),
 
   // Students
-  getStudents: (params?: { search?: string; class_name?: string; section?: string; status?: string }) => {
+  getStudents: (params?: { search?: string; class_name?: string; section?: string; status?: string; page?: number; limit?: number }) => {
     const query = new URLSearchParams(params as Record<string, string>).toString();
     return request<Student[]>(`/students${query ? `?${query}` : ''}`);
   },
