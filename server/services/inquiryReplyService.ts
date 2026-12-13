@@ -218,7 +218,7 @@ function buildAttendanceInquiryReply(
 /**
  * 2. Verify parent using authenticated account identity or existing verified parent-child relationship
  */
-export async function verifyInquiryParent(inquiry: any): Promise<ParentVerificationResult> {
+export async function verifyInquiryParent(inquiry: any, requireAuthenticatedParent = false): Promise<ParentVerificationResult> {
   let parentDoc: any = null;
 
   // Check 1: Direct parent user ID if authenticated
@@ -232,7 +232,7 @@ export async function verifyInquiryParent(inquiry: any): Promise<ParentVerificat
   }
 
   // Check 2: Match by exact lowercase registered email
-  if (!parentDoc && inquiry.email) {
+  if (!parentDoc && !requireAuthenticatedParent && inquiry.email) {
     const cleanEmail = String(inquiry.email).trim().toLowerCase();
     if (cleanEmail) {
       parentDoc = await ParentModel.findOne({ email: cleanEmail }).lean();
@@ -240,7 +240,7 @@ export async function verifyInquiryParent(inquiry: any): Promise<ParentVerificat
   }
 
   // Check 3: Match by standardized phone number (if 10+ digits)
-  if (!parentDoc && inquiry.phone) {
+  if (!parentDoc && !requireAuthenticatedParent && inquiry.phone) {
     const digitsOnly = String(inquiry.phone).replace(/\D/g, '');
     if (digitsOnly.length >= 10) {
       const last10 = digitsOnly.slice(-10);
@@ -428,7 +428,7 @@ export async function generateAiInquiryReply(
     // Attendance details require the authenticated parent account binding;
     // public email/phone matches alone must never disclose student records.
     parentVerification = isAttendanceInquiry
-      ? await verifyInquiryParent({ ...inquiry, email: '', phone: '' })
+      ? await verifyInquiryParent(inquiry, true)
       : await verifyInquiryParent(inquiry);
     if (parentVerification.verified && parentVerification.students.length > 0) {
       if (isFeeInquiry) feeData = await fetchLinkedStudentsFeeRecords(parentVerification.students);
