@@ -180,6 +180,7 @@ export interface AttendanceRecord {
   marked_by?: string;
   check_in_at?: string;
   check_in_method?: 'qr' | 'manual';
+  absence_notified_at?: string;
 }
 
 export interface FeeRefundHistory {

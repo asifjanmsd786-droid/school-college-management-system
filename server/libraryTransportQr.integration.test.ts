@@ -5,6 +5,7 @@ import mongoose from 'mongoose';
 import type { Server } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { router } from './routes.ts';
+import { getArrivalAttendanceStatus } from './attendanceAbsencePolicy.ts';
 import { generateToken } from './auth.ts';
 import { UserModel } from './models/User.ts';
 import { StudentModel } from './models/Student.ts';
@@ -342,7 +343,9 @@ test('real MongoDB: student live QR is one-time and attendance/audit are transac
     student_id: 'std_library_transport_001',
     date: schoolToday(),
   }).lean();
-  assert.equal(attendance?.status, 'Present');
+  assert.ok(attendance?.check_in_at instanceof Date);
+  assert.equal(attendance?.status, getArrivalAttendanceStatus(attendance.check_in_at));
+  assert.equal(attendance?.check_in_method, 'qr');
 
   const repeatedCheckin = await callApi('/teacher/attendance/qr-checkin', teacherToken, 'POST', {
     qr_value: qrValue,

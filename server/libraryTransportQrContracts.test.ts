@@ -82,11 +82,11 @@ test('QR token audit counts only unexpired unused tokens as active duplicates', 
 
 
 test('QR check-in records arrival time and atomically notifies linked parent accounts in-app', () => {
-  assert.match(qr, /check_in_at: new Date\(\)/);
+  assert.match(qr, /check_in_at: checkInAt/);
   assert.match(qr, /check_in_method: 'qr'/);
   assert.match(qr, /ParentModel\.find\(\{[\s\S]*linked_students: student\.record_id[\s\S]*\.session\(session\)/);
   assert.match(qr, /NotificationModel\.create\([\s\S]*role: 'parent'[\s\S]*\{ session \}\)/);
-  assert.match(qr, /title: 'Student arrived at school'/);
+  assert.match(qr, /title: arrivalStatus === 'Late' \? 'Student arrived late' : 'Student arrived at school'/);
   assert.match(qr, /student\.record_id/);
   assert.match(qr, /student\.parent_user_id/);
 });
@@ -104,4 +104,23 @@ test('Printed student ID card QR is signed, admin-controlled, revocable, and tea
   assert.match(qr, /STUDENT_CARD_QR_ATTENDANCE_CHECKIN/);
   assert.match(qrScanner, /cleanValue\.startsWith\('SHW-IDCARD:'\)/);
   assert.match(studentModel, /card_qr_revision:\s*\{/);
+});
+
+
+test('Automatic absence scheduler uses the school cutoff, skips holidays, and parent-alerts once transactionally', () => {
+  const scheduler = read('./services/attendanceAbsenceScheduler.ts');
+  const policy = read('./attendanceAbsencePolicy.ts');
+  assert.match(policy, /timeZone: 'Asia\/Karachi'/);
+  assert.match(policy, /9 \* 60/);
+  assert.match(scheduler, /category: 'Holiday'/);
+  assert.match(scheduler, /AttendanceModel\.findOne\([\s\S]*student_id: student\.record_id[\s\S]*date: clock\.date/);
+  assert.match(scheduler, /AttendanceModel\.create\(\[[\s\S]*status: 'Absent'[\s\S]*absence_notified_at: now[\s\S]*\], \{ session \}\)/);
+  assert.match(scheduler, /absence_notified_at: \{ \$exists: false \}/);
+  assert.match(scheduler, /NotificationModel\.create\(/);
+  assert.match(scheduler, /NotificationModel\.create\([\s\S]*not been marked present at Shawan School & College by 9:00 AM[\s\S]*\{ session \}\)/);
+  assert.match(scheduler, /AUTOMATIC_ABSENCE_MARKED/);
+  assert.match(scheduler, /startAttendanceAbsenceScheduler/);
+  assert.match(qr, /getArrivalAttendanceStatus\(checkInAt\)/);
+  assert.match(qr, /existing\?\.status === 'Absent'/);
+  assert.match(qr, /Attendance status: \$\{arrivalStatus\}/);
 });

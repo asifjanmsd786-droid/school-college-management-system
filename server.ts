@@ -14,6 +14,7 @@ import { isAllowedProductionOrigin } from './server/config/corsOriginPolicy.ts';
 import { resolveTrustProxySetting } from './server/config/trustProxyPolicy.ts';
 import { bootstrapInitialSuperAdmin } from './server/services/bootstrapService.ts';
 import { UserModel } from './server/models/index.ts';
+import { startAttendanceAbsenceScheduler } from './server/services/attendanceAbsenceScheduler.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -42,6 +43,7 @@ async function startServer() {
   const disableAutoSeed = isLocalSeedBlocked();
 
   let atlasRetryTimer: ReturnType<typeof setInterval> | null = null;
+  let stopAttendanceAbsenceScheduler: (() => void) | null = null;
 
   const startDevAtlasWatcher = () => {
     if (atlasRetryTimer || !rawMongoUri.startsWith('mongodb')) return;
@@ -73,6 +75,10 @@ async function startServer() {
       console.error('[FATAL Database Security Error] Production database connection failed:', sanitizeErrorMessage(err.message));
       process.exit(1);
     }
+  }
+
+  if (isProd && mongoose.connection.readyState === 1) {
+    stopAttendanceAbsenceScheduler = startAttendanceAbsenceScheduler();
   }
 
   if (isAdminBootstrapEnabled(process.env, isProd)) {
@@ -312,6 +318,8 @@ async function startServer() {
       clearInterval(atlasRetryTimer);
       atlasRetryTimer = null;
     }
+    stopAttendanceAbsenceScheduler?.();
+    stopAttendanceAbsenceScheduler = null;
     httpServer.close(async () => {
       if (viteInstance) {
         try {
