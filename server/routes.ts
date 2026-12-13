@@ -11448,6 +11448,14 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
         return res.json({ text: reply, toolUsed: 'studentAnnouncementsRecord' });
       }
 
+      // Only return a dossier for an explicit overview/profile request.
+      if (!['profile', 'overview', 'my record', 'my details', 'student details'].some(term => lower.includes(term))) {
+        return res.json({
+          text: 'I could not match this question to a verified student record. I can answer attendance, published results, fee vouchers, class timetable, and published school announcements. Please ask a specific question; if a record is not saved, I will say so rather than guess.',
+          toolUsed: 'studentPortalUnsupportedIntent',
+        });
+      }
+
       // Default comprehensive dossier
       const [attDocs, feeDocs, resDocs] = await Promise.all([
         AttendanceModel.find({ student_id: { $in: studentAliasIds } }).lean(),
@@ -11648,6 +11656,14 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
           });
         }
         return res.json({ text: reply, toolUsed: 'parentChildTimetable' });
+      }
+
+      // Do not answer an unrelated question with a household dossier.
+      if (!['overview', 'family', 'household', 'my children', 'linked children', 'my account'].some(term => lower.includes(term))) {
+        return res.json({
+          text: 'I could not match this question to a verified record for your family. I can answer linked-child attendance, published results, fee vouchers, and class timetable. Please ask a specific question; missing records will be reported as unavailable, not guessed.',
+          toolUsed: 'parentPortalUnsupportedIntent',
+        });
       }
 
       // General Parent Household Overview
@@ -13322,7 +13338,9 @@ router.post('/teacher/ai/query', aiRateLimiter, authenticateToken, requireExactR
         }
       }
       if (lowCount === 0) {
-        reply += `No students currently have attendance below the 75% threshold in your assigned classes.`;
+        reply += allAttDocs.length === 0
+          ? 'No attendance records are saved for your assigned classes yet; attendance status cannot be assessed.'
+          : 'No students with saved attendance records currently fall below the 75% threshold in your assigned classes.';
       }
       return res.json({ text: reply, toolUsed: 'getLowAttendanceStudents' });
     }
