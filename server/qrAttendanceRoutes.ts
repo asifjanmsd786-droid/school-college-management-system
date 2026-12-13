@@ -5,6 +5,8 @@ import { authenticateToken, requireExactRole, type AuthenticatedRequest } from '
 import { getTeacherAssignmentScopes, isTeacherAssignedToClassSection } from './teacherHomeworkAccess.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
 import { AttendanceModel } from './models/Attendance.ts';
+import { NotificationModel } from './models/Notification.ts';
+import { ParentModel } from './models/Parent.ts';
 import { QrAttendanceTokenModel } from './models/QrAttendanceToken.ts';
 import { StudentModel } from './models/Student.ts';
 import { TeacherModel } from './models/Teacher.ts';
@@ -281,6 +283,8 @@ qrAttendanceRouter.post(
           status: 'Present',
           remarks: 'One-time live QR check-in',
           marked_by: teacher.name,
+          check_in_at: new Date(),
+          check_in_method: 'qr',
         }], { session });
         responseRecord = {
           id: record.record_id || String(record._id),
@@ -291,7 +295,30 @@ qrAttendanceRouter.post(
           date: record.date,
           status: record.status,
           marked_by: record.marked_by || '',
+          check_in_at: record.check_in_at instanceof Date ? record.check_in_at.toISOString() : new Date().toISOString(),
+          check_in_method: 'qr',
         };
+
+        const parentFilters: Record<string, unknown>[] = [{ linked_students: student.record_id }];
+        if (student.parent_user_id) parentFilters.push({ record_id: student.parent_user_id });
+        const parentProfiles = await ParentModel.find({ $or: parentFilters })
+          .select('user_id')
+          .session(session)
+          .lean();
+        const parentUserIds = Array.from(new Set(
+          parentProfiles.map(parent => String(parent.user_id || '')).filter(Boolean)
+        ));
+        if (parentUserIds.length > 0) {
+          await NotificationModel.create(parentUserIds.map(userId => ({
+            user_id: userId,
+            role: 'parent',
+            title: 'Student arrived at school',
+            message: `${student.full_name} has been marked present in ${student.class_name} / ${student.section || 'A'} at ${new Intl.DateTimeFormat('en-PK', { timeZone: 'Asia/Karachi', hour: '2-digit', minute: '2-digit', hour12: true }).format(new Date())}.`,
+            read: false,
+            link: '/parent/attendance',
+          })), { session });
+        }
+
         await writeAudit(
           session, req, 'LIVE_QR_ATTENDANCE_CHECKIN', student.record_id,
           `Marked ${student.full_name} present in ${student.class_name} / ${student.section} on ${date}.`
