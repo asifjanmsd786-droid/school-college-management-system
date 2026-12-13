@@ -706,6 +706,7 @@ export async function generateAiInquiryReply(
         'Office of Accounts & Administration',
         settings.school_name,
       ].join('\n');
+      }
     } else {
       draftReply = [
         `Assalam-o-Alaikum ${inquiry.name || 'Respected Visitor'},`,
