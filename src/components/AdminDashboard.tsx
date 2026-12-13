@@ -1357,11 +1357,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // Initialize attendance only from the selected class roster returned by the API.
   useEffect(() => {
     const initial: { [id: string]: 'Present' | 'Absent' | 'Late' | 'Leave' } = {};
+    const savedStatuses = new Map(attendance.map(record => [record.student_id, record.status]));
     attendanceStudents.forEach(student => {
-      initial[student.id] = 'Present';
+      const savedStatus = savedStatuses.get(student.id);
+      initial[student.id] =
+        savedStatus === 'Absent' || savedStatus === 'Late' || savedStatus === 'Leave'
+          ? savedStatus
+          : 'Present';
     });
     setAttBatch(initial);
-  }, [attClass, attendanceStudents]);
+  }, [attClass, attendanceStudents, attendance]);
 
   // Handle Admission Status update & optional student enrollment
   const handleUpdateAdmissionStatus = async (
@@ -2894,7 +2899,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <button
                     type="button"
                     onClick={handleSaveAttendance}
-                    className="w-full min-h-[40px] py-2.5 text-xs font-bold text-white bg-emerald-900 hover:bg-emerald-800 rounded-xl cursor-pointer flex items-center justify-center gap-1.5"
+                    disabled={attLoading || !attClass || attendanceStudents.length === 0}
+                    className="w-full min-h-[40px] py-2.5 text-xs font-bold text-white bg-emerald-900 hover:bg-emerald-800 rounded-xl cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
                   >
                     <Save className="w-4 h-4" />
                     <span>Save Attendance Register</span>
