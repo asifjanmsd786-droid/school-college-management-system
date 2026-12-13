@@ -10127,18 +10127,19 @@ router.get(
     if (!ensureMongoReady(res)) return;
 
     try {
-      const userEmail = req.user?.email ? req.user.email.toLowerCase() : '';
-      const userId = req.user?.id;
-
-      const orConditions: any[] = [];
-      if (userId) orConditions.push({ parent_user_id: userId });
-      if (userEmail) orConditions.push({ email: userEmail });
-
-      if (orConditions.length === 0) {
+      const userId = req.user?.id ? String(req.user.id) : '';
+      if (!userId) {
         return res.json([]);
       }
 
-      const docs = await ContactMessageModel.find({ $or: orConditions })
+      // Never use email as an ownership key: a student's inquiry may share a guardian's email.
+      // Only inquiries created by this authenticated parent account belong in this list.
+      const docs = await ContactMessageModel.find({
+        $or: [
+          { parent_user_id: userId },
+          { sender_role: 'parent', sender_user_id: userId },
+        ],
+      })
         .sort({ created_at: -1, _id: -1 })
         .lean();
 
