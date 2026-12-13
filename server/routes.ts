@@ -11663,7 +11663,8 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
 
         reply += `#### 👦 ${child.full_name} (${child.class_name} - Roll #${child.roll_no})\n`;
         reply += total === 0 ? '* **Attendance:** No saved attendance entries are available yet.\n' : `* **Attendance:** **${rate}%** (${presents}/${total} days)\n`;
-        const childAllFees = parentFees.filter(f => aliases.has(f.student_id));\n        reply += childAllFees.length === 0 ? '* **Fee Status:** No fee vouchers saved; payment status is unconfirmed.\n' : `* **Pending Fees:** PKR ${due.toLocaleString()}\n`;
+        const childAllFees = parentFees.filter(f => aliases.has(f.student_id));
+        reply += childAllFees.length === 0 ? '* **Fee Status:** No fee vouchers saved; payment status is unconfirmed.\n' : `* **Pending Fees:** PKR ${due.toLocaleString()}\n`;
       }
       return res.json({ text: reply, toolUsed: 'parentPortalOverview' });
     }
