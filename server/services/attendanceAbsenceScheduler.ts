@@ -9,7 +9,7 @@ import { getSchoolClock, isAbsenceSweepDue } from '../attendanceAbsencePolicy.ts
 
 export interface AttendanceAbsenceSweepResult {
   completed: boolean;
-  markedAbsentCount: number;
+  processedCount: number;
   reason?: 'not_due' | 'database_unavailable' | 'transactions_unsupported' | 'school_closed';
 }
 
@@ -29,13 +29,13 @@ async function supportsTransactions(): Promise<boolean> {
 export async function runAttendanceAbsenceSweep(now = new Date()): Promise<AttendanceAbsenceSweepResult> {
   const clock = getSchoolClock(now);
   if (!isAbsenceSweepDue(now)) {
-    return { completed: false, markedAbsentCount: 0, reason: 'not_due' };
+    return { completed: false, processedCount: 0, reason: 'not_due' };
   }
   if (mongoose.connection.readyState !== 1) {
-    return { completed: false, markedAbsentCount: 0, reason: 'database_unavailable' };
+    return { completed: false, processedCount: 0, reason: 'database_unavailable' };
   }
   if (!(await supportsTransactions())) {
-    return { completed: false, markedAbsentCount: 0, reason: 'transactions_unsupported' };
+    return { completed: false, processedCount: 0, reason: 'transactions_unsupported' };
   }
 
   const schoolHoliday = await AnnouncementModel.exists({
@@ -44,10 +44,10 @@ export async function runAttendanceAbsenceSweep(now = new Date()): Promise<Atten
     published: true,
   });
   if (schoolHoliday) {
-    return { completed: true, markedAbsentCount: 0, reason: 'school_closed' };
+    return { completed: true, processedCount: 0, reason: 'school_closed' };
   }
 
-  let markedAbsentCount = 0;
+  let processedCount = 0;
   let hadFailure = false;
   const students = StudentModel.find({ academic_status: 'Active' })
     .select('record_id full_name class_name section parent_user_id')
@@ -58,9 +58,9 @@ export async function runAttendanceAbsenceSweep(now = new Date()): Promise<Atten
     if (!student.record_id) continue;
     const session = await mongoose.startSession();
     try {
-      let created = false;
+      let notificationQueued = false;
       await session.withTransaction(async () => {
-        created = false;
+        notificationQueued = false;
         const existing = await AttendanceModel.findOne({
           student_id: student.record_id,
           date: clock.date,
@@ -82,6 +82,7 @@ export async function runAttendanceAbsenceSweep(now = new Date()): Promise<Atten
             { returnDocument: 'after', session },
           ).lean();
           if (!notificationClaim) return;
+          notificationQueued = true;
         } else {
           await AttendanceModel.create([{
             record_id: `att_auto_absent_${student.record_id}_${clock.date}`,
@@ -95,6 +96,7 @@ export async function runAttendanceAbsenceSweep(now = new Date()): Promise<Atten
             marked_by: 'Attendance Scheduler',
             absence_notified_at: now,
           }], { session });
+          notificationQueued = true;
         }
 
         const parentProfiles = await ParentModel.find({
@@ -127,9 +129,9 @@ export async function runAttendanceAbsenceSweep(now = new Date()): Promise<Atten
           details: `Automatically marked ${student.full_name} absent at the 09:00 Asia/Karachi cutoff on ${clock.date}.`,
           timestamp: now.toISOString(),
         }], { session });
-        created = true;
+
       });
-      if (created) markedAbsentCount += 1;
+      if (notificationQueued) processedCount += 1;
     } catch (error: unknown) {
       if (!isDuplicateKeyError(error)) {
         hadFailure = true;
@@ -142,7 +144,7 @@ export async function runAttendanceAbsenceSweep(now = new Date()): Promise<Atten
 
   return {
     completed: !hadFailure,
-    markedAbsentCount,
+    processedCount,
   };
 }
 
@@ -158,8 +160,8 @@ export function startAttendanceAbsenceScheduler(): () => void {
       const result = await runAttendanceAbsenceSweep(now);
       if (result.completed) {
         lastCompletedDate = clock.date;
-        if (result.markedAbsentCount > 0) {
-          console.info(`[Attendance Scheduler] Processed ${result.markedAbsentCount} absent student(s) for ${clock.date}.`);
+        if (result.processedCount > 0) {
+          console.info(`[Attendance Scheduler] Processed ${result.processedCount} absence notification(s) for ${clock.date}.`);
         } else if (result.reason === 'school_closed') {
           console.info(`[Attendance Scheduler] Skipped ${clock.date}; a published Holiday announcement is active.`);
         }
