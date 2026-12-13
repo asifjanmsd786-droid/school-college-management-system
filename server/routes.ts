@@ -11415,7 +11415,10 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
         const totalPending = pending.reduce((sum, f) => sum + f.pending_amount, 0);
 
         let reply = `### 💳 Fee & Account Balance: ${student.full_name}\n`;
-        if (fees.length === 0) {\n          return res.json({ text: `No fee vouchers are saved for ${student.full_name}. The balance and payment status cannot be confirmed until Accounts records the official voucher.`, toolUsed: 'studentFeesRecord' });\n        }\n        reply += `* **Outstanding Balance:** **PKR ${totalPending.toLocaleString()}**\n`;
+        if (fees.length === 0) {
+          return res.json({ text: `No fee vouchers are saved for ${student.full_name}. The balance and payment status cannot be confirmed until Accounts records the official voucher.`, toolUsed: 'studentFeesRecord' });
+        }
+        reply += `* **Outstanding Balance:** **PKR ${totalPending.toLocaleString()}**\n`;
         reply += `* **Payment Status:** ${totalPending === 0 ? '✅ All recorded dues cleared' : '⚠️ Pending payment required'}\n`;
         if (pending.length > 0) {
           reply += `\n**Pending Vouchers:**\n`;
