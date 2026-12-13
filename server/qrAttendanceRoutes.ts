@@ -3,6 +3,7 @@ import mongoose, { type ClientSession } from 'mongoose';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { authenticateToken, getJwtSecret, requireExactRole, type AuthenticatedRequest } from './auth.ts';
 import { createCardAttendanceQr, verifyCardAttendanceQr } from './cardAttendanceQr.ts';
+import { getArrivalAttendanceStatus } from './attendanceAbsencePolicy.ts';
 import { getTeacherAssignmentScopes, isTeacherAssignedToClassSection } from './teacherHomeworkAccess.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
 import { AttendanceModel } from './models/Attendance.ts';
@@ -366,8 +367,10 @@ qrAttendanceRouter.post(
         const existing = await AttendanceModel.findOne({
           student_id: student.record_id,
           date,
-        }).session(session).select('_id').lean();
-        if (existing) throw new QrAttendanceOperationError(409, 'Attendance is already recorded for this student today.');
+        }).session(session).select('_id status').lean();
+        if (existing && existing.status !== 'Absent') {
+          throw new QrAttendanceOperationError(409, 'Attendance is already recorded for this student today.');
+        }
 
         if (!cardPayload) {
           const consumed = await QrAttendanceTokenModel.findOneAndUpdate(
@@ -383,19 +386,41 @@ qrAttendanceRouter.post(
           if (!consumed) throw new QrAttendanceOperationError(409, 'This QR has already been used or has expired.');
         }
 
-        const [record] = await AttendanceModel.create([{
-          record_id: `att_qr_${randomUUID()}`,
-          student_id: student.record_id,
-          student_name: student.full_name,
-          class_name: student.class_name,
-          section: student.section || 'A',
-          date,
-          status: 'Present',
-          remarks: cardPayload ? 'Student ID card QR check-in' : 'One-time live QR check-in',
-          marked_by: teacher.name,
-          check_in_at: new Date(),
-          check_in_method: 'qr',
-        }], { session });
+        const checkInAt = new Date();
+        const arrivalStatus = getArrivalAttendanceStatus(checkInAt);
+        const attendanceRemarks = existing?.status === 'Absent'
+          ? (arrivalStatus === 'Late'
+            ? 'Student arrived after the 09:00 Asia/Karachi absence cutoff; attendance updated to Late.'
+            : 'Earlier absence mark corrected after student arrived before the 09:00 cutoff.')
+          : (cardPayload ? 'Student ID card QR check-in' : 'One-time live QR check-in');
+        const record = existing?.status === 'Absent'
+          ? await AttendanceModel.findOneAndUpdate(
+              { student_id: student.record_id, date, status: 'Absent' },
+              {
+                $set: {
+                  status: arrivalStatus,
+                  remarks: attendanceRemarks,
+                  marked_by: teacher.name,
+                  check_in_at: checkInAt,
+                  check_in_method: 'qr',
+                },
+              },
+              { returnDocument: 'after', session },
+            ).lean()
+          : (await AttendanceModel.create([{
+              record_id: `att_qr_${randomUUID()}`,
+              student_id: student.record_id,
+              student_name: student.full_name,
+              class_name: student.class_name,
+              section: student.section || 'A',
+              date,
+              status: arrivalStatus,
+              remarks: attendanceRemarks,
+              marked_by: teacher.name,
+              check_in_at: checkInAt,
+              check_in_method: 'qr',
+            }], { session }))[0];
+        if (!record) throw new QrAttendanceOperationError(409, 'Attendance changed while this QR was being checked in. Please scan again.');
         responseRecord = {
           id: record.record_id || String(record._id),
           student_id: record.student_id,
@@ -405,7 +430,7 @@ qrAttendanceRouter.post(
           date: record.date,
           status: record.status,
           marked_by: record.marked_by || '',
-          check_in_at: record.check_in_at instanceof Date ? record.check_in_at.toISOString() : new Date().toISOString(),
+          check_in_at: record.check_in_at instanceof Date ? record.check_in_at.toISOString() : String(record.check_in_at || checkInAt.toISOString()),
           check_in_method: 'qr',
         };
 
@@ -425,8 +450,8 @@ qrAttendanceRouter.post(
           await NotificationModel.create(parentUserIds.map(userId => ({
             user_id: userId,
             role: 'parent',
-            title: 'Student arrived at school',
-            message: `${student.full_name} has been marked present in ${student.class_name} / ${student.section || 'A'} at ${new Intl.DateTimeFormat('en-PK', { timeZone: 'Asia/Karachi', hour: '2-digit', minute: '2-digit', hour12: true }).format(new Date())}.`,
+            title: arrivalStatus === 'Late' ? 'Student arrived late' : 'Student arrived at school',
+            message: `${student.full_name} arrived in ${student.class_name} / ${student.section || 'A'} at ${new Intl.DateTimeFormat('en-PK', { timeZone: 'Asia/Karachi', hour: '2-digit', minute: '2-digit', hour12: true }).format(checkInAt)}. Attendance status: ${arrivalStatus}.`,
             read: false,
             link: '/parent/attendance',
           })), { session });
@@ -434,13 +459,13 @@ qrAttendanceRouter.post(
 
         await writeAudit(
           session, req, cardPayload ? 'STUDENT_CARD_QR_ATTENDANCE_CHECKIN' : 'LIVE_QR_ATTENDANCE_CHECKIN', student.record_id,
-          `Marked ${student.full_name} present in ${student.class_name} / ${student.section} on ${date} using ${cardPayload ? 'student ID card QR' : 'live student QR'}.`
+          `Marked ${student.full_name} ${arrivalStatus.toLowerCase()} in ${student.class_name} / ${student.section} on ${date} using ${cardPayload ? 'student ID card QR' : 'live student QR'}.`
         );
       });
 
       return res.status(201).json({
         success: true,
-        message: isCardQr ? 'Student ID card scanned. Attendance marked present.' : 'Attendance marked present.',
+        message: isCardQr ? `Student ID card scanned. Attendance marked ${String(responseRecord?.status || 'present').toLowerCase()}.` : `Attendance marked ${String(responseRecord?.status || 'present').toLowerCase()}.`,
         record: responseRecord,
       });
     } catch (error: unknown) {
