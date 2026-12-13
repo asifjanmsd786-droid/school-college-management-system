@@ -1179,23 +1179,38 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
       <main id="main-content" className="max-w-7xl mx-auto w-full px-3 sm:px-6 lg:px-8 py-6 sm:py-8 flex-1">
         <aside className="ssc-role-sidebar" aria-label="Student portal navigation">
           <div className="ssc-role-sidebar-brand"><span className="ssc-brand-mark"><GraduationCap size={19}/></span><div><strong>Student Portal</strong><small>Academic workspace</small></div></div>
-          <nav className="ssc-role-nav">
+          <nav className="ssc-role-nav" aria-label={user?.role === 'parent' ? 'Parent portal modules' : 'Student portal modules'}>
             {[
-              {id:'overview',label:'Dashboard',icon:BookOpen},
-              {id:'profile',label:'My Profile',icon:UserIcon},
-              {id:'attendance',label:'Attendance',icon:Calendar},
-              {id:'timetable',label:'Class Timetable',icon:Clock},
-              {id:'results',label:'Examination Results',icon:Award},
-              {id:'fees',label:'Fees & Payments',icon:CreditCard},
-              {id:'homework',label:'Homework',icon:BookOpen},
-              {id:'notices',label:'Announcements',icon:Bell},
-              {id:'notifications',label:'Notifications',icon:CheckCheck},
-              {id:'inquiries',label:'Help & Inquiries',icon:MessageSquareText},
-              {id:'ai',label:'AI Study Assistant',icon:Sparkles},
-            ].map(item => {
-              const Icon = item.icon;
-              return <button type="button" key={item.id} onClick={() => setActiveTab(item.id as typeof activeTab)} className={`ssc-role-nav-item ${activeTab === item.id ? 'active' : ''}`}><Icon size={17}/><span>{item.label}</span>{item.id === 'notifications' && unreadCount > 0 ? <em>{unreadCount}</em> : null}</button>;
-            })}
+              {id:'overview',label:'Overview',items:[
+                {id:'overview',label:'Dashboard',icon:BookOpen},
+                {id:'profile',label:'My Profile',icon:UserIcon},
+              ]},
+              {id:'academics',label:user?.role === 'parent' ? 'Children & Academics' : 'Learning & Academics',items:[
+                {id:'attendance',label:user?.role === 'parent' ? 'Children Attendance' : 'My Attendance',icon:Calendar},
+                {id:'timetable',label:'Class Timetable',icon:Clock},
+                {id:'results',label:'Examination Results',icon:Award},
+                {id:'homework',label:'Homework',icon:BookOpen},
+              ]},
+              {id:'services',label:'Fees & Communication',items:[
+                {id:'fees',label:user?.role === 'parent' ? 'Children Fees & Payments' : 'Fees & Payments',icon:CreditCard},
+                ...(user?.role === 'parent' ? [{id:'inquiries',label:'Help & Inquiries',icon:MessageSquareText}] : []),
+                {id:'notices',label:'Announcements',icon:Bell},
+                {id:'notifications',label:'Notifications',icon:CheckCheck},
+              ]},
+              {id:'assistant',label:'Study Support',items:[
+                {id:'ai',label:user?.role === 'parent' ? 'Parent AI Assistant' : 'AI Study Assistant',icon:Sparkles},
+              ]},
+            ].map(group => (
+              <details key={group.id} className="ssc-role-nav-group" defaultOpen={group.items.some(item => item.id === activeTab)}>
+                <summary className="ssc-role-nav-group-title"><span>{group.label}</span><span aria-hidden="true">⌄</span></summary>
+                <div className="ssc-role-nav-group-items">
+                  {group.items.map(item => {
+                    const Icon = item.icon;
+                    return <button type="button" key={item.id} onClick={() => setActiveTab(item.id as typeof activeTab)} aria-current={activeTab === item.id ? 'page' : undefined} className={`ssc-role-nav-item ${activeTab === item.id ? 'active' : ''}`}><Icon size={17}/><span>{item.label}</span>{item.id === 'notifications' && unreadCount > 0 ? <em>{unreadCount}</em> : null}</button>;
+                  })}
+                </div>
+              </details>
+            ))}
           </nav>
           <div className="ssc-sidebar-foot"><span className="ssc-online-dot"/> Connected to school portal</div>
         </aside>
