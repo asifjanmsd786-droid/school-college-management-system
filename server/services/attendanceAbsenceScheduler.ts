@@ -64,20 +64,38 @@ export async function runAttendanceAbsenceSweep(now = new Date()): Promise<Atten
         const existing = await AttendanceModel.findOne({
           student_id: student.record_id,
           date: clock.date,
-        }).session(session).select('_id').lean();
-        if (existing) return;
+        }).session(session).select('_id status absence_notified_at').lean();
+        if (existing && (existing.status !== 'Absent' || existing.absence_notified_at)) return;
 
-        await AttendanceModel.create([{
-          record_id: `att_auto_absent_${student.record_id}_${clock.date}`,
-          student_id: student.record_id,
-          student_name: student.full_name,
-          class_name: student.class_name,
-          section: student.section || 'A',
-          date: clock.date,
-          status: 'Absent',
-          remarks: 'Automatic absence cutoff at 09:00 Asia/Karachi; arrival not recorded by cutoff.',
-          marked_by: 'Attendance Scheduler',
-        }], { session });
+        if (existing) {
+          const notificationClaim = await AttendanceModel.findOneAndUpdate(
+            {
+              student_id: student.record_id,
+              date: clock.date,
+              status: 'Absent',
+              $or: [
+                { absence_notified_at: { $exists: false } },
+                { absence_notified_at: null },
+              ],
+            },
+            { $set: { absence_notified_at: now } },
+            { returnDocument: 'after', session },
+          ).lean();
+          if (!notificationClaim) return;
+        } else {
+          await AttendanceModel.create([{
+            record_id: `att_auto_absent_${student.record_id}_${clock.date}`,
+            student_id: student.record_id,
+            student_name: student.full_name,
+            class_name: student.class_name,
+            section: student.section || 'A',
+            date: clock.date,
+            status: 'Absent',
+            remarks: 'Automatic absence cutoff at 09:00 Asia/Karachi; arrival not recorded by cutoff.',
+            marked_by: 'Attendance Scheduler',
+            absence_notified_at: now,
+          }], { session });
+        }
 
         const parentProfiles = await ParentModel.find({
           $or: [
