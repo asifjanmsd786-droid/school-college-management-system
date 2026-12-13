@@ -10,7 +10,7 @@ import { getSchoolClock, isAbsenceSweepDue } from '../attendanceAbsencePolicy.ts
 export interface AttendanceAbsenceSweepResult {
   completed: boolean;
   processedCount: number;
-  reason?: 'not_due' | 'database_unavailable' | 'transactions_unsupported' | 'school_closed';
+  reason?: 'not_due' | 'database_unavailable' | 'transactions_unsupported' | 'school_closed' | 'parent_not_linked';
 }
 
 function isDuplicateKeyError(error: unknown): boolean {
@@ -49,6 +49,7 @@ export async function runAttendanceAbsenceSweep(now = new Date()): Promise<Atten
 
   let processedCount = 0;
   let hadFailure = false;
+  let hadPendingParentLink = false;
   const students = StudentModel.find({ academic_status: 'Active' })
     .select('record_id full_name class_name section parent_user_id')
     .lean()
@@ -67,6 +68,44 @@ export async function runAttendanceAbsenceSweep(now = new Date()): Promise<Atten
         }).session(session).select('_id status absence_notified_at').lean();
         if (existing && (existing.status !== 'Absent' || existing.absence_notified_at)) return;
 
+        const parentProfiles = await ParentModel.find({
+          $or: [
+            { linked_students: student.record_id },
+            ...(student.parent_user_id ? [{ record_id: student.parent_user_id }] : []),
+          ],
+        }).select('user_id').session(session).lean();
+        const parentUserIds = Array.from(new Set(
+          parentProfiles.map(parent => String(parent.user_id || '')).filter(Boolean)
+        ));
+
+        if (parentUserIds.length === 0) {
+          hadPendingParentLink = true;
+          if (!existing) {
+            await AttendanceModel.create([{
+              record_id: `att_auto_absent_${student.record_id}_${clock.date}`,
+              student_id: student.record_id,
+              student_name: student.full_name,
+              class_name: student.class_name,
+              section: student.section || 'A',
+              date: clock.date,
+              status: 'Absent',
+              remarks: 'Automatic absence cutoff at 09:00 Asia/Karachi; arrival not recorded by cutoff.',
+              marked_by: 'Attendance Scheduler',
+            }], { session });
+            await AuditLogModel.create([{
+              user_id: 'system:attendance-scheduler',
+              user_name: 'Attendance Scheduler',
+              user_role: 'system',
+              action: 'AUTOMATIC_ABSENCE_MARKED',
+              target_type: 'Attendance',
+              target_id: student.record_id,
+              details: `Automatically marked ${student.full_name} absent at the 09:00 Asia/Karachi cutoff on ${clock.date}; parent alert is pending a linked parent account.`,
+              timestamp: now.toISOString(),
+            }], { session });
+          }
+          return;
+        }
+
         if (existing) {
           const notificationClaim = await AttendanceModel.findOneAndUpdate(
             {
@@ -82,7 +121,6 @@ export async function runAttendanceAbsenceSweep(now = new Date()): Promise<Atten
             { returnDocument: 'after', session },
           ).lean();
           if (!notificationClaim) return;
-          notificationQueued = true;
         } else {
           await AttendanceModel.create([{
             record_id: `att_auto_absent_${student.record_id}_${clock.date}`,
@@ -96,28 +134,17 @@ export async function runAttendanceAbsenceSweep(now = new Date()): Promise<Atten
             marked_by: 'Attendance Scheduler',
             absence_notified_at: now,
           }], { session });
-          notificationQueued = true;
         }
+        notificationQueued = true;
 
-        const parentProfiles = await ParentModel.find({
-          $or: [
-            { linked_students: student.record_id },
-            ...(student.parent_user_id ? [{ record_id: student.parent_user_id }] : []),
-          ],
-        }).select('user_id').session(session).lean();
-        const parentUserIds = Array.from(new Set(
-          parentProfiles.map(parent => String(parent.user_id || '')).filter(Boolean)
-        ));
-        if (parentUserIds.length > 0) {
-          await NotificationModel.create(parentUserIds.map(userId => ({
-            user_id: userId,
-            role: 'parent',
-            title: 'Student not marked present by 9:00 AM',
-            message: `${student.full_name} has not been marked present at Shawan School & College by 9:00 AM today (${clock.date}). Please contact the school to confirm.`,
-            read: false,
-            link: '/parent/attendance',
-          })), { session });
-        }
+        await NotificationModel.create(parentUserIds.map(userId => ({
+          user_id: userId,
+          role: 'parent',
+          title: 'Student not marked present by 9:00 AM',
+          message: `${student.full_name} has not been marked present at Shawan School & College by 9:00 AM today (${clock.date}). Please contact the school to confirm.`,
+          read: false,
+          link: '/parent/attendance',
+        })), { session });
 
         await AuditLogModel.create([{
           user_id: 'system:attendance-scheduler',
@@ -145,8 +172,9 @@ export async function runAttendanceAbsenceSweep(now = new Date()): Promise<Atten
   }
 
   return {
-    completed: !hadFailure,
+    completed: !hadFailure && !hadPendingParentLink,
     processedCount,
+    ...(hadPendingParentLink ? { reason: 'parent_not_linked' as const } : {}),
   };
 }
 
