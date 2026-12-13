@@ -26,7 +26,7 @@ const money = (value: number) => new Intl.NumberFormat('en-PK', {
 const dateLabel = (value: unknown) => {
   if (!value) return 'Date not set';
   const date = new Date(String(value));
-  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleDateString('en-PK', { day: 'numeric', month: 'short' });
+  return Number.isNaN(date.getTime()) ? 'Date unavailable' : date.toLocaleDateString('en-PK', { day: 'numeric', month: 'short' });
 };
 
 export const ModernAdminOverview: React.FC<OverviewProps> = ({
@@ -38,8 +38,14 @@ export const ModernAdminOverview: React.FC<OverviewProps> = ({
   const collected = Number(stats?.totalCollectedFee) || 0;
   const outstanding = Number(stats?.totalPendingFee) || 0;
   const totalFee = collected + outstanding;
-  const collectionRate = totalFee ? Math.min(100, Math.round(collected / totalFee * 100)) : 0;
-  const attendanceRate = Number(stats?.attendanceRate) || 0;
+  const feeRecordCount = Number(stats?.totalFeeRecords) || 0;
+  const collectionRate = feeRecordCount > 0 && totalFee > 0
+    ? Math.min(100, Math.round(collected / totalFee * 100))
+    : null;
+  const todayMarked = Number(stats?.todayMarked) || 0;
+  const attendanceRate = todayMarked > 0 && stats?.attendanceRate !== null && Number.isFinite(Number(stats?.attendanceRate))
+    ? Number(stats.attendanceRate)
+    : null;
   const classCounts = students.reduce((acc: Record<string, number>, student: any) => {
     const key = student.class_name || 'Unassigned';
     acc[key] = (acc[key] || 0) + 1;
@@ -55,7 +61,7 @@ export const ModernAdminOverview: React.FC<OverviewProps> = ({
   const metrics = [
     { label: 'Total students', value: totalStudents.toLocaleString(), note: `${classes.length} academic classes`, icon: Users, tone: 'blue' },
     { label: 'Faculty members', value: totalTeachers.toLocaleString(), note: 'Teachers & academic staff', icon: GraduationCap, tone: 'mint' },
-    { label: 'Today attendance', value: `${attendanceRate}%`, note: `${Number(stats?.presentToday)||0} present · ${Number(stats?.todayMarked)||0} marked`, icon: ClipboardCheck, tone: 'violet' },
+    { label: 'Today attendance', value: attendanceRate === null ? 'Not marked' : `${attendanceRate}%`, note: todayMarked > 0 ? `${Number(stats?.presentToday)||0} present · ${todayMarked} marked` : 'No attendance records yet', icon: ClipboardCheck, tone: 'violet' },
     { label: 'Pending admissions', value: (Number(stats?.pendingAdmissions) || 0).toLocaleString(), note: `${Number(stats?.approvedAdmissions)||0} approved applications`, icon: UserPlus, tone: 'amber' },
   ];
   const modules = [
@@ -144,13 +150,15 @@ export const ModernAdminOverview: React.FC<OverviewProps> = ({
 
         {!isTeacher && <article className="ssc-panel p-4 sm:p-5">
           <div className="flex items-center justify-between"><div><h2 className="ssc-panel-title">Fee collection</h2><p className="ssc-panel-subtitle">Verified collections and outstanding balance</p></div><Wallet className="text-blue-500" size={20}/></div>
-          <div className="mt-5"><p className="text-xs text-slate-500">Total collected</p><p className="mt-1 text-2xl font-extrabold text-slate-900">{money(collected)}</p></div>
-          <div className="mt-4 h-3 rounded-full bg-slate-100 overflow-hidden"><div className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400" style={{width:`${collectionRate}%`}}/></div>
-          <div className="mt-2 flex items-center justify-between text-xs"><span className="font-semibold text-emerald-700">{collectionRate}% collected</span><span className="text-slate-500">{money(totalFee)} total</span></div>
-          <div className="mt-5 grid grid-cols-2 gap-3">
-            <div className="rounded-xl bg-emerald-50 p-3"><p className="text-[11px] text-emerald-700">Collected</p><p className="mt-1 font-bold text-emerald-900 text-sm">{money(collected)}</p></div>
-            <div className="rounded-xl bg-rose-50 p-3"><p className="text-[11px] text-rose-700">Outstanding</p><p className="mt-1 font-bold text-rose-900 text-sm">{money(outstanding)}</p></div>
-          </div>
+          {feeRecordCount > 0 ? <>
+            <div className="mt-5"><p className="text-xs text-slate-500">Total collected</p><p className="mt-1 text-2xl font-extrabold text-slate-900">{money(collected)}</p></div>
+            <div className="mt-4 h-3 rounded-full bg-slate-100 overflow-hidden"><div className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400" style={{width:`${collectionRate ?? 0}%`}}/></div>
+            <div className="mt-2 flex items-center justify-between text-xs"><span className="font-semibold text-emerald-700">{collectionRate ?? 0}% collected</span><span className="text-slate-500">{money(totalFee)} total</span></div>
+            <div className="mt-5 grid grid-cols-2 gap-3">
+              <div className="rounded-xl bg-emerald-50 p-3"><p className="text-[11px] text-emerald-700">Collected</p><p className="mt-1 font-bold text-emerald-900 text-sm">{money(collected)}</p></div>
+              <div className="rounded-xl bg-rose-50 p-3"><p className="text-[11px] text-rose-700">Outstanding</p><p className="mt-1 font-bold text-rose-900 text-sm">{money(outstanding)}</p></div>
+            </div>
+          </> : <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">No fee records are currently saved. The school fee balance cannot be confirmed yet.</div>}
           <button type="button" onClick={() => onNavigate('fees')} className="mt-4 text-xs font-bold text-blue-700 flex items-center gap-1">Open fee records <ChevronRight size={14}/></button>
         </article>}
       </section>
