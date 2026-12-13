@@ -179,6 +179,7 @@ export async function runAttendanceAbsenceSweep(now = new Date()): Promise<Atten
 }
 
 export function startAttendanceAbsenceScheduler(): () => void {
+  console.info('[Attendance Scheduler] Started; daily cutoff is 09:00 Asia/Karachi, excluding Sundays and published holidays.');
   let running = false;
   let lastCompletedDate = '';
   const run = async () => {
