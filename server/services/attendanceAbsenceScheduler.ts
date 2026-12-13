@@ -123,10 +123,12 @@ export async function runAttendanceAbsenceSweep(now = new Date()): Promise<Atten
           user_id: 'system:attendance-scheduler',
           user_name: 'Attendance Scheduler',
           user_role: 'system',
-          action: 'AUTOMATIC_ABSENCE_MARKED',
+          action: existing ? 'ABSENCE_PARENT_ALERT_ISSUED' : 'AUTOMATIC_ABSENCE_MARKED',
           target_type: 'Attendance',
           target_id: student.record_id,
-          details: `Automatically marked ${student.full_name} absent at the 09:00 Asia/Karachi cutoff on ${clock.date}.`,
+          details: existing
+            ? `Issued the 09:00 Asia/Karachi parent absence alert for ${student.full_name} on ${clock.date}.`
+            : `Automatically marked ${student.full_name} absent at the 09:00 Asia/Karachi cutoff on ${clock.date}.`,
           timestamp: now.toISOString(),
         }], { session });
 
