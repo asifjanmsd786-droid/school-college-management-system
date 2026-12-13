@@ -105,3 +105,20 @@ test('Printed student ID card QR is signed, admin-controlled, revocable, and tea
   assert.match(qrScanner, /cleanValue\.startsWith\('SHW-IDCARD:'\)/);
   assert.match(studentModel, /card_qr_revision:\s*\{/);
 });
+
+
+test('Automatic absence scheduler uses the school cutoff, skips holidays, and parent-alerts once transactionally', () => {
+  const scheduler = read('./services/attendanceAbsenceScheduler.ts');
+  const policy = read('./attendanceAbsencePolicy.ts');
+  assert.match(policy, /timeZone: 'Asia\/Karachi'/);
+  assert.match(policy, /9 \* 60/);
+  assert.match(scheduler, /category: 'Holiday'/);
+  assert.match(scheduler, /AttendanceModel\.findOne\([\s\S]*student_id: student\.record_id[\s\S]*date: clock\.date/);
+  assert.match(scheduler, /AttendanceModel\.create\(\[[\s\S]*status: 'Absent'[\s\S]*\], \{ session \}\)/);
+  assert.match(scheduler, /NotificationModel\.create\([\s\S]*not been marked present at Shawan School & College by 9:00 AM[\s\S]*\{ session \}\)/);
+  assert.match(scheduler, /AUTOMATIC_ABSENCE_MARKED/);
+  assert.match(scheduler, /startAttendanceAbsenceScheduler/);
+  assert.match(qr, /getArrivalAttendanceStatus\(checkInAt\)/);
+  assert.match(qr, /existing\?\.status === 'Absent'/);
+  assert.match(qr, /Attendance status: \$\{arrivalStatus\}/);
+});
