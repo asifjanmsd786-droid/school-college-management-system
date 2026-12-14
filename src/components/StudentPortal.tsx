@@ -290,12 +290,16 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const loadNotifications = async (showSpinner = true) => {
     try {
       if (showSpinner) setNotifLoading(true);
-      const [notifs, unread] = await Promise.all([
-        api.getNotifications().catch(() => []),
-        api.getUnreadNotificationCount().catch(() => ({ unreadCount: 0 })),
+      const [notifs, unread] = await Promise.allSettled([
+        api.getNotifications(),
+        api.getUnreadNotificationCount(),
       ]);
-      setNotifications(Array.isArray(notifs) ? notifs : []);
-      setUnreadCount(typeof unread?.unreadCount === 'number' ? unread.unreadCount : 0);
+      if (notifs.status === 'fulfilled') {
+        setNotifications(Array.isArray(notifs.value) ? notifs.value : []);
+      }
+      if (unread.status === 'fulfilled' && typeof unread.value?.unreadCount === 'number') {
+        setUnreadCount(unread.value.unreadCount);
+      }
     } catch (err) {
       console.warn('Could not load notifications:', err);
     } finally {
@@ -508,9 +512,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     }
   }, [user]);
 
-  const loadParentInquiries = async () => {
+  const loadParentInquiries = async (showSpinner = true) => {
     if (!user) return;
-    setInquiriesLoading(true);
+    if (showSpinner) setInquiriesLoading(true);
     setInquiriesError(null);
     try {
       const data = await api.getParentInquiries();
@@ -518,7 +522,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     } catch (err: any) {
       setInquiriesError(err.message || 'Failed to fetch inquiries.');
     } finally {
-      setInquiriesLoading(false);
+      if (showSpinner) setInquiriesLoading(false);
     }
   };
 
@@ -531,7 +535,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   // Keep notifications and parent replies current without manual page refreshes.
   useVisiblePolling(async () => {
     await loadNotifications(false);
-    if (user?.role === 'parent') await loadParentInquiries();
+    if (user?.role === 'parent') await loadParentInquiries(false);
   }, 10000, Boolean(user && ['student', 'parent'].includes(user.role)));
 
   const handleSubmitInquiry = async (e: React.FormEvent) => {
