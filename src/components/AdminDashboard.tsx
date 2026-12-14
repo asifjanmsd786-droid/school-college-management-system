@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   Users,
@@ -417,6 +417,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [attClass, setAttClass] = useState<string>('');
   const [attBatch, setAttBatch] = useState<{ [id: string]: 'Present' | 'Absent' | 'Late' | 'Leave' }>({});
   const [attLoading, setAttLoading] = useState<boolean>(false);
+  const attendanceRequestId = useRef(0);
 
   // MongoDB Atlas Backend Management State
   const [mongoStatus, setMongoStatus] = useState<any>(null);
@@ -465,13 +466,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   const fetchClassAttendance = async (targetClass: string, targetDate: string) => {
-    if (!targetClass || !targetDate) return;
+    const requestId = ++attendanceRequestId.current;
+    if (!targetClass || !targetDate) {
+      setAttendanceStudents([]);
+      setAttendance([]);
+      setAttBatch({});
+      setAttLoading(false);
+      return;
+    }
     setAttLoading(true);
     try {
       const [records, roster] = await Promise.all([
         api.getAttendance({ date: targetDate, class_name: targetClass }),
         api.getStudents({ class_name: targetClass, status: 'Active', limit: 200 }),
       ]);
+      if (requestId !== attendanceRequestId.current) return;
       const selectedClassKey = normalizeAcademicClassName(targetClass);
       const classRoster = (Array.isArray(roster) ? roster : []).filter(student =>
         normalizeAcademicClassName(student.class_name) === selectedClassKey &&
@@ -487,9 +496,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       });
       setAttBatch(nextBatch);
     } catch (err: any) {
-      showError(err.message || 'Failed to load attendance records');
+      if (requestId === attendanceRequestId.current) {
+        showError(err.message || 'Failed to load attendance records');
+        setAttendanceStudents([]);
+        setAttendance([]);
+        setAttBatch({});
+      }
     } finally {
-      setAttLoading(false);
+      if (requestId === attendanceRequestId.current) setAttLoading(false);
     }
   };
 
