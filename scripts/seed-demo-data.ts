@@ -26,6 +26,15 @@ import {
   ContactMessageModel,
   NotificationModel,
   AuditLogModel,
+  LibraryBookModel,
+  LibraryLoanModel,
+  TransportVehicleModel,
+  TransportRouteModel,
+  TransportAssignmentModel,
+  TeacherTaskModel,
+  HomeworkModel,
+  PayrollModel,
+  ExpenseModel,
 } from '../server/models/index.ts';
 import { connectDB, closeDB, sanitizeErrorMessage } from '../server/config/db.ts';
 import { getDemoSeedPolicy } from '../server/config/demoSeedPolicy.ts';
@@ -70,6 +79,25 @@ export async function seedDemoDatabase(): Promise<{
   const defaultTeacherHash = bcrypt.hashSync(demoPassword, 10);
   const defaultParentHash = bcrypt.hashSync(demoPassword, 10);
   const defaultStudentHash = bcrypt.hashSync(demoPassword, 10);
+  const demoPasswordHash = bcrypt.hashSync(demoPassword, 10);
+
+  // Demo-only administrator accounts. Credentials are supplied through the isolated seed secret.
+  const demoSuperAdminEmail = String(process.env.DEMO_SUPER_ADMIN_EMAIL || 'demo.superadmin@shawanschool.edu.pk').trim().toLowerCase();
+  const demoAdminEmail = String(process.env.DEMO_ADMIN_EMAIL || 'demo.admin@shawanschool.edu.pk').trim().toLowerCase();
+  if (!demoSuperAdminEmail || !demoAdminEmail || demoSuperAdminEmail === demoAdminEmail) {
+    throw new Error('[Demo Seed Guard] Distinct demo administrator email addresses are required.');
+  }
+  await UserModel.updateOne(
+    { email: demoSuperAdminEmail },
+    { $set: { record_id: 'usr_demo_super_admin', email: demoSuperAdminEmail, name: 'Demo Super Administrator', role: 'super_admin', password_hash: demoPasswordHash, linked_id: 'demo_super_admin', status: 'active' } },
+    { upsert: true }
+  );
+  await UserModel.updateOne(
+    { email: demoAdminEmail },
+    { $set: { record_id: 'usr_demo_admin', email: demoAdminEmail, name: 'Demo School Administrator', role: 'admin', password_hash: demoPasswordHash, linked_id: 'demo_admin', status: 'active' } },
+    { upsert: true }
+  );
+  counts.admin_accounts = 2;
 
   // ============================================================================
   // 1. CLASSES & SECTIONS
@@ -1108,6 +1136,93 @@ export async function seedDemoDatabase(): Promise<{
       { upsert: true }
     );
     counts.notifications++;
+  }
+
+  // ============================================================================
+  // 12. LIBRARY, TRANSPORT, HOMEWORK, TEACHER TASKS & FINANCE DEMO RECORDS
+  // ============================================================================
+  console.log('[Demo Seed] Seeding Library, Transport, Homework, Tasks and Finance...');
+
+  const libraryBooks = [
+    { book_id: 'book_demo_001', title: 'Oxford Secondary Physics', author: 'David Sang', isbn: 'DEMO-ISBN-001', category: 'Physics', publisher: 'Oxford University Press', shelf_location: 'Science A-01', total_copies: 12, available_copies: 11, active: true },
+    { book_id: 'book_demo_002', title: 'New Syllabus Mathematics', author: 'S. K. Gupta', isbn: 'DEMO-ISBN-002', category: 'Mathematics', publisher: 'Educational Publishers', shelf_location: 'Math B-02', total_copies: 10, available_copies: 10, active: true },
+    { book_id: 'book_demo_003', title: 'English Grammar in Use', author: 'Raymond Murphy', isbn: 'DEMO-ISBN-003', category: 'English', publisher: 'Cambridge', shelf_location: 'Language C-01', total_copies: 8, available_copies: 8, active: true },
+  ];
+  for (const book of libraryBooks) await LibraryBookModel.updateOne({ book_id: book.book_id }, { $set: book }, { upsert: true });
+  counts.library_books = libraryBooks.length;
+  const loanStudent = rawStudents[25];
+  if (loanStudent) {
+    await LibraryLoanModel.updateOne(
+      { loan_id: 'loan_demo_001' },
+      { $set: { loan_id: 'loan_demo_001', book_id: 'book_demo_001', book_title: 'Oxford Secondary Physics', student_id: loanStudent.id, student_name: loanStudent.name, admission_no: loanStudent.adm, class_name: loanStudent.cls, section: loanStudent.sec, issued_at: new Date().toISOString().slice(0, 10), due_date: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10), status: 'Issued', issued_by: 'usr_demo_admin', issued_by_name: 'Demo School Administrator' } },
+      { upsert: true }
+    );
+  }
+  counts.library_loans = loanStudent ? 1 : 0;
+
+  const vehicles = [
+    { vehicle_id: 'veh_demo_001', registration_no: 'DEMO-001', vehicle_type: 'School Bus', capacity: 40, driver_name: 'Demo Driver One', driver_phone: '+92 300 0000001', route_assignment_revision: 0, active: true },
+    { vehicle_id: 'veh_demo_002', registration_no: 'DEMO-002', vehicle_type: 'School Van', capacity: 18, driver_name: 'Demo Driver Two', driver_phone: '+92 300 0000002', route_assignment_revision: 0, active: true },
+  ];
+  for (const vehicle of vehicles) await TransportVehicleModel.updateOne({ vehicle_id: vehicle.vehicle_id }, { $set: vehicle }, { upsert: true });
+  counts.transport_vehicles = vehicles.length;
+  const routes = [
+    { route_id: 'route_demo_001', name: 'Paharpur Central Route', area: 'Central Paharpur', pickup_points: ['Main Bazaar', 'Rangpur Road', 'School Gate'], monthly_fee: 1800, vehicle_id: 'veh_demo_001', vehicle_label: 'DEMO-001', active: true, active_assignments_count: 2, capacity_revision: 1 },
+    { route_id: 'route_demo_002', name: 'Band Kurai Route', area: 'Band Kurai', pickup_points: ['Band Kurai Stop', 'Canal Bridge', 'School Gate'], monthly_fee: 2200, vehicle_id: 'veh_demo_002', vehicle_label: 'DEMO-002', active: true, active_assignments_count: 2, capacity_revision: 1 },
+  ];
+  for (const route of routes) await TransportRouteModel.updateOne({ route_id: route.route_id }, { $set: route }, { upsert: true });
+  counts.transport_routes = routes.length;
+  const transportStudents = [rawStudents[0], rawStudents[1], rawStudents[2], rawStudents[3]].filter(Boolean);
+  for (let index = 0; index < transportStudents.length; index++) {
+    const student = transportStudents[index];
+    const route = index < 2 ? routes[0] : routes[1];
+    await TransportAssignmentModel.updateOne(
+      { assignment_id: `assign_demo_${student.id}` },
+      { $set: { assignment_id: `assign_demo_${student.id}`, student_id: student.id, student_name: student.name, admission_no: student.adm, class_name: student.cls, section: student.sec, route_id: route.route_id, route_name: route.name, pickup_point: route.pickup_points[index % 2], status: 'Active' } },
+      { upsert: true }
+    );
+  }
+  counts.transport_assignments = transportStudents.length;
+
+  const taskTeacher = teachersData[0];
+  const taskTeacherId = taskTeacher?.record_id || 'tch_demo_01';
+  const taskTeacherName = taskTeacher?.name || 'Demo Teacher';
+  await TeacherTaskModel.updateOne(
+    { task_id: 'task_demo_001' },
+    { $set: { task_id: 'task_demo_001', title: 'Prepare weekly lesson plan', description: 'Prepare the weekly Physics lesson plan and practical activities.', teacher_id: taskTeacherId, teacher_name: taskTeacherName, class_name: 'Class 9', section: 'A', priority: 'High' as const, status: 'Pending' as const, due_date: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10), assigned_by: 'Demo School Administrator' } },
+    { upsert: true }
+  );
+  counts.teacher_tasks = 1;
+  await HomeworkModel.updateOne(
+    { homework_id: 'homework_demo_001' },
+    { $set: { homework_id: 'homework_demo_001', title: 'Motion and Force Practice', description: 'Solve the end-of-chapter questions on motion and force.', class_name: 'Class 9', section: 'A', subject: 'Physics', teacher_id: taskTeacherId, teacher_name: taskTeacherName, assigned_date: new Date().toISOString().slice(0, 10), due_date: new Date(Date.now() + 4 * 86400000).toISOString().slice(0, 10), total_marks: 20, instructions: 'Show complete working for numerical questions.' } },
+    { upsert: true }
+  );
+
+  counts.homework = 1;
+  const nowIso = new Date().toISOString();
+  counts.payroll = teachersData.length;
+  for (let index = 0; index < teachersData.length; index++) {
+    const teacher = teachersData[index];
+    const basic = 35000 + index * 1500;
+    await PayrollModel.updateOne(
+      { record_id: `payroll_demo_${teacher.record_id}` },
+      { $set: { record_id: `payroll_demo_${teacher.record_id}`, staff_id: teacher.record_id, staff_name: teacher.name, designation: 'Teacher', salary_month: new Date().getMonth() + 1, salary_year: new Date().getFullYear(), basic_salary: basic, allowances: 3000, deductions: 1000, net_salary: basic + 2000, paid_amount: 0, payment_history: [], status: 'Unpaid', created_by: 'usr_demo_admin', created_at: nowIso, updated_at: nowIso, notes: 'Synthetic demo payroll record; not a real payment.' } },
+      { upsert: true }
+    );
+  }
+  const expenseSamples = [
+    { record_id: 'expense_demo_001', title: 'Classroom stationery', category: 'Supplies' as const, amount: 12500, expense_date: new Date().toISOString().slice(0, 10) },
+    { record_id: 'expense_demo_002', title: 'Campus electricity bill', category: 'Utilities' as const, amount: 28400, expense_date: new Date().toISOString().slice(0, 10) },
+    { record_id: 'expense_demo_003', title: 'Bus maintenance', category: 'Transport' as const, amount: 9500, expense_date: new Date().toISOString().slice(0, 10) },
+  ];
+  counts.expenses = expenseSamples.length;
+  for (const expense of expenseSamples) {
+    await ExpenseModel.updateOne(
+      { record_id: expense.record_id },
+      { $set: { ...expense, payment_method: 'Cash', reference: 'DEMO-ONLY', notes: 'Synthetic demo expense; not a real financial transaction.', created_by: 'usr_demo_admin', created_by_name: 'Demo School Administrator', created_at: nowIso, updated_at: nowIso } },
+      { upsert: true }
+    );
   }
 
   // Audit Log Entry for Seeding Operation
