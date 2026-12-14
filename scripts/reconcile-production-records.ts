@@ -1,12 +1,14 @@
 import mongoose from 'mongoose';
 import type { Document } from 'mongodb';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
-process.env.NODE_ENV = 'production';
+let previousNodeEnv: string | undefined;
 
 const auditStartedAt = new Date();
 type AuditCheck = { collection: string; label: string; pipeline: Document[] };
 
-const checks: AuditCheck[] = [
+export const reconciliationChecks: AuditCheck[] = [
   {
     collection: 'students',
     label: 'Duplicate non-empty admission numbers',
@@ -183,9 +185,304 @@ const checks: AuditCheck[] = [
       { $count: 'count' },
     ],
   },
+  {
+    collection: 'libraryloans',
+    label: 'Library loans without a matching student',
+    pipeline: [
+      { $lookup: {
+        from: 'students',
+        let: { studentKey: '$student_id' },
+        pipeline: [
+          { $match: { $expr: { $and: [
+            { $ne: ['$$studentKey', null] }, { $ne: ['$$studentKey', ''] },
+            { $or: [
+              { $eq: ['$record_id', '$$studentKey'] },
+              { $eq: ['$admission_no', '$$studentKey'] },
+              { $eq: [{ $toString: '$_id' }, '$$studentKey'] },
+            ] },
+          ] } } },
+          { $limit: 1 },
+        ],
+        as: 'matchedStudent',
+      } },
+      { $match: { matchedStudent: { $eq: [] } } },
+      { $count: 'count' },
+    ],
+  },
+  {
+    collection: 'libraryloans',
+    label: 'Library loans without a matching book',
+    pipeline: [
+      { $lookup: {
+        from: 'librarybooks',
+        let: { bookKey: '$book_id' },
+        pipeline: [
+          { $match: { $expr: { $and: [
+            { $ne: ['$$bookKey', null] }, { $ne: ['$$bookKey', ''] },
+            { $or: [
+              { $eq: ['$book_id', '$$bookKey'] },
+              { $eq: [{ $toString: '$_id' }, '$$bookKey'] },
+            ] },
+          ] } } },
+          { $limit: 1 },
+        ],
+        as: 'matchedBook',
+      } },
+      { $match: { matchedBook: { $eq: [] } } },
+      { $count: 'count' },
+    ],
+  },
+  {
+    collection: 'librarybooks',
+    label: 'Library book available-copy counts outside total-copy bounds',
+    pipeline: [
+      { $match: { $expr: { $or: [
+        { $lt: ['$available_copies', 0] },
+        { $gt: ['$available_copies', '$total_copies'] },
+      ] } } },
+      { $count: 'count' },
+    ],
+  },
+  {
+    collection: 'transportassignments',
+    label: 'Transport assignments without a matching student',
+    pipeline: [
+      { $lookup: {
+        from: 'students',
+        let: { studentKey: '$student_id' },
+        pipeline: [
+          { $match: { $expr: { $and: [
+            { $ne: ['$$studentKey', null] }, { $ne: ['$$studentKey', ''] },
+            { $or: [
+              { $eq: ['$record_id', '$$studentKey'] },
+              { $eq: ['$admission_no', '$$studentKey'] },
+              { $eq: [{ $toString: '$_id' }, '$$studentKey'] },
+            ] },
+          ] } } },
+          { $limit: 1 },
+        ],
+        as: 'matchedStudent',
+      } },
+      { $match: { matchedStudent: { $eq: [] } } },
+      { $count: 'count' },
+    ],
+  },
+  {
+    collection: 'transportassignments',
+    label: 'Transport assignments without a matching route',
+    pipeline: [
+      { $lookup: {
+        from: 'transportroutes',
+        let: { routeKey: '$route_id' },
+        pipeline: [
+          { $match: { $expr: { $and: [
+            { $ne: ['$$routeKey', null] }, { $ne: ['$$routeKey', ''] },
+            { $or: [
+              { $eq: ['$route_id', '$$routeKey'] },
+              { $eq: [{ $toString: '$_id' }, '$$routeKey'] },
+            ] },
+          ] } } },
+          { $limit: 1 },
+        ],
+        as: 'matchedRoute',
+      } },
+      { $match: { matchedRoute: { $eq: [] } } },
+      { $count: 'count' },
+    ],
+  },
+  {
+    collection: 'transportroutes',
+    label: 'Transport routes without a matching vehicle',
+    pipeline: [
+      { $lookup: {
+        from: 'transportvehicles',
+        let: { vehicleKey: '$vehicle_id' },
+        pipeline: [
+          { $match: { $expr: { $and: [
+            { $ne: ['$$vehicleKey', null] }, { $ne: ['$$vehicleKey', ''] },
+            { $or: [
+              { $eq: ['$vehicle_id', '$$vehicleKey'] },
+              { $eq: [{ $toString: '$_id' }, '$$vehicleKey'] },
+            ] },
+          ] } } },
+          { $limit: 1 },
+        ],
+        as: 'matchedVehicle',
+      } },
+      { $match: { matchedVehicle: { $eq: [] } } },
+      { $count: 'count' },
+    ],
+  },
+  {
+    collection: 'transportroutes',
+    label: 'Transport route active-assignment counter mismatches',
+    pipeline: [
+      { $lookup: {
+        from: 'transportassignments',
+        let: { routeKey: '$route_id' },
+        pipeline: [
+          { $match: { $expr: { $and: [
+            { $ne: ['$$routeKey', null] },
+            { $ne: ['$$routeKey', ''] },
+            { $eq: ['$route_id', '$$routeKey'] },
+            { $eq: ['$status', 'Active'] },
+          ] } } },
+          { $count: 'activeCount' },
+        ],
+        as: 'assignmentCount',
+      } },
+      { $addFields: { computedActiveAssignments: { $ifNull: [{ $arrayElemAt: ['$assignmentCount.activeCount', 0] }, 0] } } },
+      { $match: { $expr: { $ne: ['$active_assignments_count', '$computedActiveAssignments'] } } },
+      { $count: 'count' },
+    ],
+  },
+  {
+    collection: 'homeworksubmissions',
+    label: 'Homework submissions without a matching student',
+    pipeline: [
+      { $lookup: {
+        from: 'students',
+        let: { studentKey: '$student_id' },
+        pipeline: [
+          { $match: { $expr: { $and: [
+            { $ne: ['$$studentKey', null] }, { $ne: ['$$studentKey', ''] },
+            { $or: [
+              { $eq: ['$record_id', '$$studentKey'] },
+              { $eq: ['$admission_no', '$$studentKey'] },
+              { $eq: [{ $toString: '$_id' }, '$$studentKey'] },
+            ] },
+          ] } } },
+          { $limit: 1 },
+        ],
+        as: 'matchedStudent',
+      } },
+      { $match: { matchedStudent: { $eq: [] } } },
+      { $count: 'count' },
+    ],
+  },
+  {
+    collection: 'homeworksubmissions',
+    label: 'Homework submissions without a matching homework task',
+    pipeline: [
+      { $lookup: {
+        from: 'homeworks',
+        let: { homeworkKey: '$homework_id' },
+        pipeline: [
+          { $match: { $expr: { $and: [
+            { $ne: ['$$homeworkKey', null] }, { $ne: ['$$homeworkKey', ''] },
+            { $or: [
+              { $eq: ['$homework_id', '$$homeworkKey'] },
+              { $eq: [{ $toString: '$_id' }, '$$homeworkKey'] },
+            ] },
+          ] } } },
+          { $limit: 1 },
+        ],
+        as: 'matchedHomework',
+      } },
+      { $match: { matchedHomework: { $eq: [] } } },
+      { $count: 'count' },
+    ],
+  },
+  {
+    collection: 'results',
+    label: 'Exam results without a matching student',
+    pipeline: [
+      { $lookup: {
+        from: 'students',
+        let: { studentKey: '$student_id' },
+        pipeline: [
+          { $match: { $expr: { $and: [
+            { $ne: ['$$studentKey', null] }, { $ne: ['$$studentKey', ''] },
+            { $or: [
+              { $eq: ['$record_id', '$$studentKey'] },
+              { $eq: ['$admission_no', '$$studentKey'] },
+              { $eq: [{ $toString: '$_id' }, '$$studentKey'] },
+            ] },
+          ] } } },
+          { $limit: 1 },
+        ],
+        as: 'matchedStudent',
+      } },
+      { $match: { matchedStudent: { $eq: [] } } },
+      { $count: 'count' },
+    ],
+  },
+  {
+    collection: 'results',
+    label: 'Exam results without a matching exam',
+    pipeline: [
+      { $lookup: {
+        from: 'exams',
+        let: { examKey: '$exam_id' },
+        pipeline: [
+          { $match: { $expr: { $and: [
+            { $ne: ['$$examKey', null] }, { $ne: ['$$examKey', ''] },
+            { $or: [
+              { $eq: ['$record_id', '$$examKey'] },
+              { $eq: [{ $toString: '$_id' }, '$$examKey'] },
+            ] },
+          ] } } },
+          { $limit: 1 },
+        ],
+        as: 'matchedExam',
+      } },
+      { $match: { matchedExam: { $eq: [] } } },
+      { $count: 'count' },
+    ],
+  },
+  {
+    collection: 'teacherassignments',
+    label: 'Teacher assignments without a matching teacher',
+    pipeline: [
+      { $lookup: {
+        from: 'teachers',
+        let: { teacherKey: '$teacher_id' },
+        pipeline: [
+          { $match: { $expr: { $and: [
+            { $ne: ['$$teacherKey', null] }, { $ne: ['$$teacherKey', ''] },
+            { $or: [
+              { $eq: ['$record_id', '$$teacherKey'] },
+              { $eq: ['$user_id', '$$teacherKey'] },
+              { $eq: [{ $toString: '$_id' }, '$$teacherKey'] },
+            ] },
+          ] } } },
+          { $limit: 1 },
+        ],
+        as: 'matchedTeacher',
+      } },
+      { $match: { matchedTeacher: { $eq: [] } } },
+      { $count: 'count' },
+    ],
+  },
+  {
+    collection: 'enrollments',
+    label: 'Enrollments without a matching student',
+    pipeline: [
+      { $lookup: {
+        from: 'students',
+        let: { studentKey: '$student_id' },
+        pipeline: [
+          { $match: { $expr: { $and: [
+            { $ne: ['$$studentKey', null] }, { $ne: ['$$studentKey', ''] },
+            { $or: [
+              { $eq: ['$record_id', '$$studentKey'] },
+              { $eq: ['$admission_no', '$$studentKey'] },
+              { $eq: [{ $toString: '$_id' }, '$$studentKey'] },
+            ] },
+          ] } } },
+          { $limit: 1 },
+        ],
+        as: 'matchedStudent',
+      } },
+      { $match: { matchedStudent: { $eq: [] } } },
+      { $count: 'count' },
+    ],
+  },
 ];
 
 async function runReadOnlyReconciliation(): Promise<void> {
+  previousNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
   if (!process.env.MONGODB_URI?.trim()) {
     throw new Error('MONGODB_URI is required. Configure it locally; never paste it into chat or commit it.');
   }
@@ -209,7 +506,7 @@ async function runReadOnlyReconciliation(): Promise<void> {
   );
   let totalFindingRows = 0;
 
-  for (const check of checks) {
+  for (const check of reconciliationChecks) {
     if (!existingCollections.has(check.collection)) {
       console.log(`[SKIPPED] ${check.label}: collection "${check.collection}" is not present.`);
       continue;
@@ -226,7 +523,8 @@ async function runReadOnlyReconciliation(): Promise<void> {
   console.log('No school records or database indexes were modified.');
 }
 
-runReadOnlyReconciliation()
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  runReadOnlyReconciliation()
   .catch(async error => {
     const { sanitizeErrorMessage } = await import('../server/config/db.ts');
     const message = error instanceof Error ? error.message : String(error);
@@ -235,4 +533,7 @@ runReadOnlyReconciliation()
   })
   .finally(async () => {
     if (mongoose.connection.readyState !== 0) await mongoose.connection.close(false);
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
   });
+}
