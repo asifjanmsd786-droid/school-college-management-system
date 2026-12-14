@@ -175,7 +175,7 @@ async function runReadOnlyReconciliation(): Promise<void> {
   if (!process.env.MONGODB_URI?.trim()) {
     throw new Error('MONGODB_URI is required. Configure it locally; never paste it into chat or commit it.');
   }
-  const { connectDB, sanitizeErrorMessage } = await import('../server/config/db.ts');
+  const { connectDB } = await import('../server/config/db.ts');
   await connectDB();
 
   if (mongoose.connection.name !== 'school_management') {
