@@ -921,7 +921,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   // Printable DMC / Report Card View
   if (printingResult && student) {
     return (
-      <div className="min-h-screen bg-white p-8 max-w-4xl mx-auto print:p-0">
+      <div className="ssc-print-root min-h-screen bg-white p-8 max-w-4xl mx-auto print:p-0">
         <div className="no-print mb-6 flex justify-between items-center pb-4 border-b border-neutral-200">
           <button
             onClick={() => setPrintingResult(null)}
@@ -1032,7 +1032,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   // Printable Fee Challan Voucher View
   if (printingFee && student) {
     return (
-      <div className="min-h-screen bg-white p-8 max-w-4xl mx-auto print:p-0">
+      <div className="ssc-print-root min-h-screen bg-white p-8 max-w-4xl mx-auto print:p-0">
         <div className="no-print mb-6 flex justify-between items-center pb-4 border-b border-neutral-200">
           <button
             onClick={() => setPrintingFee(null)}
