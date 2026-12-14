@@ -33,6 +33,8 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useVisiblePolling } from '../hooks/useVisiblePolling';
+import { SchoolLoadingScreen } from './ui/SchoolLoadingScreen';
 import { api } from '../services/api';
 import { AiResponseRenderer } from './ui/AiResponseRenderer';
 import { TeacherQrAttendanceScanner } from './TeacherQrAttendanceScanner';
@@ -429,6 +431,20 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
     loadInitialData();
   }, [user]);
 
+  // New responsibilities, announcements and alerts appear automatically.
+  useVisiblePolling(async () => {
+    const [notifs, unread, taskRes, anns] = await Promise.all([
+      api.getNotifications(),
+      api.getUnreadNotificationCount(),
+      api.getTeacherTasks(),
+      api.getAnnouncements({ audience: 'Teachers' }),
+    ]);
+    setNotifications(Array.isArray(notifs) ? notifs : []);
+    setUnreadCount(typeof unread?.unreadCount === 'number' ? unread.unreadCount : 0);
+    setTasks(Array.isArray(taskRes?.tasks) ? taskRes.tasks : []);
+    setAnnouncements(Array.isArray(anns) ? anns : []);
+  }, 10000, Boolean(user && user.role === 'teacher'));
+
   // When selected class changes, refresh students, attendance, and results
   const handleClassChange = (newClass: string) => {
     setSelectedClass(newClass);
@@ -683,14 +699,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
   }
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-neutral-100 flex items-center justify-center p-4">
-        <div className="text-center space-y-3">
-          <div className="w-10 h-10 border-3 border-emerald-900 border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-xs font-semibold text-neutral-600">Loading Teacher Academic Portal & Class Roster...</p>
-        </div>
-      </div>
-    );
+    return <SchoolLoadingScreen title="Preparing your faculty workspace" detail="Loading classes, responsibilities and school updates" />;
   }
 
   // Filter timetable
