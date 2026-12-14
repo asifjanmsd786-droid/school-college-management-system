@@ -40,6 +40,8 @@ import {
   Receipt,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useVisiblePolling } from '../hooks/useVisiblePolling';
+import { SchoolLoadingScreen } from './ui/SchoolLoadingScreen';
 import { api } from '../services/api';
 import { AiResponseRenderer } from './ui/AiResponseRenderer';
 import { PaymentReceiptModal } from './ui/PaymentReceiptModal';
@@ -285,9 +287,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     return () => { cancelled = true; };
   }, [user?.id, user?.role]);
 
-  const loadNotifications = async () => {
+  const loadNotifications = async (showSpinner = true) => {
     try {
-      setNotifLoading(true);
+      if (showSpinner) setNotifLoading(true);
       const [notifs, unread] = await Promise.all([
         api.getNotifications().catch(() => []),
         api.getUnreadNotificationCount().catch(() => ({ unreadCount: 0 })),
@@ -297,7 +299,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     } catch (err) {
       console.warn('Could not load notifications:', err);
     } finally {
-      setNotifLoading(false);
+      if (showSpinner) setNotifLoading(false);
     }
   };
 
@@ -525,6 +527,12 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
       loadParentInquiries();
     }
   }, [activeTab, user]);
+
+  // Keep notifications and parent replies current without manual page refreshes.
+  useVisiblePolling(async () => {
+    await loadNotifications(false);
+    if (user?.role === 'parent') await loadParentInquiries();
+  }, 10000, Boolean(user && ['student', 'parent'].includes(user.role)));
 
   const handleSubmitInquiry = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -886,14 +894,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   }
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-neutral-100 flex items-center justify-center p-4">
-        <div className="text-center space-y-3">
-          <div className="w-10 h-10 border-3 border-emerald-900 border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-xs font-semibold text-neutral-600">Loading Verified Institutional Academic Records...</p>
-        </div>
-      </div>
-    );
+    return <SchoolLoadingScreen title="Loading your academic portal" detail="Preparing attendance, results and school updates" />;
   }
 
   // Printable DMC / Report Card View
