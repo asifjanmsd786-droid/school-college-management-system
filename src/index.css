@@ -144,8 +144,7 @@
   .ssc-print-root select,
   .ssc-print-root textarea,
   .ssc-print-hidden,
-  .no-print,
-  .print\\:hidden {
+  .no-print {
     display: none !important;
   }
 
