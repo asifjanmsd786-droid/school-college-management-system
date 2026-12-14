@@ -48,8 +48,8 @@ test('blocks Railway production even if NODE_ENV is not production', () => {
   );
 });
 
-test('blocks Atlas targets other than the dedicated integration-test database', () => {
-  for (const databaseName of ['school_management', 'school_management_demo', 'other_db']) {
+test('blocks Atlas targets other than the explicitly designated test and demo databases', () => {
+  for (const databaseName of ['school_management', 'school_management_production', 'other_db']) {
     assert.equal(
       getDemoSeedPolicy({
         ...validAtlasTestEnvironment,
