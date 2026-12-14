@@ -10,7 +10,7 @@ export type DemoSeedPolicy =
   | { allowed: true }
   | { allowed: false; reason: string };
 
-const INTEGRATION_DEMO_DATABASE = 'school_management_integration_test';
+const ALLOWED_DEMO_DATABASES = new Set(['school_management_integration_test', 'school_management_demo']);
 
 function getMongoDatabaseName(uri: string): string {
   try {
@@ -40,10 +40,10 @@ export function getDemoSeedPolicy(env: DemoSeedEnvironment): DemoSeedPolicy {
 
   const mongoUri = String(env.MONGODB_URI || '').trim();
   const isAtlas = /^mongodb\+srv:\/\//i.test(mongoUri) || mongoUri.toLowerCase().includes('.mongodb.net');
-  if (isAtlas && (nodeEnv !== 'test' || getMongoDatabaseName(mongoUri) !== INTEGRATION_DEMO_DATABASE)) {
+  if (isAtlas && (nodeEnv !== 'test' || !ALLOWED_DEMO_DATABASES.has(getMongoDatabaseName(mongoUri)))) {
     return {
       allowed: false,
-      reason: 'Atlas demo seeding is allowed only in NODE_ENV=test against the explicitly designated integration-test database.',
+      reason: 'Atlas demo seeding is allowed only in NODE_ENV=test against the isolated integration-test or demo database.',
     };
   }
 
