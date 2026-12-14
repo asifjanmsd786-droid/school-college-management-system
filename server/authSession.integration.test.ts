@@ -1,0 +1,179 @@
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import type { Server } from 'node:http';
+import express from 'express';
+import bcrypt from 'bcryptjs';
+import mongoose from 'mongoose';
+import { router } from './routes.ts';
+import { UserModel, type UserRole } from './models/User.ts';
+
+const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
+const TEST_DATABASE_NAME = `school_mgmt_auth_cookie_${process.pid}`;
+const mongoUri = process.env.MONGODB_TEST_URI || '';
+const TEST_JWT_SECRET = 'isolated-auth-cookie-role-matrix-test-secret-2026';
+const TEST_PASSWORD = 'IntegrationOnly-Strong-Password-2026';
+const roles: UserRole[] = ['super_admin', 'admin', 'teacher', 'student', 'parent'];
+let server: Server | null = null;
+let baseUrl = '';
+let previousNodeEnv: string | undefined;
+let previousJwtSecret: string | undefined;
+
+function parseCookie(response: Response): string {
+  const raw = response.headers.get('set-cookie') || '';
+  const pair = raw.split(';', 1)[0];
+  assert.match(pair, /^shawan_session=/, 'login must set the HttpOnly session cookie');
+  return pair;
+}
+
+async function request(path: string, init: {
+  method?: string;
+  body?: unknown;
+  cookie?: string;
+  forwardedProto?: string;
+} = {}) {
+  const response = await fetch(baseUrl + path, {
+    method: init.method || 'GET',
+    headers: {
+      ...(init.body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...(init.cookie ? { Cookie: init.cookie } : {}),
+      ...(init.forwardedProto ? { 'x-forwarded-proto': init.forwardedProto } : {}),
+    },
+    ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+  });
+  const raw = await response.text();
+  let body: unknown = null;
+  try {
+    body = raw ? JSON.parse(raw) as unknown : null;
+  } catch {
+    body = raw;
+  }
+  return { status: response.status, body, headers: response.headers };
+}
+
+function objectValue(value: unknown, key: string): unknown {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error(`Expected object while reading ${key}`);
+  }
+  return Reflect.get(value, key);
+}
+
+before(async () => {
+  if (!mongoUri) throw new Error('MONGODB_TEST_URI is required for the isolated authentication integration suite.');
+  const parsed = new URL(mongoUri);
+  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) ||
+      parsed.pathname.replace(/^\//, '') !== BASE_TEST_DATABASE_NAME) {
+    throw new Error('Authentication integration tests may only use localhost and the isolated integration-test database.');
+  }
+
+  previousNodeEnv = process.env.NODE_ENV;
+  previousJwtSecret = process.env.JWT_SECRET;
+  process.env.NODE_ENV = 'production';
+  process.env.JWT_SECRET = TEST_JWT_SECRET;
+
+  parsed.pathname = `/${TEST_DATABASE_NAME}`;
+  await mongoose.connect(parsed.toString());
+  await UserModel.init();
+
+  const passwordHash = await bcrypt.hash(TEST_PASSWORD, 10);
+  await UserModel.create(roles.map(role => ({
+    record_id: `AUTH-ROLE-${role.toUpperCase()}`,
+    email: `auth-${role}@example.test`,
+    password_hash: passwordHash,
+    name: `Integration ${role}`,
+    role,
+    status: 'active',
+    linked_student_ids: [],
+  })));
+
+  const app = express();
+  app.use(express.json());
+  app.use(router);
+  const listeningServer = app.listen(0, '127.0.0.1');
+  server = listeningServer;
+  await new Promise<void>((resolve, reject) => {
+    listeningServer.once('listening', resolve);
+    listeningServer.once('error', reject);
+  });
+  const address = listeningServer.address();
+  if (!address || typeof address === 'string') throw new Error('Test server did not expose a TCP address.');
+  baseUrl = `http://127.0.0.1:${address.port}`;
+});
+
+after(async () => {
+  if (server) {
+    await new Promise<void>((resolve, reject) =>
+      server?.close(error => error ? reject(error) : resolve())
+    );
+  }
+  if (mongoose.connection.readyState === 1) await mongoose.disconnect();
+  if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+  else process.env.NODE_ENV = previousNodeEnv;
+  if (previousJwtSecret === undefined) delete process.env.JWT_SECRET;
+  else process.env.JWT_SECRET = previousJwtSecret;
+});
+
+test('all five portal roles log in, establish a secure HttpOnly cookie, and restore /auth/me from cookie alone', async () => {
+  for (const role of roles) {
+    const login = await request('/auth/login', {
+      method: 'POST',
+      forwardedProto: 'https',
+      body: { email: `auth-${role}@example.test`, password: TEST_PASSWORD },
+    });
+
+    assert.equal(login.status, 200, `${role} login should succeed`);
+    const cookie = parseCookie(login.headers as Response);
+    const setCookie = login.headers.get('set-cookie') || '';
+    assert.match(setCookie, /HttpOnly/i);
+    assert.match(setCookie, /Secure/i);
+    assert.match(setCookie, /SameSite=None/i);
+
+    const loginUser = objectValue(login.body, 'body.user');
+    assert.equal(objectValue(loginUser, 'role'), role);
+    assert.equal(objectValue(login.body, 'token') !== undefined, true);
+
+    const me = await request('/auth/me', { cookie });
+    assert.equal(me.status, 200, `${role} session cookie should restore /auth/me`);
+    const meUser = objectValue(me.body, 'body.user');
+    assert.equal(objectValue(meUser, 'role'), role);
+    assert.equal(objectValue(meUser, 'email'), `auth-${role}@example.test`);
+    assert.equal(objectValue(meUser, 'password_hash'), undefined);
+  }
+});
+
+test('dashboard access is allowed only for super-admin, admin, and assigned-role teacher sessions', async () => {
+  for (const role of roles) {
+    const login = await request('/auth/login', {
+      method: 'POST',
+      forwardedProto: 'https',
+      body: { email: `auth-${role}@example.test`, password: TEST_PASSWORD },
+    });
+    assert.equal(login.status, 200);
+    const cookie = parseCookie(login.headers as Response);
+    const dashboard = await request('/dashboard/stats', { cookie });
+
+    if (['super_admin', 'admin', 'teacher'].includes(role)) {
+      assert.equal(dashboard.status, 200, `${role} should access dashboard stats`);
+    } else {
+      assert.equal(dashboard.status, 403, `${role} must not access admin/teacher dashboard stats`);
+    }
+  }
+});
+
+test('inactive account cannot establish a session', async () => {
+  await UserModel.create({
+    record_id: 'AUTH-INACTIVE-ACCOUNT',
+    email: 'auth-inactive@example.test',
+    password_hash: await bcrypt.hash(TEST_PASSWORD, 10),
+    name: 'Inactive Integration Account',
+    role: 'student',
+    status: 'inactive',
+  });
+
+  const login = await request('/auth/login', {
+    method: 'POST',
+    forwardedProto: 'https',
+    body: { email: 'auth-inactive@example.test', password: TEST_PASSWORD },
+  });
+  assert.equal(login.status, 403);
+  assert.equal(login.headers.get('set-cookie'), null);
+});
