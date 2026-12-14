@@ -83,8 +83,17 @@ function formatInquiryTimestamp(value: unknown, includeTime = false): string {
 export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite }) => {
   const { user, studentProfile, refreshUser, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'homework' | 'ai'
+    'overview' | 'children' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'homework' | 'ai'
   >('overview');
+
+  // Keep each account inside its own portal modules, even if a stale tab state remains.
+  useEffect(() => {
+    if (user?.role === 'parent' && ['profile', 'homework', 'timetable'].includes(activeTab)) {
+      setActiveTab('overview');
+    } else if (user?.role === 'student' && ['children', 'inquiries'].includes(activeTab)) {
+      setActiveTab('overview');
+    }
+  }, [user?.role, activeTab]);
 
   const [student, setStudent] = useState<Student | null>(studentProfile);
   const [linkedStudents, setLinkedStudents] = useState<Student[]>([]);
@@ -1119,20 +1128,31 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   // Calculate fee balance for overview
   const totalPendingFee = fees.filter(f => f.status !== 'Paid').reduce((sum, f) => sum + f.pending_amount, 0);
 
-  // Portal tab definitions adhering to Phase 4 specifications
-  const portalTabs = [
-    { id: 'overview', label: 'Dashboard', icon: UserIcon },
-    { id: 'profile', label: 'My Profile', icon: GraduationCap },
-    { id: 'attendance', label: 'Attendance', icon: Calendar },
-    { id: 'results', label: 'Results', icon: Award },
-    { id: 'fees', label: 'Fees', icon: CreditCard },
-    { id: 'homework', label: 'Homework', icon: BookOpen },
-    { id: 'timetable', label: 'Timetable', icon: Clock },
-    { id: 'notices', label: 'Announcements', icon: FileText },
-    { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadCount },
-    ...(user?.role === 'parent' ? [{ id: 'inquiries', label: 'My Inquiries', icon: MessageSquareText }] : []),
-    { id: 'ai', label: 'AI Assistant', icon: Sparkles },
-  ];
+  // Parent and student workspaces expose different modules and navigation.
+  const portalTabs = user?.role === 'parent'
+    ? [
+        { id: 'overview', label: 'Parent Dashboard', icon: UserIcon },
+        { id: 'children', label: 'My Children', icon: Users },
+        { id: 'attendance', label: 'Children Attendance', icon: Calendar },
+        { id: 'results', label: 'Children Results', icon: Award },
+        { id: 'fees', label: 'Children Fees', icon: CreditCard },
+        { id: 'notices', label: 'School Announcements', icon: FileText },
+        { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadCount },
+        { id: 'inquiries', label: 'My Inquiries', icon: MessageSquareText },
+        { id: 'ai', label: 'Parent AI Assistant', icon: Sparkles },
+      ]
+    : [
+        { id: 'overview', label: 'Student Dashboard', icon: UserIcon },
+        { id: 'profile', label: 'My Profile', icon: GraduationCap },
+        { id: 'attendance', label: 'My Attendance', icon: Calendar },
+        { id: 'results', label: 'My Results', icon: Award },
+        { id: 'fees', label: 'My Fees', icon: CreditCard },
+        { id: 'homework', label: 'Homework', icon: BookOpen },
+        { id: 'timetable', label: 'My Timetable', icon: Clock },
+        { id: 'notices', label: 'Announcements', icon: FileText },
+        { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadCount },
+        { id: 'ai', label: 'AI Study Assistant', icon: Sparkles },
+      ];
 
   return (
     <div className="ssc-portal-shell ssc-student-shell min-h-screen w-full max-w-full overflow-x-hidden flex flex-col">
@@ -1189,29 +1209,49 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
       {/* Main Body */}
       <main id="main-content" className="max-w-7xl mx-auto w-full px-3 sm:px-6 lg:px-8 py-6 sm:py-8 flex-1">
         <aside className="ssc-role-sidebar" aria-label="Student portal navigation">
-          <div className="ssc-role-sidebar-brand"><span className="ssc-brand-mark"><GraduationCap size={19}/></span><div><strong>Student Portal</strong><small>Academic workspace</small></div></div>
+          <div className="ssc-role-sidebar-brand"><span className="ssc-brand-mark"><GraduationCap size={19}/></span><div><strong>{user?.role === 'parent' ? 'Parent Portal' : 'Student Portal'}</strong><small>{user?.role === 'parent' ? 'Family & guardian workspace' : 'Personal academic workspace'}</small></div></div>
           <nav className="ssc-role-nav" aria-label={user?.role === 'parent' ? 'Parent portal modules' : 'Student portal modules'}>
-            {[
-              {id:'overview',label:'Overview',items:[
-                {id:'overview',label:'Dashboard',icon:BookOpen},
-                {id:'profile',label:'My Profile',icon:UserIcon},
-              ]},
-              {id:'academics',label:user?.role === 'parent' ? 'Children & Academics' : 'Learning & Academics',items:[
-                {id:'attendance',label:user?.role === 'parent' ? 'Children Attendance' : 'My Attendance',icon:Calendar},
-                {id:'timetable',label:'Class Timetable',icon:Clock},
-                {id:'results',label:'Examination Results',icon:Award},
-                {id:'homework',label:'Homework',icon:BookOpen},
-              ]},
-              {id:'services',label:'Fees & Communication',items:[
-                {id:'fees',label:user?.role === 'parent' ? 'Children Fees & Payments' : 'Fees & Payments',icon:CreditCard},
-                ...(user?.role === 'parent' ? [{id:'inquiries',label:'Help & Inquiries',icon:MessageSquareText}] : []),
-                {id:'notices',label:'Announcements',icon:Bell},
-                {id:'notifications',label:'Notifications',icon:CheckCheck},
-              ]},
-              {id:'assistant',label:'Study Support',items:[
-                {id:'ai',label:user?.role === 'parent' ? 'Parent AI Assistant' : 'AI Study Assistant',icon:Sparkles},
-              ]},
-            ].map(group => (
+            {(user?.role === 'parent'
+              ? [
+                  {id:'family',label:'Family Overview',items:[
+                    {id:'overview',label:'Parent Dashboard',icon:BookOpen},
+                    {id:'children',label:'My Children',icon:Users},
+                  ]},
+                  {id:'records',label:'Children Records',items:[
+                    {id:'attendance',label:'Children Attendance',icon:Calendar},
+                    {id:'results',label:'Children Results',icon:Award},
+                    {id:'fees',label:'Children Fees & Payments',icon:CreditCard},
+                  ]},
+                  {id:'communication',label:'School Communication',items:[
+                    {id:'inquiries',label:'Help & Inquiries',icon:MessageSquareText},
+                    {id:'notices',label:'School Announcements',icon:Bell},
+                    {id:'notifications',label:'Notifications',icon:CheckCheck},
+                  ]},
+                  {id:'assistant',label:'Parent Support',items:[
+                    {id:'ai',label:'Parent AI Assistant',icon:Sparkles},
+                  ]},
+                ]
+              : [
+                  {id:'overview',label:'My Workspace',items:[
+                    {id:'overview',label:'Student Dashboard',icon:BookOpen},
+                    {id:'profile',label:'My Profile',icon:UserIcon},
+                  ]},
+                  {id:'academics',label:'Learning & Academics',items:[
+                    {id:'attendance',label:'My Attendance',icon:Calendar},
+                    {id:'timetable',label:'My Timetable',icon:Clock},
+                    {id:'results',label:'My Results',icon:Award},
+                    {id:'homework',label:'Homework',icon:BookOpen},
+                  ]},
+                  {id:'services',label:'School Services',items:[
+                    {id:'fees',label:'My Fees & Payments',icon:CreditCard},
+                    {id:'notices',label:'Announcements',icon:Bell},
+                    {id:'notifications',label:'Notifications',icon:CheckCheck},
+                  ]},
+                  {id:'assistant',label:'Study Support',items:[
+                    {id:'ai',label:'AI Study Assistant',icon:Sparkles},
+                  ]},
+                ]
+            ).map(group => (
               <details key={group.id} className="ssc-role-nav-group" open={group.items.some(item => item.id === activeTab)}>
                 <summary className="ssc-role-nav-group-title"><span>{group.label}</span><span aria-hidden="true">⌄</span></summary>
                 <div className="ssc-role-nav-group-items">
@@ -1247,7 +1287,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         )}
 
         {/* Parent Guardian Section with My Children Selector */}
-        {user?.role === 'parent' && (
+        {user?.role === 'parent' && activeTab === 'children' && (
           <div className="bg-white rounded-2xl p-5 sm:p-6 mb-6 shadow-xs border border-neutral-200">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-neutral-100">
               <div>
@@ -1724,7 +1764,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         )}
 
         {/* Student Profile Identity Card */}
-        {student ? (
+        {user?.role === 'student' && student ? (
           <div className="bg-white rounded-2xl border border-neutral-200 p-5 sm:p-7 shadow-xs mb-6 sm:mb-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
             <div className="flex items-center gap-4">
               <div className="w-16 h-16 rounded-2xl bg-emerald-900 text-white font-bold text-2xl flex items-center justify-center shrink-0 shadow-sm">
@@ -1779,12 +1819,12 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
               </div>
             </div>
           </div>
-        ) : (
+        ) : user?.role === 'student' ? (
           <div className="bg-white rounded-2xl border border-neutral-200 p-8 text-center text-neutral-500 mb-8">
             <p className="text-sm font-semibold">No active student profile loaded.</p>
-            <p className="text-xs mt-1">Please select or link a child to view academic records.</p>
+            <p className="text-xs mt-1">Please contact school administration to verify your student profile.</p>
           </div>
-        )}
+        ) : null}
 
         {/* Portal Module Navigation Tabs (Responsive & Sticky Horizontal Bar) */}
         <div className="flex items-center gap-2 overflow-x-auto pb-4 mb-6 sm:mb-8 no-scrollbar scroll-smooth">
@@ -1816,7 +1856,74 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         {/* ==================================================== */}
         {/* TAB 1: DASHBOARD (OVERVIEW)                          */}
         {/* ==================================================== */}
-        {activeTab === 'overview' && (
+        {activeTab === 'overview' && user?.role === 'parent' && (
+          <div className="space-y-6">
+            <section className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-950 to-emerald-900 p-5 sm:p-7 text-white shadow-sm">
+              <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-emerald-200">Parent &amp; Guardian Workspace</p>
+              <h2 className="mt-2 text-2xl font-bold font-display">Welcome, {user.name}</h2>
+              <p className="mt-1 max-w-2xl text-sm text-emerald-100/90">Manage your family’s school communication and follow the academic progress of children linked to your guardian account.</p>
+              <div className="mt-5 flex flex-wrap gap-2">
+                <button type="button" onClick={() => setActiveTab('children')} className="rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-emerald-950 hover:bg-emerald-50">Manage My Children</button>
+                <button type="button" onClick={() => setActiveTab('inquiries')} className="rounded-xl border border-emerald-300/60 px-4 py-2.5 text-xs font-bold text-white hover:bg-white/10">Contact School</button>
+              </div>
+            </section>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="rounded-2xl border border-neutral-200 bg-white p-5">
+                <p className="text-xs font-semibold text-neutral-500">Linked Children</p>
+                <p className="mt-2 text-3xl font-bold font-mono text-emerald-950">{linkedStudents.length}</p>
+                <p className="mt-1 text-[11px] text-neutral-500">Verified student links</p>
+              </div>
+              <div className="rounded-2xl border border-neutral-200 bg-white p-5">
+                <p className="text-xs font-semibold text-neutral-500">School Notifications</p>
+                <p className="mt-2 text-3xl font-bold font-mono text-emerald-950">{unreadCount}</p>
+                <p className="mt-1 text-[11px] text-neutral-500">Unread updates for your account</p>
+              </div>
+              <div className="rounded-2xl border border-neutral-200 bg-white p-5">
+                <p className="text-xs font-semibold text-neutral-500">My School Inquiries</p>
+                <p className="mt-2 text-3xl font-bold font-mono text-emerald-950">{parentInquiries.length}</p>
+                <p className="mt-1 text-[11px] text-neutral-500">Official conversations with school</p>
+              </div>
+            </div>
+            <section className="rounded-2xl border border-neutral-200 bg-white p-5 sm:p-6">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-bold text-neutral-900">Your Linked Children</h3>
+                  <p className="mt-1 text-xs text-neutral-500">Choose a child to review their authorized school records.</p>
+                </div>
+                <button type="button" onClick={() => setActiveTab('children')} className="text-xs font-bold text-emerald-800 hover:underline">View all children</button>
+              </div>
+              {linkedStudents.length > 0 ? (
+                <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {linkedStudents.map((child, index) => (
+                    <button key={child.id || child.admission_no || index} type="button" onClick={() => { handleSelectChild(child.id); setActiveTab('attendance'); }} className={`rounded-xl border p-4 text-left transition-colors ${selectedStudentId === child.id ? 'border-emerald-700 bg-emerald-50' : 'border-neutral-200 hover:border-emerald-300 hover:bg-neutral-50'}`}>
+                      <span className="block text-sm font-bold text-neutral-900">{child.full_name}</span>
+                      <span className="mt-1 block text-xs text-neutral-600">Class {child.class_name || '—'} {child.section ? `· Section ${child.section}` : ''} · Roll {child.roll_no || '—'}</span>
+                      <span className="mt-3 inline-flex text-[11px] font-bold text-emerald-800">View child records →</span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="mt-4 rounded-xl border border-dashed border-neutral-300 bg-neutral-50 p-6 text-center">
+                  <p className="text-sm font-semibold text-neutral-800">No child linked yet</p>
+                  <p className="mt-1 text-xs text-neutral-500">Link your child using the verified guardian name, student name, class and roll number.</p>
+                  <button type="button" onClick={() => setActiveTab('children')} className="mt-3 rounded-xl bg-emerald-900 px-4 py-2 text-xs font-bold text-white">Link a Child</button>
+                </div>
+              )}
+            </section>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <button type="button" onClick={() => setActiveTab('notices')} className="rounded-2xl border border-neutral-200 bg-white p-5 text-left hover:border-emerald-300">
+                <span className="text-sm font-bold text-neutral-900">School Announcements</span>
+                <span className="mt-1 block text-xs text-neutral-500">Read notices and official school updates.</span>
+              </button>
+              <button type="button" onClick={() => setActiveTab('ai')} className="rounded-2xl border border-neutral-200 bg-white p-5 text-left hover:border-emerald-300">
+                <span className="text-sm font-bold text-neutral-900">Parent AI Assistant</span>
+                <span className="mt-1 block text-xs text-neutral-500">Ask questions about linked children and school services.</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'overview' && user?.role === 'student' && (
           <div className="space-y-6">
             {/* Quick Metrics Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -2095,7 +2202,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         {/* ==================================================== */}
         {/* TAB 2: MY PROFILE                                    */}
         {/* ==================================================== */}
-        {activeTab === 'profile' && student && (
+        {user?.role === 'student' && activeTab === 'profile' && student && (
           <div className="space-y-6">
             <div className="bg-white rounded-2xl border border-neutral-200 p-6 sm:p-8 shadow-xs space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-neutral-200">
@@ -2716,7 +2823,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         {/* ==================================================== */}
         {/* TAB 6: TIMETABLE                                     */}
         {/* ==================================================== */}
-        {activeTab === 'homework' && (
+        {user?.role === 'student' && activeTab === 'homework' && (
           <section className="bg-white rounded-2xl border border-neutral-200 p-4 sm:p-7 shadow-xs space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div><h3 className="text-lg font-bold text-neutral-900">My Homework</h3><p className="text-sm text-neutral-500">Assignments for {student?.class_name || 'your class'} · Section {student?.section || 'A'}</p></div>
@@ -2809,7 +2916,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
 
 
 
-        {activeTab === 'timetable' && (
+        {user?.role === 'student' && activeTab === 'timetable' && (
           <div className="bg-white rounded-2xl border border-neutral-200 p-6 sm:p-8 shadow-xs space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-neutral-200">
               <div>
