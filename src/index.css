@@ -73,10 +73,132 @@
   }
 }
 
-/* Print helpers for DMC certificates, fee challans, and timetables */
+/* Shared, isolated print layout for official school documents and reports. */
+@page {
+  size: A4 portrait;
+  margin: 12mm;
+}
+
+@page ssc-landscape {
+  size: A4 landscape;
+  margin: 10mm;
+}
+
 @media print {
-  body {
-    background-color: #ffffff !important;
+  html,
+  body,
+  #root {
+    width: 100% !important;
+    min-width: 0 !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  .ssc-print-root,
+  .ssc-print-root * {
+    visibility: visible !important;
+  }
+
+  .ssc-print-root {
+    position: fixed !important;
+    inset: 0 auto auto 0 !important;
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    min-width: 0 !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: #fff !important;
+    box-shadow: none !important;
+    color: #111 !important;
+    page: auto;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .ssc-print-root.ssc-print-landscape {
+    page: ssc-landscape;
+  }
+
+  .ssc-print-root > * {
+    margin-left: auto !important;
+    margin-right: auto !important;
+  }
+
+  .ssc-print-root button,
+  .ssc-print-root input,
+  .ssc-print-root select,
+  .ssc-print-root textarea,
+  .ssc-print-hidden,
+  .no-print,
+  .print\\:hidden {
+    display: none !important;
+  }
+
+  .ssc-print-root table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    break-inside: auto;
+  }
+
+  .ssc-print-root thead {
+    display: table-header-group;
+  }
+
+  .ssc-print-root tfoot {
+    display: table-footer-group;
+  }
+
+  .ssc-print-root tr,
+  .ssc-print-root img,
+  .ssc-print-root svg,
+  .ssc-print-keep-together {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .ssc-print-root h1,
+  .ssc-print-root h2,
+  .ssc-print-root h3 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .ssc-print-root .overflow-hidden,
+  .ssc-print-root .overflow-x-auto,
+  .ssc-print-root .overflow-y-auto {
+    overflow: visible !important;
+  }
+
+  .ssc-print-root .min-w-\\[640px\\],
+  .ssc-print-root .min-w-\\[760px\\] {
+    min-width: 0 !important;
+  }
+
+  .ssc-print-root a {
+    color: inherit !important;
+    text-decoration: none !important;
+  }
+
+  .ssc-print-root,
+  .ssc-print-root * {
+    animation: none !important;
+    transition: none !important;
+    text-shadow: none !important;
   }
 }
 
