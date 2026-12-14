@@ -730,3 +730,110 @@ html { scroll-padding-top: 5.5rem; }
     animation: none !important;
   }
 }
+
+
+/* Mobile workspace scrolling: keep the portal header visible while the full
+   dashboard content remains touch-scrollable on iOS and Android. */
+@media (max-width: 1023px) {
+  .ssc-portal-shell {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  .ssc-portal-shell > header {
+    position: relative;
+    top: auto;
+    flex: 0 0 auto;
+  }
+
+  .ssc-portal-shell > main {
+    flex: 1 1 0%;
+    height: 0;
+    min-height: 0;
+    max-height: none;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
+    touch-action: pan-y;
+    align-content: start;
+    scroll-padding-block: 12px;
+  }
+
+  .ssc-portal-shell .ssc-role-content {
+    min-height: min-content;
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
+  }
+
+  .ssc-portal-shell .ssc-role-sidebar {
+    position: relative;
+    top: auto;
+    z-index: 5;
+  }
+
+  .ssc-portal-shell .ssc-role-nav {
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-x pan-y;
+  }
+
+  .ssc-portal-shell .ssc-role-nav-group[open] > .ssc-role-nav-group-items {
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .ssc-admin-shell {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  .ssc-admin-shell > .ssc-admin-mobilebar {
+    position: relative;
+    top: auto;
+    flex: 0 0 auto;
+  }
+
+  .ssc-admin-shell > .ssc-admin-main {
+    flex: 1 1 0%;
+    width: 100%;
+    height: 0;
+    min-height: 0;
+    max-height: none;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
+    touch-action: pan-y;
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
+  }
+
+  .ssc-admin-sidebar {
+    height: 100vh;
+    height: 100dvh;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .ssc-admin-sidebar nav {
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
+  }
+}
+
+@media (max-width: 640px) {
+  .ssc-portal-shell > main {
+    padding-top: 12px;
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+  }
+
+  .ssc-admin-shell > .ssc-admin-main {
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
+  }
+}
