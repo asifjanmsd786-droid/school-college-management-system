@@ -31,7 +31,7 @@ import {
 import { buildStudentParentClaimFilter } from './parentAccess.ts';
 import { canTrackInquiry, createInquiryReference } from './contactTrackerSecurity.ts';
 import { validateAdminTeacherInitialPassword } from './adminTeacherAccountPolicy.ts';
-import { isClassAssignedToTeacher, normalizeClassAccessLabel } from './classAccess.ts';
+import { isClassAssignedToTeacher, normalizeClassAccessLabel, normalizeAcademicClassName } from './classAccess.ts';
 import { toPublicTeacherDirectory } from './publicTeacherDirectory.ts';
 import { canAssignTeacherHomework, getTeacherAssignmentScopes, isTeacherAssignedToClassSection, isTeacherSubjectAssigned } from './teacherHomeworkAccess.ts';
 import { buildTeacherClassSectionFilter, buildTeacherTimetableFilter } from './teacherDashboardScope.ts';
@@ -2067,15 +2067,6 @@ function isStudentNameMatch(studentName: string, inputName: string): boolean {
     return true;
   }
   return false;
-}
-
-function normalizeAcademicClassName(value: unknown): string {
-  return String(value ?? '')
-    .normalize('NFKC')
-    .trim()
-    .replace(/^(?:class|grade)\s*[-:]?\s*/i, '')
-    .replace(/[^a-z0-9]/gi, '')
-    .toLowerCase();
 }
 
 function isStudentClassMatch(studentClass: string, inputClass: string): boolean {
@@ -4799,11 +4790,16 @@ router.post('/classes', authenticateToken, requireRole(['super_admin', 'admin'])
       capVal = parsedCap;
     }
 
-    const existing = await ClassModel.findOne({
-      name: { $regex: new RegExp(`^${escapeRegexLiteral(cleanName)}$`, 'i') },
-    }).lean();
+    const classKey = normalizeAcademicClassName(cleanName);
+    if (!classKey) {
+      return res.status(400).json({ error: 'Enter a class name containing letters or numbers.' });
+    }
+    const existingNames = await ClassModel.find().select('name').lean();
+    const existing = existingNames.find(item => normalizeAcademicClassName(item.name) === classKey);
     if (existing) {
-      return res.status(409).json({ error: 'A class with this name already exists' });
+      return res.status(409).json({
+        error: `This class label matches the existing class "${existing.name}" after formatting normalization. Use the existing class label instead of creating a duplicate.`,
+      });
     }
 
     const recordId = `cls_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -4847,12 +4843,16 @@ router.put('/classes/:id', authenticateToken, requireRole(['super_admin', 'admin
       if (!cleanName) {
         return res.status(400).json({ error: 'Class name cannot be empty' });
       }
-      const dup = await ClassModel.findOne({
-        _id: { $ne: existing._id },
-        name: { $regex: new RegExp(`^${escapeRegexLiteral(cleanName)}$`, 'i') },
-      }).lean();
+      const classKey = normalizeAcademicClassName(cleanName);
+      if (!classKey) {
+        return res.status(400).json({ error: 'Enter a class name containing letters or numbers.' });
+      }
+      const otherClassNames = await ClassModel.find({ _id: { $ne: existing._id } }).select('name').lean();
+      const dup = otherClassNames.find(item => normalizeAcademicClassName(item.name) === classKey);
       if (dup) {
-        return res.status(409).json({ error: 'A class with this name already exists' });
+        return res.status(409).json({
+          error: `This class label matches the existing class "${dup.name}" after formatting normalization. Keep the existing class label to avoid splitting student records.`,
+        });
       }
       existing.name = cleanName;
     }
