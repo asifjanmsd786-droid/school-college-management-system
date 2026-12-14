@@ -16,16 +16,22 @@ export function usePanelHistory<T extends string>(
   const onExitRef = useRef(onExitPanel);
   const lastPageRef = useRef(activePage);
   const initialPageRef = useRef(activePage);
+  const initialHistoryEntryRef = useRef(false);
   const suppressPushRef = useRef(false);
 
   onExitRef.current = onExitPanel;
 
   useEffect(() => {
-    window.history.pushState(
-      { __sscPanelNavigation: true, __sscPanelId: panelId, __sscPanelPage: initialPageRef.current },
-      '',
-      window.location.href,
-    );
+    if (!initialHistoryEntryRef.current) {
+      const previousState = window.history.state;
+      const preservedState = previousState && typeof previousState === 'object' ? previousState : {};
+      window.history.pushState(
+        { ...preservedState, __sscPanelNavigation: true, __sscPanelId: panelId, __sscPanelPage: initialPageRef.current },
+        '',
+        window.location.href,
+      );
+      initialHistoryEntryRef.current = true;
+    }
 
     const handlePopState = (event: PopStateEvent) => {
       const state = event.state as {
@@ -64,8 +70,10 @@ export function usePanelHistory<T extends string>(
       return;
     }
 
+    const previousState = window.history.state;
+    const preservedState = previousState && typeof previousState === 'object' ? previousState : {};
     window.history.pushState(
-      { __sscPanelNavigation: true, __sscPanelId: panelId, __sscPanelPage: activePage },
+      { ...preservedState, __sscPanelNavigation: true, __sscPanelId: panelId, __sscPanelPage: activePage },
       '',
       window.location.href,
     );
