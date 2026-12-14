@@ -232,3 +232,140 @@
   .ssc-role-nav-item { font-size:11px; }
   .ssc-module-card { padding:11px; }
 }
+
+
+/* Shawan school loading experience */
+.ssc-loading-screen {
+  position: relative;
+  display: flex;
+  min-height: 100vh;
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 2rem 1.25rem;
+  color: #f7fbff;
+  text-align: center;
+  background:
+    radial-gradient(ellipse at 50% 38%, rgba(28, 104, 125, .32), transparent 42%),
+    radial-gradient(ellipse at 12% 100%, rgba(17, 82, 73, .25), transparent 44%),
+    linear-gradient(145deg, #08172b 0%, #102b4a 52%, #0b2636 100%);
+}
+.ssc-loading-screen::before,
+.ssc-loading-screen::after {
+  position: absolute;
+  width: min(72vw, 680px);
+  aspect-ratio: 1;
+  border: 1px solid rgba(206, 229, 246, .075);
+  border-radius: 50%;
+  content: "";
+  pointer-events: none;
+}
+.ssc-loading-screen::before { transform: scale(.78); }
+.ssc-loading-screen::after { transform: scale(1.08); }
+.ssc-loading-orbit {
+  position: relative;
+  display: grid;
+  width: 116px;
+  height: 116px;
+  place-items: center;
+  margin-bottom: 1.8rem;
+}
+.ssc-loading-orbit-ring {
+  position: absolute;
+  inset: 0;
+  border: 1px solid rgba(185, 226, 220, .28);
+  border-radius: 50%;
+}
+.ssc-loading-orbit-ring-one {
+  border-top-color: #72d5bd;
+  border-right-color: rgba(114, 213, 189, .08);
+  animation: ssc-loading-spin 2.4s linear infinite;
+}
+.ssc-loading-orbit-ring-two {
+  inset: 10px;
+  border-bottom-color: #e4c58c;
+  border-left-color: rgba(228, 197, 140, .08);
+  animation: ssc-loading-spin 3.2s linear infinite reverse;
+}
+.ssc-loading-emblem {
+  display: grid;
+  width: 66px;
+  height: 66px;
+  place-items: center;
+  color: #e4c58c;
+  border: 1px solid rgba(228, 197, 140, .3);
+  border-radius: 22px;
+  background: linear-gradient(145deg, rgba(255,255,255,.13), rgba(255,255,255,.035));
+  box-shadow: 0 12px 34px rgba(0,0,0,.22), inset 0 1px rgba(255,255,255,.14);
+  animation: ssc-loading-float 2.8s ease-in-out infinite;
+}
+.ssc-loading-cap {
+  position: absolute;
+  right: -2px;
+  bottom: 4px;
+  display: grid;
+  width: 31px;
+  height: 31px;
+  place-items: center;
+  color: #0b2b43;
+  border: 2px solid #102b4a;
+  border-radius: 50%;
+  background: #9de1cd;
+}
+.ssc-loading-copy { position: relative; z-index: 1; }
+.ssc-loading-brand {
+  margin-bottom: .55rem;
+  color: #9de1cd;
+  font-size: .65rem;
+  font-weight: 800;
+  letter-spacing: .2em;
+}
+.ssc-loading-copy h1 {
+  color: #fff;
+  font-family: var(--font-serif);
+  font-size: clamp(1.2rem, 3vw, 1.65rem);
+  font-weight: 700;
+  letter-spacing: -.025em;
+}
+.ssc-loading-copy > p:last-child {
+  margin-top: .5rem;
+  color: rgba(230, 239, 247, .68);
+  font-size: .78rem;
+}
+.ssc-loading-skeleton {
+  display: flex;
+  width: min(280px, 80vw);
+  gap: 7px;
+  margin-top: 2rem;
+}
+.ssc-loading-skeleton span {
+  height: 3px;
+  flex: 1;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255,255,255,.13);
+}
+.ssc-loading-skeleton span::after {
+  display: block;
+  width: 45%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, transparent, #9de1cd, transparent);
+  content: "";
+  animation: ssc-loading-sweep 1.5s ease-in-out infinite;
+}
+.ssc-loading-skeleton span:nth-child(2)::after { animation-delay: .2s; }
+.ssc-loading-skeleton span:nth-child(3)::after { animation-delay: .4s; }
+@keyframes ssc-loading-spin { to { transform: rotate(360deg); } }
+@keyframes ssc-loading-float { 50% { transform: translateY(-5px); } }
+@keyframes ssc-loading-sweep { from { transform: translateX(-120%); } to { transform: translateX(260%); } }
+@media (prefers-reduced-motion: reduce) {
+  .ssc-loading-orbit-ring-one,
+  .ssc-loading-orbit-ring-two,
+  .ssc-loading-emblem,
+  .ssc-loading-skeleton span::after {
+    animation: none !important;
+  }
+}
