@@ -13,6 +13,7 @@ import {
   GalleryItem,
 } from './types';
 import { Navbar } from './components/Navbar';
+import { SchoolLoadingScreen } from './components/ui/SchoolLoadingScreen';
 import { NoticeBanner } from './components/NoticeBanner';
 import { HeroSection } from './components/HeroSection';
 import { AboutSection } from './components/AboutSection';
@@ -32,11 +33,7 @@ const TeacherPortal = lazy(() => import('./components/TeacherPortal').then(modul
 const AdminDashboard = lazy(() => import('./components/AdminDashboard').then(module => ({ default: module.AdminDashboard })));
 
 function PortalLoadingFallback() {
-  return (
-    <div role="status" aria-live="polite" className="min-h-screen bg-neutral-950 flex items-center justify-center p-6">
-      <p className="text-sm text-neutral-300">Loading secure school workspace…</p>
-    </div>
-  );
+  return <SchoolLoadingScreen title="Securing your school workspace" detail="Preparing your personalized portal" />;
 }
 
 function getScrollBehavior(): ScrollBehavior {
