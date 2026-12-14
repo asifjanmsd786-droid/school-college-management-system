@@ -26,7 +26,7 @@ const money = (value: number) => new Intl.NumberFormat('en-PK', {
 const dateLabel = (value: unknown) => {
   if (!value) return 'Date not set';
   const date = new Date(String(value));
-  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleDateString('en-PK', { day: 'numeric', month: 'short' });
+  return Number.isNaN(date.getTime()) ? 'Date unavailable' : date.toLocaleDateString('en-PK', { day: 'numeric', month: 'short' });
 };
 
 export const ModernAdminOverview: React.FC<OverviewProps> = ({
@@ -38,8 +38,14 @@ export const ModernAdminOverview: React.FC<OverviewProps> = ({
   const collected = Number(stats?.totalCollectedFee) || 0;
   const outstanding = Number(stats?.totalPendingFee) || 0;
   const totalFee = collected + outstanding;
-  const collectionRate = totalFee ? Math.min(100, Math.round(collected / totalFee * 100)) : 0;
-  const attendanceRate = Number(stats?.attendanceRate) || 0;
+  const feeRecordCount = Number(stats?.totalFeeRecords) || 0;
+  const collectionRate = feeRecordCount > 0 && totalFee > 0
+    ? Math.min(100, Math.round(collected / totalFee * 100))
+    : null;
+  const todayMarked = Number(stats?.todayMarked) || 0;
+  const attendanceRate = todayMarked > 0 && stats?.attendanceRate !== null && Number.isFinite(Number(stats?.attendanceRate))
+    ? Number(stats.attendanceRate)
+    : null;
   const classCounts = students.reduce((acc: Record<string, number>, student: any) => {
     const key = student.class_name || 'Unassigned';
     acc[key] = (acc[key] || 0) + 1;
@@ -55,7 +61,7 @@ export const ModernAdminOverview: React.FC<OverviewProps> = ({
   const metrics = [
     { label: 'Total students', value: totalStudents.toLocaleString(), note: `${classes.length} academic classes`, icon: Users, tone: 'blue' },
     { label: 'Faculty members', value: totalTeachers.toLocaleString(), note: 'Teachers & academic staff', icon: GraduationCap, tone: 'mint' },
-    { label: 'Today attendance', value: `${attendanceRate}%`, note: `${Number(stats?.presentToday)||0} present · ${Number(stats?.todayMarked)||0} marked`, icon: ClipboardCheck, tone: 'violet' },
+    { label: 'Today attendance', value: attendanceRate === null ? 'Not marked' : `${attendanceRate}%`, note: todayMarked > 0 ? `${Number(stats?.presentToday)||0} present · ${todayMarked} marked` : 'No attendance records yet', icon: ClipboardCheck, tone: 'violet' },
     { label: 'Pending admissions', value: (Number(stats?.pendingAdmissions) || 0).toLocaleString(), note: `${Number(stats?.approvedAdmissions)||0} approved applications`, icon: UserPlus, tone: 'amber' },
   ];
   const modules = [
@@ -77,17 +83,21 @@ export const ModernAdminOverview: React.FC<OverviewProps> = ({
 
   return (
     <div className="ssc-overview space-y-5 sm:space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[.18em] text-blue-600">Shawan School & College · Paharpur</p>
-          <h1 className="mt-1 text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">{isTeacher ? 'Faculty dashboard' : 'Admin dashboard'}</h1>
-          <p className="mt-1 text-sm text-slate-500">{isTeacher ? 'Your classes, attendance and academic responsibilities.' : 'Manage your school operations from one workspace.'}</p>
+      <section className="ssc-dashboard-hero rounded-3xl p-5 sm:p-7 text-white flex flex-col xl:flex-row xl:items-center xl:justify-between gap-5">
+        <div className="min-w-0">
+          <p className="text-[11px] font-bold uppercase tracking-[.2em] text-cyan-200">Shawan School & College · Paharpur</p>
+          <h1 className="mt-2 text-2xl sm:text-3xl font-extrabold tracking-tight">{isTeacher ? 'Faculty dashboard' : 'School overview'}</h1>
+          <p className="mt-2 max-w-2xl text-sm text-blue-100">{isTeacher ? 'Your classes, attendance and academic responsibilities in one workspace.' : 'A clear view of school operations, academic activity and verified records.'}</p>
+          <div className="mt-4 flex flex-wrap items-center gap-2 text-[11px] font-semibold text-blue-100">
+            <span className="rounded-full border border-white/20 bg-white/10 px-3 py-1.5">{new Date().toLocaleDateString('en-PK', { timeZone: 'Asia/Karachi', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span>
+            <span className="rounded-full border border-white/20 bg-white/10 px-3 py-1.5">Live school records</span>
+          </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => onNavigate(isTeacher ? 'attendance' : 'students')} className="ssc-secondary-btn"><Users size={16}/> {isTeacher ? 'My classes' : 'Student directory'}</button>
-          {!isTeacher && <button type="button" onClick={() => onAskAI('Give me a current school operations summary using live records.')} className="ssc-primary-btn"><Sparkles size={16}/> Ask AI assistant</button>}
+        <div className="flex flex-wrap gap-2 xl:justify-end">
+          <button type="button" onClick={() => onNavigate(isTeacher ? 'attendance' : 'students')} className="rounded-xl border border-white/25 bg-white/10 px-4 py-2.5 text-xs font-bold text-white hover:bg-white/20 transition-colors"><Users size={15} className="mr-1.5 inline"/> {isTeacher ? 'My classes' : 'Student directory'}</button>
+          {!isTeacher && <button type="button" onClick={() => onAskAI('Give me a current school operations summary using live records.')} className="rounded-xl bg-white px-4 py-2.5 text-xs font-extrabold text-[#12315e] hover:bg-blue-50 transition-colors"><Sparkles size={15} className="mr-1.5 inline"/> Ask AI assistant</button>}
         </div>
-      </div>
+      </section>
 
       <section className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-4 gap-3">
         {metrics.filter(metric => !isTeacher || metric.label !== 'Pending admissions').map(({ label, value, note, icon: Icon, tone }) => (
@@ -144,13 +154,15 @@ export const ModernAdminOverview: React.FC<OverviewProps> = ({
 
         {!isTeacher && <article className="ssc-panel p-4 sm:p-5">
           <div className="flex items-center justify-between"><div><h2 className="ssc-panel-title">Fee collection</h2><p className="ssc-panel-subtitle">Verified collections and outstanding balance</p></div><Wallet className="text-blue-500" size={20}/></div>
-          <div className="mt-5"><p className="text-xs text-slate-500">Total collected</p><p className="mt-1 text-2xl font-extrabold text-slate-900">{money(collected)}</p></div>
-          <div className="mt-4 h-3 rounded-full bg-slate-100 overflow-hidden"><div className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400" style={{width:`${collectionRate}%`}}/></div>
-          <div className="mt-2 flex items-center justify-between text-xs"><span className="font-semibold text-emerald-700">{collectionRate}% collected</span><span className="text-slate-500">{money(totalFee)} total</span></div>
-          <div className="mt-5 grid grid-cols-2 gap-3">
-            <div className="rounded-xl bg-emerald-50 p-3"><p className="text-[11px] text-emerald-700">Collected</p><p className="mt-1 font-bold text-emerald-900 text-sm">{money(collected)}</p></div>
-            <div className="rounded-xl bg-rose-50 p-3"><p className="text-[11px] text-rose-700">Outstanding</p><p className="mt-1 font-bold text-rose-900 text-sm">{money(outstanding)}</p></div>
-          </div>
+          {feeRecordCount > 0 ? <>
+            <div className="mt-5"><p className="text-xs text-slate-500">Total collected</p><p className="mt-1 text-2xl font-extrabold text-slate-900">{money(collected)}</p></div>
+            <div className="mt-4 h-3 rounded-full bg-slate-100 overflow-hidden"><div className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400" style={{width:`${collectionRate ?? 0}%`}}/></div>
+            <div className="mt-2 flex items-center justify-between text-xs"><span className="font-semibold text-emerald-700">{collectionRate ?? 0}% collected</span><span className="text-slate-500">{money(totalFee)} total</span></div>
+            <div className="mt-5 grid grid-cols-2 gap-3">
+              <div className="rounded-xl bg-emerald-50 p-3"><p className="text-[11px] text-emerald-700">Collected</p><p className="mt-1 font-bold text-emerald-900 text-sm">{money(collected)}</p></div>
+              <div className="rounded-xl bg-rose-50 p-3"><p className="text-[11px] text-rose-700">Outstanding</p><p className="mt-1 font-bold text-rose-900 text-sm">{money(outstanding)}</p></div>
+            </div>
+          </> : <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">No fee records are currently saved. The school fee balance cannot be confirmed yet.</div>}
           <button type="button" onClick={() => onNavigate('fees')} className="mt-4 text-xs font-bold text-blue-700 flex items-center gap-1">Open fee records <ChevronRight size={14}/></button>
         </article>}
       </section>

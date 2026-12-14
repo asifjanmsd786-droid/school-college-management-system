@@ -141,6 +141,7 @@ import { buildVerifiedFeeCollectionFilter, calculateFeeCollectionStats } from '.
 import { financeRouter } from './financeRoutes.ts';
 import { libraryRouter } from './libraryRoutes.ts';
 import { transportRouter } from './transportRoutes.ts';
+import { calculateAttendanceRate, getPakistanSchoolDateKey } from './dashboardMetrics.ts';
 import { qrAttendanceRouter } from './qrAttendanceRoutes.ts';
 
 export const router = express.Router();
@@ -3000,7 +3001,7 @@ router.get('/dashboard/stats', authenticateToken, requireRole(['super_admin', 'a
   if (!ensureMongoReady(res)) return;
   try {
     const isTeacher = req.user?.role === 'teacher';
-    const today = new Date().toISOString().split('T')[0];
+    const today = getPakistanSchoolDateKey();
     const teacher = isTeacher ? await getAuthenticatedTeacherMongo(req) : null;
     const teacherIds = teacher
       ? Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))))
@@ -3087,7 +3088,7 @@ router.get('/dashboard/stats', authenticateToken, requireRole(['super_admin', 'a
     const totalAnnouncements = Number(publishedAnnCount) || 0;
     const activeAnnouncements = totalAnnouncements;
     const recentAnnouncements = recentAnnDocs.map(toAnnouncementDto);
-    const attendanceRate = totalMarkedToday > 0 ? Math.round((presentToday / totalMarkedToday) * 100) : 100;
+    const attendanceRate = calculateAttendanceRate(presentToday, totalMarkedToday);
 
     const totalPendingFee = isTeacher ? 0 : allFeeDocs.reduce((acc, f) => acc + (Number(f.pending_amount) || 0), 0);
     const totalCollectedFee = isTeacher ? 0 : allFeeDocs.reduce((acc, f) => acc + (Number(f.paid_amount) || 0), 0);
@@ -3108,6 +3109,7 @@ router.get('/dashboard/stats', authenticateToken, requireRole(['super_admin', 'a
       attendanceRate,
       totalPendingFee,
       totalCollectedFee,
+      totalFeeRecords: allFeeDocs.length,
       upcomingEvents,
       totalAnnouncements,
       activeAnnouncements,

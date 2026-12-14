@@ -80,6 +80,29 @@
   }
 }
 
+/* School dashboard hero */
+.ssc-dashboard-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 88% 12%, rgba(65, 190, 220, .28), transparent 34%),
+    linear-gradient(120deg, #102b57 0%, #174d88 58%, #1769a5 100%);
+  box-shadow: 0 16px 38px rgba(16, 43, 87, .16);
+}
+.ssc-dashboard-hero::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: 240px;
+  height: 240px;
+  right: -80px;
+  bottom: -145px;
+  border: 1px solid rgba(255,255,255,.16);
+  border-radius: 50%;
+  box-shadow: 0 0 0 28px rgba(255,255,255,.035), 0 0 0 58px rgba(255,255,255,.025);
+}
+
 /* Premium Shawan administrative dashboard */
 .ssc-overview {
   color: #17233d;

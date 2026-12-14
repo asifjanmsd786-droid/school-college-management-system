@@ -383,7 +383,8 @@ export const api = {
       approvedAdmissions: number;
       todayMarked: number;
       presentToday: number;
-      attendanceRate: number;
+      attendanceRate: number | null;
+      totalFeeRecords: number;
       totalPendingFee: number;
       totalCollectedFee: number;
       upcomingEvents: number;
