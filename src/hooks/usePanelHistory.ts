@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
 
-type PanelPageSetter<T extends string> = React.Dispatch<React.SetStateAction<T>>;
+type PanelPageSetter<T extends string> = Dispatch<SetStateAction<T>>;
 
 /**
  * Keeps in-panel navigation in the browser history so mobile Back returns to
