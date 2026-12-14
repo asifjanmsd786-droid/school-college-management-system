@@ -288,7 +288,7 @@ function SchoolApp() {
 
   // Render Public Website
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-neutral-50 flex flex-col text-neutral-900 selection:bg-emerald-900 selection:text-white">
+    <div className="ssc-public-site min-h-screen w-full max-w-full overflow-x-clip bg-neutral-50 flex flex-col text-neutral-900 selection:bg-emerald-900 selection:text-white">
       {/* Keyboard Accessibility Skip Link */}
       <a
         href="#main-content"
