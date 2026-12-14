@@ -1750,7 +1750,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* Mobile & Tablet Sticky Header Bar */}
       <header className="ssc-admin-mobilebar lg:hidden sticky top-0 z-30 bg-neutral-950 text-white border-b border-neutral-800 px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">        <button
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
           type="button"
           onClick={handlePanelBack}
           aria-label="Go back to previous admin page"
