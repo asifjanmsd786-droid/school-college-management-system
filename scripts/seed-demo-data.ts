@@ -97,6 +97,7 @@ export async function seedDemoDatabase(): Promise<{
     { $set: { record_id: 'usr_demo_admin', email: demoAdminEmail, name: 'Demo School Administrator', role: 'admin', password_hash: demoPasswordHash, linked_id: 'demo_admin', status: 'active' } },
     { upsert: true }
   );
+  counts.admin_accounts = 2;
 
   // ============================================================================
   // 1. CLASSES & SECTIONS
@@ -1148,6 +1149,7 @@ export async function seedDemoDatabase(): Promise<{
     { book_id: 'book_demo_003', title: 'English Grammar in Use', author: 'Raymond Murphy', isbn: 'DEMO-ISBN-003', category: 'English', publisher: 'Cambridge', shelf_location: 'Language C-01', total_copies: 8, available_copies: 8, active: true },
   ];
   for (const book of libraryBooks) await LibraryBookModel.updateOne({ book_id: book.book_id }, { $set: book }, { upsert: true });
+  counts.library_books = libraryBooks.length;
   const loanStudent = rawStudents[25];
   if (loanStudent) {
     await LibraryLoanModel.updateOne(
@@ -1156,17 +1158,20 @@ export async function seedDemoDatabase(): Promise<{
       { upsert: true }
     );
   }
+  counts.library_loans = loanStudent ? 1 : 0;
 
   const vehicles = [
     { vehicle_id: 'veh_demo_001', registration_no: 'DEMO-001', vehicle_type: 'School Bus', capacity: 40, driver_name: 'Demo Driver One', driver_phone: '+92 300 0000001', route_assignment_revision: 0, active: true },
     { vehicle_id: 'veh_demo_002', registration_no: 'DEMO-002', vehicle_type: 'School Van', capacity: 18, driver_name: 'Demo Driver Two', driver_phone: '+92 300 0000002', route_assignment_revision: 0, active: true },
   ];
   for (const vehicle of vehicles) await TransportVehicleModel.updateOne({ vehicle_id: vehicle.vehicle_id }, { $set: vehicle }, { upsert: true });
+  counts.transport_vehicles = vehicles.length;
   const routes = [
     { route_id: 'route_demo_001', name: 'Paharpur Central Route', area: 'Central Paharpur', pickup_points: ['Main Bazaar', 'Rangpur Road', 'School Gate'], monthly_fee: 1800, vehicle_id: 'veh_demo_001', vehicle_label: 'DEMO-001', active: true, active_assignments_count: 2, capacity_revision: 1 },
     { route_id: 'route_demo_002', name: 'Band Kurai Route', area: 'Band Kurai', pickup_points: ['Band Kurai Stop', 'Canal Bridge', 'School Gate'], monthly_fee: 2200, vehicle_id: 'veh_demo_002', vehicle_label: 'DEMO-002', active: true, active_assignments_count: 2, capacity_revision: 1 },
   ];
   for (const route of routes) await TransportRouteModel.updateOne({ route_id: route.route_id }, { $set: route }, { upsert: true });
+  counts.transport_routes = routes.length;
   const transportStudents = [rawStudents[0], rawStudents[1], rawStudents[2], rawStudents[3]].filter(Boolean);
   for (let index = 0; index < transportStudents.length; index++) {
     const student = transportStudents[index];
@@ -1177,22 +1182,26 @@ export async function seedDemoDatabase(): Promise<{
       { upsert: true }
     );
   }
+  counts.transport_assignments = transportStudents.length;
 
   const taskTeacher = teachersData[0];
   const taskTeacherId = taskTeacher?.record_id || 'tch_demo_01';
   const taskTeacherName = taskTeacher?.name || 'Demo Teacher';
   await TeacherTaskModel.updateOne(
     { task_id: 'task_demo_001' },
-    { $set: { task_id: 'task_demo_001', title: 'Prepare weekly lesson plan', description: 'Prepare the weekly Physics lesson plan and practical activities.', teacher_id: taskTeacherId, teacher_name: taskTeacherName, class_name: 'Class 9', section: 'A', priority: 'High', status: 'Pending', due_date: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10), assigned_by: 'Demo School Administrator' } },
+    { $set: { task_id: 'task_demo_001', title: 'Prepare weekly lesson plan', description: 'Prepare the weekly Physics lesson plan and practical activities.', teacher_id: taskTeacherId, teacher_name: taskTeacherName, class_name: 'Class 9', section: 'A', priority: 'High' as const, status: 'Pending' as const, due_date: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10), assigned_by: 'Demo School Administrator' } },
     { upsert: true }
   );
+  counts.teacher_tasks = 1;
   await HomeworkModel.updateOne(
     { homework_id: 'homework_demo_001' },
     { $set: { homework_id: 'homework_demo_001', title: 'Motion and Force Practice', description: 'Solve the end-of-chapter questions on motion and force.', class_name: 'Class 9', section: 'A', subject: 'Physics', teacher_id: taskTeacherId, teacher_name: taskTeacherName, assigned_date: new Date().toISOString().slice(0, 10), due_date: new Date(Date.now() + 4 * 86400000).toISOString().slice(0, 10), total_marks: 20, instructions: 'Show complete working for numerical questions.' } },
     { upsert: true }
   );
 
+  counts.homework = 1;
   const nowIso = new Date().toISOString();
+  counts.payroll = teachersData.length;
   for (let index = 0; index < teachersData.length; index++) {
     const teacher = teachersData[index];
     const basic = 35000 + index * 1500;
@@ -1203,10 +1212,11 @@ export async function seedDemoDatabase(): Promise<{
     );
   }
   const expenseSamples = [
-    { record_id: 'expense_demo_001', title: 'Classroom stationery', category: 'Supplies', amount: 12500, expense_date: new Date().toISOString().slice(0, 10) },
-    { record_id: 'expense_demo_002', title: 'Campus electricity bill', category: 'Utilities', amount: 28400, expense_date: new Date().toISOString().slice(0, 10) },
-    { record_id: 'expense_demo_003', title: 'Bus maintenance', category: 'Transport', amount: 9500, expense_date: new Date().toISOString().slice(0, 10) },
+    { record_id: 'expense_demo_001', title: 'Classroom stationery', category: 'Supplies' as const, amount: 12500, expense_date: new Date().toISOString().slice(0, 10) },
+    { record_id: 'expense_demo_002', title: 'Campus electricity bill', category: 'Utilities' as const, amount: 28400, expense_date: new Date().toISOString().slice(0, 10) },
+    { record_id: 'expense_demo_003', title: 'Bus maintenance', category: 'Transport' as const, amount: 9500, expense_date: new Date().toISOString().slice(0, 10) },
   ];
+  counts.expenses = expenseSamples.length;
   for (const expense of expenseSamples) {
     await ExpenseModel.updateOne(
       { record_id: expense.record_id },
