@@ -182,8 +182,7 @@ const checks: AuditCheck[] = [
       { $match: { count: { $gt: 1 } } },
       { $count: 'count' },
     ],
-  },,
-
+  },
   {
     collection: 'libraryloans',
     label: 'Library loans without a matching student',
