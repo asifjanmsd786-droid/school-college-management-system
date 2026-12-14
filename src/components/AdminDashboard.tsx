@@ -51,6 +51,8 @@ import {
   ChartNoAxesCombined,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useVisiblePolling } from '../hooks/useVisiblePolling';
+import { SchoolLoadingScreen } from './ui/SchoolLoadingScreen';
 import { api } from '../services/api';
 import { AdminAiAssistant } from './AdminAiAssistant';
 import { ModernAdminOverview } from './ModernAdminOverview';
@@ -145,6 +147,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [events, setEvents] = useState<SchoolEvent[]>([]);
   const [gallery, setGallery] = useState<GalleryItem[]>([]);
   const [messages, setMessages] = useState<ContactMessage[]>([]);
+  const lastAdminNotificationIds = useRef<Set<string> | null>(null);
   const [settings, setSettings] = useState<SchoolSettings | null>(null);
 
   // Fee Payments & Approvals States
@@ -1359,6 +1362,39 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   }, [user]);
 
+  // Keep the admin inbox, dashboard totals, assigned tasks and alerts in sync.
+  // This light refresh avoids reloading every management module or disturbing open forms.
+  useVisiblePolling(async () => {
+    const [statsResult, messagesResult, tasksResult, notificationsResult] = await Promise.allSettled([
+      api.getDashboardStats(),
+      api.getContactMessages(),
+      api.getAdminTeacherTasks(),
+      api.getNotifications(),
+    ]);
+
+    if (statsResult.status === 'fulfilled') setStats(statsResult.value);
+    if (messagesResult.status === 'fulfilled') setMessages(messagesResult.value);
+    if (tasksResult.status === 'fulfilled') setTeacherTasks(tasksResult.value.tasks || []);
+
+    if (notificationsResult.status === 'fulfilled') {
+      const nextNotifications = Array.isArray(notificationsResult.value) ? notificationsResult.value : [];
+      const nextIds = new Set(nextNotifications.map((item: any) => String(item.id || item._id || '')).filter(Boolean));
+      const previousIds = lastAdminNotificationIds.current;
+      if (previousIds) {
+        const newest = nextNotifications.find((item: any) => {
+          const id = String(item.id || item._id || '');
+          return id && !previousIds.has(id);
+        });
+        if (newest) {
+          const title = String(newest.title || 'New school notification');
+          const message = String(newest.message || '');
+          showNotification(message ? `${title}: ${message}` : title);
+        }
+      }
+      lastAdminNotificationIds.current = nextIds;
+    }
+  }, 12000, Boolean(user && ['super_admin', 'admin'].includes(user.role)));
+
   // Keep the attendance selector aligned with the canonical classes returned by MongoDB.
   useEffect(() => {
     if (!classes.length) return;
@@ -1636,14 +1672,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   }
 
   if (loading && !students.length && !teachers.length) {
-    return (
-      <div className="min-h-screen bg-neutral-900 flex items-center justify-center p-4">
-        <div className="text-center space-y-3">
-          <div className="w-10 h-10 border-3 border-emerald-500 border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-xs font-semibold text-neutral-400">Loading Management System...</p>
-        </div>
-      </div>
-    );
+    return <SchoolLoadingScreen title="Opening the school management console" detail="Synchronizing students, staff and institutional records" />;
   }
 
   const allNavItems = [
