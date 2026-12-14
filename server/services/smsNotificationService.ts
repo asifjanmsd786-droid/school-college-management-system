@@ -124,6 +124,13 @@ export async function savePaymentSettings(newSettings: Partial<typeof DEFAULT_PA
   return merged;
 }
 
+/** No production SMS gateway is integrated yet. Never report a delivery without a provider receipt. */
+export function getSmsProviderBlockMessage(provider: string): string {
+  return provider === 'simulated'
+    ? 'SMS provider is simulated. No SMS was sent or delivered.'
+    : 'No supported real SMS gateway is configured. No SMS was sent or delivered.';
+}
+
 function interpolate(template: string, vars: Record<string, string | number>): string {
   let result = template;
   for (const [key, val] of Object.entries(vars)) {
@@ -154,25 +161,13 @@ export async function sendPaymentSubmissionSms(payment: {
     };
   }
 
-  if (settings.sms.provider === 'simulated') {
-    return {
-      sent: false,
-      message: 'SMS provider is simulated. No SMS was sent or delivered.',
-      status: 'Skipped',
-      destination_phone: payment.parent_phone,
-      timestamp,
-    };
-  }
-
-  const parentPhone = payment.parent_phone?.trim() || '';
-  if (!parentPhone) {
-    return {
-      sent: false,
-      message: 'Parent phone number not provided',
-      status: 'Skipped',
-      timestamp,
-    };
-  }
+  return {
+    sent: false,
+    message: getSmsProviderBlockMessage(String(settings.sms.provider)),
+    status: 'Skipped',
+    destination_phone: payment.parent_phone,
+    timestamp,
+  };
 
   const messageText = interpolate(settings.sms.template_submission, {
     parent_name: payment.parent_name || 'Parent/Guardian',
@@ -183,16 +178,7 @@ export async function sendPaymentSubmissionSms(payment: {
     school_name: 'Shawan School & College',
   });
 
-  // Simulated SMS transmission with telecom audit logging
-  console.log(`[SMS-GATEWAY] [OUTBOUND-SUBMISSION] To: ${parentPhone} | Message: "${messageText}"`);
-
-  return {
-    sent: true,
-    message: messageText,
-    status: 'Delivered',
-    destination_phone: parentPhone,
-    timestamp,
-  };
+  return { sent: false, message: 'SMS gateway unavailable.', status: 'Skipped', timestamp };
 }
 
 export async function sendPaymentApprovalSms(payment: {
@@ -217,25 +203,13 @@ export async function sendPaymentApprovalSms(payment: {
     };
   }
 
-  if (settings.sms.provider === 'simulated') {
-    return {
-      sent: false,
-      message: 'SMS provider is simulated. No SMS was sent or delivered.',
-      status: 'Skipped',
-      destination_phone: payment.parent_phone,
-      timestamp,
-    };
-  }
-
-  const parentPhone = payment.parent_phone?.trim() || '';
-  if (!parentPhone) {
-    return {
-      sent: false,
-      message: 'Parent phone number not provided',
-      status: 'Skipped',
-      timestamp,
-    };
-  }
+  return {
+    sent: false,
+    message: getSmsProviderBlockMessage(String(settings.sms.provider)),
+    status: 'Skipped',
+    destination_phone: payment.parent_phone,
+    timestamp,
+  };
 
   const messageText = interpolate(settings.sms.template_approved, {
     parent_name: payment.parent_name || 'Parent/Guardian',
@@ -247,15 +221,7 @@ export async function sendPaymentApprovalSms(payment: {
     school_name: 'Shawan School & College',
   });
 
-  console.log(`[SMS-GATEWAY] [OUTBOUND-CONFIRMATION] To: ${parentPhone} | Message: "${messageText}"`);
-
-  return {
-    sent: true,
-    message: messageText,
-    status: 'Delivered',
-    destination_phone: parentPhone,
-    timestamp,
-  };
+  return { sent: false, message: 'SMS gateway unavailable.', status: 'Skipped', timestamp };
 }
 
 export async function sendPaymentRejectionSms(payment: {
@@ -279,25 +245,13 @@ export async function sendPaymentRejectionSms(payment: {
     };
   }
 
-  if (settings.sms.provider === 'simulated') {
-    return {
-      sent: false,
-      message: 'SMS provider is simulated. No SMS was sent or delivered.',
-      status: 'Skipped',
-      destination_phone: payment.parent_phone,
-      timestamp,
-    };
-  }
-
-  const parentPhone = payment.parent_phone?.trim() || '';
-  if (!parentPhone) {
-    return {
-      sent: false,
-      message: 'Parent phone number not provided',
-      status: 'Skipped',
-      timestamp,
-    };
-  }
+  return {
+    sent: false,
+    message: getSmsProviderBlockMessage(String(settings.sms.provider)),
+    status: 'Skipped',
+    destination_phone: payment.parent_phone,
+    timestamp,
+  };
 
   const messageText = interpolate(settings.sms.template_rejected, {
     parent_name: payment.parent_name || 'Parent/Guardian',
@@ -309,13 +263,5 @@ export async function sendPaymentRejectionSms(payment: {
     school_name: 'Shawan School & College',
   });
 
-  console.log(`[SMS-GATEWAY] [OUTBOUND-REJECTION] To: ${parentPhone} | Message: "${messageText}"`);
-
-  return {
-    sent: true,
-    message: messageText,
-    status: 'Delivered',
-    destination_phone: parentPhone,
-    timestamp,
-  };
+  return { sent: false, message: 'SMS gateway unavailable.', status: 'Skipped', timestamp };
 }
