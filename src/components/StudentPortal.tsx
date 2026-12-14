@@ -40,6 +40,8 @@ import {
   Receipt,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useVisiblePolling } from '../hooks/useVisiblePolling';
+import { SchoolLoadingScreen } from './ui/SchoolLoadingScreen';
 import { api } from '../services/api';
 import { AiResponseRenderer } from './ui/AiResponseRenderer';
 import { PaymentReceiptModal } from './ui/PaymentReceiptModal';
@@ -285,19 +287,23 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     return () => { cancelled = true; };
   }, [user?.id, user?.role]);
 
-  const loadNotifications = async () => {
+  const loadNotifications = async (showSpinner = true) => {
     try {
-      setNotifLoading(true);
-      const [notifs, unread] = await Promise.all([
-        api.getNotifications().catch(() => []),
-        api.getUnreadNotificationCount().catch(() => ({ unreadCount: 0 })),
+      if (showSpinner) setNotifLoading(true);
+      const [notifs, unread] = await Promise.allSettled([
+        api.getNotifications(),
+        api.getUnreadNotificationCount(),
       ]);
-      setNotifications(Array.isArray(notifs) ? notifs : []);
-      setUnreadCount(typeof unread?.unreadCount === 'number' ? unread.unreadCount : 0);
+      if (notifs.status === 'fulfilled') {
+        setNotifications(Array.isArray(notifs.value) ? notifs.value : []);
+      }
+      if (unread.status === 'fulfilled' && typeof unread.value?.unreadCount === 'number') {
+        setUnreadCount(unread.value.unreadCount);
+      }
     } catch (err) {
       console.warn('Could not load notifications:', err);
     } finally {
-      setNotifLoading(false);
+      if (showSpinner) setNotifLoading(false);
     }
   };
 
@@ -335,9 +341,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     }
   };
 
-  const refreshHomework = async () => {
+  const refreshHomework = async (showSpinner = true) => {
     const scopeVersion = homeworkScopeVersionRef.current;
-    setHomeworkLoading(true);
+    if (showSpinner) setHomeworkLoading(true);
     setHomeworkError(null);
     try {
       const result = await api.getHomework();
@@ -370,7 +376,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         setHomeworkError(error instanceof Error ? error.message : 'Unable to load homework.');
       }
     } finally {
-      if (scopeVersion === homeworkScopeVersionRef.current) setHomeworkLoading(false);
+      if (showSpinner && scopeVersion === homeworkScopeVersionRef.current) setHomeworkLoading(false);
     }
   };
 
@@ -506,9 +512,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     }
   }, [user]);
 
-  const loadParentInquiries = async () => {
+  const loadParentInquiries = async (showSpinner = true) => {
     if (!user) return;
-    setInquiriesLoading(true);
+    if (showSpinner) setInquiriesLoading(true);
     setInquiriesError(null);
     try {
       const data = await api.getParentInquiries();
@@ -516,7 +522,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     } catch (err: any) {
       setInquiriesError(err.message || 'Failed to fetch inquiries.');
     } finally {
-      setInquiriesLoading(false);
+      if (showSpinner) setInquiriesLoading(false);
     }
   };
 
@@ -525,6 +531,18 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
       loadParentInquiries();
     }
   }, [activeTab, user]);
+
+  // Keep notifications and parent replies current without manual page refreshes.
+  useVisiblePolling(async () => {
+    await loadNotifications(false);
+    const latestAnnouncements = await api.getAnnouncements(
+      user?.role === 'parent' ? undefined : { audience: 'Students' },
+    ).catch(() => null);
+    if (Array.isArray(latestAnnouncements)) setAnnouncements(latestAnnouncements);
+    if (user?.role === 'parent') await loadParentInquiries(false);
+    if (activeTab === 'homework' && student?.class_name) await refreshHomework(false);
+    if (activeTab === 'fees') await loadPaymentData(selectedStudentId);
+  }, 10000, Boolean(user && ['student', 'parent'].includes(user.role)));
 
   const handleSubmitInquiry = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -886,14 +904,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   }
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-neutral-100 flex items-center justify-center p-4">
-        <div className="text-center space-y-3">
-          <div className="w-10 h-10 border-3 border-emerald-900 border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-xs font-semibold text-neutral-600">Loading Verified Institutional Academic Records...</p>
-        </div>
-      </div>
-    );
+    return <SchoolLoadingScreen title="Loading your academic portal" detail="Preparing attendance, results and school updates" />;
   }
 
   // Printable DMC / Report Card View
@@ -2709,7 +2720,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
           <section className="bg-white rounded-2xl border border-neutral-200 p-4 sm:p-7 shadow-xs space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div><h3 className="text-lg font-bold text-neutral-900">My Homework</h3><p className="text-sm text-neutral-500">Assignments for {student?.class_name || 'your class'} · Section {student?.section || 'A'}</p></div>
-              <button type="button" onClick={refreshHomework} disabled={homeworkLoading} className="inline-flex items-center gap-2 rounded-xl border border-neutral-200 px-3 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-50 disabled:opacity-50"><RefreshCw className="w-3.5 h-3.5" /> Refresh</button>
+              <button type="button" onClick={() => refreshHomework()} disabled={homeworkLoading} className="inline-flex items-center gap-2 rounded-xl border border-neutral-200 px-3 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-50 disabled:opacity-50"><RefreshCw className="w-3.5 h-3.5" /> Refresh</button>
             </div>
             {homeworkSubmissionMessages.__load && <p role="status" className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">{homeworkSubmissionMessages.__load}</p>}
             {homeworkLoading ? (
@@ -2926,7 +2937,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={loadNotifications}
+                  onClick={() => loadNotifications()}
                   disabled={notifLoading}
                   className="px-3 py-1.5 text-xs font-semibold text-neutral-600 bg-neutral-100 hover:bg-neutral-200 rounded-lg flex items-center gap-1.5 cursor-pointer"
                 >
@@ -3010,7 +3021,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={loadParentInquiries}
+                  onClick={() => loadParentInquiries()}
                   disabled={inquiriesLoading}
                   className="px-3.5 py-2 text-xs font-semibold text-neutral-700 bg-white hover:bg-neutral-50 border border-neutral-300 rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
                 >
