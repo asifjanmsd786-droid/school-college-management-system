@@ -341,9 +341,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     }
   };
 
-  const refreshHomework = async () => {
+  const refreshHomework = async (showSpinner = true) => {
     const scopeVersion = homeworkScopeVersionRef.current;
-    setHomeworkLoading(true);
+    if (showSpinner) setHomeworkLoading(true);
     setHomeworkError(null);
     try {
       const result = await api.getHomework();
@@ -376,7 +376,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         setHomeworkError(error instanceof Error ? error.message : 'Unable to load homework.');
       }
     } finally {
-      if (scopeVersion === homeworkScopeVersionRef.current) setHomeworkLoading(false);
+      if (showSpinner && scopeVersion === homeworkScopeVersionRef.current) setHomeworkLoading(false);
     }
   };
 
@@ -540,6 +540,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     ).catch(() => null);
     if (Array.isArray(latestAnnouncements)) setAnnouncements(latestAnnouncements);
     if (user?.role === 'parent') await loadParentInquiries(false);
+    if (activeTab === 'homework' && student?.class_name) await refreshHomework(false);
+    if (activeTab === 'fees') await loadPaymentData(selectedStudentId);
   }, 10000, Boolean(user && ['student', 'parent'].includes(user.role)));
 
   const handleSubmitInquiry = async (e: React.FormEvent) => {
