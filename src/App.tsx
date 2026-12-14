@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useState, useEffect } from 'react';
 import { RefreshCw, AlertCircle } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { api, buildApiUrl } from './services/api';
+import { getPublicDatabaseMessage } from './services/publicDatabaseMessage';
 import {
   SchoolSettings,
   ClassItem,
@@ -127,20 +128,9 @@ function SchoolApp() {
           'Backend API endpoint not found (HTTP 404). If your frontend is hosted on Vercel, please add the VITE_API_BASE_URL environment variable pointing to your Railway backend URL (e.g. https://your-backend.up.railway.app) in Vercel Project Settings, then redeploy.';
       } else {
         const healthData = await healthRes.json().catch(() => null);
-        if (healthData && healthData.connected === false) {
-          if (healthData.error) {
-            const errStr = String(healthData.error).toLowerCase();
-            if (errStr.includes('bad auth') || errStr.includes('authentication failed')) {
-              detailedMessage = `Database authentication failed (${healthData.error}). Please verify the MongoDB Atlas username and password in Railway environment variables and MongoDB Atlas Database Access.`;
-            } else if (errStr.includes('timed out') || errStr.includes('whitelisted') || errStr.includes('network') || errStr.includes('enotfound')) {
-              detailedMessage = `MongoDB Atlas network unreachable (${healthData.error}). Please ensure the server IP is allowlisted in MongoDB Atlas Network Access (or allow 0.0.0.0/0 for cloud deployments).`;
-            } else {
-              detailedMessage = `MongoDB Atlas connection error: ${healthData.error}. Please verify database configuration and retry.`;
-            }
-          } else {
-            detailedMessage =
-              'Database connection is currently unavailable or still initializing. Please verify MongoDB Atlas connectivity and retry.';
-          }
+        const databaseMessage = getPublicDatabaseMessage(healthData);
+        if (databaseMessage) {
+          detailedMessage = databaseMessage;
         } else if (lastErr?.message) {
           detailedMessage = String(lastErr.message);
         }
@@ -157,9 +147,9 @@ function SchoolApp() {
     if (/failed to fetch|networkerror|load failed|network request failed/i.test(detailedMessage)) {
       detailedMessage =
         'Backend connection failed (Failed to fetch). The browser could not communicate with the backend server. If using Vercel, please ensure VITE_API_BASE_URL is pointing to your active Railway backend URL (e.g. https://<service>.up.railway.app) and redeploy.';
-    } else if (/not allowed to do action/i.test(detailedMessage)) {
+    } else if (/not allowed to do action|authentication failed|bad auth|mongodb.*(timeout|network|unreachable)/i.test(detailedMessage)) {
       detailedMessage =
-        'MongoDB Atlas permission denied (user is not allowed to do action [find]). In MongoDB Atlas -> Security -> Database Access, click Edit on user "shawan_prod_app" and set Built-in Role to "Read and write to any database" (or "Atlas admin"), then click Update User.';
+        'The school database service is temporarily unavailable. Please try again later or contact the school system administrator.';
     }
 
     setLoadError(detailedMessage);
