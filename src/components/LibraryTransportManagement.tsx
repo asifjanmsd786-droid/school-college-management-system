@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { BookOpen, Bus, RefreshCw, Plus, RotateCcw, UserRound, MapPin, CheckCircle2 } from 'lucide-react';
 import { api } from '../services/api';
 import type { Student } from '../types';
+import { loadAllActiveStudents } from '../services/studentDirectory';
 
 type LibraryBook = {
   book_id: string; id: string; title: string; author: string; category: string;
@@ -66,7 +67,11 @@ export const LibraryTransportManagement: React.FC = () => {
     setLoading(true);
     setError('');
     try {
-      const [studentRows] = await Promise.all([api.getStudents(), loadLibrary(), loadTransport()]);
+      const [studentRows] = await Promise.all([
+        loadAllActiveStudents(params => api.getStudents(params)),
+        loadLibrary(),
+        loadTransport(),
+      ]);
       setStudents(studentRows);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to load module data.');
