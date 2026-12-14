@@ -149,7 +149,7 @@ test('dashboard access is allowed only for super-admin, admin, and assigned-role
       body: { email: `auth-${role}@example.test`, password: TEST_PASSWORD },
     });
     assert.equal(login.status, 200);
-    const cookie = parseCookie(login.headers as Response);
+    const cookie = parseCookie(login.headers);
     const dashboard = await request('/dashboard/stats', { cookie });
 
     if (['super_admin', 'admin', 'teacher'].includes(role)) {
