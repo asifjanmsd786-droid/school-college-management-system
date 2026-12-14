@@ -323,9 +323,347 @@ async function resolveExistingClassDoc(rawClassName: unknown): Promise<any | nul
   if (typeof rawClassName !== 'string') return null;
   const clean = rawClassName.trim();
   if (!clean) return null;
-  return ClassModel.findOne({
-    name: { $regex: new RegExp(`^${escapeRegexLiteral(clean)}$`, 'i') },
+  const exactMatch = await ClassModel.findOne({
+    name: { $regex: new RegExp(`^${escapeRegexLiteral(clean)}import express, { type Request, type Response } from 'express';
+import crypto from 'crypto';
+import bcrypt from 'bcryptjs';
+import jsonwebtoken from 'jsonwebtoken';
+import fs from 'fs';
+import path from 'path';
+import {
+  generateToken,
+  getJwtSecret,
+  resolveLiveUserFromDecoded,
+  authenticateToken,
+  authenticateOptionalToken,
+  requireRole,
+  requireExactRole,
+  type AuthenticatedRequest,
+  authRateLimiter,
+  contactRateLimiter,
+  sensitiveActionRateLimiter,
+  aiRateLimiter,
+  passwordResetRateLimiter,
+  bootstrapRateLimiter,
+  validateEmail,
+  validatePassword,
+  extractTokenFromRequest,
+  extractAllTokensFromRequest,
+  isTokenRevokedAsync,
+  revokeToken,
+  setSessionCookie,
+  clearSessionCookie,
+} from './auth.ts';
+import { buildStudentParentClaimFilter } from './parentAccess.ts';
+import { canTrackInquiry, createInquiryReference } from './contactTrackerSecurity.ts';
+import { validateAdminTeacherInitialPassword } from './adminTeacherAccountPolicy.ts';
+import { isClassAssignedToTeacher, normalizeClassAccessLabel } from './classAccess.ts';
+import { normalizeAcademicClassName } from './classAccess.ts';
+import { toPublicTeacherDirectory } from './publicTeacherDirectory.ts';
+import { canAssignTeacherHomework, getTeacherAssignmentScopes, isTeacherAssignedToClassSection, isTeacherSubjectAssigned } from './teacherHomeworkAccess.ts';
+import { buildTeacherClassSectionFilter, buildTeacherTimetableFilter } from './teacherDashboardScope.ts';
+import { detectInquiryIntent } from './inquiryIntent.ts';
+import {
+  verifyInquiryParent,
+  generateAiInquiryReply,
+  dispatchApprovedReply,
+} from './services/inquiryReplyService.ts';
+import {
+  getPaymentSettings,
+  savePaymentSettings,
+  sendPaymentSubmissionSms,
+  sendPaymentApprovalSms,
+  sendPaymentRejectionSms,
+} from './services/smsNotificationService.ts';
+import { getMongoStatus, sanitizeErrorMessage } from './config/db.ts';
+import { buildPublicHealthResponse } from './config/publicHealthPolicy.ts';
+import { seedMongoFromLocal, isLocalSeedBlocked } from './config/seed.ts';
+import { isProductionEnvironment } from './config/runtime.ts';
+import {
+  UserModel,
+  toUserDto,
+  type UserRole,
+  type UserStatus,
+  StudentModel,
+  toStudentDto,
+  type StudentDto,
+  TeacherModel,
+  toTeacherDto,
+  type TeacherDto,
+  ParentModel,
+  toParentDto,
+  EnrollmentModel,
+  computeActiveEnrollmentKey,
+  toEnrollmentDto,
+  TeacherAssignmentModel,
+  toTeacherAssignmentDto,
+  ClassModel,
+  toClassDto,
+  SectionModel,
+  toSectionDto,
+  SubjectModel,
+  toSubjectDto,
+  AttendanceModel,
+  toAttendanceDto,
+  type AttendanceDto,
+  ExamModel,
+  toExamDto,
+  ResultModel,
+  toResultDto,
+  type ResultDto,
+  FeeModel,
+  toFeeDto,
+  type FeeDto,
+  type FeePaymentHistoryDto,
+  type FeeVoucherStatus,
+  FeePaymentModel,
+  FeeRefundModel,
+  toFeePaymentDto,
+  AdmissionModel,
+  computeAdmissionDedupeKey,
+  toAdmissionDto,
+  TimetableModel,
+  toTimetableDto,
+  AnnouncementModel,
+  AnnouncementAcknowledgementModel,
+  toAnnouncementDto,
+  SchoolEventModel,
+  toSchoolEventDto,
+  GalleryModel,
+  toGalleryItemDto,
+  ContactMessageModel,
+  toContactMessageDto,
+  normalizeInquiryTimestamp,
+  SchoolSettingsModel,
+  toSchoolSettingsDto,
+  NotificationModel,
+  StoredDocumentModel,
+  PasswordResetTokenModel,
+  TeacherTaskModel,
+  toTeacherTaskDto,
+  type TeacherTaskDto,
+  HomeworkModel,
+  HomeworkSubmissionModel,
+  type IHomeworkSubmission,
+  toHomeworkDto,
+  type HomeworkDto,
+} from './models/index.ts';
+import mongoose from 'mongoose';
+import { processAdminAiQuery, ControlledSchoolTools, type AdminAiQueryContext, getAiProviderStatus, testGeminiConnection } from './services/aiAssistantService.ts';
+import { AuditLogModel } from './models/AuditLog.ts';
+import {
+  bootstrapInitialSuperAdmin,
+  verifyBootstrapSecretConstantTime,
+  BootstrapValidationError,
+  BootstrapConflictError,
+} from './services/bootstrapService.ts';
+import {
+  isSmtpConfigured,
+  openAuthenticatedSmtpTransport,
+  SmtpConfigurationError,
+  SmtpDeliveryError,
+} from './services/passwordResetEmailService.ts';
+
+import { buildFeePaymentBalanceFilter } from './feePaymentConcurrency.ts';
+import { buildVerifiedFeeCollectionFilter, calculateFeeCollectionStats } from './financeUtils.ts';
+import { financeRouter } from './financeRoutes.ts';
+import { libraryRouter } from './libraryRoutes.ts';
+import { transportRouter } from './transportRoutes.ts';
+import { calculateAttendanceRate, getPakistanSchoolDateKey } from './dashboardMetrics.ts';
+import { qrAttendanceRouter } from './qrAttendanceRoutes.ts';
+
+export const router = express.Router();
+router.use('/finance', financeRouter);
+router.use('/library', libraryRouter);
+router.use('/transport', transportRouter);
+router.use(qrAttendanceRouter);
+
+// Concurrency lock for in-flight fee payment operations per voucher ID (single-process fast guard, paired with DB atomic filter)
+const activePaymentLocks = new Set<string>();
+let cachedTransactionsSupported: boolean | null = null;
+
+function getUploadsBaseDir(): string {
+  return process.env.UPLOAD_STORAGE_DIR
+    ? path.resolve(process.env.UPLOAD_STORAGE_DIR)
+    : path.resolve(process.cwd(), 'data', 'uploads');
+}
+
+function getPrivateUploadsDir(): string {
+  return path.resolve(getUploadsBaseDir(), 'private');
+}
+
+function ensureMongoReady(res: Response): boolean {
+  if (mongoose.connection.readyState !== 1) {
+    res.status(503).json({
+      error: 'Database service temporarily unavailable. Write/read aborted safely without modifying local fallback state.',
+    });
+    return false;
+  }
+  return true;
+}
+
+function isMongoUnavailableError(err: any): boolean {
+  if (mongoose.connection.readyState !== 1) return true;
+  const name = String(err?.name || '');
+  if (
+    name === 'MongoNetworkError' ||
+    name === 'MongoServerSelectionError' ||
+    name === 'MongooseServerSelectionError' ||
+    name === 'MongoNotConnectedError' ||
+    name === 'MongoTopologyClosedError' ||
+    name === 'MongoPoolClearedError'
+  ) {
+    return true;
+  }
+  const msg = String(err?.message || '');
+  return /topology.*closed|client must be connected|not connected|ECONNREFUSED|server selection timed out|buffering timed out/i.test(
+    msg
+  );
+}
+
+function sendRouteError(res: Response, err: any, fallbackMessage: string) {
+  if (isMongoUnavailableError(err)) {
+    return res.status(503).json({
+      error: 'Database service temporarily unavailable. Write/read aborted safely without modifying local fallback state.',
+    });
+  }
+  return res.status(500).json({
+    error: sanitizeErrorMessage(err?.message || fallbackMessage),
+  });
+}
+
+function escapeRegexLiteral(input: string): string {
+  return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function buildAdmissionLookupFilter(rawId: string): Record<string, any> {
+  const trimmed = String(rawId || '').trim();
+  const clauses: Record<string, any>[] = [
+    { record_id: trimmed },
+    { application_no: trimmed.toUpperCase() },
+  ];
+  if (mongoose.Types.ObjectId.isValid(trimmed) && /^[a-fA-F0-9]{24}$/.test(trimmed)) {
+    clauses.push({ _id: new mongoose.Types.ObjectId(trimmed) });
+  }
+  return { $or: clauses };
+}
+
+function isValidObjectId(val: unknown): boolean {
+  if (typeof val !== 'string') return false;
+  const trimmed = val.trim();
+  return mongoose.Types.ObjectId.isValid(trimmed) && /^[a-fA-F0-9]{24}$/.test(trimmed);
+}
+
+function isValidCmsIdParam(rawId: unknown): boolean {
+  if (typeof rawId !== 'string') return false;
+  const trimmed = rawId.trim();
+  return /^[a-zA-Z0-9_-]{2,80}$/.test(trimmed);
+}
+
+function buildCmsRecordLookupFilter(rawId: string): Record<string, any> {
+  const trimmed = String(rawId || '').trim();
+  const clauses: Record<string, any>[] = [{ record_id: trimmed }];
+  if (mongoose.Types.ObjectId.isValid(trimmed) && /^[a-fA-F0-9]{24}$/.test(trimmed)) {
+    clauses.push({ _id: new mongoose.Types.ObjectId(trimmed) });
+  }
+  return clauses.length === 1 ? clauses[0] : { $or: clauses };
+}
+
+function buildFeeLookupFilter(rawId: string): Record<string, any> {
+  const trimmed = String(rawId || '').trim();
+  const clauses: Record<string, any>[] = [{ voucher_id: trimmed }];
+  if (mongoose.Types.ObjectId.isValid(trimmed) && /^[a-fA-F0-9]{24}$/.test(trimmed)) {
+    clauses.push({ _id: new mongoose.Types.ObjectId(trimmed) });
+  }
+  return clauses.length === 1 ? clauses[0] : { $or: clauses };
+}
+
+const VALID_TIMETABLE_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+const VALID_EXAM_STATUSES = ['Scheduled', 'Ongoing', 'Completed'] as const;
+
+function isValidIsoCalendarDate(raw: unknown): boolean {
+  if (typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (!m) return false;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  if (year < 1990 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return (
+    dt.getUTCFullYear() === year &&
+    dt.getUTCMonth() === month - 1 &&
+    dt.getUTCDate() === day
+  );
+}
+
+function parseSchoolTimeMinutes(raw: unknown): { minutes: number; hasMeridiem: boolean } | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  const m = /^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?$/i.exec(trimmed);
+  if (!m) return null;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  const meridiem = m[3] ? m[3].toUpperCase() : '';
+  if (!Number.isInteger(hh) || !Number.isInteger(mm) || mm < 0 || mm > 59) return null;
+
+  if (meridiem) {
+    if (hh < 1 || hh > 12) return null;
+    const hours24 = meridiem === 'AM' ? (hh === 12 ? 0 : hh) : (hh === 12 ? 12 : hh + 12);
+    return { minutes: hours24 * 60 + mm, hasMeridiem: true };
+  }
+
+  if (hh < 0 || hh > 23) return null;
+  return { minutes: hh * 60 + mm, hasMeridiem: false };
+}
+
+function parseTimetableInterval(startRaw: unknown, endRaw: unknown): { startMin: number; endMin: number } | null {
+  const parsedStart = parseSchoolTimeMinutes(startRaw);
+  const parsedEnd = parseSchoolTimeMinutes(endRaw);
+  if (!parsedStart || !parsedEnd) return null;
+
+  let startMin = parsedStart.minutes;
+  let endMin = parsedEnd.minutes;
+
+  // Support school-day 12-hour afternoon shorthand without AM/PM (e.g., "12:15" -> "01:00" or "01:00" -> "01:45")
+  if (!parsedStart.hasMeridiem && startMin >= 60 && startMin < 420) {
+    startMin += 12 * 60;
+  }
+  if (!parsedEnd.hasMeridiem && endMin >= 60 && endMin < 420 && startMin >= 420 && startMin < 1080) {
+    endMin += 12 * 60;
+  }
+
+  if (endMin <= startMin) return null;
+  return { startMin, endMin };
+}
+
+function isGenericPlaceholderTeacher(name: unknown): boolean {
+  if (typeof name !== 'string') return true;
+  const trimmed = name.trim();
+  if (!trimmed) return true;
+  return /^(?:assigned faculty|staff teacher|to be assigned|tba|n\/a|unassigned|-)$/i.test(trimmed);
+}
+
+, 'i') },
   }).lean();
+  if (exactMatch) return exactMatch;
+
+  // Legacy class labels may differ only by punctuation/spacing (for example F.Sc / FSc).
+  const normalizedInput = normalizeAcademicClassName(clean);
+  if (!normalizedInput) return null;
+  const classDocs = await ClassModel.find().sort({ created_at: 1, _id: 1 }).lean();
+  const normalizedMatches = classDocs.filter(
+    doc => normalizeAcademicClassName(doc.name) === normalizedInput
+  );
+  return normalizedMatches.length === 1 ? normalizedMatches[0] : null;
+}
+
+async function resolveExistingClassDocById(rawClassId: unknown): Promise<any | null> {
+  if (typeof rawClassId !== 'string') return null;
+  const cleanId = rawClassId.trim();
+  if (!cleanId || !isValidCmsIdParam(cleanId)) return null;
+  return ClassModel.findOne(buildCmsRecordLookupFilter(cleanId)).lean();
 }
 
 function sendAcademicPaginatedOrArray(req: Request, res: Response, items: any[], defaultLimit = 200) {
@@ -4893,9 +5231,12 @@ router.post('/sections', authenticateToken, requireRole(['super_admin', 'admin']
       return res.status(400).json({ error: 'Section name and Class name are required' });
     }
 
-    const matchedClass = await resolveExistingClassDoc(cleanClassInput);
+    const matchedClass =
+      (cleanClassId ? await resolveExistingClassDocById(cleanClassId) : null) ||
+      (cleanClassInput ? await resolveExistingClassDoc(cleanClassInput) : null);
     if (!matchedClass) {
-      return res.status(400).json({ error: `Invalid class reference: class "${cleanClassInput}" does not exist` });
+      const classLabel = cleanClassInput || cleanClassId;
+      return res.status(400).json({ error: `Invalid class reference: selected class "${classLabel}" is not available. Refresh the Classes list and select an existing class.` });
     }
     const canonicalClassName = matchedClass.name;
 
@@ -8175,16 +8516,17 @@ router.get('/timetable', async (req: Request, res: Response) => {
 router.post('/timetable', authenticateToken, requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res: Response) => {
   if (!ensureMongoReady(res)) return;
   try {
-    const { class_name, section, section_id, subject, subject_id, teacher_name, day, start_time, end_time, room } =
+    const { class_name, class_id, section, section_id, subject, subject_id, teacher_name, day, start_time, end_time, room } =
       req.body || {};
 
     const cleanClassInput = sanitizePlainText(class_name, 120);
+    const cleanClassId = typeof class_id === 'string' ? class_id.trim() : '';
     const cleanSubject = sanitizePlainText(subject, 120);
     const cleanDay = sanitizePlainText(day, 20);
     const cleanStart = sanitizePlainText(start_time, 20);
     const cleanEnd = sanitizePlainText(end_time, 20);
 
-    if (!cleanClassInput || !cleanSubject || !cleanDay || !cleanStart || !cleanEnd) {
+    if ((!cleanClassInput && !cleanClassId) || !cleanSubject || !cleanDay || !cleanStart || !cleanEnd) {
       return res.status(400).json({ error: 'Class, subject, day, start time and end time are required' });
     }
 
@@ -8324,14 +8666,18 @@ router.put('/timetable/:id', authenticateToken, requireRole(['super_admin', 'adm
 
     const body = req.body || {};
     let nextClassName = existing.class_name;
-    if (body.class_name !== undefined) {
+    if (body.class_id !== undefined || body.class_name !== undefined) {
       const cleanClassInput = sanitizePlainText(body.class_name, 120);
-      if (!cleanClassInput) {
-        return res.status(400).json({ error: 'Class name cannot be empty' });
+      const cleanClassId = typeof body.class_id === 'string' ? body.class_id.trim() : '';
+      if (!cleanClassInput && !cleanClassId) {
+        return res.status(400).json({ error: 'Class reference cannot be empty' });
       }
-      const matchedClass = await resolveExistingClassDoc(cleanClassInput);
+      const matchedClass =
+        (cleanClassId ? await resolveExistingClassDocById(cleanClassId) : null) ||
+        (cleanClassInput ? await resolveExistingClassDoc(cleanClassInput) : null);
       if (!matchedClass) {
-        return res.status(400).json({ error: `Invalid class reference: class "${cleanClassInput}" does not exist` });
+        const classLabel = cleanClassInput || cleanClassId;
+        return res.status(400).json({ error: `Invalid class reference: selected class "${classLabel}" is not available. Refresh the Classes list and select an existing class.` });
       }
       nextClassName = matchedClass.name;
     }
