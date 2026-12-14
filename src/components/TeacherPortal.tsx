@@ -433,16 +433,18 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
 
   // New responsibilities, announcements and alerts appear automatically.
   useVisiblePolling(async () => {
-    const [notifs, unread, taskRes, anns] = await Promise.all([
+    const [notifs, unread, taskRes, anns, homeworkRes] = await Promise.all([
       api.getNotifications(),
       api.getUnreadNotificationCount(),
       api.getTeacherTasks(),
       api.getAnnouncements({ audience: 'Teachers' }),
+      api.getTeacherHomework(),
     ]);
     setNotifications(Array.isArray(notifs) ? notifs : []);
     setUnreadCount(typeof unread?.unreadCount === 'number' ? unread.unreadCount : 0);
     setTasks(Array.isArray(taskRes?.tasks) ? taskRes.tasks : []);
     setAnnouncements(Array.isArray(anns) ? anns : []);
+    setHomeworkList(Array.isArray(homeworkRes?.homework) ? homeworkRes.homework : []);
   }, 10000, Boolean(user && user.role === 'teacher'));
 
   // When selected class changes, refresh students, attendance, and results
