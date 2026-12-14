@@ -1937,7 +1937,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {/* 1.5. MONGODB ATLAS CLOUD BACKEND MANAGEMENT */}
         {/* ==================================================== */}
         {activeSection === 'mongodb' && (
-          <div className="space-y-6">
+          <div className="space-y-6 ssc-print-root ssc-print-landscape">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -7721,7 +7721,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* Printable Student ID Card & Academic Dossier */}
       {showPrintIdCard && selectedStudentForModal && (
-        <div className="fixed inset-0 z-60 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+        <div className="ssc-print-root fixed inset-0 z-60 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-neutral-300 space-y-6">
             <div className="flex items-center justify-between pb-3 border-b border-neutral-200">
               <h3 className="text-sm font-bold text-neutral-900 font-display flex items-center gap-2">
@@ -8904,7 +8904,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* Official DMC Detailed Marks Certificate Printable Modal */}
       {showDmcModal && selectedDmcResult && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+        <div className="ssc-print-root fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl border border-neutral-200 relative my-8">
             <button
               onClick={() => {
