@@ -1,12 +1,14 @@
 import mongoose from 'mongoose';
 import type { Document } from 'mongodb';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
-process.env.NODE_ENV = 'production';
+let previousNodeEnv: string | undefined;
 
 const auditStartedAt = new Date();
 type AuditCheck = { collection: string; label: string; pipeline: Document[] };
 
-const checks: AuditCheck[] = [
+export const reconciliationChecks: AuditCheck[] = [
   {
     collection: 'students',
     label: 'Duplicate non-empty admission numbers',
@@ -479,6 +481,8 @@ const checks: AuditCheck[] = [
 ];
 
 async function runReadOnlyReconciliation(): Promise<void> {
+  previousNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
   if (!process.env.MONGODB_URI?.trim()) {
     throw new Error('MONGODB_URI is required. Configure it locally; never paste it into chat or commit it.');
   }
@@ -502,7 +506,7 @@ async function runReadOnlyReconciliation(): Promise<void> {
   );
   let totalFindingRows = 0;
 
-  for (const check of checks) {
+  for (const check of reconciliationChecks) {
     if (!existingCollections.has(check.collection)) {
       console.log(`[SKIPPED] ${check.label}: collection "${check.collection}" is not present.`);
       continue;
@@ -519,7 +523,8 @@ async function runReadOnlyReconciliation(): Promise<void> {
   console.log('No school records or database indexes were modified.');
 }
 
-runReadOnlyReconciliation()
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  runReadOnlyReconciliation()
   .catch(async error => {
     const { sanitizeErrorMessage } = await import('../server/config/db.ts');
     const message = error instanceof Error ? error.message : String(error);
@@ -528,4 +533,7 @@ runReadOnlyReconciliation()
   })
   .finally(async () => {
     if (mongoose.connection.readyState !== 0) await mongoose.connection.close(false);
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
   });
+}
