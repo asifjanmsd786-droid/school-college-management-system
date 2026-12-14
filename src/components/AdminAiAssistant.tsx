@@ -84,12 +84,18 @@ export const AdminAiAssistant = ({ initialPrompt, onPromptConsumed }: AdminAiAss
   const [actionErrorMsg, setActionErrorMsg] = useState<string | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesScrollRef = useRef<HTMLDivElement>(null);
 
   const scrollToBottom = () => {
+    const container = messagesScrollRef.current;
+    if (!container) return;
     const prefersReduced =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    messagesEndRef.current?.scrollIntoView({ behavior: prefersReduced ? 'auto' : 'smooth' });
+    container.scrollTo({
+      top: container.scrollHeight,
+      behavior: prefersReduced ? 'auto' : 'smooth',
+    });
   };
 
   useEffect(() => {
@@ -386,7 +392,7 @@ export const AdminAiAssistant = ({ initialPrompt, onPromptConsumed }: AdminAiAss
           </div>
 
           {/* Messages Scroll Area */}
-          <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-5 space-y-5">
+          <div ref={messagesScrollRef} className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y px-3 sm:px-6 py-5 space-y-5">
             {messages.map(msg => {
               const isUser = msg.sender === 'user';
               const showVerificationBanner = !isUser && msg.id !== 'welcome';
