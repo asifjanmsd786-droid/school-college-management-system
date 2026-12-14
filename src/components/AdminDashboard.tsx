@@ -948,6 +948,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const handleEditTimetableSlot = (slot: TimetableEntry) => {
     setEditingTimetableId(slot.id);
     setNewTimetable({
+      class_id: classes.find(c => c.name.trim().toLowerCase() === slot.class_name.trim().toLowerCase())?.id,
       class_name: slot.class_name,
       section: slot.section,
       subject: slot.subject,
@@ -5649,7 +5650,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   onClick={() => {
                     setEditingTimetableId(null);
                     setNewTimetable({
-                      class_name: classes[0]?.name || 'Grade 10 - Matric',
+                      class_id: classes[0]?.id,
+                      class_name: classes[0]?.name || '',
                       section: 'A',
                       subject: subjects[0]?.name || 'English',
                       teacher_name: teachers[0]?.name || 'Faculty Member',
@@ -8166,15 +8168,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <div>
                   <label className="block text-xs font-semibold text-neutral-700 mb-1">Class *</label>
                   <select
-                    value={newTimetable.class_name}
-                    onChange={e => setNewTimetable({ ...newTimetable, class_name: e.target.value })}
+                    value={
+                      newTimetable.class_id ||
+                      classes.find(c => c.name.trim().toLowerCase() === (newTimetable.class_name || '').trim().toLowerCase())?.id ||
+                      ''
+                    }
+                    onChange={e => {
+                      const selectedClass = classes.find(c => c.id === e.target.value);
+                      setNewTimetable({
+                        ...newTimetable,
+                        class_id: selectedClass?.id,
+                        class_name: selectedClass?.name || '',
+                      });
+                    }}
                     className="w-full text-xs py-2 px-3 border border-neutral-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700 bg-white"
                     required
+                    disabled={classes.length === 0}
                   >
+                    <option value="" disabled>
+                      {classes.length === 0 ? 'No classes available — add a class first' : 'Select a class'}
+                    </option>
                     {classes.map(c => (
-                      <option key={c.id} value={c.name}>{c.name}</option>
+                      <option key={c.id} value={c.id}>{c.name}</option>
                     ))}
-                    {classes.length === 0 && <option value="Grade 10 - Matric">Grade 10 - Matric</option>}
                   </select>
                 </div>
 
