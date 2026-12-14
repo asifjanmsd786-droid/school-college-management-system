@@ -33,10 +33,14 @@ const checks: AuditCheck[] = [
         from: 'students',
         let: { studentKey: { $toString: '$student_id' } },
         pipeline: [
-          { $match: { $expr: { $or: [
-            { $eq: [{ $ifNull: ['$record_id', ''] }, '$$studentKey'] },
-            { $eq: [{ $ifNull: ['$admission_no', ''] }, '$$studentKey'] },
-            { $eq: [{ $toString: '$_id' }, '$$studentKey'] },
+          { $match: { $expr: { $and: [
+            { $ne: ['$studentKey', null] },
+            { $ne: ['$studentKey', ''] },
+            { $or: [
+              { $eq: [{ $ifNull: ['$record_id', ''] }, '$studentKey'] },
+              { $eq: [{ $ifNull: ['$admission_no', ''] }, '$studentKey'] },
+              { $eq: [{ $toString: '$_id' }, '$studentKey'] },
+            ] },
           ] } } },
           { $limit: 1 },
         ],
@@ -54,10 +58,14 @@ const checks: AuditCheck[] = [
         from: 'students',
         let: { studentKey: { $toString: '$student_id' } },
         pipeline: [
-          { $match: { $expr: { $or: [
-            { $eq: [{ $ifNull: ['$record_id', ''] }, '$$studentKey'] },
-            { $eq: [{ $ifNull: ['$admission_no', ''] }, '$$studentKey'] },
-            { $eq: [{ $toString: '$_id' }, '$$studentKey'] },
+          { $match: { $expr: { $and: [
+            { $ne: ['$studentKey', null] },
+            { $ne: ['$studentKey', ''] },
+            { $or: [
+              { $eq: [{ $ifNull: ['$record_id', ''] }, '$studentKey'] },
+              { $eq: [{ $ifNull: ['$admission_no', ''] }, '$studentKey'] },
+              { $eq: [{ $toString: '$_id' }, '$studentKey'] },
+            ] },
           ] } } },
           { $limit: 1 },
         ],
@@ -76,10 +84,14 @@ const checks: AuditCheck[] = [
         from: 'students',
         let: { studentKey: { $toString: '$linked_students' } },
         pipeline: [
-          { $match: { $expr: { $or: [
-            { $eq: [{ $ifNull: ['$record_id', ''] }, '$$studentKey'] },
-            { $eq: [{ $ifNull: ['$admission_no', ''] }, '$$studentKey'] },
-            { $eq: [{ $toString: '$_id' }, '$$studentKey'] },
+          { $match: { $expr: { $and: [
+            { $ne: ['$studentKey', null] },
+            { $ne: ['$studentKey', ''] },
+            { $or: [
+              { $eq: [{ $ifNull: ['$record_id', ''] }, '$studentKey'] },
+              { $eq: [{ $ifNull: ['$admission_no', ''] }, '$studentKey'] },
+              { $eq: [{ $toString: '$_id' }, '$studentKey'] },
+            ] },
           ] } } },
           { $limit: 1 },
         ],
@@ -117,9 +129,11 @@ const checks: AuditCheck[] = [
         from: 'feepayments',
         let: { paymentKey: { $toString: '$payment_id' }, paymentReference: '$payment_reference' },
         pipeline: [
-          { $match: { $expr: { $or: [
-            { $eq: [{ $toString: '$_id' }, '$$paymentKey'] },
-            { $eq: ['$payment_reference', '$$paymentReference'] },
+          { $match: { $expr: { $and: [
+            { $or: [
+              { $and: [{ $ne: ['$paymentKey', null] }, { $eq: [{ $toString: '$_id' }, '$paymentKey'] }] },
+              { $and: [{ $ne: ['$paymentReference', null] }, { $ne: ['$paymentReference', ''] }, { $eq: ['$payment_reference', '$paymentReference'] }] },
+            ] },
           ] } } },
           { $limit: 1 },
         ],
