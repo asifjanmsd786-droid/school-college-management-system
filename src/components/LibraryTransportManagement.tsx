@@ -86,15 +86,23 @@ export const LibraryTransportManagement: React.FC = () => {
     setNotice('');
     try {
       await action();
-      setNotice(success);
-      await reload();
-      return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The operation could not be completed.');
+      setSaving(false);
       return false;
+    }
+
+    setNotice(success);
+    try {
+      await reload();
+    } catch (cause) {
+      setError(cause instanceof Error
+        ? `The change was saved, but the list could not refresh: ${cause.message}`
+        : 'The change was saved, but the list could not refresh. Use Refresh before retrying.');
     } finally {
       setSaving(false);
     }
+    return true;
   };
 
   const resetBookForm = () => {
@@ -137,8 +145,8 @@ export const LibraryTransportManagement: React.FC = () => {
 
   const issueBook = async (event: React.FormEvent) => {
     event.preventDefault();
-    await runAction(() => api.issueLibraryBook(issueForm), 'Book issued and stock updated.', loadLibrary);
-    setIssueForm({ book_id: '', student_id: '', due_date: '' });
+    const saved = await runAction(() => api.issueLibraryBook(issueForm), 'Book issued and stock updated.', loadLibrary);
+    if (saved) setIssueForm({ book_id: '', student_id: '', due_date: '' });
   };
 
   const resetVehicleForm = () => {
@@ -216,8 +224,8 @@ export const LibraryTransportManagement: React.FC = () => {
 
   const assignTransport = async (event: React.FormEvent) => {
     event.preventDefault();
-    await runAction(() => api.createTransportAssignment(assignmentForm), 'Student assigned to transport.', loadTransport);
-    setAssignmentForm({ student_id: '', route_id: '', pickup_point: '' });
+    const saved = await runAction(() => api.createTransportAssignment(assignmentForm), 'Student assigned to transport.', loadTransport);
+    if (saved) setAssignmentForm({ student_id: '', route_id: '', pickup_point: '' });
   };
 
   const selectedRoute = activeRoutes.find(route => route.route_id === assignmentForm.route_id);
