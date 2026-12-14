@@ -323,9 +323,23 @@ async function resolveExistingClassDoc(rawClassName: unknown): Promise<any | nul
   if (typeof rawClassName !== 'string') return null;
   const clean = rawClassName.trim();
   if (!clean) return null;
-  return ClassModel.findOne({
-    name: { $regex: new RegExp(`^${escapeRegexLiteral(clean)}$`, 'i') },
+  const exactMatch = await ClassModel.findOne({
+    name: { $regex: new RegExp('^' + escapeRegexLiteral(clean) + '$', 'i') },
   }).lean();
+  if (exactMatch) return exactMatch;
+
+  const normalizedInput = normalizeAcademicClassName(clean);
+  if (!normalizedInput) return null;
+  const classDocs = await ClassModel.find().sort({ created_at: 1, _id: 1 }).lean();
+  const normalizedMatches = classDocs.filter(doc => normalizeAcademicClassName(doc.name) === normalizedInput);
+  return normalizedMatches.length === 1 ? normalizedMatches[0] : null;
+}
+
+async function resolveExistingClassDocById(rawClassId: unknown): Promise<any | null> {
+  if (typeof rawClassId !== 'string') return null;
+  const cleanId = rawClassId.trim();
+  if (!cleanId || !isValidCmsIdParam(cleanId)) return null;
+  return ClassModel.findOne(buildCmsRecordLookupFilter(cleanId)).lean();
 }
 
 function sendAcademicPaginatedOrArray(req: Request, res: Response, items: any[], defaultLimit = 200) {
@@ -8175,16 +8189,17 @@ router.get('/timetable', async (req: Request, res: Response) => {
 router.post('/timetable', authenticateToken, requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res: Response) => {
   if (!ensureMongoReady(res)) return;
   try {
-    const { class_name, section, section_id, subject, subject_id, teacher_name, day, start_time, end_time, room } =
+    const { class_name, class_id, section, section_id, subject, subject_id, teacher_name, day, start_time, end_time, room } =
       req.body || {};
 
     const cleanClassInput = sanitizePlainText(class_name, 120);
+    const cleanClassId = typeof class_id === 'string' ? class_id.trim() : '';
     const cleanSubject = sanitizePlainText(subject, 120);
     const cleanDay = sanitizePlainText(day, 20);
     const cleanStart = sanitizePlainText(start_time, 20);
     const cleanEnd = sanitizePlainText(end_time, 20);
 
-    if (!cleanClassInput || !cleanSubject || !cleanDay || !cleanStart || !cleanEnd) {
+    if ((!cleanClassInput && !cleanClassId) || !cleanSubject || !cleanDay || !cleanStart || !cleanEnd) {
       return res.status(400).json({ error: 'Class, subject, day, start time and end time are required' });
     }
 
@@ -8195,9 +8210,12 @@ router.post('/timetable', authenticateToken, requireRole(['super_admin', 'admin'
       });
     }
 
-    const matchedClass = await resolveExistingClassDoc(cleanClassInput);
+    const matchedClass =
+      (cleanClassId ? await resolveExistingClassDocById(cleanClassId) : null) ||
+      (cleanClassInput ? await resolveExistingClassDoc(cleanClassInput) : null);
     if (!matchedClass) {
-      return res.status(400).json({ error: `Invalid class reference: class "${cleanClassInput}" does not exist` });
+      const classLabel = cleanClassInput || cleanClassId;
+      return res.status(400).json({ error: 'Invalid class reference: selected class "' + classLabel + '" is not available. Refresh the Classes list and select an existing class.' });
     }
     const canonicalClassName = matchedClass.name;
 
@@ -8324,14 +8342,18 @@ router.put('/timetable/:id', authenticateToken, requireRole(['super_admin', 'adm
 
     const body = req.body || {};
     let nextClassName = existing.class_name;
-    if (body.class_name !== undefined) {
+    if (body.class_id !== undefined || body.class_name !== undefined) {
       const cleanClassInput = sanitizePlainText(body.class_name, 120);
-      if (!cleanClassInput) {
-        return res.status(400).json({ error: 'Class name cannot be empty' });
+      const cleanClassId = typeof body.class_id === 'string' ? body.class_id.trim() : '';
+      if (!cleanClassInput && !cleanClassId) {
+        return res.status(400).json({ error: 'Class reference cannot be empty' });
       }
-      const matchedClass = await resolveExistingClassDoc(cleanClassInput);
+      const matchedClass =
+        (cleanClassId ? await resolveExistingClassDocById(cleanClassId) : null) ||
+        (cleanClassInput ? await resolveExistingClassDoc(cleanClassInput) : null);
       if (!matchedClass) {
-        return res.status(400).json({ error: `Invalid class reference: class "${cleanClassInput}" does not exist` });
+        const classLabel = cleanClassInput || cleanClassId;
+        return res.status(400).json({ error: 'Invalid class reference: selected class "' + classLabel + '" is not available. Refresh the Classes list and select an existing class.' });
       }
       nextClassName = matchedClass.name;
     }
