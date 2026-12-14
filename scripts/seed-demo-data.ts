@@ -1144,8 +1144,8 @@ export async function seedDemoDatabase(): Promise<{
   console.log('[Demo Seed] Seeding Library, Transport, Homework, Tasks and Finance...');
 
   const libraryBooks = [
-    { book_id: 'book_demo_001', title: 'Oxford Secondary Physics', author: 'David Sang', isbn: 'DEMO-ISBN-001', category: 'Physics', publisher: 'Oxford University Press', shelf_location: 'Science A-01', total_copies: 12, available_copies: 10, active: true },
-    { book_id: 'book_demo_002', title: 'New Syllabus Mathematics', author: 'S. K. Gupta', isbn: 'DEMO-ISBN-002', category: 'Mathematics', publisher: 'Educational Publishers', shelf_location: 'Math B-02', total_copies: 10, available_copies: 9, active: true },
+    { book_id: 'book_demo_001', title: 'Oxford Secondary Physics', author: 'David Sang', isbn: 'DEMO-ISBN-001', category: 'Physics', publisher: 'Oxford University Press', shelf_location: 'Science A-01', total_copies: 12, available_copies: 11, active: true },
+    { book_id: 'book_demo_002', title: 'New Syllabus Mathematics', author: 'S. K. Gupta', isbn: 'DEMO-ISBN-002', category: 'Mathematics', publisher: 'Educational Publishers', shelf_location: 'Math B-02', total_copies: 10, available_copies: 10, active: true },
     { book_id: 'book_demo_003', title: 'English Grammar in Use', author: 'Raymond Murphy', isbn: 'DEMO-ISBN-003', category: 'English', publisher: 'Cambridge', shelf_location: 'Language C-01', total_copies: 8, available_copies: 8, active: true },
   ];
   for (const book of libraryBooks) await LibraryBookModel.updateOne({ book_id: book.book_id }, { $set: book }, { upsert: true });
