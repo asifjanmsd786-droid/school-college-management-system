@@ -13,6 +13,7 @@ import {
   GalleryItem,
 } from './types';
 import { Navbar } from './components/Navbar';
+import { SchoolLoadingScreen } from './components/ui/SchoolLoadingScreen';
 import { NoticeBanner } from './components/NoticeBanner';
 import { HeroSection } from './components/HeroSection';
 import { AboutSection } from './components/AboutSection';
