@@ -203,11 +203,12 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
 
   const handleUpdateTaskStatus = async (taskId: string, newStatus: 'Pending' | 'In Progress' | 'Completed') => {
     setTaskUpdatingId(taskId);
+    setPortalError(null);
     try {
       const res = await api.updateTeacherTask(taskId, { status: newStatus });
       setTasks(prev => prev.map(t => (t.task_id === taskId || t.id === taskId ? res.task : t)));
-    } catch {
-      // safe fallback
+    } catch (error: unknown) {
+      setPortalError(error instanceof Error ? error.message : 'Unable to update this task. Please refresh and try again.');
     } finally {
       setTaskUpdatingId(null);
     }
@@ -253,11 +254,16 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
   };
 
   const handleDeleteHomework = async (hwId: string) => {
+    setHomeworkMsg(null);
     try {
       await api.deleteTeacherHomework(hwId);
       setHomeworkList(prev => prev.filter(h => h.homework_id !== hwId && h.id !== hwId));
-    } catch {
-      // safe fallback
+      setHomeworkMsg({ type: 'success', text: 'Homework deleted successfully.' });
+    } catch (error: unknown) {
+      setHomeworkMsg({
+        type: 'error',
+        text: error instanceof Error ? error.message : 'Unable to delete homework. Please refresh and try again.',
+      });
     }
   };
 
