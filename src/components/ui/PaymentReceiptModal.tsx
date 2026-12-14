@@ -23,7 +23,7 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
   const remainingBalance = fee ? fee.pending_amount : 0;
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-neutral-950/70 backdrop-blur-xs flex items-center justify-center p-4 print:p-0 print:bg-white print:static">
+    <div className="ssc-print-root fixed inset-0 z-50 overflow-y-auto bg-neutral-950/70 backdrop-blur-xs flex items-center justify-center p-4 print:p-0 print:bg-white print:static">
       <div className="relative w-full max-w-2xl bg-white rounded-2xl border border-neutral-200 shadow-2xl overflow-hidden print:border-none print:shadow-none print:max-w-none print:rounded-none">
         {/* Top Control Bar (Hidden when printing) */}
         <div className="flex items-center justify-between px-6 py-3.5 bg-neutral-900 text-white print:hidden">
