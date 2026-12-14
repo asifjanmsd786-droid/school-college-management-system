@@ -948,7 +948,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const handleEditTimetableSlot = (slot: TimetableEntry) => {
     setEditingTimetableId(slot.id);
     setNewTimetable({
-      class_id: classes.find(c => c.name.trim().toLowerCase() === slot.class_name.trim().toLowerCase())?.id,
+      class_id: classes.find(c => c.name.trim().toLowerCase() === slot.class_name.trim().toLowerCase())?.id || classes.find(c => c.name.replace(/[^a-z0-9]/gi, '').toLowerCase() === slot.class_name.replace(/[^a-z0-9]/gi, '').toLowerCase())?.id,
       class_name: slot.class_name,
       section: slot.section,
       subject: slot.subject,
@@ -8169,8 +8169,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <label className="block text-xs font-semibold text-neutral-700 mb-1">Class *</label>
                   <select
                     value={
-                      newTimetable.class_id ||
+                      classes.find(c => c.id === newTimetable.class_id)?.id ||
                       classes.find(c => c.name.trim().toLowerCase() === (newTimetable.class_name || '').trim().toLowerCase())?.id ||
+                      classes.find(c => c.name.replace(/[^a-z0-9]/gi, '').toLowerCase() === (newTimetable.class_name || '').replace(/[^a-z0-9]/gi, '').toLowerCase())?.id ||
                       ''
                     }
                     onChange={e => {
