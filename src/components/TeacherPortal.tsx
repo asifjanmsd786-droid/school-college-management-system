@@ -431,20 +431,32 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
     loadInitialData();
   }, [user]);
 
-  // New responsibilities, announcements and alerts appear automatically.
+  // Refresh each teacher feed independently so one unavailable endpoint does not
+  // block notifications, task updates, announcements or homework from the others.
   useVisiblePolling(async () => {
-    const [notifs, unread, taskRes, anns, homeworkRes] = await Promise.all([
+    const [notifs, unread, taskRes, anns, homeworkRes] = await Promise.allSettled([
       api.getNotifications(),
       api.getUnreadNotificationCount(),
       api.getTeacherTasks(),
       api.getAnnouncements({ audience: 'Teachers' }),
       api.getTeacherHomework(),
     ]);
-    setNotifications(Array.isArray(notifs) ? notifs : []);
-    setUnreadCount(typeof unread?.unreadCount === 'number' ? unread.unreadCount : 0);
-    setTasks(Array.isArray(taskRes?.tasks) ? taskRes.tasks : []);
-    setAnnouncements(Array.isArray(anns) ? anns : []);
-    setHomeworkList(Array.isArray(homeworkRes?.homework) ? homeworkRes.homework : []);
+
+    if (notifs.status === 'fulfilled') {
+      setNotifications(Array.isArray(notifs.value) ? notifs.value : []);
+    }
+    if (unread.status === 'fulfilled' && typeof unread.value?.unreadCount === 'number') {
+      setUnreadCount(unread.value.unreadCount);
+    }
+    if (taskRes.status === 'fulfilled') {
+      setTasks(Array.isArray(taskRes.value?.tasks) ? taskRes.value.tasks : []);
+    }
+    if (anns.status === 'fulfilled') {
+      setAnnouncements(Array.isArray(anns.value) ? anns.value : []);
+    }
+    if (homeworkRes.status === 'fulfilled') {
+      setHomeworkList(Array.isArray(homeworkRes.value?.homework) ? homeworkRes.value.homework : []);
+    }
   }, 10000, Boolean(user && user.role === 'teacher'));
 
   // When selected class changes, refresh students, attendance, and results
