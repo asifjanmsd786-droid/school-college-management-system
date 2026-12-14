@@ -535,6 +535,10 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   // Keep notifications and parent replies current without manual page refreshes.
   useVisiblePolling(async () => {
     await loadNotifications(false);
+    const latestAnnouncements = await api.getAnnouncements(
+      user?.role === 'parent' ? undefined : { audience: 'Students' },
+    ).catch(() => null);
+    if (Array.isArray(latestAnnouncements)) setAnnouncements(latestAnnouncements);
     if (user?.role === 'parent') await loadParentInquiries(false);
   }, 10000, Boolean(user && ['student', 'parent'].includes(user.role)));
 
