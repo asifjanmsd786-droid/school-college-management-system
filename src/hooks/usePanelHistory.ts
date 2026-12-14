@@ -14,13 +14,14 @@ export function usePanelHistory<T extends string>(
 ) {
   const onExitRef = useRef(onExitPanel);
   const lastPageRef = useRef(activePage);
+  const initialPageRef = useRef(activePage);
   const suppressPushRef = useRef(false);
 
   onExitRef.current = onExitPanel;
 
   useEffect(() => {
     window.history.pushState(
-      { __sscPanelNavigation: true, __sscPanelId: panelId, __sscPanelPage: activePage },
+      { __sscPanelNavigation: true, __sscPanelId: panelId, __sscPanelPage: initialPageRef.current },
       '',
       window.location.href,
     );
@@ -48,7 +49,7 @@ export function usePanelHistory<T extends string>(
 
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [panelId, setActivePage, activePage]);
+  }, [panelId, setActivePage]);
 
   useEffect(() => {
     if (lastPageRef.current === activePage) {
