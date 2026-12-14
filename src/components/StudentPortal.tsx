@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { usePanelHistory } from '../hooks/usePanelHistory';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   User as UserIcon,
@@ -85,6 +86,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const [activeTab, setActiveTab] = useState<
     'overview' | 'children' | 'profile' | 'attendance' | 'timetable' | 'results' | 'fees' | 'notices' | 'notifications' | 'inquiries' | 'homework' | 'ai'
   >('overview');
+  const handlePanelBack = usePanelHistory('student-parent', activeTab, setActiveTab, onBackToWebsite);
 
   // Keep each account inside its own portal modules, even if a stale tab state remains.
   useEffect(() => {
@@ -1159,6 +1161,16 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
       {/* Portal Top Bar */}
       <header className="ssc-portal-topbar text-white border-b py-2.5 px-3 sm:px-8 flex items-center justify-between gap-2 sticky top-0 z-40 shadow-sm">
         <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={handlePanelBack}
+            aria-label="Go back to previous portal page"
+            title="Back to previous page"
+            className="min-h-[38px] min-w-[38px] p-2 rounded-xl bg-emerald-900/60 hover:bg-emerald-900 text-emerald-100 flex items-center justify-center shrink-0 border border-emerald-800/80"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+
           <button
             type="button"
             onClick={onBackToWebsite}

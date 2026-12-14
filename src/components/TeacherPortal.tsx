@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { usePanelHistory } from '../hooks/usePanelHistory';
 import {
   User as UserIcon,
   Calendar,
@@ -49,6 +50,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
   const [activeTab, setActiveTab] = useState<
     'overview' | 'tasks' | 'homework' | 'profile' | 'classes' | 'students' | 'attendance' | 'marks' | 'timetable' | 'notices' | 'notifications' | 'ai'
   >('overview');
+  const handlePanelBack = usePanelHistory('teacher', activeTab, setActiveTab, onBackToWebsite);
 
   // Teacher State
   const [teacher, setTeacher] = useState<Teacher | null>(teacherProfile);
@@ -744,6 +746,16 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
       {/* Top Navigation Bar */}
       <header className="ssc-portal-topbar text-white border-b py-2.5 px-3 sm:px-8 flex items-center justify-between gap-2 sticky top-0 z-40 shadow-sm">
         <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={handlePanelBack}
+            aria-label="Go back to previous faculty page"
+            title="Back to previous page"
+            className="min-h-[38px] min-w-[38px] p-2 rounded-xl bg-emerald-900/60 hover:bg-emerald-900 text-emerald-100 flex items-center justify-center shrink-0 border border-emerald-800/80"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+
           <button
             type="button"
             onClick={onBackToWebsite}
