@@ -1856,7 +1856,74 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         {/* ==================================================== */}
         {/* TAB 1: DASHBOARD (OVERVIEW)                          */}
         {/* ==================================================== */}
-        {activeTab === 'overview' && (
+        {activeTab === 'overview' && user?.role === 'parent' && (
+          <div className="space-y-6">
+            <section className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-950 to-emerald-900 p-5 sm:p-7 text-white shadow-sm">
+              <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-emerald-200">Parent &amp; Guardian Workspace</p>
+              <h2 className="mt-2 text-2xl font-bold font-display">Welcome, {user.name}</h2>
+              <p className="mt-1 max-w-2xl text-sm text-emerald-100/90">Manage your family’s school communication and follow the academic progress of children linked to your guardian account.</p>
+              <div className="mt-5 flex flex-wrap gap-2">
+                <button type="button" onClick={() => setActiveTab('children')} className="rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-emerald-950 hover:bg-emerald-50">Manage My Children</button>
+                <button type="button" onClick={() => setActiveTab('inquiries')} className="rounded-xl border border-emerald-300/60 px-4 py-2.5 text-xs font-bold text-white hover:bg-white/10">Contact School</button>
+              </div>
+            </section>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="rounded-2xl border border-neutral-200 bg-white p-5">
+                <p className="text-xs font-semibold text-neutral-500">Linked Children</p>
+                <p className="mt-2 text-3xl font-bold font-mono text-emerald-950">{linkedStudents.length}</p>
+                <p className="mt-1 text-[11px] text-neutral-500">Verified student links</p>
+              </div>
+              <div className="rounded-2xl border border-neutral-200 bg-white p-5">
+                <p className="text-xs font-semibold text-neutral-500">School Notifications</p>
+                <p className="mt-2 text-3xl font-bold font-mono text-emerald-950">{unreadCount}</p>
+                <p className="mt-1 text-[11px] text-neutral-500">Unread updates for your account</p>
+              </div>
+              <div className="rounded-2xl border border-neutral-200 bg-white p-5">
+                <p className="text-xs font-semibold text-neutral-500">My School Inquiries</p>
+                <p className="mt-2 text-3xl font-bold font-mono text-emerald-950">{parentInquiries.length}</p>
+                <p className="mt-1 text-[11px] text-neutral-500">Official conversations with school</p>
+              </div>
+            </div>
+            <section className="rounded-2xl border border-neutral-200 bg-white p-5 sm:p-6">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-bold text-neutral-900">Your Linked Children</h3>
+                  <p className="mt-1 text-xs text-neutral-500">Choose a child to review their authorized school records.</p>
+                </div>
+                <button type="button" onClick={() => setActiveTab('children')} className="text-xs font-bold text-emerald-800 hover:underline">View all children</button>
+              </div>
+              {linkedStudents.length > 0 ? (
+                <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {linkedStudents.map((child, index) => (
+                    <button key={child.id || child.admission_no || index} type="button" onClick={() => { handleSelectChild(child.id); setActiveTab('attendance'); }} className={`rounded-xl border p-4 text-left transition-colors ${selectedStudentId === child.id ? 'border-emerald-700 bg-emerald-50' : 'border-neutral-200 hover:border-emerald-300 hover:bg-neutral-50'}`}>
+                      <span className="block text-sm font-bold text-neutral-900">{child.full_name}</span>
+                      <span className="mt-1 block text-xs text-neutral-600">Class {child.class_name || '—'} {child.section ? `· Section ${child.section}` : ''} · Roll {child.roll_no || '—'}</span>
+                      <span className="mt-3 inline-flex text-[11px] font-bold text-emerald-800">View child records →</span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="mt-4 rounded-xl border border-dashed border-neutral-300 bg-neutral-50 p-6 text-center">
+                  <p className="text-sm font-semibold text-neutral-800">No child linked yet</p>
+                  <p className="mt-1 text-xs text-neutral-500">Link your child using the verified guardian name, student name, class and roll number.</p>
+                  <button type="button" onClick={() => setActiveTab('children')} className="mt-3 rounded-xl bg-emerald-900 px-4 py-2 text-xs font-bold text-white">Link a Child</button>
+                </div>
+              )}
+            </section>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <button type="button" onClick={() => setActiveTab('notices')} className="rounded-2xl border border-neutral-200 bg-white p-5 text-left hover:border-emerald-300">
+                <span className="text-sm font-bold text-neutral-900">School Announcements</span>
+                <span className="mt-1 block text-xs text-neutral-500">Read notices and official school updates.</span>
+              </button>
+              <button type="button" onClick={() => setActiveTab('ai')} className="rounded-2xl border border-neutral-200 bg-white p-5 text-left hover:border-emerald-300">
+                <span className="text-sm font-bold text-neutral-900">Parent AI Assistant</span>
+                <span className="mt-1 block text-xs text-neutral-500">Ask questions about linked children and school services.</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'overview' && user?.role === 'student' && (
           <div className="space-y-6">
             {/* Quick Metrics Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
