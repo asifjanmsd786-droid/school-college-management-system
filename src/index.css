@@ -232,3 +232,254 @@
   .ssc-role-nav-item { font-size:11px; }
   .ssc-module-card { padding:11px; }
 }
+
+
+/* --------------------------------------------------------------------------
+   Shawan public website — premium editorial layer
+   Visual-only enhancements. No application state, API, or data behavior changes.
+   -------------------------------------------------------------------------- */
+:root {
+  --ssc-ink: #10233f;
+  --ssc-forest: #0b4b3d;
+  --ssc-jade: #0f766e;
+  --ssc-mint: #d9f4eb;
+  --ssc-gold: #c49a54;
+  --ssc-line: rgba(16, 35, 63, .10);
+  --ssc-ease: cubic-bezier(.2,.75,.25,1);
+}
+
+html { scroll-padding-top: 5.5rem; }
+::selection { background: #c8f0df; color: #103d32; }
+
+.ssc-public-site {
+  --ssc-section-space: clamp(4.5rem, 8vw, 7rem);
+  background: #f8faf9;
+}
+.ssc-public-site main > section:not(.ssc-public-hero) {
+  position: relative;
+  isolation: isolate;
+  scroll-margin-top: 5.5rem;
+}
+.ssc-public-site main > section:nth-of-type(even):not(.ssc-public-hero) {
+  background-image: linear-gradient(180deg, rgba(235,244,240,.46), rgba(248,250,249,0) 42%);
+}
+.ssc-public-site main > section h2 {
+  color: var(--ssc-ink);
+  letter-spacing: -.045em;
+}
+.ssc-public-site main > section h3,
+.ssc-public-site main > section h4 {
+  letter-spacing: -.025em;
+}
+.ssc-public-site main > section button:not(:disabled) {
+  transition:
+    transform .22s var(--ssc-ease),
+    box-shadow .22s var(--ssc-ease),
+    background-color .22s ease,
+    border-color .22s ease,
+    color .22s ease;
+}
+.ssc-public-site main > section button:not(:disabled):active {
+  transform: translateY(1px) scale(.985);
+}
+.ssc-public-site main > section a,
+.ssc-public-site footer a,
+.ssc-public-site footer button {
+  transition: color .2s ease, opacity .2s ease, transform .2s var(--ssc-ease);
+}
+.ssc-public-site main > section .rounded-2xl.border,
+.ssc-public-site main > section .rounded-xl.border {
+  transition:
+    transform .28s var(--ssc-ease),
+    box-shadow .28s var(--ssc-ease),
+    border-color .28s ease;
+}
+.ssc-public-site main > section .rounded-2xl.border:hover,
+.ssc-public-site main > section .rounded-xl.border:hover {
+  border-color: rgba(15,118,110,.24);
+  box-shadow: 0 18px 42px rgba(16,35,63,.075);
+}
+.ssc-public-site main > section img {
+  transition: transform .65s var(--ssc-ease), filter .45s ease;
+}
+.ssc-public-site main > section a:hover img,
+.ssc-public-site main > section button:hover img {
+  transform: scale(1.035);
+}
+
+/* Sticky glass navigation with a restrained institutional finish */
+.ssc-public-nav {
+  background: rgba(255,255,255,.88) !important;
+  border-bottom-color: rgba(16,35,63,.09) !important;
+  box-shadow: 0 8px 28px rgba(16,35,63,.045);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
+  transition: box-shadow .25s ease, background-color .25s ease;
+}
+.ssc-public-nav .ssc-brand-wordmark {
+  color: var(--ssc-ink);
+  letter-spacing: -.045em;
+  transition: color .2s ease, letter-spacing .2s ease;
+}
+.ssc-public-nav .ssc-brand-wordmark:hover { color: var(--ssc-jade); }
+.ssc-public-nav .ssc-nav-link {
+  position: relative;
+  color: #53647a;
+  transition: color .2s ease;
+}
+.ssc-public-nav .ssc-nav-link::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: -5px;
+  left: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--ssc-jade);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform .24s var(--ssc-ease);
+}
+.ssc-public-nav .ssc-nav-link:hover { color: var(--ssc-forest); }
+.ssc-public-nav .ssc-nav-link:hover::after { transform: scaleX(1); }
+.ssc-public-nav .ssc-nav-primary {
+  background: linear-gradient(135deg, #0b5948, #0f766e) !important;
+  box-shadow: 0 8px 20px rgba(11,89,72,.18);
+}
+.ssc-public-nav .ssc-nav-primary:hover {
+  box-shadow: 0 12px 26px rgba(11,89,72,.25);
+  transform: translateY(-1px);
+}
+
+/* Cinematic but readable hero */
+.ssc-public-hero {
+  position: relative;
+  min-height: clamp(610px, 78vh, 790px);
+  background: #0b1b2c;
+  isolation: isolate;
+}
+.ssc-public-hero::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  pointer-events: none;
+  opacity: .20;
+  background-image:
+    linear-gradient(rgba(255,255,255,.12) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,.12) 1px, transparent 1px);
+  background-size: 72px 72px;
+  mask-image: linear-gradient(90deg, black, transparent 78%);
+}
+.ssc-public-hero::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  width: min(48vw, 620px);
+  aspect-ratio: 1;
+  right: -13%;
+  bottom: -48%;
+  border: 1px solid rgba(220,245,236,.2);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 34px rgba(220,245,236,.035),
+    0 0 0 78px rgba(220,245,236,.025),
+    0 0 0 132px rgba(220,245,236,.018);
+  pointer-events: none;
+}
+.ssc-public-hero .ssc-hero-media img {
+  transform: scale(1.025);
+  animation: ssc-hero-image-in 1.5s var(--ssc-ease) both;
+}
+.ssc-public-hero .ssc-hero-scrim {
+  background:
+    linear-gradient(90deg, rgba(5,19,31,.96) 0%, rgba(5,25,35,.82) 48%, rgba(5,25,35,.36) 100%),
+    linear-gradient(0deg, rgba(4,18,28,.5), transparent 55%);
+}
+.ssc-hero-content { animation: ssc-hero-content-in .9s .08s var(--ssc-ease) both; }
+.ssc-hero-eyebrow { animation: ssc-hero-content-in .8s .12s var(--ssc-ease) both; }
+.ssc-hero-title {
+  max-width: 14ch;
+  font-size: clamp(2.8rem, 6.4vw, 5.8rem) !important;
+  line-height: 1.02 !important;
+  letter-spacing: -.065em !important;
+  text-wrap: balance;
+  text-shadow: 0 4px 30px rgba(0,0,0,.16);
+  animation: ssc-hero-content-in .9s .2s var(--ssc-ease) both;
+}
+.ssc-hero-copy {
+  max-width: 58ch;
+  color: rgba(244,248,247,.82) !important;
+  font-size: clamp(.98rem, 1.4vw, 1.16rem) !important;
+  line-height: 1.8 !important;
+  animation: ssc-hero-content-in .9s .3s var(--ssc-ease) both;
+}
+.ssc-hero-actions { animation: ssc-hero-content-in .9s .4s var(--ssc-ease) both; }
+.ssc-public-hero .ssc-hero-primary {
+  background: linear-gradient(135deg, #13866c, #0d6b59) !important;
+  border: 1px solid rgba(208,255,236,.22);
+  box-shadow: 0 12px 28px rgba(4,112,84,.28);
+}
+.ssc-public-hero .ssc-hero-primary:hover {
+  box-shadow: 0 16px 34px rgba(4,112,84,.38);
+  transform: translateY(-2px);
+}
+.ssc-public-hero .ssc-hero-secondary {
+  background: rgba(255,255,255,.075) !important;
+  border-color: rgba(255,255,255,.26) !important;
+}
+.ssc-public-hero .ssc-hero-secondary:hover {
+  background: rgba(255,255,255,.14) !important;
+  transform: translateY(-2px);
+}
+.ssc-hero-trust {
+  border-color: rgba(255,255,255,.18) !important;
+  animation: ssc-hero-content-in .9s .5s var(--ssc-ease) both;
+}
+.ssc-hero-trust > div { padding-right: 1rem; }
+.ssc-hero-trust > div + div { border-left: 1px solid rgba(255,255,255,.15); padding-left: 1.25rem; }
+
+/* Scroll-linked reveal: supported browsers only; graceful fallback is static content. */
+@supports (animation-timeline: view()) {
+  .ssc-public-site main > section:not(.ssc-public-hero) {
+    animation: ssc-section-reveal linear both;
+    animation-timeline: view();
+    animation-range: entry 0% cover 24%;
+  }
+}
+@keyframes ssc-section-reveal {
+  from { opacity: .55; transform: translateY(22px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes ssc-hero-content-in {
+  from { opacity: 0; transform: translate3d(0, 22px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes ssc-hero-image-in {
+  from { opacity: .55; transform: scale(1.09); }
+  to { opacity: 1; transform: scale(1.025); }
+}
+
+@media (max-width: 767px) {
+  .ssc-public-hero { min-height: 680px; }
+  .ssc-public-hero .ssc-hero-scrim {
+    background: linear-gradient(90deg, rgba(5,19,31,.92), rgba(5,25,35,.68)),
+      linear-gradient(0deg, rgba(4,18,28,.55), transparent 65%);
+  }
+  .ssc-hero-title { max-width: 12ch; }
+  .ssc-hero-trust { grid-template-columns: 1fr !important; gap: 1rem !important; }
+  .ssc-hero-trust > div { padding: 0 !important; border: 0 !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ssc-hero-content,
+  .ssc-hero-eyebrow,
+  .ssc-hero-title,
+  .ssc-hero-copy,
+  .ssc-hero-actions,
+  .ssc-hero-trust,
+  .ssc-public-hero .ssc-hero-media img,
+  .ssc-public-site main > section:not(.ssc-public-hero) {
+    animation: none !important;
+    transform: none !important;
+  }
+}
