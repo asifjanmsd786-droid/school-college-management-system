@@ -48,7 +48,8 @@ import {
   sendPaymentApprovalSms,
   sendPaymentRejectionSms,
 } from './services/smsNotificationService.ts';
-import { getMongoStatus, getLastAtlasFallbackError, extractConfiguredDbName, sanitizeErrorMessage } from './config/db.ts';
+import { getMongoStatus, sanitizeErrorMessage } from './config/db.ts';
+import { buildPublicHealthResponse } from './config/publicHealthPolicy.ts';
 import { seedMongoFromLocal, isLocalSeedBlocked } from './config/seed.ts';
 import { isProductionEnvironment } from './config/runtime.ts';
 import {
@@ -791,88 +792,23 @@ function parseIsoDateBound(raw: unknown, isEndOfDay: boolean): Date | null {
 // 0. HEALTH CHECK & MONGODB ATLAS DATABASE STATUS
 // ==========================================
 
-function inspectUploadStorageHealth(): { writable: boolean; persistentConfigured: boolean } {
-  const persistentConfigured = Boolean(process.env.UPLOAD_STORAGE_DIR && process.env.UPLOAD_STORAGE_DIR.trim());
-  try {
-    const pubDir = getUploadsBaseDir();
-    const privDir = getPrivateUploadsDir();
-    if (!fs.existsSync(pubDir)) fs.mkdirSync(pubDir, { recursive: true });
-    if (!fs.existsSync(privDir)) fs.mkdirSync(privDir, { recursive: true, mode: 0o700 });
-    fs.accessSync(pubDir, fs.constants.R_OK | fs.constants.W_OK);
-    fs.accessSync(privDir, fs.constants.R_OK | fs.constants.W_OK);
-    return { writable: true, persistentConfigured };
-  } catch {
-    return { writable: false, persistentConfigured };
-  }
-}
-
 router.get('/health', async (_req: Request, res: Response) => {
-  const customUri = process.env.MONGODB_URI || '';
   const readyState = mongoose.connection.readyState;
-  const activeHost = String(mongoose.connection.host || '');
-  const isAtlas =
-    readyState === 1
-      ? activeHost.includes('.mongodb.net')
-      : customUri.includes('mongodb+srv') || customUri.includes('.mongodb.net');
-  const dbName = mongoose.connection.name || extractConfiguredDbName(customUri);
-  const storage = inspectUploadStorageHealth();
-  const lastAtlasErr = getLastAtlasFallbackError();
-
   if (readyState !== 1 || !mongoose.connection.db) {
-    return res.status(503).json({
-      status: 'degraded',
-      connected: false,
-      database: {
-        connected: false,
-        state: readyState === 2 ? 'connecting' : 'disconnected',
-        isAtlas,
-        databaseName: dbName,
-      },
-      storage,
-      ...(lastAtlasErr ? { error: lastAtlasErr } : {}),
-      timestamp: new Date().toISOString(),
-    });
+    return res.status(503).json(
+      buildPublicHealthResponse(false, readyState === 2 ? 'connecting' : 'disconnected'),
+    );
   }
 
   try {
-    const start = Date.now();
     await mongoose.connection.db.admin().ping();
-    const latencyMs = Date.now() - start;
-    const usersCount = await UserModel.countDocuments().catch(() => 0);
-    const superAdminCount = await UserModel.countDocuments({ role: 'super_admin' }).catch(() => 0);
-    return res.status(200).json({
-      status: storage.writable ? 'ok' : 'degraded',
-      connected: true,
-      database: {
-        connected: true,
-        state: 'connected',
-        isAtlas,
-        databaseName: dbName,
-        latencyMs,
-        usersCount,
-        superAdminCount,
-      },
-      storage,
-      timestamp: new Date().toISOString(),
-    });
-  } catch (err: any) {
-    return res.status(503).json({
-      status: 'degraded',
-      connected: false,
-      database: {
-        connected: false,
-        state: 'error',
-        isAtlas,
-        databaseName: dbName,
-      },
-      storage,
-      error: sanitizeErrorMessage(err?.message || 'Database health check failed'),
-      timestamp: new Date().toISOString(),
-    });
+    return res.status(200).json(buildPublicHealthResponse(true, 'connected'));
+  } catch {
+    return res.status(503).json(buildPublicHealthResponse(false, 'error'));
   }
 });
 
-router.get('/mongodb/status', async (req: Request, res: Response) => {
+router.get('/mongodb/status', authenticateToken, requireRole(['super_admin', 'admin']), async (_req: AuthenticatedRequest, res: Response) => {
   try {
     const status = await getMongoStatus();
     if (isProductionEnvironment()) {
