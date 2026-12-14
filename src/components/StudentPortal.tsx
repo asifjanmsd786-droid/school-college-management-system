@@ -1160,7 +1160,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     <div className="ssc-portal-shell ssc-student-shell min-h-screen w-full max-w-full overflow-x-hidden flex flex-col">
       {/* Portal Top Bar */}
       <header className="ssc-portal-topbar text-white border-b py-2.5 px-3 sm:px-8 flex items-center justify-between gap-2 sticky top-0 z-40 shadow-sm">
-        <div className="flex items-center gap-2.5 min-w-0">          <button
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
             type="button"
             onClick={handlePanelBack}
             aria-label="Go back to previous portal page"
