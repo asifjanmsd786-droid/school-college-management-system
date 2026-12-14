@@ -24,3 +24,16 @@ test('homework delete reports both successful deletion and failed requests', () 
   assert.match(handler, /type: 'error'/);
   assert.doesNotMatch(handler, /catch \{\s*\/\/ safe fallback/);
 });
+
+test('student loading and notification failures are surfaced to the teacher', () => {
+  const loadStart = portal.indexOf('const loadStudents =');
+  const loadEnd = portal.indexOf('const loadAttendance =', loadStart);
+  assert.ok(loadStart >= 0 && loadEnd > loadStart);
+  assert.match(portal.slice(loadStart, loadEnd), /setPortalError\(error instanceof Error/);
+  const notificationStart = portal.indexOf('const handleMarkNotifRead =');
+  const notificationEnd = portal.indexOf('// Send Query to Teacher AI Assistant', notificationStart);
+  assert.ok(notificationStart >= 0 && notificationEnd > notificationStart);
+  const notificationHandlers = portal.slice(notificationStart, notificationEnd);
+  assert.equal((notificationHandlers.match(/setPortalError\(/g) || []).length, 2);
+  assert.doesNotMatch(notificationHandlers, /console\.warn\('Mark/);
+});
