@@ -131,15 +131,6 @@ export function getSmsProviderBlockMessage(provider: string): string {
     : 'No supported real SMS gateway is configured. No SMS was sent or delivered.';
 }
 
-function interpolate(template: string, vars: Record<string, string | number>): string {
-  let result = template;
-  for (const [key, val] of Object.entries(vars)) {
-    const regex = new RegExp(`\\{${key}\\}`, 'g');
-    result = result.replace(regex, String(val ?? ''));
-  }
-  return result;
-}
-
 export async function sendPaymentSubmissionSms(payment: {
   payment_reference: string;
   amount: number;
@@ -150,7 +141,6 @@ export async function sendPaymentSubmissionSms(payment: {
 }): Promise<SmsDispatchResult> {
   const settings = await getPaymentSettings();
   const timestamp = new Date().toISOString();
-
   if (!settings.sms.enabled) {
     return {
       sent: false,
@@ -160,7 +150,6 @@ export async function sendPaymentSubmissionSms(payment: {
       timestamp,
     };
   }
-
   return {
     sent: false,
     message: getSmsProviderBlockMessage(String(settings.sms.provider)),
@@ -168,17 +157,6 @@ export async function sendPaymentSubmissionSms(payment: {
     destination_phone: payment.parent_phone,
     timestamp,
   };
-
-  const messageText = interpolate(settings.sms.template_submission, {
-    parent_name: payment.parent_name || 'Parent/Guardian',
-    student_name: payment.student_name || 'Student',
-    class_name: payment.class_name || 'Class',
-    amount: payment.amount.toLocaleString(),
-    ref: payment.payment_reference,
-    school_name: 'Shawan School & College',
-  });
-
-  return { sent: false, message: 'SMS gateway unavailable.', status: 'Skipped', timestamp };
 }
 
 export async function sendPaymentApprovalSms(payment: {
@@ -192,7 +170,6 @@ export async function sendPaymentApprovalSms(payment: {
 }): Promise<SmsDispatchResult> {
   const settings = await getPaymentSettings();
   const timestamp = new Date().toISOString();
-
   if (!settings.sms.enabled) {
     return {
       sent: false,
@@ -202,7 +179,6 @@ export async function sendPaymentApprovalSms(payment: {
       timestamp,
     };
   }
-
   return {
     sent: false,
     message: getSmsProviderBlockMessage(String(settings.sms.provider)),
@@ -210,18 +186,6 @@ export async function sendPaymentApprovalSms(payment: {
     destination_phone: payment.parent_phone,
     timestamp,
   };
-
-  const messageText = interpolate(settings.sms.template_approved, {
-    parent_name: payment.parent_name || 'Parent/Guardian',
-    student_name: payment.student_name || 'Student',
-    class_name: payment.class_name || 'Class',
-    amount: payment.amount.toLocaleString(),
-    ref: payment.payment_reference,
-    receipt_no: payment.receipt_no,
-    school_name: 'Shawan School & College',
-  });
-
-  return { sent: false, message: 'SMS gateway unavailable.', status: 'Skipped', timestamp };
 }
 
 export async function sendPaymentRejectionSms(payment: {
@@ -231,10 +195,9 @@ export async function sendPaymentRejectionSms(payment: {
   parent_phone?: string;
   student_name?: string;
   class_name?: string;
-}, reason: string): Promise<SmsDispatchResult> {
+}, _reason: string): Promise<SmsDispatchResult> {
   const settings = await getPaymentSettings();
   const timestamp = new Date().toISOString();
-
   if (!settings.sms.enabled) {
     return {
       sent: false,
@@ -244,7 +207,6 @@ export async function sendPaymentRejectionSms(payment: {
       timestamp,
     };
   }
-
   return {
     sent: false,
     message: getSmsProviderBlockMessage(String(settings.sms.provider)),
@@ -252,16 +214,4 @@ export async function sendPaymentRejectionSms(payment: {
     destination_phone: payment.parent_phone,
     timestamp,
   };
-
-  const messageText = interpolate(settings.sms.template_rejected, {
-    parent_name: payment.parent_name || 'Parent/Guardian',
-    student_name: payment.student_name || 'Student',
-    class_name: payment.class_name || 'Class',
-    amount: payment.amount.toLocaleString(),
-    ref: payment.payment_reference,
-    reason: reason || 'Slip details not matching account statement',
-    school_name: 'Shawan School & College',
-  });
-
-  return { sent: false, message: 'SMS gateway unavailable.', status: 'Skipped', timestamp };
 }
