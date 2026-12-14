@@ -2720,7 +2720,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
           <section className="bg-white rounded-2xl border border-neutral-200 p-4 sm:p-7 shadow-xs space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div><h3 className="text-lg font-bold text-neutral-900">My Homework</h3><p className="text-sm text-neutral-500">Assignments for {student?.class_name || 'your class'} · Section {student?.section || 'A'}</p></div>
-              <button type="button" onClick={refreshHomework} disabled={homeworkLoading} className="inline-flex items-center gap-2 rounded-xl border border-neutral-200 px-3 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-50 disabled:opacity-50"><RefreshCw className="w-3.5 h-3.5" /> Refresh</button>
+              <button type="button" onClick={() => refreshHomework()} disabled={homeworkLoading} className="inline-flex items-center gap-2 rounded-xl border border-neutral-200 px-3 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-50 disabled:opacity-50"><RefreshCw className="w-3.5 h-3.5" /> Refresh</button>
             </div>
             {homeworkSubmissionMessages.__load && <p role="status" className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">{homeworkSubmissionMessages.__load}</p>}
             {homeworkLoading ? (
@@ -2937,7 +2937,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={loadNotifications}
+                  onClick={() => loadNotifications()}
                   disabled={notifLoading}
                   className="px-3 py-1.5 text-xs font-semibold text-neutral-600 bg-neutral-100 hover:bg-neutral-200 rounded-lg flex items-center gap-1.5 cursor-pointer"
                 >
@@ -3021,7 +3021,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={loadParentInquiries}
+                  onClick={() => loadParentInquiries()}
                   disabled={inquiriesLoading}
                   className="px-3.5 py-2 text-xs font-semibold text-neutral-700 bg-white hover:bg-neutral-50 border border-neutral-300 rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
                 >
