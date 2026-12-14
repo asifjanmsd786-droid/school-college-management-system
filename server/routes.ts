@@ -31,7 +31,8 @@ import {
 import { buildStudentParentClaimFilter } from './parentAccess.ts';
 import { canTrackInquiry, createInquiryReference } from './contactTrackerSecurity.ts';
 import { validateAdminTeacherInitialPassword } from './adminTeacherAccountPolicy.ts';
-import { isClassAssignedToTeacher, normalizeClassAccessLabel, normalizeAcademicClassName } from './classAccess.ts';
+import { isClassAssignedToTeacher, normalizeClassAccessLabel } from './classAccess.ts';
+import { normalizeAcademicClassName } from './classAccess.ts';
 import { toPublicTeacherDirectory } from './publicTeacherDirectory.ts';
 import { canAssignTeacherHomework, getTeacherAssignmentScopes, isTeacherAssignedToClassSection, isTeacherSubjectAssigned } from './teacherHomeworkAccess.ts';
 import { buildTeacherClassSectionFilter, buildTeacherTimetableFilter } from './teacherDashboardScope.ts';
