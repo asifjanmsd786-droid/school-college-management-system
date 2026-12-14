@@ -9,6 +9,6 @@ test('simulated SMS provider is always described as not sent or delivered', () =
 test('unknown or unintegrated providers are never treated as a real delivery gateway', () => {
   for (const provider of ['twilio', 'vonage', 'unknown', '']) {
     assert.match(getSmsProviderBlockMessage(provider), /No supported real SMS gateway is configured/);
-    assert.doesNotMatch(getSmsProviderBlockMessage(provider), /Delivered|sent successfully/i);
+    assert.equal(getSmsProviderBlockMessage(provider), 'No supported real SMS gateway is configured. No SMS was sent or delivered.');
   }
 });
