@@ -1,0 +1,19 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { normalizeAcademicClassName } from './classAccess.ts';
+
+test('class labels normalize formatting-only differences', () => {
+  assert.equal(normalizeAcademicClassName('F.Sc'), normalizeAcademicClassName('FSc'));
+  assert.equal(normalizeAcademicClassName('Grade 10'), normalizeAcademicClassName('Class 10'));
+  assert.equal(normalizeAcademicClassName('  f.sc   pre-medical '), 'fscpremedical');
+});
+
+test('distinct academic classes do not collapse to the same key', () => {
+  assert.notEqual(normalizeAcademicClassName('Class 1'), normalizeAcademicClassName('Class 10'));
+  assert.notEqual(normalizeAcademicClassName('F.Sc Pre-Medical'), normalizeAcademicClassName('F.Sc Pre-Engineering'));
+});
+
+test('empty and punctuation-only labels cannot produce a usable class key', () => {
+  assert.equal(normalizeAcademicClassName(''), '');
+  assert.equal(normalizeAcademicClassName('---'), '');
+});
