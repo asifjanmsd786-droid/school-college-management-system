@@ -124,6 +124,7 @@
     border-radius: 0 !important;
     background: #fff !important;
     box-shadow: none !important;
+    backdrop-filter: none !important;
     color: #111 !important;
     page: auto;
     -webkit-print-color-adjust: exact;
@@ -143,6 +144,7 @@
   .ssc-print-root input,
   .ssc-print-root select,
   .ssc-print-root textarea,
+  .ssc-print-root [class~="print:hidden"],
   .ssc-print-hidden,
   .no-print {
     display: none !important;
