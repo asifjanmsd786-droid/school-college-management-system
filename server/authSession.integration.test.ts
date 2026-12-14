@@ -100,9 +100,10 @@ before(async () => {
 });
 
 after(async () => {
-  if (server) {
+  const activeServer = server;
+  if (activeServer) {
     await new Promise<void>((resolve, reject) =>
-      server?.close(error => error ? reject(error) : resolve())
+      activeServer.close(error => error ? reject(error) : resolve())
     );
   }
   if (mongoose.connection.readyState === 1) await mongoose.disconnect();
@@ -176,4 +177,23 @@ test('inactive account cannot establish a session', async () => {
   });
   assert.equal(login.status, 403);
   assert.equal(login.headers.get('set-cookie'), null);
+});
+
+test('logout clears the session cookie and revokes cookie-only access', async () => {
+  const login = await request('/auth/login', {
+    method: 'POST',
+    forwardedProto: 'https',
+    body: { email: 'auth-admin@example.test', password: TEST_PASSWORD },
+  });
+  assert.equal(login.status, 200);
+  const cookie = parseCookie(login.headers);
+
+  const logout = await request('/auth/logout', { method: 'POST', cookie, forwardedProto: 'https' });
+  assert.equal(logout.status, 200);
+  const clearedCookie = logout.headers.get('set-cookie') || '';
+  assert.match(clearedCookie, /shawan_session=/);
+  assert.match(clearedCookie, /Max-Age=0/i);
+
+  const restored = await request('/auth/me', { cookie });
+  assert.equal(restored.status, 401);
 });
