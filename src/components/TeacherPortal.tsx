@@ -399,8 +399,8 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
         search: studentSearch,
       });
       setStudents(stdList || []);
-    } catch (err) {
-      console.warn('Could not load teacher students:', err);
+    } catch (error: unknown) {
+      setPortalError(error instanceof Error ? error.message : 'Unable to load assigned students. Please refresh and try again.');
     }
   };
 
@@ -602,8 +602,8 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
       await api.markNotificationRead(id);
       setNotifications(prev => prev.map(n => (n.id === id ? { ...n, read: true } : n)));
       setUnreadCount(prev => Math.max(0, prev - 1));
-    } catch (err) {
-      console.warn('Mark notif read notice:', err);
+    } catch (error: unknown) {
+      setPortalError(error instanceof Error ? error.message : 'Unable to update this notification. Please refresh and try again.');
     }
   };
 
@@ -612,8 +612,8 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
       await api.markAllNotificationsRead();
       setNotifications(prev => prev.map(n => ({ ...n, read: true })));
       setUnreadCount(0);
-    } catch (err) {
-      console.warn('Mark all notifs read notice:', err);
+    } catch (error: unknown) {
+      setPortalError(error instanceof Error ? error.message : 'Unable to mark notifications as read. Please refresh and try again.');
     }
   };
 
