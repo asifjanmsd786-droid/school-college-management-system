@@ -1752,14 +1752,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       <header className="ssc-admin-mobilebar lg:hidden sticky top-0 z-30 bg-neutral-950 text-white border-b border-neutral-800 px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
-          type="button"
-          onClick={handlePanelBack}
-          aria-label="Go back to previous admin page"
-          title="Back to previous page"
-          className="min-h-[40px] min-w-[40px] p-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-200 flex items-center justify-center cursor-pointer shrink-0 border border-neutral-800"
-        >
-          <ChevronLeft className="w-5 h-5" />
-        </button>
+            type="button"
+            onClick={handlePanelBack}
+            aria-label="Go back to previous admin page"
+            title="Back to previous page"
+            className="min-h-[40px] min-w-[40px] p-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-200 flex items-center justify-center cursor-pointer shrink-0 border border-neutral-800"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
 
           <button
             type="button"
