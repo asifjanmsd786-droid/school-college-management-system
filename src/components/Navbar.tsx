@@ -63,7 +63,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-neutral-200">
+    <header className="ssc-public-nav sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-neutral-200">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 sm:h-18 flex items-center justify-between gap-3">
         {/* Zone 1: Institutional Wordmark */}
         <button
@@ -75,7 +75,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           }}
           className="text-left group cursor-pointer min-w-0 shrink"
         >
-          <span className="block text-base sm:text-xl lg:text-2xl font-bold tracking-tight text-emerald-950 font-display transition-colors group-hover:text-emerald-800 truncate">
+          <span className="ssc-brand-wordmark block text-base sm:text-xl lg:text-2xl font-bold tracking-tight text-emerald-950 font-display transition-colors group-hover:text-emerald-800 truncate">
             Shawan School &amp; College
           </span>
         </button>
@@ -97,7 +97,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               key={item.id}
               type="button"
               onClick={() => handleNavClick(item.id)}
-              className="hover:text-emerald-900 transition-colors cursor-pointer py-1.5 whitespace-nowrap"
+              className="ssc-nav-link hover:text-emerald-900 transition-colors cursor-pointer py-1.5 whitespace-nowrap"
             >
               {item.label}
             </button>
@@ -148,7 +148,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={onOpenAdmission}
-                className="min-h-[38px] px-4 py-2 text-xs font-semibold text-white bg-emerald-900 hover:bg-emerald-800 rounded-lg transition-colors shadow-xs cursor-pointer whitespace-nowrap"
+                className="ssc-nav-primary min-h-[38px] px-4 py-2 text-xs font-semibold text-white bg-emerald-900 hover:bg-emerald-800 rounded-lg transition-colors shadow-xs cursor-pointer whitespace-nowrap"
               >
                 Apply Online
               </button>
