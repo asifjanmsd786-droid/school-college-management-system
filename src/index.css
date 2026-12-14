@@ -184,8 +184,7 @@
     overflow: visible !important;
   }
 
-  .ssc-print-root .min-w-\\[640px\\],
-  .ssc-print-root .min-w-\\[760px\\] {
+  .ssc-print-root table {
     min-width: 0 !important;
   }
 
