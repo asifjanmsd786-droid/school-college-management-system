@@ -483,3 +483,114 @@ html { scroll-padding-top: 5.5rem; }
     transform: none !important;
   }
 }
+
+
+/* --------------------------------------------------------------------------
+   Authenticated workspaces — consistent premium visual layer
+   Presentation only: preserves existing portal state, routes and API behavior.
+   -------------------------------------------------------------------------- */
+.ssc-admin-shell,
+.ssc-portal-shell {
+  background:
+    radial-gradient(ellipse at 8% 0%, rgba(210,229,255,.48), transparent 34%),
+    linear-gradient(180deg, #f5f8fd 0%, #f0f4fa 100%);
+}
+.ssc-portal-topbar,
+.ssc-admin-mobilebar {
+  background: linear-gradient(112deg, #102b57 0%, #174779 58%, #126b78 100%);
+  border-color: rgba(255,255,255,.13);
+  box-shadow: 0 8px 26px rgba(16,43,87,.14);
+}
+.ssc-portal-topbar {
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+.ssc-portal-shell main,
+.ssc-admin-main {
+  min-width: 0;
+}
+.ssc-role-sidebar,
+.ssc-admin-sidebar {
+  border-color: rgba(210,222,240,.9);
+  box-shadow: 0 12px 34px rgba(20,48,91,.075);
+}
+.ssc-role-sidebar {
+  transition: box-shadow .25s ease, border-color .25s ease;
+}
+.ssc-role-sidebar:hover {
+  border-color: #c8d8ed;
+  box-shadow: 0 16px 38px rgba(20,48,91,.10);
+}
+.ssc-role-nav-item {
+  position: relative;
+  transition:
+    color .2s ease,
+    background-color .2s ease,
+    border-color .2s ease,
+    transform .2s cubic-bezier(.2,.75,.25,1);
+}
+.ssc-role-nav-item:hover { transform: translateX(2px); }
+.ssc-role-nav-item.active {
+  color: #1559a6;
+  background: linear-gradient(100deg, #eaf3ff, #f3f8ff);
+  border-color: #d6e6fb;
+  box-shadow: inset 3px 0 0 #2383c8;
+}
+.ssc-role-content {
+  animation: ssc-workspace-enter .45s cubic-bezier(.2,.75,.25,1) both;
+}
+.ssc-role-content > * {
+  min-width: 0;
+}
+.ssc-role-content .rounded-2xl.border,
+.ssc-role-content .rounded-xl.border,
+.ssc-admin-main .rounded-2xl.border,
+.ssc-admin-main .rounded-xl.border {
+  transition:
+    border-color .22s ease,
+    box-shadow .22s ease,
+    transform .22s cubic-bezier(.2,.75,.25,1);
+}
+.ssc-role-content .rounded-2xl.border:hover,
+.ssc-role-content .rounded-xl.border:hover,
+.ssc-admin-main .rounded-2xl.border:hover,
+.ssc-admin-main .rounded-xl.border:hover {
+  border-color: #cbdcf0;
+  box-shadow: 0 12px 28px rgba(25,55,100,.075);
+}
+.ssc-admin-main .ssc-overview {
+  animation: ssc-workspace-enter .45s cubic-bezier(.2,.75,.25,1) both;
+}
+.ssc-admin-sidebar nav button,
+.ssc-admin-sidebar nav a {
+  transition: background-color .18s ease, color .18s ease, transform .18s ease;
+}
+.ssc-admin-sidebar nav button:hover,
+.ssc-admin-sidebar nav a:hover {
+  transform: translateX(2px);
+}
+.ssc-ai-panel {
+  overflow: hidden;
+  box-shadow: 0 14px 38px rgba(24,55,105,.075);
+}
+.ssc-ai-header {
+  background: linear-gradient(110deg, #edf5ff 0%, #f5fbff 55%, #effaf8 100%);
+}
+@keyframes ssc-workspace-enter {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (max-width: 1023px) {
+  .ssc-role-nav-item:hover { transform: translateY(-1px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ssc-role-content,
+  .ssc-admin-main .ssc-overview {
+    animation: none !important;
+  }
+  .ssc-role-nav-item:hover,
+  .ssc-admin-sidebar nav button:hover,
+  .ssc-admin-sidebar nav a:hover {
+    transform: none !important;
+  }
+}
