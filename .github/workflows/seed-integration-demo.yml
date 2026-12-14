@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       confirmation:
-        description: Type SEED EMPTY INTEGRATION TEST DB to continue
+        description: Type SEED EMPTY DEMO OR INTEGRATION DB to continue
         required: true
         type: string
 
@@ -49,7 +49,7 @@ jobs:
   seed:
     name: Seed isolated integration-test database
     needs: validate
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.confirmation == 'SEED EMPTY INTEGRATION TEST DB' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.confirmation == 'SEED EMPTY DEMO OR INTEGRATION DB' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -76,8 +76,8 @@ jobs:
             const authorityAndPath = uri.slice(uri.indexOf("://") + 3);
             const hostAndPath = authorityAndPath.slice(authorityAndPath.lastIndexOf("@") + 1);
             const db = hostAndPath.includes("/") ? decodeURIComponent(hostAndPath.split("/")[1].split(/[?#]/, 1)[0]) : "";
-            if (!uri.startsWith("mongodb+srv://") || db !== "school_management_integration_test") {
-              console.error("::error::The configured URI must target only school_management_integration_test on Atlas.");
+            if (!uri.startsWith("mongodb+srv://") || !["school_management_integration_test", "school_management_demo"].includes(db)) {
+              console.error("::error::The configured URI must target only school_management_integration_test or school_management_demo on Atlas.");
               process.exit(1);
             }
             if (process.env.DEMO_SEED_PASSWORD.trim().length < 12) {
