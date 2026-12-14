@@ -19,3 +19,16 @@ export function isClassAssignedToTeacher(assignedClasses: string[], targetClassN
     return assigned.length > 0 && assigned === target;
   });
 }
+
+/**
+ * Canonical comparison key for class catalog labels.
+ * Formatting-only differences (for example, "F.Sc" and "FSc") share a key.
+ */
+export function normalizeAcademicClassName(value: unknown): string {
+  return String(value ?? '')
+    .normalize('NFKC')
+    .trim()
+    .replace(/^(?:class|grade)\s*[-:]?\s*/i, '')
+    .replace(/[^a-z0-9]/gi, '')
+    .toLowerCase();
+}
