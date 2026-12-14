@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { User, Student, Teacher } from '../types';
 import { api, establishAuthenticatedSession, removeStoredToken } from '../services/api';
+import { shouldClearAuthSession } from './authSessionPolicy';
 
 interface AuthContextType {
   user: User | null;
@@ -26,18 +27,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(data.user);
       setStudentProfile(data.studentProfile || null);
       setTeacherProfile(data.teacherProfile || null);
-    } catch {
-      removeStoredToken();
-      setUser(null);
-      setStudentProfile(null);
-      setTeacherProfile(null);
+    } catch (error: unknown) {
+      if (shouldClearAuthSession(error)) {
+        removeStoredToken();
+        setUser(null);
+        setStudentProfile(null);
+        setTeacherProfile(null);
+      }
+      // Keep the last known identity on transient network/5xx failures. The
+      // session can be revalidated on the next refresh without signing out.
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    refreshUser();
+    void refreshUser();
   }, []);
 
   const login = async (email: string, pass: string): Promise<User> => {
