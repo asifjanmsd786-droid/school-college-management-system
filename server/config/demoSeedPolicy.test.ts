@@ -23,8 +23,15 @@ test('allows explicitly enabled demo seeding for a local database', () => {
   assert.deepEqual(getDemoSeedPolicy(validLocalEnvironment), { allowed: true });
 });
 
-test('allows Atlas only for the explicitly designated integration-test database in test mode', () => {
+test('allows Atlas only for explicitly designated integration-test or demo databases in test mode', () => {
   assert.deepEqual(getDemoSeedPolicy(validAtlasTestEnvironment), { allowed: true });
+  assert.deepEqual(getDemoSeedPolicy({
+    ...validAtlasTestEnvironment,
+    MONGODB_URI: validAtlasTestEnvironment.MONGODB_URI.replace(
+      'school_management_integration_test', 'school_management_demo'
+    ),
+    RAILWAY_ENVIRONMENT_NAME: 'demo',
+  }), { allowed: true });
 });
 
 test('blocks production even when demo seeding is explicitly enabled', () => {
