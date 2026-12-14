@@ -18,8 +18,8 @@ let baseUrl = '';
 let previousNodeEnv: string | undefined;
 let previousJwtSecret: string | undefined;
 
-function parseCookie(response: Response): string {
-  const raw = response.headers.get('set-cookie') || '';
+function parseCookie(headers: Headers): string {
+  const raw = headers.get('set-cookie') || '';
   const pair = raw.split(';', 1)[0];
   assert.match(pair, /^shawan_session=/, 'login must set the HttpOnly session cookie');
   return pair;
@@ -121,19 +121,19 @@ test('all five portal roles log in, establish a secure HttpOnly cookie, and rest
     });
 
     assert.equal(login.status, 200, `${role} login should succeed`);
-    const cookie = parseCookie(login.headers as Response);
+    const cookie = parseCookie(login.headers);
     const setCookie = login.headers.get('set-cookie') || '';
     assert.match(setCookie, /HttpOnly/i);
     assert.match(setCookie, /Secure/i);
     assert.match(setCookie, /SameSite=None/i);
 
-    const loginUser = objectValue(login.body, 'body.user');
+    const loginUser = objectValue(login.body, 'user');
     assert.equal(objectValue(loginUser, 'role'), role);
     assert.equal(objectValue(login.body, 'token') !== undefined, true);
 
     const me = await request('/auth/me', { cookie });
     assert.equal(me.status, 200, `${role} session cookie should restore /auth/me`);
-    const meUser = objectValue(me.body, 'body.user');
+    const meUser = objectValue(me.body, 'user');
     assert.equal(objectValue(meUser, 'role'), role);
     assert.equal(objectValue(meUser, 'email'), `auth-${role}@example.test`);
     assert.equal(objectValue(meUser, 'password_hash'), undefined);
