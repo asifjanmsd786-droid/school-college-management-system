@@ -8,7 +8,7 @@ const DEFAULT_ALLOWED_PRODUCTION_ORIGINS = new Set([
 // Only allow deployment URLs belonging to this exact Vercel project/team.
 // This does not trust arbitrary *.vercel.app origins.
 const SCHOOL_PROJECT_PREVIEW_ORIGIN =
-  /^https:\/\/school-college-management-system-[a-z0-9-]+-asifjanmsd-7060\.vercel\.app$/;
+  /^https:\/\/school-college-management-system-[a-z0-9-]+-asifjanmsd(?:786)?-7060\.vercel\.app$/;
 
 export function normalizeOrigin(origin: string): string {
   return origin.trim().replace(/^['"]+|['"]+$/g, '').replace(/\/+$/, '').toLowerCase();
