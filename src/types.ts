@@ -219,6 +219,7 @@ export interface FeeRecord {
 
 export interface TimetableEntry {
   id: string;
+  class_id?: string;
   class_name: string;
   section: string;
   subject: string;
