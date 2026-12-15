@@ -10707,15 +10707,16 @@ router.post('/users', authenticateToken, requireRole(['super_admin']), async (re
  * Only the token hash is stored; the raw token is returned once to the authenticated
  * Super Admin and expires after 15 minutes.
  */
-router.post('/users/:userId/manual-setup-link', authenticateToken, requireRole(['super_admin']), passwordResetRateLimiter, async (req: AuthenticatedRequest, res: Response) => {
+router.post('/users/manual-setup-link', authenticateToken, requireRole(['super_admin']), passwordResetRateLimiter, async (req: AuthenticatedRequest, res: Response) => {
   if (!ensureMongoReady(res)) return;
-  const rawUserId = typeof req.params.userId === 'string' ? req.params.userId.trim() : '';
-  if (!rawUserId || rawUserId.length > 128) {
-    return res.status(400).json({ error: 'A valid staff account ID is required.' });
+  const rawEmail = req.body?.email;
+  if (typeof rawEmail !== 'string' || !validateEmail(rawEmail)) {
+    return res.status(400).json({ error: 'Please provide a valid staff email address.' });
   }
+  const cleanEmail = rawEmail.trim().toLowerCase();
 
   try {
-    const targetDoc = await findUserByAnyId(rawUserId);
+    const targetDoc = await UserModel.findOne({ email: cleanEmail });
     if (!targetDoc || targetDoc.status !== 'active') {
       return res.status(404).json({ error: 'An active staff account could not be found.' });
     }
