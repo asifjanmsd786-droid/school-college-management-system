@@ -1,7 +1,24 @@
 import { getFrontendBaseUrl } from './passwordResetEmailService.ts';
 
-export class ResendConfigurationError extends Error {}
-export class ResendDeliveryError extends Error {}
+export class ResendConfigurationError extends Error {
+  constructor(message: string) { super(message); this.name = 'ResendConfigurationError'; }
+}
+export class ResendDeliveryError extends Error {
+  constructor(message: string) { super(message); this.name = 'ResendDeliveryError'; }
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>\"']/g, character => {
+    switch (character) {
+      case '&': return '&amp;';
+      case '<': return '&lt;';
+      case '>': return '&gt;';
+      case '\"': return '&quot;';
+      case "'": return '&#39;';
+      default: return character;
+    }
+  });
+}
 
 export function isOfficeAdminEmailConfigured(): boolean {
   return Boolean(process.env.RESEND_API_KEY?.trim() && process.env.RESEND_FROM_EMAIL?.trim());
