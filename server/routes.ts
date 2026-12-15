@@ -3480,11 +3480,23 @@ router.get('/students/:id', authenticateToken, requireRole(['super_admin', 'admi
         .lean(),
       timetableClassNames.length > 0
         ? TimetableModel.find({
-            $or: timetableClassNames.map(className => ({
-              class_name: { $regex: new RegExp('^' + escapeRegexLiteral(className) + '$', 'i') },
-            })),
+            $and: [
+              {
+                $or: timetableClassNames.map(className => ({
+                  class_name: { $regex: new RegExp('^' + escapeRegexLiteral(className) + '$', 'i') },
+                })),
+              },
+              {
+                section: {
+                  $regex: new RegExp(
+                    '^' + escapeRegexLiteral(String(student.section || 'A').trim()) + '$',
+                    'i'
+                  ),
+                },
+              },
+            ],
           })
-            .sort({ created_at: 1, _id: 1 })
+            .sort({ day: 1, start_time: 1, _id: 1 })
             .lean()
         : Promise.resolve([]),
     ]);
@@ -3495,7 +3507,8 @@ router.get('/students/:id', authenticateToken, requireRole(['super_admin', 'admi
     const absentCount = attendance.filter(a => a.status === 'Absent').length;
     const lateCount = attendance.filter(a => a.status === 'Late').length;
     const leaveCount = attendance.filter(a => a.status === 'Leave').length;
-    const attPercentage = totalAtt > 0 ? Math.round((presentCount / totalAtt) * 100) : 100;
+    const attPercentage =
+      totalAtt > 0 ? Math.round(((presentCount + lateCount * 0.8) / totalAtt) * 100) : 0;
     const attendanceSummary = {
       total: totalAtt,
       present: presentCount,
@@ -6643,7 +6656,7 @@ router.get('/attendance/student/:studentId', authenticateToken, requireRole(['su
     const absent = records.filter(r => r.status === 'Absent').length;
     const late = records.filter(r => r.status === 'Late').length;
     const leave = records.filter(r => r.status === 'Leave').length;
-    const percentage = total > 0 ? Math.round(((present + late * 0.8) / total) * 100) : 100;
+    const percentage = total > 0 ? Math.round(((present + late * 0.8) / total) * 100) : 0;
 
     return res.json({
       summary: { total, present, absent, late, leave, percentage },
