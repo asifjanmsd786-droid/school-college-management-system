@@ -10729,6 +10729,7 @@ router.post('/users/invite-admin', authenticateToken, requireRole(['super_admin'
   let createdTokenHash: string | null = null;
   let emailDelivered = false;
   let manualSetupPrepared = false;
+  let manualSetupUrl: string | null = null;
   try {
     const existing = await UserModel.findOne({ email: cleanEmail }).select('_id').lean();
     if (existing) {
@@ -10772,6 +10773,7 @@ router.post('/users/invite-admin', authenticateToken, requireRole(['super_admin'
     let setupUrl: string | undefined;
     if (manualSetup) {
       setupUrl = getFrontendBaseUrl() + '/reset-password?token=' + encodeURIComponent(rawResetToken);
+      manualSetupUrl = setupUrl;
       manualSetupPrepared = true;
     } else {
       await sendOfficeAdminInvitationEmail({
@@ -10812,7 +10814,7 @@ router.post('/users/invite-admin', authenticateToken, requireRole(['super_admin'
           ? 'Office Admin account and password-setup link are ready. Share the link within 15 minutes.'
           : 'Office Admin invitation email was sent. The staff member must set a password within 15 minutes.',
         ...(manualSetupPrepared && createdTokenHash
-          ? { setupUrl: getFrontendBaseUrl() + '/reset-password?token=' + encodeURIComponent(rawResetToken) }
+          ? { setupUrl: manualSetupUrl }
           : {}),
       });
     }
