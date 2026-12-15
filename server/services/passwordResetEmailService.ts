@@ -207,6 +207,7 @@ export interface OpenSmtpTransport {
     recipientName: string;
     rawResetToken: string;
     expiresInMinutes: number;
+    purpose?: 'reset' | 'invitation';
   }) => Promise<void>;
   sendInquiryReplyMail: (params: {
     toEmail: string;
@@ -288,7 +289,7 @@ export async function openAuthenticatedSmtpTransport(): Promise<OpenSmtpTranspor
 
   return {
     publicAppUrl: cfg.publicAppUrl,
-    async sendPasswordResetMail({ toEmail, recipientName, rawResetToken, expiresInMinutes }) {
+    async sendPasswordResetMail({ toEmail, recipientName, rawResetToken, expiresInMinutes, purpose = 'reset' }) {
       const cleanFromEnvelope = extractAddressAngle(cfg.from);
       const cleanTo = sanitizeHeaderValue(toEmail);
       const safeName = sanitizeHeaderValue(recipientName || 'Portal User');
@@ -302,8 +303,12 @@ export async function openAuthenticatedSmtpTransport(): Promise<OpenSmtpTranspor
       const plainBody = [
         `Assalam-o-Alaikum ${safeName},`,
         '',
-        'We received a request to reset the password for your Shawan School & College portal account.',
-        `Use the secure single-use link below within ${expiresInMinutes} minutes to set a new password:`,
+        purpose === 'invitation'
+          ? 'A Super Administrator has invited you to the Shawan School & College Office Admin portal.'
+          : 'We received a request to reset the password for your Shawan School & College portal account.',
+        purpose === 'invitation'
+          ? `Use the secure single-use link below within ${expiresInMinutes} minutes to create your Office Admin password:`
+          : `Use the secure single-use link below within ${expiresInMinutes} minutes to set a new password:`,
         '',
         resetUrl,
         '',
@@ -316,8 +321,12 @@ export async function openAuthenticatedSmtpTransport(): Promise<OpenSmtpTranspor
         '<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#171717;line-height:1.5">',
         '<h2 style="color:#064e3b;margin-bottom:8px">Shawan School &amp; College</h2>',
         `<p>Assalam-o-Alaikum <strong>${safeName.replace(/[<>&"]/g, '')}</strong>,</p>`,
-        '<p>We received a request to reset the password for your institutional portal account.</p>',
-        `<p>This single-use reset link expires in <strong>${expiresInMinutes} minutes</strong>:</p>`,
+        purpose === 'invitation'
+          ? '<p>A Super Administrator has invited you to access the Shawan School &amp; College Office Admin portal.</p>'
+          : '<p>We received a request to reset the password for your institutional portal account.</p>',
+        purpose === 'invitation'
+          ? `<p>Create your password using this single-use invitation link. It expires in <strong>${expiresInMinutes} minutes</strong>:</p>`
+          : `<p>This single-use reset link expires in <strong>${expiresInMinutes} minutes</strong>:</p>`,
         `<p style="margin:20px 0"><a href="${resetUrl}" style="background:#064e3b;color:#ffffff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block">Reset Portal Password</a></p>`,
         '<p style="font-size:12px;color:#525252">If you did not request a password reset, please ignore this message.</p>',
         '</div>',
@@ -326,7 +335,7 @@ export async function openAuthenticatedSmtpTransport(): Promise<OpenSmtpTranspor
       const rawMessage = [
         `From: ${sanitizeHeaderValue(cfg.from)}`,
         `To: <${cleanTo}>`,
-        'Subject: Password Reset Request - Shawan School & College',
+        `Subject: ${purpose === 'invitation' ? 'Office Admin Invitation' : 'Password Reset Request'} - Shawan School & College`,
         `Date: ${new Date().toUTCString()}`,
         'MIME-Version: 1.0',
         `Content-Type: multipart/alternative; boundary="${boundary}"`,

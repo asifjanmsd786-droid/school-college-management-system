@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { OfficeAdminManagement } from './OfficeAdminManagement';
 import { usePanelHistory } from '../hooks/usePanelHistory';
 import { QRCodeSVG } from 'qrcode.react';
 import {
@@ -1705,6 +1706,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'gallery', label: 'Gallery Manager', icon: ImageIcon, teacherAllowed: false },
     { id: 'messages', label: 'Inquiries', icon: Mail, badge: stats?.unreadMessages, teacherAllowed: false },
     { id: 'settings', label: 'Website CMS & Settings', icon: SettingsIcon, teacherAllowed: false },
+    ...(user?.role === 'super_admin' ? [{ id: 'office-admin', label: 'Staff Accounts', icon: UserPlus, teacherAllowed: false }] : []),
   ];
 
   const isTeacher = user?.role === 'teacher';
@@ -1721,6 +1723,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'communication', label: 'Communication', items: navItems.filter(item => ['announcements', 'events', 'messages'].includes(item.id)) },
     { id: 'website', label: 'Website Management', items: navItems.filter(item => ['gallery', 'settings'].includes(item.id)) },
     { id: 'system', label: 'System Management', items: navItems.filter(item => item.id === 'mongodb') },
+    { id: 'access', label: 'Access Management', items: navItems.filter(item => item.id === 'office-admin') },
   ].filter(group => group.items.length > 0);
 
   const activeNavLabel = navItems.find(n => n.id === activeSection)?.label || 'Dashboard';
@@ -1897,6 +1900,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* Main Administrative Viewport */}
       <main id="main-content" className="ssc-admin-main flex-1 min-w-0 min-h-0 p-4 sm:p-6 lg:p-8 overflow-y-auto lg:h-screen lg:max-h-screen">
+        {activeSection === 'office-admin' && user?.role === 'super_admin' && <OfficeAdminManagement />}
         {/* ==================================================== */}
         {/* 1. DASHBOARD OVERVIEW */}
         {/* ==================================================== */}
