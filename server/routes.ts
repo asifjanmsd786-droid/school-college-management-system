@@ -146,6 +146,7 @@ import { libraryRouter } from './libraryRoutes.ts';
 import { transportRouter } from './transportRoutes.ts';
 import { calculateAttendanceRate, getPakistanSchoolDateKey } from './dashboardMetrics.ts';
 import { qrAttendanceRouter } from './qrAttendanceRoutes.ts';
+import { isCanonicalBase64, matchesAllowedFileSignature } from './uploadFileSignature.ts';
 
 export const router = express.Router();
 router.use('/finance', financeRouter);
@@ -10880,12 +10881,20 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
     return res.status(400).json({ error: 'Unsupported file type. Allowed: JPEG, PNG, WebP, PDF.' });
   }
 
+  if (!isCanonicalBase64(matches[2])) {
+    return res.status(400).json({ error: 'Invalid base64 file payload.' });
+  }
+
   const buffer = Buffer.from(matches[2], 'base64');
   if (buffer.length === 0) {
     return res.status(400).json({ error: 'Uploaded file payload cannot be empty.' });
   }
   if (buffer.length > 5 * 1024 * 1024) {
     return res.status(400).json({ error: 'File size exceeds maximum 5MB limit.' });
+  }
+
+  if (!matchesAllowedFileSignature(mimeType, buffer)) {
+    return res.status(400).json({ error: 'File content does not match the declared file type.' });
   }
 
   const isCallerAdmin = req.user?.role === 'super_admin' || req.user?.role === 'admin';
@@ -10906,7 +10915,10 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
   const resolvedCategory: 'school_media' | 'student_document' | 'admission_document' =
     requestedCategory || (isPrivateDocument ? 'student_document' : 'school_media');
 
-  if (isPrivateDocument && !ensureMongoReady(res)) {
+  // Every successful upload must have a durable MongoDB metadata record.
+  // Do not write public files while MongoDB is unavailable, or orphan files
+  // will be created that cannot be reconciled through StoredDocument.
+  if (!ensureMongoReady(res)) {
     return;
   }
 
@@ -10967,14 +10979,13 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
         relative_path: isPrivateDocument ? `private/${uniqueName}` : uniqueName,
       });
     } catch (metaErr: any) {
-      if (isPrivateDocument) {
-        try {
-          fs.unlinkSync(targetPath);
-        } catch {}
-        return res.status(500).json({
-          error: `Failed to register private document metadata: ${sanitizeErrorMessage(metaErr?.message || 'Database write error')}`,
-        });
-      }
+      // Keep filesystem and metadata state consistent for public and private uploads.
+      try {
+        fs.unlinkSync(targetPath);
+      } catch {}
+      return res.status(500).json({
+        error: `Failed to register uploaded document metadata: ${sanitizeErrorMessage(metaErr?.message || 'Database write error')}`,
+      });
     }
   }
 

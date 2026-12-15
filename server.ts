@@ -196,7 +196,7 @@ async function startServer() {
   app.use('/src/assets', express.static(path.resolve(__dirname, 'src/assets')));
   const uploadsDir = process.env.UPLOAD_STORAGE_DIR
     ? path.resolve(process.env.UPLOAD_STORAGE_DIR)
-    : path.resolve(__dirname, 'data', 'uploads');
+    : path.resolve(process.cwd(), 'data', 'uploads');
   const privateUploadsDir = path.resolve(uploadsDir, 'private');
   try {
     if (!fs.existsSync(uploadsDir)) {

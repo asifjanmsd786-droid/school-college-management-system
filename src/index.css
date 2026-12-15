@@ -509,9 +509,15 @@ html { scroll-padding-top: 5.5rem; }
     0 0 0 132px rgba(220,245,236,.018);
   pointer-events: none;
 }
+.ssc-public-hero .ssc-hero-media {
+  overflow: hidden;
+  background: #0b1b2c;
+}
 .ssc-public-hero .ssc-hero-media img {
-  transform: scale(1.025);
-  animation: ssc-hero-image-in 1.5s var(--ssc-ease) both;
+  display: block;
+  transform: scale(1.08);
+  will-change: transform;
+  animation: ssc-hero-cinematic-drift 34s ease-in-out infinite alternate;
 }
 .ssc-public-hero .ssc-hero-scrim {
   background:
@@ -577,12 +583,16 @@ html { scroll-padding-top: 5.5rem; }
   from { opacity: 0; transform: translate3d(0, 22px, 0); }
   to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
-@keyframes ssc-hero-image-in {
-  from { opacity: .55; transform: scale(1.09); }
-  to { opacity: 1; transform: scale(1.025); }
+@keyframes ssc-hero-cinematic-drift {
+  from { transform: scale(1.08) translate3d(-1.1%, 0, 0); }
+  to { transform: scale(1.16) translate3d(1.1%, -0.6%, 0); }
 }
 
 @media (max-width: 767px) {
+  .ssc-public-hero .ssc-hero-media img {
+    animation-duration: 42s;
+    transform-origin: 55% center;
+  }
   .ssc-public-hero { min-height: 680px; }
   .ssc-public-hero .ssc-hero-scrim {
     background: linear-gradient(90deg, rgba(5,19,31,.92), rgba(5,25,35,.68)),
