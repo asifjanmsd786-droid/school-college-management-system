@@ -1854,7 +1854,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
               <div>
                 <span className="text-neutral-400 block text-[10px] uppercase font-semibold">Attendance</span>
                 <span className="font-bold text-emerald-800 font-mono">
-                  {attendanceData?.summary ? `${attendanceData.summary.percentage}%` : 'Not available'}
+                  {attendanceData?.summary ? `${attendanceData?.summary?.percentage ?? 0}%` : 'Not available'}
                 </span>
               </div>
               <div className="col-span-2 sm:col-span-1">
@@ -1991,7 +1991,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                   </div>
                   <p className="text-xs text-neutral-500 mt-1">
                     {attendanceData?.summary?.total > 0
-                      ? `${attendanceData.summary.present || 0} Present / ${attendanceData.summary.absent || 0} Absent`
+                      ? `${attendanceData?.summary?.present || 0} Present / ${attendanceData?.summary?.absent || 0} Absent`
                       : 'No attendance records are available yet.'}
                   </p>
                 </div>
