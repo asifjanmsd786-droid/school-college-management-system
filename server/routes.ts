@@ -136,6 +136,7 @@ import {
   openAuthenticatedSmtpTransport,
   SmtpConfigurationError,
   SmtpDeliveryError,
+  getFrontendBaseUrl,
 } from './services/passwordResetEmailService.ts';
 import { isOfficeAdminEmailConfigured, sendOfficeAdminInvitationEmail, ResendConfigurationError, ResendDeliveryError } from './services/officeAdminEmailService.ts';
 
@@ -10805,9 +10806,14 @@ router.post('/users/invite-admin', authenticateToken, requireRole(['super_admin'
       if (createdUserId) await UserModel.deleteOne({ record_id: createdUserId }).catch(() => {});
     }
     if (emailDelivered || manualSetupPrepared) {
-      console.error('[Office Admin Invitation] Email delivered but post-delivery processing failed:', sanitizeErrorMessage(err instanceof Error ? err.message : 'Unknown error'));
+      console.error('[Office Admin Invitation] Delivery or manual setup prepared; post-processing failed:', sanitizeErrorMessage(err instanceof Error ? err.message : 'Unknown error'));
       return res.status(201).json({
-        message: 'Office Admin invitation email was sent. The staff member must set a password within 15 minutes.',
+        message: manualSetupPrepared
+          ? 'Office Admin account and password-setup link are ready. Share the link within 15 minutes.'
+          : 'Office Admin invitation email was sent. The staff member must set a password within 15 minutes.',
+        ...(manualSetupPrepared && createdTokenHash
+          ? { setupUrl: getFrontendBaseUrl() + '/reset-password?token=' + encodeURIComponent(rawResetToken) }
+          : {}),
       });
     }
     if (err instanceof ResendConfigurationError || err instanceof ResendDeliveryError) {
