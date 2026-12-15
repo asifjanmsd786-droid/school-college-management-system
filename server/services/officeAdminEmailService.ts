@@ -35,7 +35,7 @@ export async function sendOfficeAdminInvitationEmail(params: { toEmail: string; 
     body: JSON.stringify({
       from, to: [params.toEmail], subject: 'Office Admin Invitation - Shawan School & College',
       text: 'Assalam-o-Alaikum ' + params.recipientName + '. Create your password within ' + params.expiresInMinutes + ' minutes: ' + url,
-      html: '<p>Assalam-o-Alaikum ' + params.recipientName.replace(/[<>\r\n]/g, '') + '</p><p>Create your Office Admin password:</p><p><a href="' + url + '">Create password</a></p><p>Link expires in ' + params.expiresInMinutes + ' minutes.</p>'
+      html: '<p>Assalam-o-Alaikum ' + escapeHtml(params.recipientName) + '</p><p>Create your Office Admin password:</p><p><a href="' + escapeHtml(url) + '">Create password</a></p><p>Link expires in ' + params.expiresInMinutes + ' minutes.</p>'
     }),
     signal: AbortSignal.timeout(15000)
   });
