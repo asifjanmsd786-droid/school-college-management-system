@@ -10719,13 +10719,15 @@ router.post('/users/invite-admin', authenticateToken, requireRole(['super_admin'
   if (!cleanName) {
     return res.status(400).json({ error: 'Please provide a valid staff name.' });
   }
-  if (!isOfficeAdminEmailConfigured()) {
-    return res.status(503).json({ error: 'Staff invitations require RESEND_API_KEY and RESEND_FROM_EMAIL. No account was created.' });
+  const manualSetup = req.body?.deliveryMode === 'manual';
+  if (!manualSetup && !isOfficeAdminEmailConfigured()) {
+    return res.status(503).json({ error: 'Email invitations are not configured. Choose secure manual setup instead. No account was created.' });
   }
 
   let createdUserId: string | null = null;
   let createdTokenHash: string | null = null;
   let emailDelivered = false;
+  let manualSetupPrepared = false;
   try {
     const existing = await UserModel.findOne({ email: cleanEmail }).select('_id').lean();
     if (existing) {
@@ -10766,34 +10768,43 @@ router.post('/users/invite-admin', authenticateToken, requireRole(['super_admin'
       created_at: now,
     });
 
-    await sendOfficeAdminInvitationEmail({
-      toEmail: cleanEmail,
-      recipientName: cleanName,
-      rawResetToken,
-      expiresInMinutes: 15,
-    });
-    emailDelivered = true;
+    let setupUrl: string | undefined;
+    if (manualSetup) {
+      setupUrl = getFrontendBaseUrl() + '/reset-password?token=' + encodeURIComponent(rawResetToken);
+      manualSetupPrepared = true;
+    } else {
+      await sendOfficeAdminInvitationEmail({
+        toEmail: cleanEmail,
+        recipientName: cleanName,
+        rawResetToken,
+        expiresInMinutes: 15,
+      });
+      emailDelivered = true;
+    }
 
     const dto = toUserDto(created);
     await recordMongoAudit(
       req.user!,
-      'Invited Office Admin',
+      manualSetup ? 'Created Office Admin Manual Setup' : 'Invited Office Admin',
       'User',
       dto.id,
-      `Office admin invitation sent to ${dto.email}; role: admin; password setup link expires in 15 minutes`
+      `Office admin ${manualSetup ? 'manual password setup link generated' : 'invitation email sent'} for ${dto.email}; role: admin; password setup link expires in 15 minutes`
     );
 
     return res.status(201).json({
-      message: 'Office Admin account created and password-setup email sent. The staff member must set a password within 15 minutes.',
+      message: manualSetup
+        ? 'Office Admin account created. Share the secure password-setup link with the staff member within 15 minutes.'
+        : 'Office Admin account created and password-setup email sent. The staff member must set a password within 15 minutes.',
       user: dto,
+      ...(setupUrl ? { setupUrl } : {}),
     });
   } catch (err: unknown) {
 
-    if (!emailDelivered) {
+    if (!emailDelivered && !manualSetupPrepared) {
       if (createdTokenHash) await PasswordResetTokenModel.deleteOne({ token_hash: createdTokenHash }).catch(() => {});
       if (createdUserId) await UserModel.deleteOne({ record_id: createdUserId }).catch(() => {});
     }
-    if (emailDelivered) {
+    if (emailDelivered || manualSetupPrepared) {
       console.error('[Office Admin Invitation] Email delivered but post-delivery processing failed:', sanitizeErrorMessage(err instanceof Error ? err.message : 'Unknown error'));
       return res.status(201).json({
         message: 'Office Admin invitation email was sent. The staff member must set a password within 15 minutes.',
