@@ -19,3 +19,10 @@ const SIGNATURES: Record<string, (buffer: Buffer) => boolean> = {
 export function matchesAllowedFileSignature(mimeType: string, buffer: Buffer): boolean {
   return SIGNATURES[mimeType]?.(buffer) ?? false;
 }
+export function isCanonicalBase64(value: string): boolean {
+  if (!value || value.length % 4 !== 0) return false;
+  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
+    return false;
+  }
+  return Buffer.from(value, 'base64').toString('base64') === value;
+}
