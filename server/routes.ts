@@ -10703,6 +10703,62 @@ router.post('/users', authenticateToken, requireRole(['super_admin']), async (re
 
 
 /**
+ * Super-admin-only password setup link for an already existing active Office Admin.
+ * Only the token hash is stored; the raw token is returned once to the authenticated
+ * Super Admin and expires after 15 minutes.
+ */
+router.post('/users/manual-setup-link', authenticateToken, requireRole(['super_admin']), passwordResetRateLimiter, async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureMongoReady(res)) return;
+  const rawEmail = req.body?.email;
+  if (typeof rawEmail !== 'string' || !validateEmail(rawEmail)) {
+    return res.status(400).json({ error: 'Please provide a valid staff email address.' });
+  }
+  const cleanEmail = rawEmail.trim().toLowerCase();
+
+  try {
+    const targetDoc = await UserModel.findOne({ email: cleanEmail });
+    if (!targetDoc || targetDoc.status !== 'active') {
+      return res.status(404).json({ error: 'An active staff account could not be found.' });
+    }
+    if (targetDoc.role !== 'admin') {
+      return res.status(403).json({ error: 'Password setup links can only be generated for an Office Admin account.' });
+    }
+
+    const now = new Date();
+    const rawResetToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(rawResetToken).digest('hex');
+    const expiresAt = new Date(now.getTime() + 15 * 60 * 1000);
+    const userId = String(targetDoc.record_id || targetDoc._id);
+
+    await PasswordResetTokenModel.create({
+      token_hash: tokenHash,
+      user_id: userId,
+      email: String(targetDoc.email).trim().toLowerCase(),
+      expires_at: expiresAt,
+      used_at: null,
+      request_ip: req.ip || '',
+      created_at: now,
+    });
+
+    await recordMongoAudit(
+      req.user!,
+      'Generated Existing Office Admin Setup Link',
+      'User',
+      userId,
+      'Generated a 15-minute single-use password setup link for an existing active Office Admin account.'
+    );
+
+    return res.json({
+      message: 'Secure password setup link generated. It expires in 15 minutes and can be used once.',
+      user: toUserDto(targetDoc),
+      setupUrl: getFrontendBaseUrl() + '/reset-password?token=' + encodeURIComponent(rawResetToken),
+    });
+  } catch (err: unknown) {
+    return sendRouteError(res, err, 'Failed to generate the Office Admin setup link');
+  }
+});
+
+/**
  * Super-admin-only staff invitation. The account receives an unguessable random
  * password and can only be accessed after the recipient sets their own password
  * through the existing single-use email reset flow.

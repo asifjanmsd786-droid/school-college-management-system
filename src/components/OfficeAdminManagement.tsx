@@ -10,6 +10,7 @@ export const OfficeAdminManagement: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [setupUrl, setSetupUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [existingAccountDetected, setExistingAccountDetected] = useState(false);
 
   const handleInvite = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -18,6 +19,7 @@ export const OfficeAdminManagement: React.FC = () => {
     setError(null);
     setSetupUrl(null);
     setCopied(false);
+    setExistingAccountDetected(false);
     try {
       const result = await api.inviteOfficeAdmin({
         name: name.trim(),
@@ -27,7 +29,27 @@ export const OfficeAdminManagement: React.FC = () => {
       setMessage(result.message);
       setSetupUrl(result.setupUrl || null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to create the staff setup link.');
+      const message = err instanceof Error ? err.message : 'Unable to create the staff setup link.';
+      setError(message);
+      setExistingAccountDetected(/already exists|already registered/i.test(message));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleExistingAccountSetup = async () => {
+    setLoading(true);
+    setMessage(null);
+    setError(null);
+    setSetupUrl(null);
+    setCopied(false);
+    try {
+      const result = await api.generateExistingOfficeAdminSetupLink(email.trim());
+      setMessage(result.message);
+      setSetupUrl(result.setupUrl);
+      setExistingAccountDetected(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to generate the existing account setup link.');
     } finally {
       setLoading(false);
     }
@@ -86,6 +108,12 @@ export const OfficeAdminManagement: React.FC = () => {
             </div>
           )}
           {error && <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />{error}</div>}
+          {existingAccountDetected && (
+            <button type="button" onClick={handleExistingAccountSetup} disabled={loading || !email.trim()} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-emerald-800 px-5 py-3 text-sm font-bold text-emerald-900 transition-colors hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-60">
+              {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}
+              {loading ? 'Generating secure setup link…' : 'Generate Setup Link for Existing Account'}
+            </button>
+          )}
 
           <button type="submit" disabled={loading || !name.trim() || !email.trim()} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-900 px-5 py-3 text-sm font-bold text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60">
             {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}

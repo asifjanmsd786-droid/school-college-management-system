@@ -782,6 +782,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  generateExistingOfficeAdminSetupLink: (email: string) =>
+    request<{ message: string; user: User; setupUrl: string }>('/users/manual-setup-link', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
   getAuditLogs: () => request<any[]>('/audit-logs'),
 
   // Upload
