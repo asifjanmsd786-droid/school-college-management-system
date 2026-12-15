@@ -10810,7 +10810,7 @@ router.post('/users/invite-admin', authenticateToken, requireRole(['super_admin'
       const safeDiagnostic = rawDiagnostic
         .replace(smtpPassword ? new RegExp(escapeRegexLiteral(smtpPassword), 'g') : /$^/, '[redacted]')
         .replace(smtpUser ? new RegExp(escapeRegexLiteral(smtpUser), 'gi') : /$^/, '[redacted]')
-        .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}/g, '[redacted-email]')
+        .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[redacted-email]')
         .replace(/[a-fA-F0-9]{64,}/g, '[redacted-token]')
         .slice(0, 240);
       console.error('[Office Admin Invitation] SMTP delivery failed', {
