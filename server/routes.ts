@@ -138,7 +138,6 @@ import {
   SmtpDeliveryError,
   getFrontendBaseUrl,
 } from './services/passwordResetEmailService.ts';
-import { isOfficeAdminEmailConfigured, sendOfficeAdminInvitationEmail, ResendConfigurationError, ResendDeliveryError } from './services/officeAdminEmailService.ts';
 
 import { buildFeePaymentBalanceFilter } from './feePaymentConcurrency.ts';
 import { buildVerifiedFeeCollectionFilter, calculateFeeCollectionStats } from './financeUtils.ts';
@@ -10721,10 +10720,11 @@ router.post('/users/invite-admin', authenticateToken, requireRole(['super_admin'
     return res.status(400).json({ error: 'Please provide a valid staff name.' });
   }
   const manualSetup = req.body?.deliveryMode === 'manual';
-  if (!manualSetup && !isOfficeAdminEmailConfigured()) {
-    return res.status(503).json({ error: 'Email invitations are not configured. Choose secure manual setup instead. No account was created.' });
+  if (!manualSetup && !isSmtpConfigured()) {
+    return res.status(503).json({ error: 'Email invitations require configured SMTP delivery. Choose secure manual setup instead. No account was created.' });
   }
 
+  let smtpTransport: Awaited<ReturnType<typeof openAuthenticatedSmtpTransport>> | null = null;
   let createdUserId: string | null = null;
   let createdTokenHash: string | null = null;
   let emailDelivered = false;
@@ -10736,7 +10736,8 @@ router.post('/users/invite-admin', authenticateToken, requireRole(['super_admin'
       return res.status(409).json({ error: 'An account with this email address already exists.' });
     }
 
-    // Verify the HTTPS email provider is configured before creating the staff account.
+    // Authenticate SMTP before writing account data when email delivery is selected.
+    if (!manualSetup) smtpTransport = await openAuthenticatedSmtpTransport();
     const now = new Date();
     const rawResetToken = crypto.randomBytes(32).toString('hex');
     createdTokenHash = crypto.createHash('sha256').update(rawResetToken).digest('hex');
@@ -10775,14 +10776,17 @@ router.post('/users/invite-admin', authenticateToken, requireRole(['super_admin'
       setupUrl = getFrontendBaseUrl() + '/reset-password?token=' + encodeURIComponent(rawResetToken);
       manualSetupUrl = setupUrl;
       manualSetupPrepared = true;
-    } else {
-      await sendOfficeAdminInvitationEmail({
+    } else if (smtpTransport) {
+      await smtpTransport.sendPasswordResetMail({
         toEmail: cleanEmail,
         recipientName: cleanName,
         rawResetToken,
         expiresInMinutes: 15,
+        purpose: 'invitation',
       });
       emailDelivered = true;
+      await smtpTransport.close().catch(() => {});
+      smtpTransport = null;
     }
 
     const dto = toUserDto(created);
@@ -10802,7 +10806,7 @@ router.post('/users/invite-admin', authenticateToken, requireRole(['super_admin'
       ...(setupUrl ? { setupUrl } : {}),
     });
   } catch (err: unknown) {
-
+    if (smtpTransport) await smtpTransport.close().catch(() => {});
     if (!emailDelivered && !manualSetupPrepared) {
       if (createdTokenHash) await PasswordResetTokenModel.deleteOne({ token_hash: createdTokenHash }).catch(() => {});
       if (createdUserId) await UserModel.deleteOne({ record_id: createdUserId }).catch(() => {});
@@ -10818,16 +10822,18 @@ router.post('/users/invite-admin', authenticateToken, requireRole(['super_admin'
           : {}),
       });
     }
-    if (err instanceof ResendConfigurationError || err instanceof ResendDeliveryError) {
-      const rawDiagnostic = err instanceof Error ? err.message : 'Unknown email API error';
-      const apiKey = String(process.env.RESEND_API_KEY || '');
+    if (err instanceof SmtpConfigurationError || err instanceof SmtpDeliveryError) {
+      const rawDiagnostic = err instanceof Error ? err.message : 'Unknown SMTP error';
+      const smtpPassword = String(process.env.SMTP_PASS || '');
+      const smtpUser = String(process.env.SMTP_USER || '');
       const safeDiagnostic = rawDiagnostic
-        .replace(apiKey ? new RegExp(escapeRegexLiteral(apiKey), 'g') : /$^/, '[redacted]')
+        .replace(smtpPassword ? new RegExp(escapeRegexLiteral(smtpPassword), 'g') : /$^/, '[redacted]')
+        .replace(smtpUser ? new RegExp(escapeRegexLiteral(smtpUser), 'gi') : /$^/, '[redacted]')
         .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[redacted-email]')
         .replace(/[a-fA-F0-9]{64,}/g, '[redacted-token]')
         .slice(0, 240);
-      console.error('[Office Admin Invitation] HTTPS email delivery failed', {
-        stage: 'resend_api',
+      console.error('[Office Admin Invitation] SMTP delivery failed', {
+        stage: err instanceof SmtpDeliveryError ? err.stage || 'unknown' : 'configuration',
         errorName: err.name,
         message: safeDiagnostic,
       });
