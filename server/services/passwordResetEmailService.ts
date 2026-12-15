@@ -207,6 +207,7 @@ export interface OpenSmtpTransport {
     recipientName: string;
     rawResetToken: string;
     expiresInMinutes: number;
+    purpose?: 'reset' | 'invitation';
   }) => Promise<void>;
   sendInquiryReplyMail: (params: {
     toEmail: string;
