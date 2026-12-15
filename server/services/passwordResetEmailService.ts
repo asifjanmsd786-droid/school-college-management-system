@@ -9,9 +9,12 @@ export class SmtpConfigurationError extends Error {
 }
 
 export class SmtpDeliveryError extends Error {
-  constructor(message: string) {
+  readonly stage?: string;
+
+  constructor(message: string, stage?: string) {
     super(message);
     this.name = 'SmtpDeliveryError';
+    this.stage = stage;
   }
 }
 
@@ -88,6 +91,7 @@ class MinimalSmtpSession {
   private pendingResolve: ((resp: { code: number; text: string }) => void) | null = null;
   private pendingReject: ((err: Error) => void) | null = null;
   private currentLines: string[] = [];
+  private diagnosticStage = 'smtp';
 
   constructor(socket: net.Socket | tls.TLSSocket) {
     this.socket = socket;
@@ -150,15 +154,25 @@ class MinimalSmtpSession {
     });
   }
 
-  async sendCommand(cmd: string, expectedCodes: number[]): Promise<{ code: number; text: string }> {
-    this.socket.write(`${cmd}\r\n`);
-    const resp = await this.readResponse();
-    if (!expectedCodes.includes(resp.code)) {
-      throw new SmtpDeliveryError(`Unexpected SMTP status code ${resp.code}`);
-    }
-    return resp;
+  setDiagnosticStage(stage: string): void {
+    this.diagnosticStage = stage;
   }
 
+  async sendCommand(cmd: string, expectedCodes: number[]): Promise<{ code: number; text: string }> {
+    try {
+      this.socket.write(`${cmd}\\r\\n`);
+      const resp = await this.readResponse();
+      if (!expectedCodes.includes(resp.code)) {
+        throw new SmtpDeliveryError(`Unexpected SMTP status code ${resp.code}`, this.diagnosticStage);
+      }
+      return resp;
+    } catch (err) {
+      if (err instanceof SmtpDeliveryError && !err.stage) {
+        throw new SmtpDeliveryError(err.message, this.diagnosticStage);
+      }
+      throw err;
+    }
+  }
   async upgradeToStartTls(servername: string): Promise<void> {
     this.socket.removeAllListeners('data');
     this.socket.removeAllListeners('timeout');
@@ -233,9 +247,10 @@ export async function openAuthenticatedSmtpTransport(): Promise<OpenSmtpTranspor
   }
 
   const isLoopback = cfg.host === '127.0.0.1' || cfg.host === 'localhost';
+  let stage = 'connect';
   const rawSocket = await new Promise<net.Socket | tls.TLSSocket>((resolve, reject) => {
     const onError = (err: Error) =>
-      reject(new SmtpDeliveryError(err.message || 'Unable to connect to SMTP host'));
+      reject(new SmtpDeliveryError(err.message || 'Unable to connect to SMTP host', 'connect'));
     if (cfg.secure) {
       const s = tls.connect(
         {
@@ -261,18 +276,27 @@ export async function openAuthenticatedSmtpTransport(): Promise<OpenSmtpTranspor
   });
 
   const session = new MinimalSmtpSession(rawSocket);
+  session.setDiagnosticStage(stage);
   try {
+    stage = 'greeting';
+    session.setDiagnosticStage(stage);
     const greeting = await session.readResponse();
     if (greeting.code !== 220) {
       throw new SmtpDeliveryError(`Unexpected SMTP greeting ${greeting.code}`);
     }
 
+    stage = 'ehlo';
+    session.setDiagnosticStage(stage);
     const ehlo = await session.sendCommand('EHLO shawanschool.local', [250]);
     if (!cfg.secure) {
       const supportsStartTls = /STARTTLS/i.test(ehlo.text);
       if (supportsStartTls) {
+        stage = 'starttls';
+    session.setDiagnosticStage(stage);
         await session.sendCommand('STARTTLS', [220]);
         await session.upgradeToStartTls(cfg.host);
+        stage = 'ehlo_after_starttls';
+    session.setDiagnosticStage(stage);
         await session.sendCommand('EHLO shawanschool.local', [250]);
       } else if (!isLoopback) {
         throw new SmtpDeliveryError('Remote SMTP server does not support TLS encryption (STARTTLS required)');
@@ -280,10 +304,15 @@ export async function openAuthenticatedSmtpTransport(): Promise<OpenSmtpTranspor
     }
 
     // Authenticate using RFC 4616 AUTH PLAIN (never log credentials)
+    stage = 'authentication';
+    session.setDiagnosticStage(stage);
     const authPayload = Buffer.from(`\u0000${cfg.user}\u0000${cfg.pass}`, 'utf8').toString('base64');
     await session.sendCommand(`AUTH PLAIN ${authPayload}`, [235]);
   } catch (err) {
     session.destroy();
+    if (err instanceof SmtpDeliveryError) {
+      throw new SmtpDeliveryError(err.message, stage);
+    }
     throw err;
   }
 
@@ -295,8 +324,14 @@ export async function openAuthenticatedSmtpTransport(): Promise<OpenSmtpTranspor
       const safeName = sanitizeHeaderValue(recipientName || 'Portal User');
       const resetUrl = `${cfg.publicAppUrl}/reset-password?token=${encodeURIComponent(rawResetToken)}`;
 
+      stage = 'mail_from';
+      session.setDiagnosticStage(stage);
       await session.sendCommand(`MAIL FROM:<${cleanFromEnvelope}>`, [250]);
+      stage = 'recipient';
+      session.setDiagnosticStage(stage);
       await session.sendCommand(`RCPT TO:<${cleanTo}>`, [250, 251]);
+      stage = 'message_data';
+      session.setDiagnosticStage(stage);
       await session.sendCommand('DATA', [354]);
 
       const boundary = `shawan_boundary_${Date.now()}`;
@@ -358,6 +393,8 @@ export async function openAuthenticatedSmtpTransport(): Promise<OpenSmtpTranspor
         .map(line => (line.startsWith('.') && line !== '.' ? `.${line}` : line))
         .join('\r\n');
 
+      stage = 'message_delivery';
+      session.setDiagnosticStage(stage);
       await session.sendCommand(rawMessage, [250]);
     },
     async sendInquiryReplyMail({ toEmail, recipientName, referenceNo, subject, replyMessage }) {
