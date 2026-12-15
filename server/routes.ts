@@ -137,6 +137,12 @@ import {
   SmtpConfigurationError,
   SmtpDeliveryError,
 } from './services/passwordResetEmailService.ts';
+import {
+  isInvitationEmailConfigured,
+  sendOfficeAdminInvitationEmail,
+  InvitationEmailConfigurationError,
+  InvitationEmailDeliveryError,
+} from './services/invitationEmailService.ts';
 
 import { buildFeePaymentBalanceFilter } from './feePaymentConcurrency.ts';
 import { buildVerifiedFeeCollectionFilter, calculateFeeCollectionStats } from './financeUtils.ts';
@@ -10718,22 +10724,19 @@ router.post('/users/invite-admin', authenticateToken, requireRole(['super_admin'
   if (!cleanName) {
     return res.status(400).json({ error: 'Please provide a valid staff name.' });
   }
-  if (!isSmtpConfigured()) {
-    return res.status(503).json({ error: 'Staff invitations require configured SMTP email delivery. No account was created.' });
+  if (!isInvitationEmailConfigured()) {
+    return res.status(503).json({ error: 'Staff invitations require configured HTTPS email delivery. No account was created.' });
   }
 
-  let smtpTransport: Awaited<ReturnType<typeof openAuthenticatedSmtpTransport>> | null = null;
   let createdUserId: string | null = null;
   let createdTokenHash: string | null = null;
-  let emailDelivered = false;
+  let emailAcceptedByProvider = false;
   try {
     const existing = await UserModel.findOne({ email: cleanEmail }).select('_id').lean();
     if (existing) {
       return res.status(409).json({ error: 'An account with this email address already exists.' });
     }
 
-    // Authenticate SMTP before writing any account data.
-    smtpTransport = await openAuthenticatedSmtpTransport();
     const now = new Date();
     const rawResetToken = crypto.randomBytes(32).toString('hex');
     createdTokenHash = crypto.createHash('sha256').update(rawResetToken).digest('hex');
@@ -10767,16 +10770,13 @@ router.post('/users/invite-admin', authenticateToken, requireRole(['super_admin'
       created_at: now,
     });
 
-    await smtpTransport.sendPasswordResetMail({
+    await sendOfficeAdminInvitationEmail({
       toEmail: cleanEmail,
       recipientName: cleanName,
       rawResetToken,
       expiresInMinutes: 15,
-      purpose: 'invitation',
     });
-    emailDelivered = true;
-    await smtpTransport.close().catch(() => {});
-    smtpTransport = null;
+    emailAcceptedByProvider = true;
 
     const dto = toUserDto(created);
     await recordMongoAudit(
@@ -10784,39 +10784,29 @@ router.post('/users/invite-admin', authenticateToken, requireRole(['super_admin'
       'Invited Office Admin',
       'User',
       dto.id,
-      `Office admin invitation sent to ${dto.email}; role: admin; password setup link expires in 15 minutes`
+      `Office admin invitation accepted by email provider for ${dto.email}; role: admin; password setup link expires in 15 minutes`
     );
 
     return res.status(201).json({
-      message: 'Office Admin account created and password-setup email sent. The staff member must set a password within 15 minutes.',
+      message: 'Office Admin invitation was accepted by the email provider. The staff member must set a password using the single-use link within 15 minutes.',
       user: dto,
     });
   } catch (err: unknown) {
-    if (smtpTransport) await smtpTransport.close().catch(() => {});
-    if (!emailDelivered) {
+    if (!emailAcceptedByProvider) {
       if (createdTokenHash) await PasswordResetTokenModel.deleteOne({ token_hash: createdTokenHash }).catch(() => {});
       if (createdUserId) await UserModel.deleteOne({ record_id: createdUserId }).catch(() => {});
     }
-    if (emailDelivered) {
-      console.error('[Office Admin Invitation] Email delivered but post-delivery processing failed:', sanitizeErrorMessage(err instanceof Error ? err.message : 'Unknown error'));
+    if (emailAcceptedByProvider) {
+      console.error('[Office Admin Invitation] Provider accepted email but post-acceptance processing failed:', sanitizeErrorMessage(err instanceof Error ? err.message : 'Unknown error'));
       return res.status(201).json({
-        message: 'Office Admin invitation email was sent. The staff member must set a password within 15 minutes.',
+        message: 'Office Admin invitation was accepted by the email provider. The staff member must set a password using the single-use link within 15 minutes.',
       });
     }
-    if (err instanceof SmtpConfigurationError || err instanceof SmtpDeliveryError) {
-      const rawDiagnostic = err instanceof Error ? err.message : 'Unknown SMTP error';
-      const smtpPassword = String(process.env.SMTP_PASS || '');
-      const smtpUser = String(process.env.SMTP_USER || '');
-      const safeDiagnostic = rawDiagnostic
-        .replace(smtpPassword ? new RegExp(escapeRegexLiteral(smtpPassword), 'g') : /$^/, '[redacted]')
-        .replace(smtpUser ? new RegExp(escapeRegexLiteral(smtpUser), 'gi') : /$^/, '[redacted]')
-        .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[redacted-email]')
-        .replace(/[a-fA-F0-9]{64,}/g, '[redacted-token]')
-        .slice(0, 240);
-      console.error('[Office Admin Invitation] SMTP delivery failed', {
-        stage: err instanceof SmtpDeliveryError ? err.stage || 'unknown' : 'configuration',
+    if (err instanceof InvitationEmailConfigurationError || err instanceof InvitationEmailDeliveryError) {
+      console.error('[Office Admin Invitation] HTTPS email delivery failed', {
+        stage: err.stage,
         errorName: err.name,
-        message: safeDiagnostic,
+        message: err.message.slice(0, 180),
       });
       return res.status(503).json({ error: 'Invitation email could not be delivered. No staff account was retained.' });
     }
