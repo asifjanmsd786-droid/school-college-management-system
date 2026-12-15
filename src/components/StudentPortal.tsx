@@ -513,6 +513,13 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
           await loadPortalData(target);
         } else {
           setStudent(null);
+          setFees([]);
+          setResults([]);
+          setTimetable([]);
+          setAttendanceData(null);
+          setAnnouncements([]);
+          setFeeSummary(null);
+          setPaymentHistory([]);
           setLoading(false);
         }
       } catch (e: any) {
@@ -730,6 +737,13 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
       } else {
         setSelectedStudentId('');
         setStudent(null);
+        setFees([]);
+        setResults([]);
+        setTimetable([]);
+        setAttendanceData(null);
+        setAnnouncements([]);
+        setFeeSummary(null);
+        setPaymentHistory([]);
       }
 
       setTimeout(() => {
