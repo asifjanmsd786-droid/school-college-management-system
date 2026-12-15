@@ -10723,7 +10723,6 @@ router.post('/users/invite-admin', authenticateToken, requireRole(['super_admin'
     return res.status(503).json({ error: 'Staff invitations require RESEND_API_KEY and RESEND_FROM_EMAIL. No account was created.' });
   }
 
-  let emailTransportOpen = false;
   let createdUserId: string | null = null;
   let createdTokenHash: string | null = null;
   let emailDelivered = false;
@@ -10733,8 +10732,7 @@ router.post('/users/invite-admin', authenticateToken, requireRole(['super_admin'
       return res.status(409).json({ error: 'An account with this email address already exists.' });
     }
 
-    // Authenticate SMTP before writing any account data.
-    emailTransportOpen = true;
+    // Verify the HTTPS email provider is configured before creating the staff account.
     const now = new Date();
     const rawResetToken = crypto.randomBytes(32).toString('hex');
     createdTokenHash = crypto.createHash('sha256').update(rawResetToken).digest('hex');
@@ -10773,10 +10771,8 @@ router.post('/users/invite-admin', authenticateToken, requireRole(['super_admin'
       recipientName: cleanName,
       rawResetToken,
       expiresInMinutes: 15,
-      purpose: 'invitation',
     });
     emailDelivered = true;
-    emailTransportOpen = false;
 
     const dto = toUserDto(created);
     await recordMongoAudit(
@@ -10807,8 +10803,7 @@ router.post('/users/invite-admin', authenticateToken, requireRole(['super_admin'
       const rawDiagnostic = err instanceof Error ? err.message : 'Unknown email API error';
       const apiKey = String(process.env.RESEND_API_KEY || '');
       const safeDiagnostic = rawDiagnostic
-        .replace(smtpPassword ? new RegExp(escapeRegexLiteral(smtpPassword), 'g') : /$^/, '[redacted]')
-        .replace(smtpUser ? new RegExp(escapeRegexLiteral(smtpUser), 'gi') : /$^/, '[redacted]')
+        .replace(apiKey ? new RegExp(escapeRegexLiteral(apiKey), 'g') : /$^/, '[redacted]')
         .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[redacted-email]')
         .replace(/[a-fA-F0-9]{64,}/g, '[redacted-token]')
         .slice(0, 240);
