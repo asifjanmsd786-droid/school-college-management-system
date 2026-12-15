@@ -28,7 +28,7 @@ interface InvitationEmailConfig {
 export function getInvitationEmailConfig(): InvitationEmailConfig | null {
   const apiKey = String(process.env.RESEND_API_KEY || '').trim();
   const from = String(process.env.EMAIL_FROM || '').trim();
-  if (!apiKey || !from || /[\\r\\n]/.test(from)) return null;
+  if (!apiKey || !from || /[\r\n]/.test(from)) return null;
   return { apiKey, from, publicAppUrl: getFrontendBaseUrl() };
 }
 
@@ -75,7 +75,7 @@ export async function sendOfficeAdminInvitationEmail(params: {
     'If you did not expect this invitation, you can ignore this email.',
     '',
     'Shawan School & College — Paharpur, Dera Ismail Khan',
-  ].join('\\n');
+  ].join('\n');
   const html = [
     '<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#171717;line-height:1.5">',
     '<h2 style="color:#064e3b">Shawan School &amp; College</h2>',
