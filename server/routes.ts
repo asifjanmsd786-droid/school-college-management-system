@@ -10804,6 +10804,20 @@ router.post('/users/invite-admin', authenticateToken, requireRole(['super_admin'
       });
     }
     if (err instanceof SmtpConfigurationError || err instanceof SmtpDeliveryError) {
+      const rawDiagnostic = err instanceof Error ? err.message : 'Unknown SMTP error';
+      const smtpPassword = String(process.env.SMTP_PASS || '');
+      const smtpUser = String(process.env.SMTP_USER || '');
+      const safeDiagnostic = rawDiagnostic
+        .replace(smtpPassword ? new RegExp(escapeRegexLiteral(smtpPassword), 'g') : /$^/, '[redacted]')
+        .replace(smtpUser ? new RegExp(escapeRegexLiteral(smtpUser), 'gi') : /$^/, '[redacted]')
+        .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}/g, '[redacted-email]')
+        .replace(/[a-fA-F0-9]{64,}/g, '[redacted-token]')
+        .slice(0, 240);
+      console.error('[Office Admin Invitation] SMTP delivery failed', {
+        stage: err instanceof SmtpDeliveryError ? err.stage || 'unknown' : 'configuration',
+        errorName: err.name,
+        message: safeDiagnostic,
+      });
       return res.status(503).json({ error: 'Invitation email could not be delivered. No staff account was retained.' });
     }
     if (typeof err === 'object' && err !== null && 'code' in err && err.code === 11000) {
