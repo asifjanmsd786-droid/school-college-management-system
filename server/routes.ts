@@ -146,7 +146,7 @@ import { libraryRouter } from './libraryRoutes.ts';
 import { transportRouter } from './transportRoutes.ts';
 import { calculateAttendanceRate, getPakistanSchoolDateKey } from './dashboardMetrics.ts';
 import { qrAttendanceRouter } from './qrAttendanceRoutes.ts';
-import { matchesAllowedFileSignature } from './uploadFileSignature.ts';
+import { isCanonicalBase64, matchesAllowedFileSignature } from './uploadFileSignature.ts';
 
 export const router = express.Router();
 router.use('/finance', financeRouter);
@@ -10879,6 +10879,10 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
   const safeExt = mimeExtensionMap[mimeType];
   if (!safeExt) {
     return res.status(400).json({ error: 'Unsupported file type. Allowed: JPEG, PNG, WebP, PDF.' });
+  }
+
+  if (!isCanonicalBase64(matches[2])) {
+    return res.status(400).json({ error: 'Invalid base64 file payload.' });
   }
 
   const buffer = Buffer.from(matches[2], 'base64');
