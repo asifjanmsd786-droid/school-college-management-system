@@ -216,6 +216,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   }, [showLinkModal, childToUnlink, linkLoading, unlinkLoading]);
 
   const [attendanceData, setAttendanceData] = useState<{ summary: any; records: AttendanceRecord[] } | null>(null);
+  const portalDataRequestRef = useRef(0);
   const [fees, setFees] = useState<FeeRecord[]>([]);
   const [results, setResults] = useState<ResultRecord[]>([]);
   const [timetable, setTimetable] = useState<TimetableEntry[]>([]);
@@ -425,15 +426,32 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   };
 
   const loadPortalData = async (targetStudentId: string) => {
+    const requestId = ++portalDataRequestRef.current;
     if (!targetStudentId) {
+      setStudent(null);
+      setFees([]);
+      setResults([]);
+      setTimetable([]);
+      setAttendanceData(null);
       setLoading(false);
       return;
     }
 
+    // Clear the previous student's private data immediately while the next
+    // student's records are loading. Ignore responses from superseded requests.
     setLoading(true);
     setPortalError(null);
+    setStudent(null);
+    setFees([]);
+    setResults([]);
+    setTimetable([]);
+    setAttendanceData(null);
+    setAnnouncements([]);
+    setFeeSummary(null);
+    setPaymentHistory([]);
     try {
       const details = await api.getStudentById(targetStudentId);
+      if (requestId !== portalDataRequestRef.current) return;
       setStudent(details.student);
       setFees(details.fees || []);
       setResults(details.results || []);
@@ -442,28 +460,34 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
       // Attendance summary & records
       try {
         const att = await api.getStudentAttendance(targetStudentId);
+        if (requestId !== portalDataRequestRef.current) return;
         setAttendanceData(att);
-      } catch (attErr: any) {
+      } catch (attErr: unknown) {
+        if (requestId !== portalDataRequestRef.current) return;
         console.warn('Attendance load notice:', attErr);
-        setPortalError(attErr?.message || 'Unable to load attendance summary.');
+        setPortalError(attErr instanceof Error ? attErr.message : 'Unable to load attendance summary.');
       }
 
       // Notices
       try {
         const anns = await api.getAnnouncements(user?.role === 'parent' ? undefined : { audience: 'Students' });
+        if (requestId !== portalDataRequestRef.current) return;
         setAnnouncements(anns);
       } catch (annErr) {
+        if (requestId !== portalDataRequestRef.current) return;
         console.warn('Notices load notice:', annErr);
       }
 
       // Notifications & Fee Payments
       await loadNotifications();
+      if (requestId !== portalDataRequestRef.current) return;
       await loadPaymentData(targetStudentId);
-    } catch (err: any) {
+    } catch (err: unknown) {
+      if (requestId !== portalDataRequestRef.current) return;
       console.warn('Student portal details notice:', err);
-      setPortalError(err?.message || 'Unable to load student academic records at this time.');
+      setPortalError(err instanceof Error ? err.message : 'Unable to load student academic records at this time.');
     } finally {
-      setLoading(false);
+      if (requestId === portalDataRequestRef.current) setLoading(false);
     }
   };
 
@@ -872,7 +896,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const filteredPercentage =
     filteredAttendance.length > 0
       ? Math.round((filteredPresentCount / filteredAttendance.length) * 100)
-      : attendanceData?.summary?.percentage || 100;
+      : null;
 
   // Filter Timetable by day
   const filteredTimetable =
@@ -1949,12 +1973,12 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                 </div>
                 <div className="mt-3">
                   <div className="text-2xl font-bold font-mono text-emerald-950">
-                    {attendanceData?.summary ? `${attendanceData.summary.percentage}%` : 'Not available'}
+                    {attendanceData?.summary?.total > 0 ? `${attendanceData.summary.percentage}%` : 'N/A'}
                   </div>
                   <p className="text-xs text-neutral-500 mt-1">
-                    {attendanceData?.summary
+                    {attendanceData?.summary?.total > 0
                       ? `${attendanceData.summary.present || 0} Present / ${attendanceData.summary.absent || 0} Absent`
-                      : 'Not available in the database.'}
+                      : 'No attendance records are available yet.'}
                   </p>
                 </div>
               </div>
@@ -2317,7 +2341,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                 </p>
               </div>
               <div className="text-xs font-semibold px-3 py-1.5 bg-emerald-50 text-emerald-900 border border-emerald-200 rounded-lg">
-                Filtered Rate: {filteredPercentage}% ({filteredPresentCount}/{filteredAttendance.length} days)
+                Filtered Rate: {filteredPercentage === null ? 'N/A' : `${filteredPercentage}%`} ({filteredPresentCount}/{filteredAttendance.length} days)
               </div>
             </div>
 
