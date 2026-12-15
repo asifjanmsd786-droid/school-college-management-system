@@ -107,59 +107,6 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
         </div>
       </section>
 
-      {/* Primary-school assembly video: user starts playback and controls audio. */}
-      <section
-        id="morning-assembly"
-        aria-labelledby="morning-assembly-title"
-        className="bg-gradient-to-b from-emerald-50 to-white px-4 py-14 sm:px-6 sm:py-20"
-      >
-        <div className="mx-auto max-w-6xl">
-          <div className="mx-auto mb-8 max-w-3xl text-center">
-            <p className="mb-3 text-xs font-bold uppercase tracking-[0.2em] text-emerald-700">
-              A proud school tradition
-            </p>
-            <h2
-              id="morning-assembly-title"
-              className="font-display text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl"
-            >
-              Pakistan National Anthem
-            </h2>
-            <p className="mt-3 text-sm leading-relaxed text-slate-600 sm:text-base">
-              A glimpse of primary-school children taking part in a morning assembly.
-              Press play to hear the original recording.
-            </p>
-          </div>
-
-          <div className="mx-auto max-w-5xl overflow-hidden rounded-2xl border border-emerald-900/10 bg-slate-950 shadow-2xl shadow-emerald-950/10">
-            <div className="aspect-video w-full">
-              <iframe
-                className="h-full w-full"
-                src="https://www.youtube-nocookie.com/embed/9dYC7mcrlBY?rel=0"
-                title="Pakistan National Anthem sung by primary school children during morning assembly"
-                loading="lazy"
-                referrerPolicy="strict-origin-when-cross-origin"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                allowFullScreen
-              />
-            </div>
-          </div>
-
-          <p className="mx-auto mt-4 max-w-5xl text-center text-xs leading-relaxed text-slate-500">
-            Video source: GPS New Bukenwal — Primary School Kids singing Pakistan's National Anthem.
-            Audio playback is controlled by the visitor.
-          </p>
-          <p className="mt-2 text-center text-xs">
-            <a
-              href="https://www.youtube.com/watch?v=9dYC7mcrlBY"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-semibold text-emerald-800 underline decoration-emerald-300 underline-offset-4 hover:text-emerald-950"
-            >
-              Watch the original video on YouTube
-            </a>
-          </p>
-        </div>
-      </section>
     </>
   );
 };
