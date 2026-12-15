@@ -10906,7 +10906,10 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
   const resolvedCategory: 'school_media' | 'student_document' | 'admission_document' =
     requestedCategory || (isPrivateDocument ? 'student_document' : 'school_media');
 
-  if (isPrivateDocument && !ensureMongoReady(res)) {
+  // Every successful upload must have a durable MongoDB metadata record.
+  // Do not write public files while MongoDB is unavailable, or orphan files
+  // will be created that cannot be reconciled through StoredDocument.
+  if (!ensureMongoReady(res)) {
     return;
   }
 
@@ -10967,14 +10970,13 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
         relative_path: isPrivateDocument ? `private/${uniqueName}` : uniqueName,
       });
     } catch (metaErr: any) {
-      if (isPrivateDocument) {
-        try {
-          fs.unlinkSync(targetPath);
-        } catch {}
-        return res.status(500).json({
-          error: `Failed to register private document metadata: ${sanitizeErrorMessage(metaErr?.message || 'Database write error')}`,
-        });
-      }
+      // Keep filesystem and metadata state consistent for public and private uploads.
+      try {
+        fs.unlinkSync(targetPath);
+      } catch {}
+      return res.status(500).json({
+        error: `Failed to register uploaded document metadata: ${sanitizeErrorMessage(metaErr?.message || 'Database write error')}`,
+      });
     }
   }
 
