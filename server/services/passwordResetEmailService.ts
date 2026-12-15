@@ -9,9 +9,12 @@ export class SmtpConfigurationError extends Error {
 }
 
 export class SmtpDeliveryError extends Error {
-  constructor(message: string) {
+  readonly stage?: string;
+
+  constructor(message: string, stage?: string) {
     super(message);
     this.name = 'SmtpDeliveryError';
+    this.stage = stage;
   }
 }
 
@@ -233,6 +236,7 @@ export async function openAuthenticatedSmtpTransport(): Promise<OpenSmtpTranspor
   }
 
   const isLoopback = cfg.host === '127.0.0.1' || cfg.host === 'localhost';
+  let stage = 'connect';
   const rawSocket = await new Promise<net.Socket | tls.TLSSocket>((resolve, reject) => {
     const onError = (err: Error) =>
       reject(new SmtpDeliveryError(err.message || 'Unable to connect to SMTP host'));
@@ -262,17 +266,21 @@ export async function openAuthenticatedSmtpTransport(): Promise<OpenSmtpTranspor
 
   const session = new MinimalSmtpSession(rawSocket);
   try {
+    stage = 'greeting';
     const greeting = await session.readResponse();
     if (greeting.code !== 220) {
       throw new SmtpDeliveryError(`Unexpected SMTP greeting ${greeting.code}`);
     }
 
+    stage = 'ehlo';
     const ehlo = await session.sendCommand('EHLO shawanschool.local', [250]);
     if (!cfg.secure) {
       const supportsStartTls = /STARTTLS/i.test(ehlo.text);
       if (supportsStartTls) {
+        stage = 'starttls';
         await session.sendCommand('STARTTLS', [220]);
         await session.upgradeToStartTls(cfg.host);
+        stage = 'ehlo_after_starttls';
         await session.sendCommand('EHLO shawanschool.local', [250]);
       } else if (!isLoopback) {
         throw new SmtpDeliveryError('Remote SMTP server does not support TLS encryption (STARTTLS required)');
@@ -280,10 +288,14 @@ export async function openAuthenticatedSmtpTransport(): Promise<OpenSmtpTranspor
     }
 
     // Authenticate using RFC 4616 AUTH PLAIN (never log credentials)
+    stage = 'authentication';
     const authPayload = Buffer.from(`\u0000${cfg.user}\u0000${cfg.pass}`, 'utf8').toString('base64');
     await session.sendCommand(`AUTH PLAIN ${authPayload}`, [235]);
   } catch (err) {
     session.destroy();
+    if (err instanceof SmtpDeliveryError) {
+      throw new SmtpDeliveryError(err.message, stage);
+    }
     throw err;
   }
 
@@ -295,8 +307,11 @@ export async function openAuthenticatedSmtpTransport(): Promise<OpenSmtpTranspor
       const safeName = sanitizeHeaderValue(recipientName || 'Portal User');
       const resetUrl = `${cfg.publicAppUrl}/reset-password?token=${encodeURIComponent(rawResetToken)}`;
 
+      stage = 'mail_from';
       await session.sendCommand(`MAIL FROM:<${cleanFromEnvelope}>`, [250]);
+      stage = 'recipient';
       await session.sendCommand(`RCPT TO:<${cleanTo}>`, [250, 251]);
+      stage = 'message_data';
       await session.sendCommand('DATA', [354]);
 
       const boundary = `shawan_boundary_${Date.now()}`;
@@ -358,6 +373,7 @@ export async function openAuthenticatedSmtpTransport(): Promise<OpenSmtpTranspor
         .map(line => (line.startsWith('.') && line !== '.' ? `.${line}` : line))
         .join('\r\n');
 
+      stage = 'message_delivery';
       await session.sendCommand(rawMessage, [250]);
     },
     async sendInquiryReplyMail({ toEmail, recipientName, referenceNo, subject, replyMessage }) {
