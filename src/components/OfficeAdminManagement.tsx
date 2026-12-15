@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Mail, ShieldCheck, Send, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
+import { Mail, ShieldCheck, Send, CheckCircle2, AlertCircle, Loader2, Copy, Link2 } from 'lucide-react';
 import { api } from '../services/api';
 
 export const OfficeAdminManagement: React.FC = () => {
@@ -8,19 +8,41 @@ export const OfficeAdminManagement: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [setupUrl, setSetupUrl] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const handleInvite = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setLoading(true);
     setMessage(null);
     setError(null);
+    setSetupUrl(null);
+    setCopied(false);
     try {
-      const result = await api.inviteOfficeAdmin({ name: name.trim(), email: email.trim() });
+      const result = await api.inviteOfficeAdmin({
+        name: name.trim(),
+        email: email.trim(),
+        deliveryMode: 'manual',
+      });
       setMessage(result.message);
+      setSetupUrl(result.setupUrl || null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to send the staff invitation.');
+      setError(err instanceof Error ? err.message : 'Unable to create the staff setup link.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleCopyLink = async () => {
+    if (!setupUrl || !navigator.clipboard?.writeText) {
+      setError('Copy is not available in this browser. Select and copy the link manually.');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(setupUrl);
+      setCopied(true);
+    } catch {
+      setError('Could not copy the link. Please select and copy it manually.');
     }
   };
 
@@ -31,7 +53,7 @@ export const OfficeAdminManagement: React.FC = () => {
           <div className="rounded-xl bg-emerald-50 p-3 text-emerald-900"><ShieldCheck className="w-6 h-6" /></div>
           <div>
             <h1 className="text-xl font-bold text-neutral-900">Staff Account Invitation</h1>
-            <p className="mt-1 text-sm text-neutral-600">Invite a separate Office Admin. The staff member creates their own password through a secure email link.</p>
+            <p className="mt-1 text-sm text-neutral-600">Create a separate Office Admin account. The staff member sets their own password using a one-time setup link.</p>
           </div>
         </div>
 
@@ -49,15 +71,25 @@ export const OfficeAdminManagement: React.FC = () => {
           </div>
 
           <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950">
-            <strong>Security:</strong> No password is entered or shown here. The invitation link expires after 15 minutes and can be used only once. If email delivery fails, the new account is removed.
+            <strong>Security:</strong> No password is created or displayed. The one-time setup link expires after 15 minutes. Share it privately with the intended staff member only. Anyone with the link can set the account password.
           </div>
 
           {message && <div role="status" className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />{message}</div>}
+          {setupUrl && (
+            <div className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-4">
+              <div className="flex items-center gap-2 text-sm font-bold text-amber-950"><Link2 className="h-4 w-4" />One-time password setup link</div>
+              <input aria-label="One-time password setup link" readOnly value={setupUrl} onFocus={event => event.currentTarget.select()} className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs text-neutral-800" />
+              <button type="button" onClick={handleCopyLink} className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-amber-900 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-800">
+                <Copy className="h-4 w-4" />{copied ? 'Link copied' : 'Copy secure link'}
+              </button>
+              <p className="text-xs text-amber-950">Share this link privately with ShawanOffice. It expires in 15 minutes and works once only. Do not post it publicly or send it in a group.</p>
+            </div>
+          )}
           {error && <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />{error}</div>}
 
           <button type="submit" disabled={loading || !name.trim() || !email.trim()} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-900 px-5 py-3 text-sm font-bold text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60">
             {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-            {loading ? 'Sending secure invitation…' : 'Send Office Admin Invitation'}
+            {loading ? 'Creating secure setup link…' : 'Create Office Admin Setup Link'}
           </button>
         </form>
       </div>
