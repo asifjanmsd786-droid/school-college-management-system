@@ -146,6 +146,7 @@ import { libraryRouter } from './libraryRoutes.ts';
 import { transportRouter } from './transportRoutes.ts';
 import { calculateAttendanceRate, getPakistanSchoolDateKey } from './dashboardMetrics.ts';
 import { qrAttendanceRouter } from './qrAttendanceRoutes.ts';
+import { matchesAllowedFileSignature } from './uploadFileSignature.ts';
 
 export const router = express.Router();
 router.use('/finance', financeRouter);
@@ -10886,6 +10887,10 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
   }
   if (buffer.length > 5 * 1024 * 1024) {
     return res.status(400).json({ error: 'File size exceeds maximum 5MB limit.' });
+  }
+
+  if (!matchesAllowedFileSignature(mimeType, buffer)) {
+    return res.status(400).json({ error: 'File content does not match the declared file type.' });
   }
 
   const isCallerAdmin = req.user?.role === 'super_admin' || req.user?.role === 'admin';
