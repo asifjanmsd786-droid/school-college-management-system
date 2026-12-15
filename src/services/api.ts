@@ -777,8 +777,8 @@ export const api = {
   // Users & Audits
   getUsers: () => request<User[]>('/users'),
   createUser: (user: any) => request<User>('/users', { method: 'POST', body: JSON.stringify(user) }),
-  inviteOfficeAdmin: (payload: { name: string; email: string }) =>
-    request<{ message: string; user: User }>('/users/invite-admin', {
+  inviteOfficeAdmin: (payload: { name: string; email: string; deliveryMode?: 'manual' }) =>
+    request<{ message: string; user: User; setupUrl?: string }>('/users/invite-admin', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
