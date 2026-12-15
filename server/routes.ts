@@ -10725,6 +10725,7 @@ router.post('/users/invite-admin', authenticateToken, requireRole(['super_admin'
   let smtpTransport: Awaited<ReturnType<typeof openAuthenticatedSmtpTransport>> | null = null;
   let createdUserId: string | null = null;
   let createdTokenHash: string | null = null;
+  let emailDelivered = false;
   try {
     const existing = await UserModel.findOne({ email: cleanEmail }).select('_id').lean();
     if (existing) {
@@ -10771,8 +10772,10 @@ router.post('/users/invite-admin', authenticateToken, requireRole(['super_admin'
       recipientName: cleanName,
       rawResetToken,
       expiresInMinutes: 15,
+      purpose: 'invitation',
     });
-    await smtpTransport.close();
+    emailDelivered = true;
+    await smtpTransport.close().catch(() => {});
     smtpTransport = null;
 
     const dto = toUserDto(created);
@@ -10788,14 +10791,22 @@ router.post('/users/invite-admin', authenticateToken, requireRole(['super_admin'
       message: 'Office Admin account created and password-setup email sent. The staff member must set a password within 15 minutes.',
       user: dto,
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (smtpTransport) await smtpTransport.close().catch(() => {});
-    if (createdTokenHash) await PasswordResetTokenModel.deleteOne({ token_hash: createdTokenHash }).catch(() => {});
-    if (createdUserId) await UserModel.deleteOne({ record_id: createdUserId }).catch(() => {});
+    if (!emailDelivered) {
+      if (createdTokenHash) await PasswordResetTokenModel.deleteOne({ token_hash: createdTokenHash }).catch(() => {});
+      if (createdUserId) await UserModel.deleteOne({ record_id: createdUserId }).catch(() => {});
+    }
+    if (emailDelivered) {
+      console.error('[Office Admin Invitation] Email delivered but post-delivery processing failed:', sanitizeErrorMessage(err instanceof Error ? err.message : 'Unknown error'));
+      return res.status(201).json({
+        message: 'Office Admin invitation email was sent. The staff member must set a password within 15 minutes.',
+      });
+    }
     if (err instanceof SmtpConfigurationError || err instanceof SmtpDeliveryError) {
       return res.status(503).json({ error: 'Invitation email could not be delivered. No staff account was retained.' });
     }
-    if (err?.code === 11000) {
+    if (typeof err === 'object' && err !== null && 'code' in err && err.code === 11000) {
       return res.status(409).json({ error: 'An account with this email address already exists.' });
     }
     return sendRouteError(res, err, 'Failed to invite Office Admin');
