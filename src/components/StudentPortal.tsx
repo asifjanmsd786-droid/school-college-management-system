@@ -217,6 +217,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
 
   const [attendanceData, setAttendanceData] = useState<{ summary: any; records: AttendanceRecord[] } | null>(null);
   const portalDataRequestRef = useRef(0);
+  const parentChildrenRequestRef = useRef(0);
   const [fees, setFees] = useState<FeeRecord[]>([]);
   const [results, setResults] = useState<ResultRecord[]>([]);
   const [timetable, setTimetable] = useState<TimetableEntry[]>([]);
@@ -433,6 +434,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
       setResults([]);
       setTimetable([]);
       setAttendanceData(null);
+      setAnnouncements([]);
+      setFeeSummary(null);
+      setPaymentHistory([]);
       setLoading(false);
       return;
     }
@@ -493,18 +497,21 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
 
   const loadParentChildren = async () => {
     if (user?.role === 'parent') {
+      const requestId = ++parentChildrenRequestRef.current;
       setPortalError(null);
       try {
         const [myKids, classCatalog] = await Promise.all([
           api.getMyStudents(),
           api.getClasses().catch(() => []),
         ]);
+        if (requestId !== parentChildrenRequestRef.current) return;
         const canonicalKids = myKids.map(child => {
           const canonicalClass = classCatalog.find(
             item => normalizeAcademicClassName(item.name) === normalizeAcademicClassName(child.class_name)
           );
           return canonicalClass ? { ...child, class_name: canonicalClass.name } : child;
         });
+        if (requestId !== parentChildrenRequestRef.current) return;
         setLinkedStudents(canonicalKids);
         if (canonicalKids.length > 0) {
           const target =
@@ -522,9 +529,10 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
           setPaymentHistory([]);
           setLoading(false);
         }
-      } catch (e: any) {
+      } catch (e: unknown) {
+        if (requestId !== parentChildrenRequestRef.current) return;
         console.warn('Could not load parent children:', e);
-        setPortalError(e?.message || 'Unable to load linked children records.');
+        setPortalError(e instanceof Error ? e.message : 'Unable to load linked children records.');
         setLoading(false);
       }
     }
