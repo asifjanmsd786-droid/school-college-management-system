@@ -10700,6 +10700,108 @@ router.post('/users', authenticateToken, requireRole(['super_admin']), async (re
   }
 });
 
+
+/**
+ * Super-admin-only staff invitation. The account receives an unguessable random
+ * password and can only be accessed after the recipient sets their own password
+ * through the existing single-use email reset flow.
+ */
+router.post('/users/invite-admin', authenticateToken, requireRole(['super_admin']), passwordResetRateLimiter, async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureMongoReady(res)) return;
+  const rawEmail = req.body?.email;
+  const rawName = req.body?.name;
+  if (typeof rawEmail !== 'string' || !validateEmail(rawEmail)) {
+    return res.status(400).json({ error: 'Please provide a valid staff email address.' });
+  }
+  const cleanEmail = rawEmail.trim().toLowerCase();
+  const cleanName = sanitizePlainText(rawName, 120);
+  if (!cleanName) {
+    return res.status(400).json({ error: 'Please provide a valid staff name.' });
+  }
+  if (!isSmtpConfigured()) {
+    return res.status(503).json({ error: 'Staff invitations require configured SMTP email delivery. No account was created.' });
+  }
+
+  let smtpTransport: Awaited<ReturnType<typeof openAuthenticatedSmtpTransport>> | null = null;
+  let createdUserId: string | null = null;
+  let createdTokenHash: string | null = null;
+  try {
+    const existing = await UserModel.findOne({ email: cleanEmail }).select('_id').lean();
+    if (existing) {
+      return res.status(409).json({ error: 'An account with this email address already exists.' });
+    }
+
+    // Authenticate SMTP before writing any account data.
+    smtpTransport = await openAuthenticatedSmtpTransport();
+    const now = new Date();
+    const rawResetToken = crypto.randomBytes(32).toString('hex');
+    createdTokenHash = crypto.createHash('sha256').update(rawResetToken).digest('hex');
+    const expiresAt = new Date(now.getTime() + 15 * 60 * 1000);
+
+    // This random password is never disclosed or returned; the recipient must set a
+    // new password using the emailed single-use token before they can sign in.
+    const inaccessiblePassword = crypto.randomBytes(48).toString('hex');
+    const passwordHash = await bcrypt.hash(inaccessiblePassword, await bcrypt.genSalt(10));
+    const recordId = `usr_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+    const created = await UserModel.create({
+      record_id: recordId,
+      email: cleanEmail,
+      password_hash: passwordHash,
+      name: cleanName,
+      role: 'admin',
+      status: 'active',
+      phone: '',
+      linked_id: '',
+      linked_student_ids: [],
+    });
+    createdUserId = recordId;
+
+    await PasswordResetTokenModel.create({
+      token_hash: createdTokenHash,
+      user_id: recordId,
+      email: cleanEmail,
+      expires_at: expiresAt,
+      used_at: null,
+      request_ip: req.ip || '',
+      created_at: now,
+    });
+
+    await smtpTransport.sendPasswordResetMail({
+      toEmail: cleanEmail,
+      recipientName: cleanName,
+      rawResetToken,
+      expiresInMinutes: 15,
+    });
+    await smtpTransport.close();
+    smtpTransport = null;
+
+    const dto = toUserDto(created);
+    await recordMongoAudit(
+      req.user!,
+      'Invited Office Admin',
+      'User',
+      dto.id,
+      `Office admin invitation sent to ${dto.email}; role: admin; password setup link expires in 15 minutes`
+    );
+
+    return res.status(201).json({
+      message: 'Office Admin account created and password-setup email sent. The staff member must set a password within 15 minutes.',
+      user: dto,
+    });
+  } catch (err: any) {
+    if (smtpTransport) await smtpTransport.close().catch(() => {});
+    if (createdTokenHash) await PasswordResetTokenModel.deleteOne({ token_hash: createdTokenHash }).catch(() => {});
+    if (createdUserId) await UserModel.deleteOne({ record_id: createdUserId }).catch(() => {});
+    if (err instanceof SmtpConfigurationError || err instanceof SmtpDeliveryError) {
+      return res.status(503).json({ error: 'Invitation email could not be delivered. No staff account was retained.' });
+    }
+    if (err?.code === 11000) {
+      return res.status(409).json({ error: 'An account with this email address already exists.' });
+    }
+    return sendRouteError(res, err, 'Failed to invite Office Admin');
+  }
+});
+
 router.put('/users/:id', authenticateToken, requireRole(['super_admin']), async (req: AuthenticatedRequest, res: Response) => {
   if (!isValidCmsIdParam(req.params.id)) {
     return res.status(400).json({ error: 'Invalid user ID format' });
