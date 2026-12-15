@@ -137,6 +137,7 @@ import {
   SmtpConfigurationError,
   SmtpDeliveryError,
 } from './services/passwordResetEmailService.ts';
+import { isOfficeAdminEmailConfigured, sendOfficeAdminInvitationEmail, ResendConfigurationError, ResendDeliveryError } from './services/officeAdminEmailService.ts';
 
 import { buildFeePaymentBalanceFilter } from './feePaymentConcurrency.ts';
 import { buildVerifiedFeeCollectionFilter, calculateFeeCollectionStats } from './financeUtils.ts';
@@ -10718,11 +10719,11 @@ router.post('/users/invite-admin', authenticateToken, requireRole(['super_admin'
   if (!cleanName) {
     return res.status(400).json({ error: 'Please provide a valid staff name.' });
   }
-  if (!isSmtpConfigured()) {
-    return res.status(503).json({ error: 'Staff invitations require configured SMTP email delivery. No account was created.' });
+  if (!isOfficeAdminEmailConfigured()) {
+    return res.status(503).json({ error: 'Staff invitations require RESEND_API_KEY and RESEND_FROM_EMAIL. No account was created.' });
   }
 
-  let smtpTransport: Awaited<ReturnType<typeof openAuthenticatedSmtpTransport>> | null = null;
+  let emailTransportOpen = false;
   let createdUserId: string | null = null;
   let createdTokenHash: string | null = null;
   let emailDelivered = false;
@@ -10733,7 +10734,7 @@ router.post('/users/invite-admin', authenticateToken, requireRole(['super_admin'
     }
 
     // Authenticate SMTP before writing any account data.
-    smtpTransport = await openAuthenticatedSmtpTransport();
+    emailTransportOpen = true;
     const now = new Date();
     const rawResetToken = crypto.randomBytes(32).toString('hex');
     createdTokenHash = crypto.createHash('sha256').update(rawResetToken).digest('hex');
@@ -10767,7 +10768,7 @@ router.post('/users/invite-admin', authenticateToken, requireRole(['super_admin'
       created_at: now,
     });
 
-    await smtpTransport.sendPasswordResetMail({
+    await sendOfficeAdminInvitationEmail({
       toEmail: cleanEmail,
       recipientName: cleanName,
       rawResetToken,
@@ -10775,8 +10776,7 @@ router.post('/users/invite-admin', authenticateToken, requireRole(['super_admin'
       purpose: 'invitation',
     });
     emailDelivered = true;
-    await smtpTransport.close().catch(() => {});
-    smtpTransport = null;
+    emailTransportOpen = false;
 
     const dto = toUserDto(created);
     await recordMongoAudit(
@@ -10792,7 +10792,7 @@ router.post('/users/invite-admin', authenticateToken, requireRole(['super_admin'
       user: dto,
     });
   } catch (err: unknown) {
-    if (smtpTransport) await smtpTransport.close().catch(() => {});
+
     if (!emailDelivered) {
       if (createdTokenHash) await PasswordResetTokenModel.deleteOne({ token_hash: createdTokenHash }).catch(() => {});
       if (createdUserId) await UserModel.deleteOne({ record_id: createdUserId }).catch(() => {});
@@ -10803,18 +10803,17 @@ router.post('/users/invite-admin', authenticateToken, requireRole(['super_admin'
         message: 'Office Admin invitation email was sent. The staff member must set a password within 15 minutes.',
       });
     }
-    if (err instanceof SmtpConfigurationError || err instanceof SmtpDeliveryError) {
-      const rawDiagnostic = err instanceof Error ? err.message : 'Unknown SMTP error';
-      const smtpPassword = String(process.env.SMTP_PASS || '');
-      const smtpUser = String(process.env.SMTP_USER || '');
+    if (err instanceof ResendConfigurationError || err instanceof ResendDeliveryError) {
+      const rawDiagnostic = err instanceof Error ? err.message : 'Unknown email API error';
+      const apiKey = String(process.env.RESEND_API_KEY || '');
       const safeDiagnostic = rawDiagnostic
         .replace(smtpPassword ? new RegExp(escapeRegexLiteral(smtpPassword), 'g') : /$^/, '[redacted]')
         .replace(smtpUser ? new RegExp(escapeRegexLiteral(smtpUser), 'gi') : /$^/, '[redacted]')
         .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[redacted-email]')
         .replace(/[a-fA-F0-9]{64,}/g, '[redacted-token]')
         .slice(0, 240);
-      console.error('[Office Admin Invitation] SMTP delivery failed', {
-        stage: err instanceof SmtpDeliveryError ? err.stage || 'unknown' : 'configuration',
+      console.error('[Office Admin Invitation] HTTPS email delivery failed', {
+        stage: 'resend_api',
         errorName: err.name,
         message: safeDiagnostic,
       });
