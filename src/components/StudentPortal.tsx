@@ -1987,7 +1987,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                 </div>
                 <div className="mt-3">
                   <div className="text-2xl font-bold font-mono text-emerald-950">
-                    {attendanceData?.summary?.total > 0 ? `${attendanceData.summary.percentage}%` : 'N/A'}
+                    {attendanceData?.summary?.total > 0 ? `${attendanceData?.summary?.percentage ?? 0}%` : 'N/A'}
                   </div>
                   <p className="text-xs text-neutral-500 mt-1">
                     {attendanceData?.summary?.total > 0
