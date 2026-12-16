@@ -236,9 +236,10 @@ test('teacher section scope denies access to other sections when explicit assign
   assert.equal(isTeacherAssignedToClassSection(teacherClasses, assignments, 'Class 10', 'A'), false);
 });
 
-test('legacy class-level teacher assignment remains compatible when no section assignments exist', () => {
-  assert.equal(isTeacherAssignedToClassSection(['Grade 2'], [], '2', 'B'), true);
-  assert.equal(isTeacherAssignedToClassSection(['Grade 2'], [{ class_name: 'Grade 2', section: '', subject: 'Math' }], '2', 'B'), true);
+test('legacy class-level teacher assignments fail closed until explicit sections are assigned', () => {
+  assert.equal(isTeacherAssignedToClassSection(['Grade 2'], [], '2', 'B'), false);
+  assert.equal(isTeacherAssignedToClassSection(['Grade 2'], [{ class_name: 'Grade 2', section: '', subject: 'Math' }], '2', 'B'), false);
+  assert.equal(isTeacherAssignedToClassSection(['Grade 2'], [{ class_name: 'Grade 2', section: 'B', subject: 'Math' }], '2', 'B'), true);
   assert.equal(isTeacherAssignedToClassSection(['Grade 2'], [], '3', 'B'), false);
 });
 
