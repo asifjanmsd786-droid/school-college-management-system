@@ -7970,7 +7970,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div className="flex gap-4 items-center">
                 <div className="w-20 h-24 rounded-xl bg-white/10 border-2 border-white/30 overflow-hidden flex items-center justify-center shadow-inner shrink-0">
                   {selectedStudentForModal.profile_image ? (
-                    <img src={selectedStudentForModal.profile_image} crossOrigin="use-credentials" alt={`${selectedStudentForModal.full_name} student photograph`} className="w-full h-full object-cover" loading="eager" referrerPolicy="no-referrer" />
+                    <AuthenticatedImage src={selectedStudentForModal.profile_image} alt={`${selectedStudentForModal.full_name} student photograph`} className="w-full h-full object-cover" loading="eager" referrerPolicy="no-referrer" fallback={<span className="text-2xl font-bold font-display text-white">{selectedStudentForModal.full_name.trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>} />
                   ) : (
                     <div className="flex flex-col items-center justify-center px-1 text-center">
                       <span className="text-2xl font-bold font-display text-white">{selectedStudentForModal.full_name.trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>
