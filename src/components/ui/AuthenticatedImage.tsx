@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import type { ImgHTMLAttributes } from 'react';
+import type { ImgHTMLAttributes, ReactNode } from 'react';
 import { getStoredToken, resolveBackendUrl } from '../../services/api';
 
 type AuthenticatedImageProps = Omit<ImgHTMLAttributes<HTMLImageElement>, 'src'> & {
   src: string;
+  fallback?: ReactNode;
 };
 
 /**
@@ -12,7 +13,7 @@ type AuthenticatedImageProps = Omit<ImgHTMLAttributes<HTMLImageElement>, 'src'> 
  * cross-site cookies, so fetch the protected asset with the same auth policy
  * as the API and render it from a short-lived object URL.
  */
-export const AuthenticatedImage: React.FC<AuthenticatedImageProps> = ({ src, ...imageProps }) => {
+export const AuthenticatedImage: React.FC<AuthenticatedImageProps> = ({ src, fallback = null, ...imageProps }) => {
   const [resolvedSrc, setResolvedSrc] = useState('');
   const [failed, setFailed] = useState(false);
 
@@ -45,13 +46,9 @@ export const AuthenticatedImage: React.FC<AuthenticatedImageProps> = ({ src, ...
           cache: 'no-store',
           headers,
         });
-        if (!response.ok) {
-          throw new Error(`Image request failed with status ${response.status}`);
-        }
+        if (!response.ok) throw new Error(`Image request failed with status ${response.status}`);
         const blob = await response.blob();
-        if (!blob.type.startsWith('image/')) {
-          throw new Error('The uploaded document is not an image.');
-        }
+        if (!blob.type.startsWith('image/')) throw new Error('The uploaded document is not an image.');
         objectUrl = URL.createObjectURL(blob);
         if (active) setResolvedSrc(objectUrl);
       } catch {
@@ -66,9 +63,7 @@ export const AuthenticatedImage: React.FC<AuthenticatedImageProps> = ({ src, ...
     };
   }, [src]);
 
-  if (failed || !resolvedSrc) {
-    return <span className="sr-only" role="img" aria-label={imageProps.alt || 'Image unavailable'} />;
-  }
-
+  if (failed) return <>{fallback}</>;
+  if (!resolvedSrc) return <>{fallback}</>;
   return <img {...imageProps} src={resolvedSrc} />;
 };
