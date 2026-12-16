@@ -3299,6 +3299,27 @@ router.put('/settings', authenticateToken, requireRole(['super_admin', 'admin'])
 // 4. STUDENTS MANAGEMENT
 // ==========================================
 
+// Students may update only their own profile photograph; academic and guardian fields remain admin-managed.
+router.put('/student/profile', authenticateToken, requireExactRole(['student']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureMongoReady(res)) return;
+  try {
+    const studentDoc =
+      (req.user?.linked_id ? await findStudentByAnyId(req.user.linked_id) : null) ||
+      (await StudentModel.findOne({ user_id: req.user!.id }));
+    if (!studentDoc) return res.status(404).json({ error: 'Student profile not linked to this account.' });
+    const profileImage = req.body?.profile_image;
+    if (typeof profileImage !== 'string' || !isSafeMediaOrWebUrl(profileImage, true)) {
+      return res.status(400).json({ error: 'Invalid or unsafe profile image URL.' });
+    }
+    studentDoc.profile_image = profileImage.trim();
+    await studentDoc.save();
+    await recordMongoAudit(req.user!, 'Updated Student Profile Photo', 'Student', String(studentDoc.record_id || studentDoc._id), 'Student self-service profile photo update');
+    return res.json({ message: 'Profile photo updated successfully.', student: toStudentDto(studentDoc) });
+  } catch (err: any) {
+    return sendRouteError(res, err, 'Failed to update student profile photo');
+  }
+});
+
 router.get('/students', authenticateToken, requireRole(['super_admin', 'admin', 'teacher', 'parent', 'student']), async (req: AuthenticatedRequest, res: Response) => {
   if (!ensureMongoReady(res)) return;
   try {
@@ -3816,6 +3837,12 @@ router.put('/students/:id', authenticateToken, requireRole(['super_admin', 'admi
     existing.roll_no = targetRoll;
     if (body.contact_no !== undefined) existing.contact_no = sanitizePlainText(body.contact_no, 40);
     if (body.address !== undefined) existing.address = sanitizePlainText(body.address, 300);
+    if (body.profile_image !== undefined) {
+      if (!isSafeMediaOrWebUrl(body.profile_image, true)) {
+        return res.status(400).json({ error: 'Invalid or unsafe profile image URL' });
+      }
+      existing.profile_image = String(body.profile_image).trim();
+    }
     if (body.emergency_contact !== undefined) {
       existing.emergency_contact = sanitizePlainText(body.emergency_contact, 40);
     }
@@ -4011,6 +4038,10 @@ router.post('/teachers', authenticateToken, requireRole(['super_admin', 'admin']
     const cleanSubject = sanitizePlainText(subject, 150);
     if (!cleanName || !cleanQualification || !cleanSubject) {
       return res.status(400).json({ error: 'Name, qualification and subject are required' });
+    }
+
+    if (profile_photo !== undefined && !isSafeMediaOrWebUrl(profile_photo, true)) {
+      return res.status(400).json({ error: 'Invalid or unsafe teacher profile photo URL.' });
     }
 
     const cleanEmail = email && String(email).trim() ? String(email).trim().toLowerCase() : '';
@@ -4214,7 +4245,10 @@ router.put('/teachers/:id', authenticateToken, requireRole(['super_admin', 'admi
       if (body.experience !== undefined) teacherDoc.experience = sanitizePlainText(body.experience, 80);
       if (shouldUpdateStatus) teacherDoc.status = requestedStatus;
       if (body.bio !== undefined) teacherDoc.bio = sanitizePlainText(body.bio, 2000);
-      if (body.profile_photo !== undefined) teacherDoc.profile_photo = String(body.profile_photo).trim();
+      if (body.profile_photo !== undefined) {
+        if (!isSafeMediaOrWebUrl(body.profile_photo, true)) throw new Error('INVALID_TEACHER_PROFILE_PHOTO');
+        teacherDoc.profile_photo = String(body.profile_photo).trim();
+      }
 
       await teacherDoc.save({ session });
 

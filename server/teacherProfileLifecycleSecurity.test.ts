@@ -9,6 +9,7 @@ const nextRoute = routes.indexOf("// 5.1 TEACHER APPROVAL", deleteStart);
 assert.ok(updateStart >= 0 && deleteStart > updateStart && nextRoute > deleteStart);
 const updateRoute = routes.slice(updateStart, deleteStart);
 const deactivateRoute = routes.slice(deleteStart, nextRoute);
+const teacherAdminUi = readFileSync(new URL('../src/components/admin/TeacherManagementPanel.tsx', import.meta.url), 'utf8');
 
 test('teacher profile and linked account changes are committed in one transaction', () => {
   assert.match(updateRoute, /session\.withTransaction/);
@@ -44,4 +45,18 @@ test('permanent teacher deletion is rejected without touching production records
   assert.match(deactivateRoute, /req\.query\.permanent === 'true'/);
   assert.match(deactivateRoute, /Permanent teacher deletion is disabled/);
   assert.doesNotMatch(deactivateRoute, /TeacherModel\.deleteOne|TeacherModel\.deleteMany|UserModel\.deleteMany|TeacherAssignmentModel\.deleteMany/);
+});
+
+test('admin can upload, preview, save, and remove an existing teacher profile photo', () => {
+  assert.match(updateRoute, /requireRole\(\['super_admin', 'admin'\]\)/);
+  assert.match(updateRoute, /body\.profile_photo !== undefined/);
+  assert.match(updateRoute, /isSafeMediaOrWebUrl\(body\.profile_photo, true\)/);
+  assert.match(updateRoute, /teacherDoc\.profile_photo = String\(body\.profile_photo\)\.trim\(\)/);
+  assert.match(teacherAdminUi, /api\.uploadFile\(dataUrl, file\.name\)/);
+  assert.match(teacherAdminUi, /image\/jpeg,image\/png,image\/webp/);
+  assert.match(teacherAdminUi, /file\.size > 5 \* 1024 \* 1024/);
+  assert.match(teacherAdminUi, /profile_photo: form\.profile_photo\.trim\(\)/);
+  assert.match(teacherAdminUi, /updateField\('profile_photo', ''\)/);
+  assert.match(teacherAdminUi, /Teacher profile preview/);
+  assert.match(teacherAdminUi, /teacher\.name\.split\(\/\\s\+\//);
 });

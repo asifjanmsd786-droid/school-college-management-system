@@ -98,6 +98,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   }, [user?.role, activeTab]);
 
   const [student, setStudent] = useState<Student | null>(studentProfile);
+  const [studentPhotoSaving, setStudentPhotoSaving] = useState(false);
+  const [studentPhotoMessage, setStudentPhotoMessage] = useState('');
   const [linkedStudents, setLinkedStudents] = useState<Student[]>([]);
   const [selectedStudentId, setSelectedStudentId] = useState<string>(user?.linked_id || '');
 
@@ -2272,6 +2274,47 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                 <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-900 border border-emerald-200">
                   <ShieldCheck className="w-4 h-4 text-emerald-700" />
                   <span>Verified Mongoose Database Record</span>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-center gap-4 rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
+                <div className="h-24 w-20 shrink-0 overflow-hidden rounded-lg border border-neutral-200 bg-white flex items-center justify-center">
+                  {student.profile_image ? <img src={student.profile_image} crossOrigin="use-credentials" alt={student.full_name} className="h-full w-full object-cover" /> : <span className="text-xl font-bold text-emerald-900">{student.full_name.trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>}
+                </div>
+                <div className="flex-1 space-y-1 text-center sm:text-left">
+                  <p className="text-sm font-bold text-neutral-900">Student ID Photo</p>
+                  <p className="text-xs text-neutral-600">Upload a clear JPG, PNG, or WebP photo (maximum 5 MB). It will appear on your school ID card.</p>
+                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-emerald-900 px-3 py-2 text-xs font-semibold text-white">
+                    <UploadCloud className="h-3.5 w-3.5" /> {studentPhotoSaving ? 'Uploading…' : 'Choose Photo'}
+                    <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={studentPhotoSaving} onChange={async event => {
+                      const file = event.currentTarget.files?.[0];
+                      event.currentTarget.value = '';
+                      if (!file) return;
+                      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+                        setStudentPhotoMessage('Choose a JPG, PNG, or WebP image up to 5 MB.');
+                        return;
+                      }
+                      setStudentPhotoSaving(true);
+                      setStudentPhotoMessage('');
+                      try {
+                        const dataUrl = await new Promise<string>((resolve, reject) => {
+                          const reader = new FileReader();
+                          reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Unable to read image.'));
+                          reader.onerror = () => reject(new Error('Unable to read image.'));
+                          reader.readAsDataURL(file);
+                        });
+                        const uploaded = await api.uploadFile(dataUrl, file.name);
+                        const saved = await api.updateOwnStudentProfile({ profile_image: uploaded.url });
+                        setStudent(saved.student);
+                        setStudentPhotoMessage('Photo saved. It will appear on your ID card.');
+                      } catch (error: any) {
+                        setStudentPhotoMessage(error?.message || 'Photo upload failed.');
+                      } finally {
+                        setStudentPhotoSaving(false);
+                      }
+                    }} />
+                  </label>
+                  {studentPhotoMessage && <p role="status" className="text-xs text-emerald-900">{studentPhotoMessage}</p>}
                 </div>
               </div>
 
