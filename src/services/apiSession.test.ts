@@ -11,11 +11,11 @@ test('API requests include credentials so the HttpOnly session cookie is sent', 
 
 test('session establishment validates the cookie before using the ephemeral bearer fallback', () => {
   const sessionFlowStart = apiSource.indexOf('export async function establishAuthenticatedSession');
-  const sessionFlowEnd = apiSource.indexOf('\\nexport const api', sessionFlowStart);
+  const sessionFlowEnd = apiSource.indexOf('\nexport const api', sessionFlowStart);
   assert.ok(sessionFlowStart >= 0 && sessionFlowEnd > sessionFlowStart, 'session establishment function should exist');
   const sessionFlow = apiSource.slice(sessionFlowStart, sessionFlowEnd);
-  assert.match(sessionFlow, /removeStoredToken\\(\\);[\\s\\S]*?try\\s*\\{[\\s\\S]*?request<[^>]+>\\('\\/auth\\/me'\\)/);
-  assert.match(sessionFlow, /catch \\(cookieErr\\)[\\s\\S]*?if \\(!fallbackToken\\)[\\s\\S]*?setStoredToken\\(fallbackToken\\)[\\s\\S]*?request<[^>]+>\\('\\/auth\\/me'\\)/);
+  assert.match(sessionFlow, /removeStoredToken\(\);[\s\S]*?try\s*\{[\s\S]*?request<[^>]+>\('\/auth\/me'\)/);
+  assert.match(sessionFlow, /catch \(cookieErr\)[\s\S]*?if \(!fallbackToken\)[\s\S]*?setStoredToken\(fallbackToken\)[\s\S]*?request<[^>]+>\('\/auth\/me'\)/);
 });
 
 test('fallback bearer tokens use tab-scoped session storage rather than persistent local storage', () => {
