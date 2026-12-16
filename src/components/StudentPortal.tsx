@@ -256,8 +256,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const [showPayModal, setShowPayModal] = useState<boolean>(false);
   const [payingFee, setPayingFee] = useState<FeeRecord | null>(null);
   const [payAmount, setPayAmount] = useState<number | string>('');
-  const [payMethod, setPayMethod] = useState<'Online Gateway' | 'Bank Deposit'>('Online Gateway');
-  const [payGatewayProvider, setPayGatewayProvider] = useState<'JazzCash' | 'Easypaisa' | 'Raast'>('JazzCash');
+  const [payMethod] = useState<'Bank Deposit'>('Bank Deposit');
   const [payBankName, setPayBankName] = useState<string>('Askari Bank Limited');
   const [payDepositDate, setPayDepositDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [payDepositSlipRef, setPayDepositSlipRef] = useState<string>('');
@@ -809,7 +808,6 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         student_id: payingFee.student_id,
         amount: amt,
         method: payMethod,
-        gateway_provider: payMethod === 'Online Gateway' ? payGatewayProvider : undefined,
         bank_name: payMethod === 'Bank Deposit' ? payBankName : undefined,
         deposit_date: payMethod === 'Bank Deposit' ? payDepositDate : undefined,
         deposit_slip_ref: payMethod === 'Bank Deposit' ? payDepositSlipRef : undefined,
@@ -3647,77 +3645,14 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                 </div>
               </div>
 
-              {/* Payment Method Switcher */}
+              {/* Only verified manual deposit submissions are currently supported. */}
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-neutral-700 block">Select Payment Mode</label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setPayMethod('Online Gateway')}
-                    className={`py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                      payMethod === 'Online Gateway'
-                        ? 'bg-emerald-900 text-white border-emerald-900 shadow-xs'
-                        : 'bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-50'
-                    }`}
-                  >
-                    <DollarSign className="w-3.5 h-3.5" />
-                    <span>Online Gateway (Instant)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPayMethod('Bank Deposit')}
-                    className={`py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                      payMethod === 'Bank Deposit'
-                        ? 'bg-emerald-900 text-white border-emerald-900 shadow-xs'
-                        : 'bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-50'
-                    }`}
-                  >
-                    <Building2 className="w-3.5 h-3.5" />
-                    <span>Bank Transfer / Deposit</span>
-                  </button>
+                <label className="text-xs font-semibold text-neutral-700 block">Payment Method</label>
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-semibold text-emerald-950">
+                  <Building2 className="mr-2 inline h-4 w-4" /> Bank Transfer / Deposit
                 </div>
+                <p className="text-[11px] leading-relaxed text-neutral-600">Submit your bank deposit details and slip. The voucher remains unpaid until the school accounts administrator verifies the submission and issues an official receipt.</p>
               </div>
-
-              {/* Option A: Online Gateway Mode */}
-              {payMethod === 'Online Gateway' && (
-                <div className="space-y-3 p-3.5 bg-emerald-50/50 rounded-xl border border-emerald-200 text-xs">
-                  <span className="font-bold text-emerald-950 block">Select Mobile Wallet / FinTech Provider:</span>
-                  <div className="grid grid-cols-3 gap-2">
-                    {(['JazzCash', 'Easypaisa', 'Raast'] as const).map(gw => (
-                      <button
-                        key={gw}
-                        type="button"
-                        onClick={() => setPayGatewayProvider(gw)}
-                        className={`py-2 px-2 text-center rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
-                          payGatewayProvider === gw
-                            ? 'bg-emerald-800 text-white border-emerald-800'
-                            : 'bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-50'
-                        }`}
-                      >
-                        {gw}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="space-y-1 pt-1">
-                    <label className="text-[11px] font-semibold text-neutral-700 block">
-                      {payGatewayProvider} Mobile Account Number:
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. 0300 1234567"
-                      defaultValue={user?.phone || '03001234567'}
-                      className="w-full py-2 px-3 rounded-lg border border-neutral-300 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-emerald-700 bg-white"
-                      required
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-1.5 text-[11px] text-emerald-900 pt-1">
-                    <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
-                    <span>Instant sandbox verification active &middot; Automated official receipt issued</span>
-                  </div>
-                </div>
-              )}
 
               {/* Option B: Bank Deposit Mode */}
               {payMethod === 'Bank Deposit' && (
@@ -3850,11 +3785,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                       <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                       <span>Processing...</span>
                     </>
-                  ) : payMethod === 'Online Gateway' ? (
-                    <>
-                      <Check className="w-3.5 h-3.5" />
-                      <span>Confirm &amp; Pay PKR {Number(payAmount || 0).toLocaleString()}</span>
-                    </>
+                  ) : (
                   ) : (
                     <>
                       <UploadCloud className="w-3.5 h-3.5" />
