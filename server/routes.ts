@@ -13115,8 +13115,12 @@ router.post('/teacher/ai/query', aiRateLimiter, authenticateToken, requireExactR
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
     // AI context is stricter than legacy dashboard compatibility:
     // only explicit class + section assignments may enter the model context.
+    const aiAssignedClasses = Array.from(new Set([
+      ...assignedClasses,
+      ...assignmentScopes.map(assignment => assignment.class_name),
+    ].map(value => String(value || '').trim()).filter(Boolean)));
     const teacherScopeFilter = buildTeacherExplicitSectionFilter(
-      assignedClasses,
+      aiAssignedClasses,
       assignmentScopes
     );
 
