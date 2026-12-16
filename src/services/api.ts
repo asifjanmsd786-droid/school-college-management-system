@@ -1152,6 +1152,8 @@ export const api = {
     }),
 
   // Teacher Homework Management
+  getTeacherHomeworkAssignmentScopes: () =>
+    request<{ scopes: Array<{ class_name: string; section: string; subject: string }> }>('/teacher/homework/assignment-scopes'),
   getTeacherHomework: (params?: { class_name?: string; section?: string }) => {
     const query = new URLSearchParams(params as any).toString();
     return request<{ homework: HomeworkItem[] }>(`/teacher/homework${query ? `?${query}` : ''}`);
