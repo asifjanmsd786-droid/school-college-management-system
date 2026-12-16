@@ -420,6 +420,8 @@ export const api = {
     request<Student>('/students', { method: 'POST', body: JSON.stringify(student) }),
   updateStudent: (id: string, student: Partial<Student>) =>
     request<Student>(`/students/${id}`, { method: 'PUT', body: JSON.stringify(student) }),
+  updateOwnStudentProfile: (profile: Pick<Student, 'profile_image'>) =>
+    request<{ message: string; student: Student }>('/student/profile', { method: 'PUT', body: JSON.stringify(profile) }),
   deleteStudent: (id: string) =>
     request<{ message: string; student: Student }>(`/students/${id}`, { method: 'DELETE' }),
 
