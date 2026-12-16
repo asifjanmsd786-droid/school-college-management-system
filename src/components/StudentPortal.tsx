@@ -3786,7 +3786,6 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                       <span>Processing...</span>
                     </>
                   ) : (
-                  ) : (
                     <>
                       <UploadCloud className="w-3.5 h-3.5" />
                       <span>Submit Slip for Verification</span>
