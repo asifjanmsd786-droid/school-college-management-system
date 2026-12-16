@@ -7751,20 +7751,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
       )}
 
+      <style>{`
+        @media print {
+          @page { size: A4 portrait; margin: 12mm; }
+          body * { visibility: hidden !important; }
+          .ssc-print-root, .ssc-print-root * { visibility: visible !important; }
+          .ssc-print-root { position: static !important; inset: auto !important; display: block !important; padding: 0 !important; background: white !important; overflow: visible !important; }
+          .ssc-print-root > div { max-width: none !important; width: 100% !important; padding: 0 !important; border: 0 !important; box-shadow: none !important; }
+          .ssc-print-root > div > div:first-child, .ssc-print-root button, .ssc-print-root [role="alert"] { display: none !important; }
+          .ssc-print-root .bg-linear-to-br { -webkit-print-color-adjust: exact; print-color-adjust: exact; break-after: page; page-break-after: always; }
+          .ssc-id-card-back { break-before: page; page-break-before: always; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        }
+      `}</style>
+
       {/* Printable Student ID Card & Academic Dossier */}
       {showPrintIdCard && selectedStudentForModal && (
-        <style>{`
-          @media print {
-            @page { size: A4 portrait; margin: 12mm; }
-            body * { visibility: hidden !important; }
-            .ssc-print-root, .ssc-print-root * { visibility: visible !important; }
-            .ssc-print-root { position: static !important; inset: auto !important; display: block !important; padding: 0 !important; background: white !important; overflow: visible !important; }
-            .ssc-print-root > div { max-width: none !important; width: 100% !important; padding: 0 !important; border: 0 !important; box-shadow: none !important; }
-            .ssc-print-root > div > div:first-child, .ssc-print-root button, .ssc-print-root [role="alert"] { display: none !important; }
-            .ssc-print-root .bg-linear-to-br { -webkit-print-color-adjust: exact; print-color-adjust: exact; break-after: page; page-break-after: always; }
-            .ssc-id-card-back { break-before: page; page-break-before: always; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-          }
-        `}</style>
         <div className="ssc-print-root fixed inset-0 z-60 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-neutral-300 space-y-6">
             <div className="flex items-center justify-between pb-3 border-b border-neutral-200">
