@@ -591,18 +591,17 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
     setProfileSaving(true);
     setProfileMsg(null);
     try {
-      const res = await api.updateTeacherProfile({
+      await api.updateTeacherProfile({
         bio,
         contact_no: contact,
         profile_photo: editProfilePhoto.trim(),
       });
-      setTeacher(res.teacher);
-      setProfileMsg({ type: 'success', text: 'Profile updated successfully.' });
-      setTimeout(() => {
-        setShowEditProfileModal(false);
-        setProfileMsg(null);
-      }, 1000);
+      // Reload the canonical profile after saving so the dossier shows persisted data.
+      const refreshedTeacher = await api.getTeacherProfile();
+      setTeacher(refreshedTeacher);
       refreshUser();
+      setShowEditProfileModal(false);
+      setProfileMsg(null);
     } catch (err: any) {
       setProfileMsg({ type: 'error', text: err.message || 'Failed to update profile.' });
     } finally {
