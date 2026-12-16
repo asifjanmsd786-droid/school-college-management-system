@@ -1985,6 +1985,36 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
 
         {activeTab === 'overview' && user?.role === 'student' && (
           <div className="space-y-6">
+            {/* Student profile identity card */}
+            {student && (
+              <section className="relative overflow-hidden rounded-2xl border border-emerald-900/10 bg-gradient-to-br from-emerald-950 via-emerald-900 to-teal-900 p-5 sm:p-7 text-white shadow-sm">
+                <div className="pointer-events-none absolute -right-10 -top-12 h-44 w-44 rounded-full border border-white/10" />
+                <div className="pointer-events-none absolute -right-2 -bottom-24 h-52 w-52 rounded-full border border-white/10" />
+                <div className="relative flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5">
+                  <div className="relative h-24 w-24 sm:h-28 sm:w-28 shrink-0 overflow-hidden rounded-2xl border-2 border-white/30 bg-white/10 shadow-lg flex items-center justify-center">
+                    {student.profile_image ? (
+                      <AuthenticatedImage src={student.profile_image} alt={student.full_name || user.name} className="absolute inset-0 block h-full w-full object-cover object-center" style={{ objectFit: 'cover', objectPosition: 'center', display: 'block' }} fallback={<span className="text-3xl font-bold">{(student.full_name || user.name || 'S').charAt(0)}</span>} />
+                    ) : (
+                      <span className="text-3xl font-bold">{(student.full_name || user.name || 'S').charAt(0)}</span>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-emerald-200">Student Profile</p>
+                    <h2 className="mt-1 text-2xl sm:text-3xl font-bold font-display truncate">{student.full_name || user.name}</h2>
+                    <p className="mt-1 text-sm text-emerald-100/90">{student.class_name || 'Class not assigned'}{student.section ? ` · Section ${student.section}` : ''}</p>
+                    <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-semibold">
+                      {student.roll_no && <span className="rounded-full border border-white/20 bg-white/10 px-3 py-1">Roll No: {student.roll_no}</span>}
+                      {student.admission_no && <span className="rounded-full border border-white/20 bg-white/10 px-3 py-1">Adm: {student.admission_no}</span>}
+                      <span className="rounded-full border border-emerald-300/30 bg-emerald-400/15 px-3 py-1">{student.academic_status || 'Active'}</span>
+                    </div>
+                  </div>
+                  <div className="hidden md:block rounded-xl border border-white/15 bg-white/10 px-4 py-3 text-right">
+                    <p className="text-[10px] uppercase tracking-wider text-emerald-200">Academic Portal</p>
+                    <p className="mt-1 text-sm font-bold">My Workspace</p>
+                  </div>
+                </div>
+              </section>
+            )}
             {/* Quick Metrics Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {/* Metric 1: Attendance */}
