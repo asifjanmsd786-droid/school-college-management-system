@@ -167,7 +167,7 @@ export const TeacherManagementPanel: React.FC<TeacherManagementPanelProps> = ({
               </div>
               <div className="flex items-center gap-3">
                 <div className="h-14 w-14 overflow-hidden rounded-full border border-neutral-200 bg-neutral-100 flex items-center justify-center text-sm font-bold text-neutral-500">
-                  {teacher.profile_photo ? <img src={teacher.profile_photo} alt={`${teacher.name} profile`} className="h-full w-full object-cover" /> : teacher.name.split(/\\s+/).map(part => part[0]).slice(0, 2).join('').toUpperCase()}
+                  {teacher.profile_photo ? <img src={teacher.profile_photo} alt={`${teacher.name} profile`} className="h-full w-full object-cover" /> : teacher.name.split(/\s+/).map(part => part[0]).slice(0, 2).join('').toUpperCase()}
                 </div>
                 <span className="text-xs text-neutral-500">Profile photo</span>
               </div>
