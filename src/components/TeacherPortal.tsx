@@ -119,6 +119,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
   const [showEditProfileModal, setShowEditProfileModal] = useState<boolean>(false);
   const [editBio, setEditBio] = useState<string>('');
   const [editContact, setEditContact] = useState<string>('');
+  const [editProfilePhoto, setEditProfilePhoto] = useState<string>('');
   const [profileSaving, setProfileSaving] = useState<boolean>(false);
   const [profileMsg, setProfileMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -569,6 +570,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
   const handleOpenEditProfile = () => {
     setEditBio(teacher?.bio || '');
     setEditContact(teacher?.contact_no || '');
+    setEditProfilePhoto(teacher?.profile_photo || '');
     setProfileMsg(null);
     setShowEditProfileModal(true);
   };
@@ -581,6 +583,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
       const res = await api.updateTeacherProfile({
         bio: editBio,
         contact_no: editContact,
+        profile_photo: editProfilePhoto,
       });
       setTeacher(res.teacher);
       setProfileMsg({ type: 'success', text: 'Profile updated successfully.' });
@@ -1380,6 +1383,41 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
                   )}
 
                   <form onSubmit={handleSaveProfile} className="space-y-4">
+                    <div className="flex items-center gap-3">
+                      <div className="h-20 w-16 overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50 flex items-center justify-center">
+                        {editProfilePhoto ? <img src={editProfilePhoto} crossOrigin="use-credentials" alt="Teacher profile" className="h-full w-full object-cover" /> : <span className="text-lg font-bold text-emerald-900">{teacher?.name?.trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>}
+                      </div>
+                      <div className="flex-1 space-y-1">
+                        <label className="block text-xs font-semibold text-neutral-700 mb-1">Profile Photo</label>
+                        <input type="file" accept="image/jpeg,image/png,image/webp" className="block w-full text-xs" onChange={async event => {
+                          const file = event.currentTarget.files?.[0];
+                          event.currentTarget.value = '';
+                          if (!file) return;
+                          if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+                            setProfileMsg({ type: 'error', text: 'Choose a JPG, PNG, or WebP image up to 5 MB.' });
+                            return;
+                          }
+                          setProfileSaving(true);
+                          try {
+                            const dataUrl = await new Promise<string>((resolve, reject) => {
+                              const reader = new FileReader();
+                              reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Unable to read image.'));
+                              reader.onerror = () => reject(new Error('Unable to read image.'));
+                              reader.readAsDataURL(file);
+                            });
+                            const uploaded = await api.uploadFile(dataUrl, file.name);
+                            setEditProfilePhoto(uploaded.url);
+                            setProfileMsg({ type: 'success', text: 'Photo uploaded. Save Profile to apply it.' });
+                          } catch (error: any) {
+                            setProfileMsg({ type: 'error', text: error?.message || 'Photo upload failed.' });
+                          } finally {
+                            setProfileSaving(false);
+                          }
+                        }} />
+                        <p className="text-[10px] text-neutral-500">JPG, PNG, WebP · max 5 MB</p>
+                      </div>
+                    </div>
+
                     <div>
                       <label className="block text-xs font-semibold text-neutral-700 mb-1">Contact Phone</label>
                       <input
