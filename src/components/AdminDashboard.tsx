@@ -1582,7 +1582,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // Open Student Profile Modal
   const handleOpenStudentModal = async (student: Student) => {
     setSelectedStudentForModal(student);
-    setEditStudentForm(student);
+    const matchedClass = classes.find(item => normalizeAcademicClassName(item.name) === normalizeAcademicClassName(student.class_name));
+    setEditStudentForm({ ...student, class_name: matchedClass?.name || student.class_name });
     setIsEditingStudent(false);
     setStudentModalActiveTab('overview');
     setStudentDetailLoading(true);
@@ -1601,7 +1602,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       if (data && data.student) {
         setStudentDetailData(data);
         setSelectedStudentForModal(data.student);
-        setEditStudentForm(data.student);
+        const matchedClass = classes.find(item => normalizeAcademicClassName(item.name) === normalizeAcademicClassName(data.student.class_name));
+        setEditStudentForm({ ...data.student, class_name: matchedClass?.name || data.student.class_name });
       }
     } catch (err) {
       console.warn('Fetched local records for student modal fallback:', err);
@@ -7367,6 +7369,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 {classes.map(c => (
                                   <option key={c.id} value={c.name}>{c.name}</option>
                                 ))}
+                                {editStudentForm.class_name && !classes.some(c => normalizeAcademicClassName(c.name) === normalizeAcademicClassName(editStudentForm.class_name)) && (
+                                  <option value={editStudentForm.class_name}>{editStudentForm.class_name} (existing record — verify class)</option>
+                                )}
                               </select>
                             </div>
                             <div>
