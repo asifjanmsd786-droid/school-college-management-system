@@ -265,6 +265,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [studentCardQrRegenerating, setStudentCardQrRegenerating] = useState(false);
   const [showAddStudentModal, setShowAddStudentModal] = useState(false);
   const [showAddTeacherModal, setShowAddTeacherModal] = useState(false);
+  const [newTeacherPhoto, setNewTeacherPhoto] = useState('');
   const [showAddClassModal, setShowAddClassModal] = useState(false);
   const [showAddNoticeModal, setShowAddNoticeModal] = useState(false);
   const [showAddEventModal, setShowAddEventModal] = useState(false);
@@ -8070,6 +8071,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     contact_no: form.contact_no.value,
                     classes: [form.classes.value],
                     bio: form.bio.value,
+                    profile_photo: newTeacherPhoto,
                     status: 'Active',
                   });
                   showNotification(`Teacher added successfully! Account created for ${form.email.value}`);
@@ -8170,6 +8172,39 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     defaultValue="Grade 9 - Matric, F.Sc"
                     className="w-full text-xs py-2 px-3 border border-neutral-300 rounded-lg"
                   />
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-neutral-200 p-3 space-y-2">
+                <label className="block text-xs font-semibold text-neutral-700">Teacher Profile Photo</label>
+                <div className="flex items-center gap-3">
+                  <div className="h-20 w-16 overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50 flex items-center justify-center">
+                    {newTeacherPhoto ? <img src={newTeacherPhoto} alt="New teacher profile" className="h-full w-full object-cover" /> : <span className="text-lg font-bold text-emerald-900">PHOTO</span>}
+                  </div>
+                  <div className="flex-1">
+                    <input type="file" accept="image/jpeg,image/png,image/webp" className="block w-full text-xs" onChange={async event => {
+                      const file = event.currentTarget.files?.[0];
+                      event.currentTarget.value = '';
+                      if (!file) return;
+                      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+                        showError('Choose a JPG, PNG, or WebP image up to 5 MB.');
+                        return;
+                      }
+                      try {
+                        const dataUrl = await new Promise<string>((resolve, reject) => {
+                          const reader = new FileReader();
+                          reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Unable to read image.'));
+                          reader.onerror = () => reject(new Error('Unable to read image.'));
+                          reader.readAsDataURL(file);
+                        });
+                        const uploaded = await api.uploadFile(dataUrl, file.name);
+                        setNewTeacherPhoto(uploaded.url);
+                      } catch (error: any) {
+                        showError(error?.message || 'Teacher photo upload failed.');
+                      }
+                    }} />
+                    <p className="mt-1 text-[10px] text-neutral-500">JPG, PNG, WebP · max 5 MB</p>
+                  </div>
                 </div>
               </div>
 
