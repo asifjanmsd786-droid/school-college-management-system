@@ -1509,7 +1509,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       !Number.isInteger(year) || year < 2000 || year > 2100 ||
       ![tuitionFee, admissionFee, otherCharges].every(value => Number.isFinite(value) && value >= 0) ||
       tuitionFee + admissionFee + otherCharges <= 0 ||
-      !/^\\d{4}-\\d{2}-\\d{2}$/.test(feeVoucherDraft.due_date)) {
+      !/^\d{4}-\d{2}-\d{2}$/.test(feeVoucherDraft.due_date)) {
       showError('Please enter a valid class, billing month, year, fee amount and due date.');
       return;
     }
