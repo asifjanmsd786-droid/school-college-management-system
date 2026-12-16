@@ -4040,6 +4040,10 @@ router.post('/teachers', authenticateToken, requireRole(['super_admin', 'admin']
       return res.status(400).json({ error: 'Name, qualification and subject are required' });
     }
 
+    if (profile_photo !== undefined && !isSafeMediaOrWebUrl(profile_photo, true)) {
+      return res.status(400).json({ error: 'Invalid or unsafe teacher profile photo URL.' });
+    }
+
     const cleanEmail = email && String(email).trim() ? String(email).trim().toLowerCase() : '';
     if (cleanEmail && !validateEmail(cleanEmail)) {
       return res.status(400).json({ error: 'Please provide a valid email address' });
