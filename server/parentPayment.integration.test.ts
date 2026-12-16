@@ -43,6 +43,22 @@ async function request(path: string, token: string, init: { method?: string; bod
   return { status: response.status, body, cacheControl: response.headers.get('cache-control') || '' };
 }
 
+function pakistanSchoolDateKey(date: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Karachi',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+test('Pakistan school date key remains aligned with the dashboard timezone across UTC midnight', () => {
+  assert.equal(pakistanSchoolDateKey(new Date('2026-12-16T18:59:59.000Z')), '2026-12-16');
+  assert.equal(pakistanSchoolDateKey(new Date('2026-12-16T19:00:00.000Z')), '2026-12-17');
+});
+
 before(async () => {
   if (!mongoUri) throw new Error('MONGODB_TEST_URI is required for the real MongoDB integration suite.');
   const parsed = new URL(mongoUri);
@@ -1015,7 +1031,7 @@ test('real MongoDB: teacher dashboards and attendance are scoped to exact assign
     },
   ]);
 
-  const today = new Date().toISOString().split('T')[0];
+  const today = pakistanSchoolDateKey();
   await AttendanceModel.create([
     {
       record_id: 'TEACHER-SCOPE-ATT-A',

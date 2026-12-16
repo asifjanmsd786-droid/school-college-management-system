@@ -173,6 +173,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
 
   // Homework State
   const [homeworkList, setHomeworkList] = useState<HomeworkItem[]>([]);
+  const [homeworkScopes, setHomeworkScopes] = useState<Array<{ class_name: string; section: string; subject: string }>>([]);
   const [showCreateHomeworkModal, setShowCreateHomeworkModal] = useState<boolean>(false);
   const [homeworkClassFilter, setHomeworkClassFilter] = useState<string>('all');
   const [homeworkForm, setHomeworkForm] = useState({
@@ -241,9 +242,9 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
       setHomeworkForm({
         title: '',
         description: '',
-        class_name: assignedClasses[0]?.name || '',
-        section: 'A',
-        subject: teacher?.subject || '',
+        class_name: homeworkScopes[0]?.class_name || '',
+        section: homeworkScopes[0]?.section || '',
+        subject: homeworkScopes[0]?.subject === 'All' ? (teacher?.subject || '') : (homeworkScopes[0]?.subject || ''),
         due_date: new Date(Date.now() + 3 * 86400000).toISOString().split('T')[0],
         total_marks: 10,
         instructions: '',
@@ -332,7 +333,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
     setLoading(true);
     setPortalError(null);
     try {
-      const [dashRes, profRes, classes, ttable, exms, anns, notifs, unread, taskRes, hwkRes] = await Promise.all([
+      const [dashRes, profRes, classes, ttable, exms, anns, notifs, unread, taskRes, hwkRes, homeworkScopesRes] = await Promise.all([
         api.getTeacherDashboard().then(v => ({ ok: true as const, v })).catch((e: any) => ({ ok: false as const, e })),
         api.getTeacherProfile().then(v => ({ ok: true as const, v })).catch((e: any) => ({ ok: false as const, e })),
         api.getTeacherClasses().catch(() => []),
@@ -343,6 +344,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
         api.getUnreadNotificationCount().catch(() => ({ unreadCount: 0 })),
         api.getTeacherTasks().catch(() => ({ tasks: [] })),
         api.getTeacherHomework().catch(() => ({ homework: [] })),
+        api.getTeacherHomeworkAssignmentScopes().catch(() => ({ scopes: [] })),
       ]);
 
       const dash = dashRes.ok ? dashRes.v : null;
@@ -377,6 +379,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
       setUnreadCount(unread.unreadCount || 0);
       setTasks(taskRes?.tasks || dash?.tasks || []);
       setHomeworkList(hwkRes?.homework || []);
+      setHomeworkScopes(Array.isArray(homeworkScopesRes?.scopes) ? homeworkScopesRes.scopes : []);
 
       // Load initial students for the default selected class
       const targetClass = dash?.assignedClasses?.[0] || prof?.classes?.[0];
@@ -743,6 +746,14 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
       : teacherTimetable.filter(t => t.day.toLowerCase() === selectedDayFilter.toLowerCase());
 
   const pendingTasksCount = tasks.filter(t => t.status !== 'Completed').length;
+  const homeworkClassOptions = Array.from(new Set(homeworkScopes.map(scope => scope.class_name)));
+  const homeworkSectionOptions = Array.from(new Set(homeworkScopes
+    .filter(scope => scope.class_name === homeworkForm.class_name)
+    .map(scope => scope.section)));
+  const homeworkSubjectOptions = Array.from(new Set(homeworkScopes
+    .filter(scope => scope.class_name === homeworkForm.class_name && scope.section === homeworkForm.section)
+    .map(scope => scope.subject === 'All' ? (teacher?.subject || '') : scope.subject)
+    .filter(Boolean)));
 
   const teacherTabs = [
     { id: 'overview', label: 'Dashboard', icon: UserIcon },
@@ -2819,19 +2830,26 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
                 <button
                   type="button"
                   onClick={() => {
+                    const firstScope = homeworkScopes[0];
+                    if (!firstScope) {
+                      setHomeworkMsg({ type: 'error', text: 'No class, section, and subject assignment is linked to your teacher account. Please ask the school administrator to verify your teaching assignments.' });
+                      return;
+                    }
                     setHomeworkForm({
                       title: '',
                       description: '',
-                      class_name: (teacher?.classes && teacher.classes[0]) || 'Class 9',
-                      section: 'A',
-                      subject: teacher?.subject || 'Mathematics',
+                      class_name: firstScope.class_name,
+                      section: firstScope.section,
+                      subject: firstScope.subject === 'All' ? (teacher?.subject || '') : firstScope.subject,
                       due_date: new Date(Date.now() + 3 * 86400000).toISOString().split('T')[0],
                       total_marks: 10,
                       instructions: '',
                     });
                     setShowCreateHomeworkModal(true);
                   }}
-                  className="px-4 py-2 text-xs font-bold text-white bg-emerald-900 hover:bg-emerald-800 rounded-xl flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                  disabled={homeworkScopes.length === 0}
+                  title={homeworkScopes.length === 0 ? 'No teaching assignments are linked to this account' : 'Assign homework to an assigned class'}
+                  className="px-4 py-2 text-xs font-bold text-white bg-emerald-900 hover:bg-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl flex items-center gap-1.5 cursor-pointer shadow-2xs"
                 >
                   <Plus className="w-4 h-4" />
                   <span>Assign Homework</span>
@@ -3031,12 +3049,21 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
                         </label>
                         <select
                           value={homeworkForm.class_name}
-                          onChange={e => setHomeworkForm({ ...homeworkForm, class_name: e.target.value })}
+                          onChange={e => {
+                            const nextClass = e.target.value;
+                            const nextScope = homeworkScopes.find(scope => scope.class_name === nextClass);
+                            setHomeworkForm({
+                              ...homeworkForm,
+                              class_name: nextClass,
+                              section: nextScope?.section || '',
+                              subject: nextScope?.subject === 'All' ? (teacher?.subject || '') : (nextScope?.subject || ''),
+                            });
+                          }}
                           className="w-full text-xs py-2 px-3 border border-neutral-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
                           required
                         >
-                          {(teacher?.classes || ['Class 9', 'Class 10']).map(c => (
-                            <option key={c} value={c}>{c}</option>
+                          {homeworkClassOptions.map(className => (
+                            <option key={className} value={className}>{className}</option>
                           ))}
                         </select>
                       </div>
@@ -3047,13 +3074,21 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
                         </label>
                         <select
                           value={homeworkForm.section}
-                          onChange={e => setHomeworkForm({ ...homeworkForm, section: e.target.value })}
+                          onChange={e => {
+                            const nextSection = e.target.value;
+                            const nextScope = homeworkScopes.find(scope => scope.class_name === homeworkForm.class_name && scope.section === nextSection);
+                            setHomeworkForm({
+                              ...homeworkForm,
+                              section: nextSection,
+                              subject: nextScope?.subject === 'All' ? (teacher?.subject || '') : (nextScope?.subject || ''),
+                            });
+                          }}
                           className="w-full text-xs py-2 px-3 border border-neutral-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
                           required
                         >
-                          <option value="A">Section A</option>
-                          <option value="B">Section B</option>
-                          <option value="C">Section C</option>
+                          {homeworkSectionOptions.map(section => (
+                            <option key={section} value={section}>Section {section}</option>
+                          ))}
                         </select>
                       </div>
                     </div>
@@ -3063,13 +3098,16 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
                         <label className="block text-xs font-semibold text-neutral-700 mb-1">
                           Subject *
                         </label>
-                        <input
-                          type="text"
+                        <select
                           value={homeworkForm.subject}
                           onChange={e => setHomeworkForm({ ...homeworkForm, subject: e.target.value })}
                           className="w-full text-xs py-2 px-3 border border-neutral-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
                           required
-                        />
+                        >
+                          {homeworkSubjectOptions.map(subject => (
+                            <option key={subject} value={subject}>{subject}</option>
+                          ))}
+                        </select>
                       </div>
 
                       <div>
