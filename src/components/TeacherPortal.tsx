@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { AuthenticatedImage } from './ui/AuthenticatedImage';
 import { usePanelHistory } from '../hooks/usePanelHistory';
 import {
   User as UserIcon,
