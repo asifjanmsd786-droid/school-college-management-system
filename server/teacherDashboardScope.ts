@@ -44,22 +44,49 @@ export function buildTeacherClassSectionFilter(
     const classAssignments = assignments.filter(
       assignment => normalizeClassAccessLabel(assignment.class_name) === normalizedClass
     );
-    const hasClassWideAssignment =
-      classAssignments.length === 0 || classAssignments.some(assignment => !String(assignment.section || '').trim());
+    // Never widen missing or class-wide legacy assignments to every section.
+    if (classAssignments.length === 0 || classAssignments.some(assignment => !String(assignment.section || '').trim())) {
+      continue;
+    }
     const sections = Array.from(
       new Set(
         classAssignments
           .map(assignment => String(assignment.section || '').trim())
-          .filter(Boolean)
           .map(section => section.trim().replace(/^section/i, '').trim())
+          .filter(Boolean)
       )
     );
+    if (sections.length === 0) continue;
 
     conditions.push({
       class_name: classNameRegex(className),
-      ...(!hasClassWideAssignment && sections.length > 0
-        ? { section: { $in: sections.map(sectionRegex) } }
-        : {}),
+      section: { $in: sections.map(sectionRegex) },
+    });
+  }
+
+  return { $or: conditions };
+}
+
+/**
+ * AI context must only include sections explicitly assigned to the teacher.
+ * Unlike dashboard compatibility filters, missing or class-wide legacy rows
+ * never widen an AI query to every student in a class.
+ */
+export function buildTeacherExplicitSectionFilter(
+  assignedClasses: string[],
+  assignments: TeacherDashboardAssignmentScope[]
+): TeacherClassSectionMongoFilter {
+  const conditions: TeacherClassSectionMongoFilter['$or'] = [];
+  const allowedClasses = assignedClasses.map(normalizeClassAccessLabel).filter(Boolean);
+
+  for (const assignment of assignments) {
+    const normalizedClass = normalizeClassAccessLabel(assignment.class_name);
+    const section = String(assignment.section || '').trim();
+    if (!normalizedClass || !section || !allowedClasses.includes(normalizedClass)) continue;
+
+    conditions.push({
+      class_name: classNameRegex(assignment.class_name),
+      section: { $in: [sectionRegex(section)] },
     });
   }
 
