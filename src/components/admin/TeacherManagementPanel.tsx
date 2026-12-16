@@ -242,7 +242,7 @@ export const TeacherManagementPanel: React.FC<TeacherManagementPanelProps> = ({
                 <label className="block text-xs font-semibold text-neutral-700">Profile photo</label>
                 <div className="flex items-center gap-3">
                   <div className="h-20 w-16 overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50 flex items-center justify-center text-xs font-bold text-neutral-500">
-                    {form.profile_photo ? <img src={form.profile_photo} alt="Teacher profile preview" className="h-full w-full object-cover" /> : 'PHOTO'}
+                    {form.profile_photo ? <AuthenticatedImage src={form.profile_photo} alt="Teacher profile preview" className="h-full w-full object-cover" fallback="PHOTO" /> : 'PHOTO'}
                   </div>
                   <div className="min-w-0 flex-1">
                     <input type="file" accept="image/jpeg,image/png,image/webp" disabled={photoUploading || saving} aria-label="Upload teacher profile photo" className="block w-full text-xs" onChange={async event => {
