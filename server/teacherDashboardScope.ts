@@ -99,27 +99,6 @@ export function buildTeacherTimetableFilter(
 ): TeacherClassSectionMongoFilter & { teacher_name: RegExp } {
   const normalizedName = String(teacherName || '').trim();
   return {
-    teacher_name: new RegExp('^' + escapeRegex(normalizedName) + '
-  teacherName: string,
-  classSectionFilter: TeacherClassSectionMongoFilter
-): TeacherClassSectionMongoFilter & { teacher_name: RegExp } {
-  const normalizedName = String(teacherName || '').trim();
-  return {
-    teacher_name: new RegExp('^' + escapeRegex(normalizedName) + '$', 'i'),
-    ...classSectionFilter,
-  };
-}
-, 'i'),
-    ...classSectionFilter,
-  };
-}
-
-export function buildTeacherTimetableFilter(
-  teacherName: string,
-  classSectionFilter: TeacherClassSectionMongoFilter
-): TeacherClassSectionMongoFilter & { teacher_name: RegExp } {
-  const normalizedName = String(teacherName || '').trim();
-  return {
     teacher_name: new RegExp('^' + escapeRegex(normalizedName) + '$', 'i'),
     ...classSectionFilter,
   };
