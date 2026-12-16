@@ -35,6 +35,7 @@ import { isClassAssignedToTeacher, normalizeClassAccessLabel } from './classAcce
 import { normalizeAcademicClassName } from './classAccess.ts';
 import { toPublicTeacherDirectory } from './publicTeacherDirectory.ts';
 import { canAssignTeacherHomework, getTeacherAssignmentScopes, isTeacherAssignedToClassSection, isTeacherSubjectAssigned } from './teacherHomeworkAccess.ts';
+import { canTeacherUploadStudentDocument } from './teacherUploadAccess.ts';
 import { buildTeacherClassSectionFilter, buildTeacherTimetableFilter } from './teacherDashboardScope.ts';
 import { detectInquiryIntent } from './inquiryIntent.ts';
 import {
@@ -10944,6 +10945,42 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
       const parentLinked = await getLinkedStudentIdsForParent(req.user);
       if (!parentLinked.has(cleanStudentId)) {
         return res.status(403).json({ error: 'Parents may only upload documents for their linked children.' });
+      }
+    } else if (req.user?.role === 'teacher') {
+      // Resolve the target student and the teacher from live MongoDB records.
+      // Never trust class/section values supplied by the upload request.
+      const studentDoc = await findStudentByAnyId(cleanStudentId);
+      const teacherLookupClauses: Array<Record<string, unknown>> = [{ user_id: req.user.id }];
+      if (req.user.linked_id) {
+        const linkedTeacherId = String(req.user.linked_id).trim();
+        if (linkedTeacherId) {
+          teacherLookupClauses.push({ record_id: linkedTeacherId });
+          if (mongoose.Types.ObjectId.isValid(linkedTeacherId) && /^[a-fA-F0-9]{24}$/.test(linkedTeacherId)) {
+            teacherLookupClauses.push({ _id: new mongoose.Types.ObjectId(linkedTeacherId) });
+          }
+        }
+      }
+      if (req.user.email) {
+        teacherLookupClauses.push({ email: req.user.email.toLowerCase() });
+      }
+      const teacherDoc = await TeacherModel.findOne({ $or: teacherLookupClauses }).lean();
+      if (!studentDoc || !teacherDoc) {
+        return res.status(403).json({ error: 'Teachers may only upload documents for students in their assigned classes and sections.' });
+      }
+
+      const teacherDto = toTeacherDto(teacherDoc);
+      const teacherIds = Array.from(
+        new Set([teacherDto.id, teacherDoc._id ? teacherDoc._id.toString() : ''].filter(Boolean))
+      );
+      const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
+      const teacherClasses = Array.from(
+        new Set([...teacherDto.classes, ...assignmentScopes.map(assignment => assignment.class_name)].filter(Boolean))
+      );
+      if (!canTeacherUploadStudentDocument(teacherClasses, assignmentScopes, {
+        class_name: String(studentDoc.class_name || ''),
+        section: String(studentDoc.section || ''),
+      })) {
+        return res.status(403).json({ error: 'Teachers may only upload documents for students in their assigned classes and sections.' });
       }
     }
   }
