@@ -44,22 +44,23 @@ export function buildTeacherClassSectionFilter(
     const classAssignments = assignments.filter(
       assignment => normalizeClassAccessLabel(assignment.class_name) === normalizedClass
     );
-    const hasClassWideAssignment =
-      classAssignments.length === 0 || classAssignments.some(assignment => !String(assignment.section || '').trim());
+    // Never widen missing or class-wide legacy assignments to every section.
+    if (classAssignments.length === 0 || classAssignments.some(assignment => !String(assignment.section || '').trim())) {
+      continue;
+    }
     const sections = Array.from(
       new Set(
         classAssignments
           .map(assignment => String(assignment.section || '').trim())
-          .filter(Boolean)
           .map(section => section.trim().replace(/^section/i, '').trim())
+          .filter(Boolean)
       )
     );
+    if (sections.length === 0) continue;
 
     conditions.push({
       class_name: classNameRegex(className),
-      ...(!hasClassWideAssignment && sections.length > 0
-        ? { section: { $in: sections.map(sectionRegex) } }
-        : {}),
+      section: { $in: sections.map(sectionRegex) },
     });
   }
 
@@ -90,6 +91,27 @@ export function buildTeacherExplicitSectionFilter(
   }
 
   return { $or: conditions };
+}
+
+export function buildTeacherTimetableFilter(
+  teacherName: string,
+  classSectionFilter: TeacherClassSectionMongoFilter
+): TeacherClassSectionMongoFilter & { teacher_name: RegExp } {
+  const normalizedName = String(teacherName || '').trim();
+  return {
+    teacher_name: new RegExp('^' + escapeRegex(normalizedName) + '
+  teacherName: string,
+  classSectionFilter: TeacherClassSectionMongoFilter
+): TeacherClassSectionMongoFilter & { teacher_name: RegExp } {
+  const normalizedName = String(teacherName || '').trim();
+  return {
+    teacher_name: new RegExp('^' + escapeRegex(normalizedName) + '$', 'i'),
+    ...classSectionFilter,
+  };
+}
+, 'i'),
+    ...classSectionFilter,
+  };
 }
 
 export function buildTeacherTimetableFilter(
