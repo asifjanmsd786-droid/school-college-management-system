@@ -66,6 +66,32 @@ export function buildTeacherClassSectionFilter(
   return { $or: conditions };
 }
 
+/**
+ * AI context must only include sections explicitly assigned to the teacher.
+ * Unlike dashboard compatibility filters, missing or class-wide legacy rows
+ * never widen an AI query to every student in a class.
+ */
+export function buildTeacherExplicitSectionFilter(
+  assignedClasses: string[],
+  assignments: TeacherDashboardAssignmentScope[]
+): TeacherClassSectionMongoFilter {
+  const conditions: TeacherClassSectionMongoFilter['$or'] = [];
+  const allowedClasses = assignedClasses.map(normalizeClassAccessLabel).filter(Boolean);
+
+  for (const assignment of assignments) {
+    const normalizedClass = normalizeClassAccessLabel(assignment.class_name);
+    const section = String(assignment.section || '').trim();
+    if (!normalizedClass || !section || !allowedClasses.includes(normalizedClass)) continue;
+
+    conditions.push({
+      class_name: classNameRegex(assignment.class_name),
+      section: { $in: [sectionRegex(section)] },
+    });
+  }
+
+  return { $or: conditions };
+}
+
 export function buildTeacherTimetableFilter(
   teacherName: string,
   classSectionFilter: TeacherClassSectionMongoFilter
