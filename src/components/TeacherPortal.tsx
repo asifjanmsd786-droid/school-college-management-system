@@ -885,8 +885,12 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
         {teacher && (
           <div className="bg-white rounded-2xl border border-neutral-200 p-5 sm:p-7 shadow-xs mb-6 sm:mb-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
             <div className="flex items-center gap-4">
-              <div className="w-16 h-16 rounded-2xl bg-emerald-900 text-white font-bold text-2xl flex items-center justify-center shrink-0 shadow-sm">
-                {teacher.name ? teacher.name.charAt(0) : 'T'}
+              <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden border-2 border-emerald-100 bg-emerald-900 text-white font-bold text-2xl flex items-center justify-center shrink-0 shadow-sm">
+                {teacher.profile_photo ? (
+                  <AuthenticatedImage src={teacher.profile_photo} alt={`${teacher.name} profile`} className="absolute inset-0 block h-full w-full object-cover object-center" style={{ objectFit: 'cover', objectPosition: 'center', display: 'block' }} fallback={<span>{teacher.name ? teacher.name.charAt(0) : 'T'}</span>} />
+                ) : (
+                  <span>{teacher.name ? teacher.name.charAt(0) : 'T'}</span>
+                )}
               </div>
               <div>
                 <div className="flex flex-wrap items-center gap-2">
