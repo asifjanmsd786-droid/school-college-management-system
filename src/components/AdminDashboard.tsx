@@ -6895,7 +6895,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <option key={className} value={className}>{className}</option>
                   ))}
                 </select>
-                <span className="font-normal text-neutral-500">{students.filter(student => student.academic_status === 'Active' && student.class_name === feeVoucherDraft.class_name).length} active student(s) will receive a voucher.</span>
+                <span className="font-normal text-neutral-500">{students.filter(student => student.academic_status === 'Active' && student.class_name.trim() === feeVoucherDraft.class_name.trim()).length} active student(s) will receive a voucher.</span>
               </label>
               <label className="grid gap-1 text-xs font-semibold text-neutral-700">
                 Billing month
