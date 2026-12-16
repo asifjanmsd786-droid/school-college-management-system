@@ -13026,6 +13026,22 @@ async function getLiveHomeworkTeacherContext(req: AuthenticatedRequest, session?
     String(teacherDoc._id || ''),
     ...userIds,
   ].filter(Boolean)));
+
+  // TeacherAssignment records are authoritative for teaching scope. Older teacher
+  // profiles may have an incomplete classes[] cache, so merge only classes linked
+  // to this authenticated teacher before applying the section/subject checks.
+  const assignmentQuery = TeacherAssignmentModel.find({
+    teacher_id: { $in: teacherIds },
+  }).select('class_name');
+  const assignmentDocs = await (session ? assignmentQuery.session(session) : assignmentQuery).lean();
+  const mergedClasses = [...(teacher.classes || [])];
+  for (const assignment of assignmentDocs) {
+    const className = String(assignment.class_name || '').trim();
+    if (className && !mergedClasses.some(existing => existing.toLowerCase() === className.toLowerCase())) {
+      mergedClasses.push(className);
+    }
+  }
+  teacher.classes = mergedClasses;
   return { teacher, teacherIds };
 }
 
