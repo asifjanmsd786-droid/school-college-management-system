@@ -6,6 +6,11 @@ const routes = readFileSync(new URL('./routes.ts', import.meta.url), 'utf8');
 const portal = readFileSync(new URL('../src/components/TeacherPortal.tsx', import.meta.url), 'utf8');
 const api = readFileSync(new URL('../src/services/api.ts', import.meta.url), 'utf8');
 
+const contextStart = routes.indexOf('async function getLiveHomeworkTeacherContext(');
+const contextEnd = routes.indexOf("router.get('/student/homework/submissions/mine'", contextStart);
+assert.ok(contextStart >= 0 && contextEnd > contextStart);
+const teacherContext = routes.slice(contextStart, contextEnd);
+
 const scopeStart = routes.indexOf("router.get('/teacher/homework/assignment-scopes'");
 const scopeEnd = routes.indexOf("router.get('/teacher/homework'", scopeStart);
 assert.ok(scopeStart >= 0 && scopeEnd > scopeStart);
@@ -15,6 +20,13 @@ const createStart = routes.indexOf("router.post('/teacher/homework'");
 const createEnd = routes.indexOf("router.delete('/teacher/homework/:id'", createStart);
 assert.ok(createStart >= 0 && createEnd > createStart);
 const createRoute = routes.slice(createStart, createEnd);
+
+test('live teacher context merges classes from canonical assignment records before scope checks', () => {
+  assert.match(teacherContext, /TeacherAssignmentModel\.find\(\{\s*teacher_id: \{ \$in: teacherIds \}/);
+  assert.match(teacherContext, /assignmentQuery\.session\(session\)/);
+  assert.match(teacherContext, /const mergedClasses = \[\.\.\.\(teacher\.classes \|\| \[\]\)\]/);
+  assert.match(teacherContext, /teacher\.classes = mergedClasses/);
+});
 
 test('teacher homework scope endpoint returns only the authenticated teacher assignment records', () => {
   assert.match(scopeRoute, /authenticateToken, requireExactRole\(\['teacher'\]\)/);
