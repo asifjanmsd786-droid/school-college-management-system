@@ -26,7 +26,7 @@ test('teacher self-service profile sanitizes contact and biography and only chan
 });
 
 test('teacher can clear their own photo and unsafe non-empty URLs are rejected', () => {
-  assert.match(profileRoute, /normalizedPhoto === ''/);
+  assert.match(profileRoute, /normalizedPhoto === null \|\| \(normalizedPhoto !== ''/);
   assert.match(profileRoute, /normalizedPhoto !== '' && !isSafeMediaOrWebUrl\(normalizedPhoto, true\)/);
   assert.match(profileRoute, /teacherDoc\.profile_photo = normalizedPhoto/);
 });
