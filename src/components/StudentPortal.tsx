@@ -257,7 +257,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const [payingFee, setPayingFee] = useState<FeeRecord | null>(null);
   const [payAmount, setPayAmount] = useState<number | string>('');
   const [payMethod] = useState<'Bank Deposit'>('Bank Deposit');
-  const [payBankName, setPayBankName] = useState<string>('Askari Bank Limited');
+  const [payBankName, setPayBankName] = useState<string>('');
   const [payDepositDate, setPayDepositDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [payDepositSlipRef, setPayDepositSlipRef] = useState<string>('');
   const [paySlipAttachmentUrl, setPaySlipAttachmentUrl] = useState<string>('');
@@ -776,6 +776,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
       setPayingFee(pendingVoucher || null);
       setPayAmount(pendingVoucher ? pendingVoucher.pending_amount : (feeSummary?.total_outstanding || 0));
     }
+    setPayBankName(paymentSettings?.bank_accounts?.[0]?.bank_name || '');
     setPayDepositDate(new Date().toISOString().split('T')[0]);
     setShowPayModal(true);
   };
@@ -3658,18 +3659,22 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
               {payMethod === 'Bank Deposit' && (
                 <div className="space-y-3 text-xs">
                   {/* Official School Bank Accounts */}
-                  <div className="p-3 bg-neutral-50 rounded-xl border border-neutral-200 space-y-1.5 text-[11px]">
-                    <span className="font-bold text-neutral-900 block border-b border-neutral-200 pb-1">
-                      Official School Collection Accounts:
-                    </span>
-                    <div>
-                      <strong className="text-neutral-900">Askari Bank Ltd:</strong> 0142100897654 (Paharpur Branch)
-                      <span className="block font-mono text-neutral-500">IBAN: PK45ASCM0142100897654001</span>
-                    </div>
-                    <div>
-                      <strong className="text-neutral-900">The Bank of Khyber:</strong> 0015002008741 (D.I. Khan)
-                      <span className="block font-mono text-neutral-500">IBAN: PK12BOKH0015002008741001</span>
-                    </div>
+                  <div className="p-3 bg-neutral-50 rounded-xl border border-neutral-200 space-y-2 text-[11px]">
+                    <span className="font-bold text-neutral-900 block border-b border-neutral-200 pb-1">Official School Collection Accounts:</span>
+                    {(paymentSettings?.bank_accounts || []).filter(account => account.active).length > 0 ? (
+                      (paymentSettings?.bank_accounts || []).filter(account => account.active).map(account => (
+                        <div key={`${account.bank_name}-${account.account_number}`}>
+                          <strong className="text-neutral-900">{account.bank_name}</strong>
+                          <span className="block">Account title: {account.account_title}</span>
+                          <span className="block font-mono text-neutral-600">Account: {account.account_number}</span>
+                          {account.iban && <span className="block font-mono text-neutral-500">IBAN: {account.iban}</span>}
+                          {account.branch && <span className="block text-neutral-500">Branch: {account.branch}</span>}
+                        </div>
+                      ))
+                    ) : (
+                      <p className="text-amber-800">School bank details are not configured. Contact the accounts office before making a deposit.</p>
+                    )}
+                    {paymentSettings?.policies.payment_instructions && <p className="border-t border-neutral-200 pt-2 text-neutral-600">{paymentSettings.policies.payment_instructions}</p>}
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -3680,9 +3685,10 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                         onChange={e => setPayBankName(e.target.value)}
                         className="w-full py-2 px-3 rounded-lg border border-neutral-300 text-xs bg-white"
                       >
-                        <option value="Askari Bank Limited">Askari Bank Limited</option>
-                        <option value="The Bank of Khyber">The Bank of Khyber</option>
-                        <option value="Habib Bank Limited (HBL)">Habib Bank Limited</option>
+                        <option value="">Select deposited bank</option>
+                        {(paymentSettings?.bank_accounts || []).filter(account => account.active).map(account => (
+                          <option key={account.bank_name} value={account.bank_name}>{account.bank_name}</option>
+                        ))}
                         <option value="Other Bank / Online Transfer">Other Bank / Transfer</option>
                       </select>
                     </div>
