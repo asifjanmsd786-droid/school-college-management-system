@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 const routes = readFileSync(new URL('./routes.ts', import.meta.url), 'utf8');
 const updateStart = routes.indexOf("router.put('/teachers/:id'");
 const deleteStart = routes.indexOf("router.delete('/teachers/:id'", updateStart);
-const nextRoute = routes.indexOf("// ==========================================\n// 5.1 TEACHER APPROVAL", deleteStart);
+const nextRoute = routes.indexOf("// 5.1 TEACHER APPROVAL", deleteStart);
 assert.ok(updateStart >= 0 && deleteStart > updateStart && nextRoute > deleteStart);
 const updateRoute = routes.slice(updateStart, deleteStart);
 const deactivateRoute = routes.slice(deleteStart, nextRoute);
