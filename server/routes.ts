@@ -12714,6 +12714,28 @@ router.patch('/teacher/tasks/:id', authenticateToken, requireExactRole(['teacher
   }
 });
 
+// Return the authenticated teacher's exact class/section/subject assignment scopes.
+// The UI uses these canonical records so it cannot submit guessed class or section values.
+router.get('/teacher/homework/assignment-scopes', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureMongoReady(res)) return;
+  try {
+    const context = await getLiveHomeworkTeacherContext(req);
+    if (!context) return res.status(404).json({ error: 'Teacher profile not linked.' });
+    const scopes = await getTeacherAssignmentScopes(context.teacherIds);
+    const uniqueScopes = Array.from(new Map(
+      scopes
+        .filter(scope => scope.class_name.trim() && scope.section.trim() && scope.subject.trim())
+        .map(scope => [
+          [scope.class_name.trim().toLowerCase(), scope.section.trim().toLowerCase(), scope.subject.trim().toLowerCase()].join('::'),
+          { class_name: scope.class_name.trim(), section: scope.section.trim(), subject: scope.subject.trim() },
+        ])
+    ).values());
+    return res.set('Cache-Control', 'private, no-store').json({ scopes: uniqueScopes });
+  } catch (err: unknown) {
+    return sendRouteError(res, err, 'Failed to retrieve your teaching assignment scopes');
+  }
+});
+
 // 20.72 Teacher Homework Management
 router.get('/teacher/homework', authenticateToken, requireExactRole(['teacher']), async (req: AuthenticatedRequest, res: Response) => {
   if (!ensureMongoReady(res)) return;
