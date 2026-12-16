@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { AuthenticatedImage } from './ui/AuthenticatedImage';
 import { usePanelHistory } from '../hooks/usePanelHistory';
 import {
   User as UserIcon,
@@ -1253,7 +1254,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
                 <div>
                   <div className="flex items-center gap-3">
                     <div className="h-20 w-16 shrink-0 overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50 flex items-center justify-center">
-                      {teacher.profile_photo ? <img src={teacher.profile_photo} crossOrigin="use-credentials" alt={`${teacher.name} profile`} className="h-full w-full object-cover" /> : <span className="text-lg font-bold text-emerald-900">{teacher.name.trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>}
+                      {teacher.profile_photo ? <AuthenticatedImage src={teacher.profile_photo} alt={`${teacher.name} profile`} className="h-full w-full object-cover" fallback={<span className="text-lg font-bold text-emerald-900">{teacher.name.trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>} /> : <span className="text-lg font-bold text-emerald-900">{teacher.name.trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>}
                     </div>
                     <div>
                   <h3 className="text-base font-bold text-neutral-900 font-display">Faculty Institutional Dossier</h3>

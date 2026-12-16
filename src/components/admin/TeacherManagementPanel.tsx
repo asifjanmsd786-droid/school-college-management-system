@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { AuthenticatedImage } from '../ui/AuthenticatedImage';
 import { Pencil, UserX, X, Save, Search, RefreshCw } from 'lucide-react';
 import { api } from '../../services/api';
 import { Teacher } from '../../types';
@@ -167,7 +168,7 @@ export const TeacherManagementPanel: React.FC<TeacherManagementPanelProps> = ({
               </div>
               <div className="flex items-center gap-3">
                 <div className="h-14 w-14 overflow-hidden rounded-full border border-neutral-200 bg-neutral-100 flex items-center justify-center text-sm font-bold text-neutral-500">
-                  {teacher.profile_photo ? <img src={teacher.profile_photo} alt={`${teacher.name} profile`} className="h-full w-full object-cover" /> : teacher.name.split(/\s+/).map(part => part[0]).slice(0, 2).join('').toUpperCase()}
+                  {teacher.profile_photo ? <AuthenticatedImage src={teacher.profile_photo} alt={`${teacher.name} profile`} className="h-full w-full object-cover" fallback={teacher.name.split(/\s+/).map(part => part[0]).slice(0, 2).join('').toUpperCase()} /> : teacher.name.split(/\s+/).map(part => part[0]).slice(0, 2).join('').toUpperCase()}
                 </div>
                 <span className="text-xs text-neutral-500">Profile photo</span>
               </div>
@@ -242,7 +243,7 @@ export const TeacherManagementPanel: React.FC<TeacherManagementPanelProps> = ({
                 <label className="block text-xs font-semibold text-neutral-700">Profile photo</label>
                 <div className="flex items-center gap-3">
                   <div className="h-20 w-16 overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50 flex items-center justify-center text-xs font-bold text-neutral-500">
-                    {form.profile_photo ? <img src={form.profile_photo} alt="Teacher profile preview" className="h-full w-full object-cover" /> : 'PHOTO'}
+                    {form.profile_photo ? <AuthenticatedImage src={form.profile_photo} alt="Teacher profile preview" className="h-full w-full object-cover" fallback="PHOTO" /> : 'PHOTO'}
                   </div>
                   <div className="min-w-0 flex-1">
                     <input type="file" accept="image/jpeg,image/png,image/webp" disabled={photoUploading || saving} aria-label="Upload teacher profile photo" className="block w-full text-xs" onChange={async event => {

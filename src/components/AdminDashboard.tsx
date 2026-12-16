@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { AuthenticatedImage } from './ui/AuthenticatedImage';
 import { usePanelHistory } from '../hooks/usePanelHistory';
 import { QRCodeSVG } from 'qrcode.react';
 import {
@@ -7303,7 +7304,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           </div>
                           <div className="flex items-center gap-3 rounded-xl border border-neutral-200 p-3">
                             <div className="h-20 w-16 overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50 flex items-center justify-center">
-                              {editStudentForm.profile_image ? <img src={editStudentForm.profile_image} crossOrigin="use-credentials" alt="Student profile" className="h-full w-full object-cover" /> : <span className="text-lg font-bold text-emerald-900">{String(editStudentForm.full_name || '').trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>}
+                              {editStudentForm.profile_image ? <AuthenticatedImage src={editStudentForm.profile_image} alt="Student profile" className="h-full w-full object-cover" fallback={<span className="text-lg font-bold text-emerald-900">{String(editStudentForm.full_name || '').trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>} /> : <span className="text-lg font-bold text-emerald-900">{String(editStudentForm.full_name || '').trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>}
                             </div>
                             <div className="flex-1">
                               <label className="block text-xs font-semibold text-neutral-700 mb-1">Student ID Photo</label>
@@ -7970,7 +7971,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div className="flex gap-4 items-center">
                 <div className="w-20 h-24 rounded-xl bg-white/10 border-2 border-white/30 overflow-hidden flex items-center justify-center shadow-inner shrink-0">
                   {selectedStudentForModal.profile_image ? (
-                    <img src={selectedStudentForModal.profile_image} crossOrigin="use-credentials" alt={`${selectedStudentForModal.full_name} student photograph`} className="w-full h-full object-cover" loading="eager" referrerPolicy="no-referrer" />
+                    <AuthenticatedImage src={selectedStudentForModal.profile_image} alt={`${selectedStudentForModal.full_name} student photograph`} className="w-full h-full object-cover" loading="eager" referrerPolicy="no-referrer" fallback={<span className="text-2xl font-bold font-display text-white">{selectedStudentForModal.full_name.trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>} />
                   ) : (
                     <div className="flex flex-col items-center justify-center px-1 text-center">
                       <span className="text-2xl font-bold font-display text-white">{selectedStudentForModal.full_name.trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>
