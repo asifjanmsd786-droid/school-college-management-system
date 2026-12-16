@@ -21,6 +21,7 @@ type TeacherForm = {
   experience: string;
   status: 'Active' | 'On Leave' | 'Resigned' | 'Suspended';
   bio: string;
+  profile_photo: string;
 };
 
 const toForm = (teacher: Teacher): TeacherForm => ({
@@ -34,6 +35,7 @@ const toForm = (teacher: Teacher): TeacherForm => ({
   experience: teacher.experience || '',
   status: teacher.status === 'Pending' ? 'Active' : teacher.status,
   bio: teacher.bio || '',
+  profile_photo: teacher.profile_photo || '',
 });
 
 export const TeacherManagementPanel: React.FC<TeacherManagementPanelProps> = ({
@@ -46,6 +48,7 @@ export const TeacherManagementPanel: React.FC<TeacherManagementPanelProps> = ({
   const [form, setForm] = useState<TeacherForm | null>(null);
   const [search, setSearch] = useState('');
   const [saving, setSaving] = useState(false);
+  const [photoUploading, setPhotoUploading] = useState(false);
   const [deactivatingId, setDeactivatingId] = useState<string | null>(null);
 
   const openEditor = (teacher: Teacher) => {
@@ -84,6 +87,7 @@ export const TeacherManagementPanel: React.FC<TeacherManagementPanelProps> = ({
         experience: form.experience.trim(),
         status: form.status,
         bio: form.bio.trim(),
+        profile_photo: form.profile_photo.trim(),
       });
       onSuccess(`Teacher profile for ${updated.name} updated successfully.`);
       setEditingTeacher(null);
@@ -161,6 +165,12 @@ export const TeacherManagementPanel: React.FC<TeacherManagementPanelProps> = ({
                   {teacher.status}
                 </span>
               </div>
+              <div className="flex items-center gap-3">
+                <div className="h-14 w-14 overflow-hidden rounded-full border border-neutral-200 bg-neutral-100 flex items-center justify-center text-sm font-bold text-neutral-500">
+                  {teacher.profile_photo ? <img src={teacher.profile_photo} alt={`${teacher.name} profile`} className="h-full w-full object-cover" /> : teacher.name.split(/\\s+/).map(part => part[0]).slice(0, 2).join('').toUpperCase()}
+                </div>
+                <span className="text-xs text-neutral-500">Profile photo</span>
+              </div>
               <div className="text-xs text-neutral-600 space-y-1">
                 <p><strong>Qualification:</strong> {teacher.qualification || 'N/A'}</p>
                 <p><strong>Phone:</strong> {teacher.contact_no || 'N/A'}</p>
@@ -228,6 +238,43 @@ export const TeacherManagementPanel: React.FC<TeacherManagementPanelProps> = ({
               <label className="space-y-1 text-xs font-semibold text-neutral-700 sm:col-span-2">Assigned classes (comma separated)
                 <input value={form.classes} onChange={event => updateField('classes', event.target.value)} className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-normal" />
               </label>
+              <div className="space-y-2 sm:col-span-2">
+                <label className="block text-xs font-semibold text-neutral-700">Profile photo</label>
+                <div className="flex items-center gap-3">
+                  <div className="h-20 w-16 overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50 flex items-center justify-center text-xs font-bold text-neutral-500">
+                    {form.profile_photo ? <img src={form.profile_photo} alt="Teacher profile preview" className="h-full w-full object-cover" /> : 'PHOTO'}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <input type="file" accept="image/jpeg,image/png,image/webp" disabled={photoUploading || saving} aria-label="Upload teacher profile photo" className="block w-full text-xs" onChange={async event => {
+                      const file = event.currentTarget.files?.[0];
+                      event.currentTarget.value = '';
+                      if (!file) return;
+                      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+                        onError('Choose a JPG, PNG, or WebP image up to 5 MB.');
+                        return;
+                      }
+                      setPhotoUploading(true);
+                      try {
+                        const dataUrl = await new Promise<string>((resolve, reject) => {
+                          const reader = new FileReader();
+                          reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Unable to read image.'));
+                          reader.onerror = () => reject(new Error('Unable to read image.'));
+                          reader.readAsDataURL(file);
+                        });
+                        const uploaded = await api.uploadFile(dataUrl, file.name);
+                        updateField('profile_photo', uploaded.url);
+                      } catch (error: unknown) {
+                        onError(error instanceof Error ? error.message : 'Teacher photo upload failed.');
+                      } finally {
+                        setPhotoUploading(false);
+                      }
+                    }} />
+                    <p className="mt-1 text-[10px] text-neutral-500">JPG, PNG, WebP · maximum 5 MB. Save Changes to apply the photo.</p>
+                    {photoUploading && <p className="text-[10px] text-emerald-700">Uploading photo...</p>}
+                    {form.profile_photo && <button type="button" disabled={saving || photoUploading} onClick={() => updateField('profile_photo', '')} className="mt-1 text-[10px] font-semibold text-rose-700 disabled:opacity-50">Remove photo</button>}
+                  </div>
+                </div>
+              </div>
               <label className="space-y-1 text-xs font-semibold text-neutral-700 sm:col-span-2">Biography
                 <textarea rows={3} maxLength={2000} value={form.bio} onChange={event => updateField('bio', event.target.value)} className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-normal" />
               </label>
