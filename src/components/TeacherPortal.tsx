@@ -47,7 +47,7 @@ interface TeacherPortalProps {
 }
 
 export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite }) => {
-  const { user, teacherProfile, refreshUser, logout } = useAuth();
+  const { user, teacherProfile, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<
     'overview' | 'tasks' | 'homework' | 'profile' | 'classes' | 'students' | 'attendance' | 'marks' | 'timetable' | 'notices' | 'notifications' | 'ai'
   >('overview');
