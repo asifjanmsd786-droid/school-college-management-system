@@ -4,6 +4,7 @@ import {
   buildTeacherClassSectionFilter,
   buildTeacherTimetableFilter,
 } from './teacherDashboardScope.ts';
+import { isTeacherAssignedToClassSection } from './teacherHomeworkAccess.ts';
 
 test('teacher dashboard scope limits class and section queries to assigned sections', () => {
   const filter = buildTeacherClassSectionFilter(
@@ -24,21 +25,33 @@ test('teacher dashboard scope limits class and section queries to assigned secti
   assert.deepEqual(filter.$or[1].section?.$in?.map(regex => regex.test('C')), [true]);
 });
 
-test('legacy class-level teacher assignments continue to include all sections in that class', () => {
+test('legacy class-wide assignments fail closed instead of granting every section', () => {
   const filter = buildTeacherClassSectionFilter(
     ['Class 8'],
     [{ class_name: 'Grade 8', section: '' }]
   );
 
-  assert.equal(filter.$or.length, 1);
-  assert.equal('section' in filter.$or[0], false);
+  assert.deepEqual(filter, { $or: [] });
 });
 
-test('profile classes without assignment rows retain existing class-wide access', () => {
+test('profile classes without assignment rows fail closed', () => {
   const filter = buildTeacherClassSectionFilter(['Class 7'], []);
 
-  assert.equal(filter.$or.length, 1);
-  assert.equal('section' in filter.$or[0], false);
+  assert.deepEqual(filter, { $or: [] });
+});
+
+test('teacher access requires an explicit matching section assignment', () => {
+  const assignedClasses = ['Class 9'];
+  assert.equal(isTeacherAssignedToClassSection(assignedClasses, [], 'Class 9', 'A'), false);
+  assert.equal(isTeacherAssignedToClassSection(
+    assignedClasses, [{ class_name: 'Class 9', section: '' }], 'Class 9', 'A'
+  ), false);
+  assert.equal(isTeacherAssignedToClassSection(
+    assignedClasses, [{ class_name: 'Class 9', section: 'Section A' }], 'Class 9', 'A'
+  ), true);
+  assert.equal(isTeacherAssignedToClassSection(
+    assignedClasses, [{ class_name: 'Class 9', section: 'A' }], 'Class 9', 'B'
+  ), false);
 });
 
 test('empty teacher assignment scope matches no records', () => {
