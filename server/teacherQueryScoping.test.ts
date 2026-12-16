@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildTeacherClassSectionFilter,
+  buildTeacherExplicitSectionFilter,
   buildTeacherTimetableFilter,
 } from './teacherDashboardScope.ts';
 import { isTeacherAssignedToClassSection } from './teacherHomeworkAccess.ts';
