@@ -2279,8 +2279,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
               </div>
 
               <div className="flex flex-col sm:flex-row items-center gap-4 rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
-                <div className="h-24 w-20 shrink-0 overflow-hidden rounded-lg border border-neutral-200 bg-white flex items-center justify-center">
-                  {student.profile_image ? <AuthenticatedImage src={student.profile_image} alt={student.full_name} className="h-full w-full object-cover" fallback={<span className="text-xl font-bold text-emerald-900">{student.full_name.trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>} /> : <span className="text-xl font-bold text-emerald-900">{student.full_name.trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>}
+                <div className="relative h-24 w-20 shrink-0 overflow-hidden rounded-lg border border-neutral-200 bg-white">
+                  {student.profile_image ? <AuthenticatedImage src={student.profile_image} alt={student.full_name} className="absolute inset-0 block h-full w-full object-cover object-center" style={{ objectFit: 'cover', objectPosition: 'center', display: 'block' }} fallback={<span className="text-xl font-bold text-emerald-900">{student.full_name.trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>} /> : <span className="text-xl font-bold text-emerald-900">{student.full_name.trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>}
                 </div>
                 <div className="flex-1 space-y-1 text-center sm:text-left">
                   <p className="text-sm font-bold text-neutral-900">Student ID Photo</p>
