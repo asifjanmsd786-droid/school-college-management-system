@@ -7303,7 +7303,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           </div>
                           <div className="flex items-center gap-3 rounded-xl border border-neutral-200 p-3">
                             <div className="h-20 w-16 overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50 flex items-center justify-center">
-                              {editStudentForm.profile_image ? <img src={editStudentForm.profile_image} crossOrigin="use-credentials" alt="Student profile" className="h-full w-full object-cover" /> : <span className="text-lg font-bold text-emerald-900">{String(editStudentForm.full_name || '').trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>}
+                              {editStudentForm.profile_image ? <AuthenticatedImage src={editStudentForm.profile_image} alt="Student profile" className="h-full w-full object-cover" fallback={<span className="text-lg font-bold text-emerald-900">{String(editStudentForm.full_name || '').trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>} /> : <span className="text-lg font-bold text-emerald-900">{String(editStudentForm.full_name || '').trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>}
                             </div>
                             <div className="flex-1">
                               <label className="block text-xs font-semibold text-neutral-700 mb-1">Student ID Photo</label>
