@@ -10,9 +10,9 @@ test('teacher dashboard scope limits class and section queries to assigned secti
   const filter = buildTeacherClassSectionFilter(
     ['Class 9', 'Grade 10'],
     [
-      { class_name: 'Grade 9', section: 'A' },
-      { class_name: 'Class 9', section: 'Section B' },
-      { class_name: 'Class 10', section: 'C' },
+      { class_name: 'Grade 9', section: 'A', subject: 'Mathematics' },
+      { class_name: 'Class 9', section: 'Section B', subject: 'English' },
+      { class_name: 'Class 10', section: 'C', subject: 'Science' },
     ]
   );
 
@@ -28,7 +28,7 @@ test('teacher dashboard scope limits class and section queries to assigned secti
 test('legacy class-wide assignments fail closed instead of granting every section', () => {
   const filter = buildTeacherClassSectionFilter(
     ['Class 8'],
-    [{ class_name: 'Grade 8', section: '' }]
+    [{ class_name: 'Grade 8', section: '', subject: 'Mathematics' }]
   );
 
   assert.deepEqual(filter, { $or: [] });
@@ -47,10 +47,10 @@ test('teacher access requires an explicit matching section assignment', () => {
     assignedClasses, [{ class_name: 'Class 9', section: '' }], 'Class 9', 'A'
   ), false);
   assert.equal(isTeacherAssignedToClassSection(
-    assignedClasses, [{ class_name: 'Class 9', section: 'Section A' }], 'Class 9', 'A'
+    assignedClasses, [{ class_name: 'Class 9', section: 'Section A', subject: 'Mathematics' }], 'Class 9', 'A'
   ), true);
   assert.equal(isTeacherAssignedToClassSection(
-    assignedClasses, [{ class_name: 'Class 9', section: 'A' }], 'Class 9', 'B'
+    assignedClasses, [{ class_name: 'Class 9', section: 'A', subject: 'Mathematics' }], 'Class 9', 'B'
   ), false);
 });
 
