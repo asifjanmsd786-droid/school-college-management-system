@@ -333,7 +333,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
     setLoading(true);
     setPortalError(null);
     try {
-      const [dashRes, profRes, classes, ttable, exms, anns, notifs, unread, taskRes, hwkRes] = await Promise.all([
+      const [dashRes, profRes, classes, ttable, exms, anns, notifs, unread, taskRes, hwkRes, homeworkScopesRes] = await Promise.all([
         api.getTeacherDashboard().then(v => ({ ok: true as const, v })).catch((e: any) => ({ ok: false as const, e })),
         api.getTeacherProfile().then(v => ({ ok: true as const, v })).catch((e: any) => ({ ok: false as const, e })),
         api.getTeacherClasses().catch(() => []),
