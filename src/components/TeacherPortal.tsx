@@ -47,7 +47,7 @@ interface TeacherPortalProps {
 }
 
 export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite }) => {
-  const { user, teacherProfile, refreshUser, logout } = useAuth();
+  const { user, teacherProfile, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<
     'overview' | 'tasks' | 'homework' | 'profile' | 'classes' | 'students' | 'attendance' | 'marks' | 'timetable' | 'notices' | 'notifications' | 'ai'
   >('overview');
@@ -591,15 +591,14 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
     setProfileSaving(true);
     setProfileMsg(null);
     try {
-      await api.updateTeacherProfile({
+      const response = await api.updateTeacherProfile({
         bio,
         contact_no: contact,
         profile_photo: editProfilePhoto.trim(),
       });
-      // Reload the canonical profile after saving so the dossier shows persisted data.
-      const refreshedTeacher = await api.getTeacherProfile();
-      setTeacher(refreshedTeacher);
-      refreshUser();
+      // The update endpoint already returns the canonical persisted teacher DTO.
+      // Apply it locally instead of issuing another profile GET and auth refresh.
+      setTeacher(response.teacher);
       setShowEditProfileModal(false);
       setProfileMsg(null);
     } catch (err: any) {

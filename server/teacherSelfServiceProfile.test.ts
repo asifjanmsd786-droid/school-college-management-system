@@ -4,6 +4,9 @@ import { readFileSync } from 'node:fs';
 
 const routes = readFileSync(new URL('./routes.ts', import.meta.url), 'utf8');
 const portal = readFileSync(new URL('../src/components/TeacherPortal.tsx', import.meta.url), 'utf8');
+const saveStart = portal.indexOf('const handleSaveProfile');
+const saveEnd = portal.indexOf('// Notifications', saveStart);
+const profileSaveHandler = portal.slice(saveStart, saveEnd);
 const start = routes.indexOf("router.put('/teacher/profile'");
 const end = routes.indexOf("router.get('/teacher/classes'", start);
 assert.ok(start >= 0 && end > start);
@@ -36,6 +39,8 @@ test('teacher profile editor uses authenticated image rendering, validates input
   assert.match(portal, /contact\.length > 40/);
   assert.match(portal, /bio\.length > 1500/);
   assert.match(portal, /profile_photo: editProfilePhoto\.trim\(\)/);
-  assert.match(portal, /api\.updateTeacherProfile\(/);
+  assert.match(profileSaveHandler, /const response = await api\.updateTeacherProfile\(/);
+  assert.match(profileSaveHandler, /setTeacher\(response\.teacher\)/);
+  assert.doesNotMatch(profileSaveHandler, /api\.getTeacherProfile\(|refreshUser\(/);
   assert.match(portal, /Save Profile/);
 });
