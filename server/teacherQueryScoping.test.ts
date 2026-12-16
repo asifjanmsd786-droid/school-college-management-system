@@ -4,6 +4,7 @@ import {
   buildTeacherClassSectionFilter,
   buildTeacherTimetableFilter,
 } from './teacherDashboardScope.ts';
+import { isTeacherAssignedToClassSection } from './teacherHomeworkAccess.ts';
 
 test('teacher dashboard scope limits class and section queries to assigned sections', () => {
   const filter = buildTeacherClassSectionFilter(
@@ -24,21 +25,33 @@ test('teacher dashboard scope limits class and section queries to assigned secti
   assert.deepEqual(filter.$or[1].section?.$in?.map(regex => regex.test('C')), [true]);
 });
 
-test('legacy class-level teacher assignments continue to include all sections in that class', () => {
+test('legacy class-wide assignments fail closed instead of granting every section', () => {
   const filter = buildTeacherClassSectionFilter(
     ['Class 8'],
     [{ class_name: 'Grade 8', section: '' }]
   );
 
-  assert.equal(filter.$or.length, 1);
-  assert.equal('section' in filter.$or[0], false);
+  assert.deepEqual(filter, { $or: [] });
 });
 
-test('profile classes without assignment rows retain existing class-wide access', () => {
+test('profile classes without assignment rows fail closed', () => {
   const filter = buildTeacherClassSectionFilter(['Class 7'], []);
 
-  assert.equal(filter.$or.length, 1);
-  assert.equal('section' in filter.$or[0], false);
+  assert.deepEqual(filter, { $or: [] });
+});
+
+test('teacher access requires an explicit matching section assignment', () => {
+  const assignedClasses = ['Class 9'];
+  assert.equal(isTeacherAssignedToClassSection(assignedClasses, [], 'Class 9', 'A'), false);
+  assert.equal(isTeacherAssignedToClassSection(
+    assignedClasses, [{ class_name: 'Class 9', section: '', subject: 'Mathematics' }], 'Class 9', 'A'
+  ), false);
+  assert.equal(isTeacherAssignedToClassSection(
+    assignedClasses, [{ class_name: 'Class 9', section: 'Section A', subject: 'Mathematics' }], 'Class 9', 'A'
+  ), true);
+  assert.equal(isTeacherAssignedToClassSection(
+    assignedClasses, [{ class_name: 'Class 9', section: 'A', subject: 'Mathematics' }], 'Class 9', 'B'
+  ), false);
 });
 
 test('empty teacher assignment scope matches no records', () => {
@@ -59,3 +72,36 @@ test('teacher timetable query is restricted by teacher name and class-section sc
   assert.equal(filter.$or[0].class_name.test('Class 9'), true);
   assert.equal(filter.$or[0].section?.$in?.[0].test('A'), true);
 });
+test('teacher AI context includes only explicitly assigned class sections', () => {
+  const filter = buildTeacherExplicitSectionFilter(
+    ['Class 8', 'Class 9'],
+    [
+      { class_name: 'Grade 8', section: 'A' },
+      { class_name: 'Class 8', section: '' },
+      { class_name: 'Class 9', section: 'Section B' },
+      { class_name: 'Class 10', section: 'A' },
+    ]
+  );
+
+  assert.equal(filter.$or.length, 2);
+  assert.equal(filter.$or[0].class_name.test('Class 8'), true);
+  assert.deepEqual(filter.$or[0].section?.$in?.map(regex => regex.test('A')), [true]);
+  assert.equal(filter.$or[1].class_name.test('Class 9'), true);
+  assert.deepEqual(filter.$or[1].section?.$in?.map(regex => regex.test('B')), [true]);
+});
+
+test('teacher AI context fails closed for class-only legacy assignments', () => {
+  const filter = buildTeacherExplicitSectionFilter(
+    ['Class 8'],
+    [{ class_name: 'Class 8', section: '' }]
+  );
+
+  assert.deepEqual(filter, { $or: [] });
+});
+
+test('teacher AI context fails closed when no explicit section assignment exists', () => {
+  const filter = buildTeacherExplicitSectionFilter(['Class 8'], []);
+
+  assert.deepEqual(filter, { $or: [] });
+});
+
