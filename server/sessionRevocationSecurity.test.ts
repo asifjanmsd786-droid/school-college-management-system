@@ -25,13 +25,13 @@ test('logout never reports success when durable revocation fails', () => {
 
 test('optional authentication does not attach stale or inactive identities', () => {
   const optionalAuthStart = authSource.indexOf('export async function authenticateOptionalToken');
-  const optionalAuthEnd = authSource.indexOf('\\nexport ', optionalAuthStart + 1);
+  const optionalAuthEnd = authSource.indexOf('\nexport ', optionalAuthStart + 1);
   assert.ok(optionalAuthStart >= 0, 'optional authentication middleware should exist');
   const optionalAuth = authSource.slice(optionalAuthStart, optionalAuthEnd > optionalAuthStart ? optionalAuthEnd : undefined);
-  assert.match(optionalAuth, /liveUser && \\(!liveUser\\.status \\|\\| liveUser\\.status === 'active'\\)/);
+  assert.match(optionalAuth, /liveUser && \(!liveUser\.status \|\| liveUser\.status === 'active'\)/);
   assert.match(optionalAuth, /passwordSessionIsStale/);
   assert.match(optionalAuth, /tokenIssuedMs < changedAtMs/);
-  assert.match(optionalAuth, /if \\(!passwordSessionIsStale\\) \\{/);
+  assert.match(optionalAuth, /if \(!passwordSessionIsStale\) \{/);
 });
 
 
