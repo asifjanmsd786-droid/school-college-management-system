@@ -4241,7 +4241,10 @@ router.put('/teachers/:id', authenticateToken, requireRole(['super_admin', 'admi
       if (body.experience !== undefined) teacherDoc.experience = sanitizePlainText(body.experience, 80);
       if (shouldUpdateStatus) teacherDoc.status = requestedStatus;
       if (body.bio !== undefined) teacherDoc.bio = sanitizePlainText(body.bio, 2000);
-      if (body.profile_photo !== undefined) teacherDoc.profile_photo = String(body.profile_photo).trim();
+      if (body.profile_photo !== undefined) {
+        if (!isSafeMediaOrWebUrl(body.profile_photo, true)) throw new Error('INVALID_TEACHER_PROFILE_PHOTO');
+        teacherDoc.profile_photo = String(body.profile_photo).trim();
+      }
 
       await teacherDoc.save({ session });
 
