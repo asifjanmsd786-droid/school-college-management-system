@@ -269,6 +269,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [showAddNoticeModal, setShowAddNoticeModal] = useState(false);
   const [showAddEventModal, setShowAddEventModal] = useState(false);
   const [showRecordFeeModal, setShowRecordFeeModal] = useState<FeeRecord | null>(null);
+  const [showCreateFeeModal, setShowCreateFeeModal] = useState(false);
+  const [feeVoucherSaving, setFeeVoucherSaving] = useState(false);
+  const [feeVoucherDraft, setFeeVoucherDraft] = useState({
+    class_name: '',
+    fee_month: new Date().toLocaleString('en-US', { month: 'long' }),
+    year: String(new Date().getFullYear()),
+    tuition_fee: '',
+    admission_fee: '0',
+    other_charges: '0',
+    due_date: new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10),
+  });
 
 
   useEffect(() => {
@@ -1482,6 +1493,73 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setStats(st);
     } catch (err: any) {
       showError(err.message || 'Payment recording failed');
+    }
+  };
+
+  // Generate one MongoDB-backed monthly voucher for every active student in the selected class.
+  const handleCreateFeeVouchers = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (feeVoucherSaving) return;
+    const className = feeVoucherDraft.class_name.trim();
+    const year = Number(feeVoucherDraft.year);
+    const tuitionFee = Number(feeVoucherDraft.tuition_fee);
+    const admissionFee = Number(feeVoucherDraft.admission_fee);
+    const otherCharges = Number(feeVoucherDraft.other_charges);
+    if (!className || !feeVoucherDraft.fee_month.trim() ||
+      !Number.isInteger(year) || year < 2000 || year > 2100 ||
+      ![tuitionFee, admissionFee, otherCharges].every(value => Number.isFinite(value) && value >= 0) ||
+      tuitionFee + admissionFee + otherCharges <= 0 ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(feeVoucherDraft.due_date)) {
+      showError('Please enter a valid class, billing month, year, fee amount and due date.');
+      return;
+    }
+    const targets = students.filter(student =>
+      student.academic_status === 'Active' && student.class_name.trim() === className
+    );
+    if (targets.length === 0) {
+      showError('No active students were found in the selected class. Check student enrollment and class names.');
+      return;
+    }
+
+    setFeeVoucherSaving(true);
+    let created = 0;
+    let skipped = 0;
+    const failures: string[] = [];
+    try {
+      for (const student of targets) {
+        try {
+          await api.createFeeVoucher({
+            student_id: student.id,
+            fee_month: feeVoucherDraft.fee_month.trim(),
+            year,
+            tuition_fee: tuitionFee,
+            admission_fee: admissionFee,
+            other_charges: otherCharges,
+            due_date: feeVoucherDraft.due_date,
+          });
+          created += 1;
+        } catch (error: unknown) {
+          const message = error instanceof Error ? error.message : 'Voucher creation failed';
+          if (/already exists|duplicate fee voucher/i.test(message)) {
+            skipped += 1;
+          } else {
+            failures.push(`${student.full_name}: ${message}`);
+          }
+        }
+      }
+      const updatedFees = await api.getFees();
+      setFees(updatedFees);
+      const summary = `Created ${created} voucher(s); skipped ${skipped} duplicate(s).`;
+      if (failures.length > 0) {
+        showError(`${summary} ${failures.length} failed: ${failures.slice(0, 2).join('; ')}`);
+      } else {
+        showNotification(summary);
+        setShowCreateFeeModal(false);
+      }
+    } catch (error: unknown) {
+      showError(error instanceof Error ? error.message : 'Unable to refresh fee vouchers after generation.');
+    } finally {
+      setFeeVoucherSaving(false);
     }
   };
 
@@ -3081,6 +3159,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     Manage monthly fee challans, record verified receipts, and monitor pending balances
                   </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const activeClassNames = Array.from(new Set(students
+                      .filter(student => student.academic_status === 'Active')
+                      .map(student => student.class_name.trim())
+                      .filter(Boolean)));
+                    const firstClass = activeClassNames[0] || '';
+                    const configuredClass = classes.find(item => item.name === firstClass);
+                    setFeeVoucherDraft(current => ({
+                      ...current,
+                      class_name: firstClass,
+                      tuition_fee: configuredClass?.monthly_tuition_fee ? String(configuredClass.monthly_tuition_fee) : current.tuition_fee,
+                    }));
+                    setShowCreateFeeModal(true);
+                  }}
+                  disabled={students.every(student => student.academic_status !== 'Active')}
+                  className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-emerald-900 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Plus className="h-4 w-4" /> Generate Monthly Challans
+                </button>
               </div>
 
               {/* Fee Search & Filter Bar */}
@@ -6762,6 +6861,78 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         )}
       </main>
+
+      {/* Generate Monthly Fee Vouchers Modal */}
+      {showCreateFeeModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="presentation">
+          <div className="w-full max-w-xl rounded-2xl border border-neutral-200 bg-white p-6 shadow-2xl">
+            <div className="mb-5 flex items-start justify-between gap-4">
+              <div>
+                <h3 className="text-lg font-bold text-neutral-900">Generate Monthly Fee Challans</h3>
+                <p className="mt-1 text-xs text-neutral-500">Creates one voucher for each active student in the selected class. Existing vouchers for the same month and year are safely skipped.</p>
+              </div>
+              <button type="button" onClick={() => setShowCreateFeeModal(false)} disabled={feeVoucherSaving} className="rounded-lg p-2 text-neutral-500 hover:bg-neutral-100 disabled:opacity-40" aria-label="Close fee voucher form"><X className="h-5 w-5" /></button>
+            </div>
+            <form onSubmit={handleCreateFeeVouchers} className="grid gap-4 sm:grid-cols-2">
+              <label className="grid gap-1 text-xs font-semibold text-neutral-700 sm:col-span-2">
+                Class
+                <select
+                  required
+                  value={feeVoucherDraft.class_name}
+                  onChange={event => {
+                    const className = event.target.value;
+                    const configuredClass = classes.find(item => item.name === className);
+                    setFeeVoucherDraft(current => ({
+                      ...current,
+                      class_name: className,
+                      tuition_fee: configuredClass?.monthly_tuition_fee ? String(configuredClass.monthly_tuition_fee) : current.tuition_fee,
+                    }));
+                  }}
+                  className="min-h-10 rounded-lg border border-neutral-300 px-3 font-normal"
+                >
+                  <option value="">Select class</option>
+                  {Array.from(new Set(students.filter(student => student.academic_status === 'Active').map(student => student.class_name.trim()).filter(Boolean))).sort().map(className => (
+                    <option key={className} value={className}>{className}</option>
+                  ))}
+                </select>
+                <span className="font-normal text-neutral-500">{students.filter(student => student.academic_status === 'Active' && student.class_name.trim() === feeVoucherDraft.class_name.trim()).length} active student(s) will receive a voucher.</span>
+              </label>
+              <label className="grid gap-1 text-xs font-semibold text-neutral-700">
+                Billing month
+                <select required value={feeVoucherDraft.fee_month} onChange={event => setFeeVoucherDraft(current => ({ ...current, fee_month: event.target.value }))} className="min-h-10 rounded-lg border border-neutral-300 px-3 font-normal">
+                  {['January','February','March','April','May','June','July','August','September','October','November','December'].map(month => <option key={month} value={month}>{month}</option>)}
+                </select>
+              </label>
+              <label className="grid gap-1 text-xs font-semibold text-neutral-700">
+                Year
+                <input required type="number" min="2000" max="2100" value={feeVoucherDraft.year} onChange={event => setFeeVoucherDraft(current => ({ ...current, year: event.target.value }))} className="min-h-10 rounded-lg border border-neutral-300 px-3 font-normal" />
+              </label>
+              <label className="grid gap-1 text-xs font-semibold text-neutral-700">
+                Monthly tuition (PKR)
+                <input required type="number" min="0" step="0.01" value={feeVoucherDraft.tuition_fee} onChange={event => setFeeVoucherDraft(current => ({ ...current, tuition_fee: event.target.value }))} className="min-h-10 rounded-lg border border-neutral-300 px-3 font-normal" />
+              </label>
+              <label className="grid gap-1 text-xs font-semibold text-neutral-700">
+                Admission fee (PKR)
+                <input required type="number" min="0" step="0.01" value={feeVoucherDraft.admission_fee} onChange={event => setFeeVoucherDraft(current => ({ ...current, admission_fee: event.target.value }))} className="min-h-10 rounded-lg border border-neutral-300 px-3 font-normal" />
+              </label>
+              <label className="grid gap-1 text-xs font-semibold text-neutral-700">
+                Other charges (PKR)
+                <input required type="number" min="0" step="0.01" value={feeVoucherDraft.other_charges} onChange={event => setFeeVoucherDraft(current => ({ ...current, other_charges: event.target.value }))} className="min-h-10 rounded-lg border border-neutral-300 px-3 font-normal" />
+              </label>
+              <label className="grid gap-1 text-xs font-semibold text-neutral-700">
+                Due date
+                <input required type="date" value={feeVoucherDraft.due_date} onChange={event => setFeeVoucherDraft(current => ({ ...current, due_date: event.target.value }))} className="min-h-10 rounded-lg border border-neutral-300 px-3 font-normal" />
+              </label>
+              <div className="flex flex-wrap justify-end gap-2 pt-2 sm:col-span-2">
+                <button type="button" onClick={() => setShowCreateFeeModal(false)} disabled={feeVoucherSaving} className="min-h-10 rounded-lg bg-neutral-100 px-4 text-xs font-semibold text-neutral-700 disabled:opacity-40">Cancel</button>
+                <button type="submit" disabled={feeVoucherSaving || !feeVoucherDraft.class_name} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-emerald-900 px-4 text-xs font-bold text-white disabled:opacity-50">
+                  {feeVoucherSaving ? 'Generating...' : 'Generate Challans'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Record Fee Payment Modal */}
       {showRecordFeeModal && (
