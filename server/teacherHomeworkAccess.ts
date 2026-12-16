@@ -41,9 +41,10 @@ export function isTeacherAssignedToClassSection(
   const classAssignments = assignments.filter(assignment =>
     isClassAssignedToTeacher([assignment.class_name], className)
   );
-  // Older teacher profiles may have class-level assignments without section rows.
+  // Fail closed: a class on the profile is not sufficient proof of section access.
+  // Missing or class-wide legacy assignments must be reconciled explicitly.
   if (classAssignments.length === 0 || classAssignments.some(assignment => !normalizeSectionLabel(assignment.section))) {
-    return true;
+    return false;
   }
   const targetSection = normalizeSectionLabel(section);
   if (!targetSection) return false;
