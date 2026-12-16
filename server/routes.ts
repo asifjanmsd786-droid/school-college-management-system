@@ -10962,31 +10962,39 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
 
   fs.writeFileSync(targetPath, buffer, isPrivateDocument ? { mode: 0o600 } : undefined);
 
-  if (mongoose.connection.readyState === 1) {
+  // Re-check MongoDB immediately before registering metadata. The connection can
+  // drop after ensureMongoReady() and before this filesystem write completes.
+  if (mongoose.connection.readyState !== 1) {
     try {
-      await StoredDocumentModel.create({
-        filename: uniqueName,
-        original_name: path.basename(String(filename)).slice(0, 120),
-        mime_type: mimeType,
-        size_bytes: buffer.length,
-        visibility: resolvedVisibility,
-        category: resolvedCategory,
-        uploaded_by_user_id: req.user!.id,
-        uploaded_by_role: req.user!.role,
-        student_id: cleanStudentId,
-        application_no: typeof application_no === 'string' ? application_no.trim().toUpperCase() : '',
-        storage_backend: 'local_fs',
-        relative_path: isPrivateDocument ? `private/${uniqueName}` : uniqueName,
-      });
-    } catch (metaErr: any) {
-      // Keep filesystem and metadata state consistent for public and private uploads.
-      try {
-        fs.unlinkSync(targetPath);
-      } catch {}
-      return res.status(500).json({
-        error: `Failed to register uploaded document metadata: ${sanitizeErrorMessage(metaErr?.message || 'Database write error')}`,
-      });
-    }
+      fs.unlinkSync(targetPath);
+    } catch {}
+    return res.status(503).json({ error: 'Database connection unavailable. Upload was not saved.' });
+  }
+
+  try {
+    await StoredDocumentModel.create({
+      filename: uniqueName,
+      original_name: path.basename(String(filename)).slice(0, 120),
+      mime_type: mimeType,
+      size_bytes: buffer.length,
+      visibility: resolvedVisibility,
+      category: resolvedCategory,
+      uploaded_by_user_id: req.user!.id,
+      uploaded_by_role: req.user!.role,
+      student_id: cleanStudentId,
+      application_no: typeof application_no === 'string' ? application_no.trim().toUpperCase() : '',
+      storage_backend: 'local_fs',
+      relative_path: isPrivateDocument ? `private/${uniqueName}` : uniqueName,
+    });
+  } catch (metaErr: unknown) {
+    // Keep filesystem and metadata state consistent for public and private uploads.
+    try {
+      fs.unlinkSync(targetPath);
+    } catch {}
+    const metadataError = metaErr instanceof Error ? metaErr.message : 'Database write error';
+    return res.status(500).json({
+      error: `Failed to register uploaded document metadata: ${sanitizeErrorMessage(metadataError)}`,
+    });
   }
 
   res.status(201).json({
