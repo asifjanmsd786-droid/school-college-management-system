@@ -578,21 +578,30 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    const contact = editContact.trim();
+    const bio = editBio.trim();
+    if (contact.length > 40) {
+      setProfileMsg({ type: 'error', text: 'Contact number must be 40 characters or fewer.' });
+      return;
+    }
+    if (bio.length > 1500) {
+      setProfileMsg({ type: 'error', text: 'Biography must be 1,500 characters or fewer.' });
+      return;
+    }
     setProfileSaving(true);
     setProfileMsg(null);
     try {
-      const res = await api.updateTeacherProfile({
-        bio: editBio,
-        contact_no: editContact,
-        profile_photo: editProfilePhoto,
+      await api.updateTeacherProfile({
+        bio,
+        contact_no: contact,
+        profile_photo: editProfilePhoto.trim(),
       });
-      setTeacher(res.teacher);
-      setProfileMsg({ type: 'success', text: 'Profile updated successfully.' });
-      setTimeout(() => {
-        setShowEditProfileModal(false);
-        setProfileMsg(null);
-      }, 1000);
+      // Reload the canonical profile after saving so the dossier shows persisted data.
+      const refreshedTeacher = await api.getTeacherProfile();
+      setTeacher(refreshedTeacher);
       refreshUser();
+      setShowEditProfileModal(false);
+      setProfileMsg(null);
     } catch (err: any) {
       setProfileMsg({ type: 'error', text: err.message || 'Failed to update profile.' });
     } finally {
@@ -1391,7 +1400,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
                   <form onSubmit={handleSaveProfile} className="space-y-4">
                     <div className="flex items-center gap-3">
                       <div className="h-20 w-16 overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50 flex items-center justify-center">
-                        {editProfilePhoto ? <img src={editProfilePhoto} crossOrigin="use-credentials" alt="Teacher profile" className="h-full w-full object-cover" /> : <span className="text-lg font-bold text-emerald-900">{teacher?.name?.trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>}
+                        {editProfilePhoto ? <AuthenticatedImage src={editProfilePhoto} alt="Teacher profile" className="h-full w-full object-cover" fallback={<span className="text-lg font-bold text-emerald-900">{teacher?.name?.trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>} /> : <span className="text-lg font-bold text-emerald-900">{teacher?.name?.trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>}
                       </div>
                       <div className="flex-1 space-y-1">
                         <label className="block text-xs font-semibold text-neutral-700 mb-1">Profile Photo</label>
@@ -1427,7 +1436,9 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
                     <div>
                       <label className="block text-xs font-semibold text-neutral-700 mb-1">Contact Phone</label>
                       <input
-                        type="text"
+                        type="tel"
+                        maxLength={40}
+                        autoComplete="tel"
                         value={editContact}
                         onChange={e => setEditContact(e.target.value)}
                         placeholder="e.g. +92 312 9876543"
@@ -1438,12 +1449,14 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
                     <div>
                       <label className="block text-xs font-semibold text-neutral-700 mb-1">Professional Bio</label>
                       <textarea
-                        rows={3}
+                        rows={4}
+                        maxLength={1500}
                         value={editBio}
                         onChange={e => setEditBio(e.target.value)}
                         placeholder="Brief summary of academic background and specialization..."
                         className="w-full text-xs py-2 px-3 border border-neutral-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
                       />
+                      <p className="text-[10px] text-neutral-500 text-right">{editBio.length}/1500</p>
                     </div>
 
                     <div className="flex justify-end gap-2 pt-2">

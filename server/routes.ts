@@ -11956,10 +11956,12 @@ router.put('/teacher/profile', authenticateToken, requireExactRole(['teacher']),
     if (bio !== undefined) teacherDoc.bio = sanitizePlainText(bio, 1500);
     if (contact_no !== undefined) teacherDoc.contact_no = sanitizePlainText(contact_no, 40);
     if (profile_photo !== undefined) {
-      if (!isSafeMediaOrWebUrl(profile_photo, true)) {
+      const normalizedPhoto = typeof profile_photo === 'string' ? profile_photo.trim() : null;
+      if (normalizedPhoto === null || (normalizedPhoto !== '' && !isSafeMediaOrWebUrl(normalizedPhoto, true))) {
         return res.status(400).json({ error: 'Invalid or unsafe profile_photo URL' });
       }
-      teacherDoc.profile_photo = String(profile_photo).trim();
+      // An empty value is the explicit self-service request to remove the photo.
+      teacherDoc.profile_photo = normalizedPhoto;
     }
 
     await teacherDoc.save();
