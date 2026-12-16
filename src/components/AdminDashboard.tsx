@@ -7722,6 +7722,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* Printable Student ID Card & Academic Dossier */}
       {showPrintIdCard && selectedStudentForModal && (
+<style>{`
+@media print {
+  @page { size: A4 portrait; margin: 12mm; }
+  body * { visibility: hidden !important; }
+  .ssc-print-root, .ssc-print-root * { visibility: visible !important; }
+  .ssc-print-root { position: static !important; inset: auto !important; display: block !important; padding: 0 !important; background: white !important; overflow: visible !important; }
+  .ssc-print-root > div { max-width: none !important; width: 100% !important; padding: 0 !important; border: 0 !important; box-shadow: none !important; }
+  .ssc-print-root > div > div:first-child, .ssc-print-root button, .ssc-print-root [role="alert"] { display: none !important; }
+  .ssc-print-root .bg-linear-to-br { -webkit-print-color-adjust: exact; print-color-adjust: exact; break-after: page; page-break-after: always; }
+  .ssc-id-card-back { break-before: page; page-break-before: always; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+`}</style>
         <div className="ssc-print-root fixed inset-0 z-60 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-neutral-300 space-y-6">
             <div className="flex items-center justify-between pb-3 border-b border-neutral-200">
@@ -7753,11 +7765,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               <div className="flex gap-4 items-center">
-                <div className="w-20 h-24 rounded-xl bg-white/10 border-2 border-white/30 flex flex-col items-center justify-center shadow-inner">
-                  <span className="text-2xl font-bold font-display text-white">
-                    {selectedStudentForModal.full_name.slice(0, 2).toUpperCase()}
-                  </span>
-                  <span className="text-[8px] text-emerald-200 uppercase mt-1">PHOTO</span>
+                <div className="w-20 h-24 rounded-xl bg-white/10 border-2 border-white/30 overflow-hidden flex items-center justify-center shadow-inner shrink-0">
+                  {selectedStudentForModal.profile_image ? (
+                    <img
+                      src={selectedStudentForModal.profile_image}
+                      alt={`${selectedStudentForModal.full_name} student photograph`}
+                      className="w-full h-full object-cover"
+                      loading="eager"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <div className="flex flex-col items-center justify-center px-1 text-center">
+                      <span className="text-2xl font-bold font-display text-white">
+                        {selectedStudentForModal.full_name.trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}
+                      </span>
+                      <span className="text-[8px] text-emerald-200 uppercase mt-1">PHOTO NOT SET</span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="space-y-1.5 flex-1 text-xs">
@@ -7801,6 +7825,47 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div className="mt-4 pt-3 border-t border-white/20 flex items-center justify-between text-[10px] text-emerald-200">
                 <span>Emergency: {selectedStudentForModal.contact_no}</span>
                 <span className="font-mono tracking-widest bg-white/15 px-2 py-0.5 rounded text-white">ID: {selectedStudentForModal.admission_no}</span>
+              </div>
+            </div>
+
+            {/* ID Card Back */}
+            <div className="ssc-id-card-back rounded-2xl border border-emerald-200 bg-white text-neutral-900 p-6 shadow-lg space-y-4">
+              <div className="flex items-center justify-between border-b border-neutral-200 pb-3">
+                <div>
+                  <h4 className="text-sm font-bold tracking-tight text-emerald-950">SHAWAN SCHOOL &amp; COLLEGE</h4>
+                  <p className="text-[9px] text-neutral-500">STUDENT IDENTIFICATION CARD · BACK</p>
+                </div>
+                <span className="text-[9px] font-bold text-emerald-900 border border-emerald-200 rounded px-2 py-1">SESSION 2025-26</span>
+              </div>
+              <div className="grid grid-cols-[1fr_auto] gap-4 items-start">
+                <div className="space-y-3 text-[10px] leading-relaxed">
+                  <div>
+                    <p className="font-bold text-emerald-950 uppercase tracking-wide">School instructions</p>
+                    <p>1. This card is the property of Shawan School &amp; College.</p>
+                    <p>2. Keep this card safe and present it at school check-in.</p>
+                    <p>3. If lost, report it to the school office for reissue.</p>
+                    <p>4. This card is valid only for the registered student.</p>
+                  </div>
+                  <div className="border-t border-neutral-200 pt-2">
+                    <p><strong>School Address:</strong> Paharpur, Dera Ismail Khan, KP, Pakistan</p>
+                    <p><strong>Emergency Contact:</strong> {selectedStudentForModal.emergency_contact || selectedStudentForModal.contact_no || 'Contact school office'}</p>
+                    <p><strong>Admission ID:</strong> {selectedStudentForModal.admission_no}</p>
+                  </div>
+                </div>
+                <div className="rounded-lg border border-neutral-200 p-2 text-center">
+                  {studentCardQrValue ? <QRCodeSVG value={studentCardQrValue} size={82} level="H" includeMargin /> : <div className="h-[82px] w-[82px] text-[9px] flex items-center justify-center">QR unavailable</div>}
+                  <p className="mt-1 text-[7px] font-bold text-emerald-950">SCHOOL CHECK-IN</p>
+                </div>
+              </div>
+              <div className="flex justify-between items-end border-t border-neutral-200 pt-3 text-[9px]">
+                <div>
+                  <p className="font-semibold text-neutral-700">If found, please return to:</p>
+                  <p className="font-bold text-emerald-950">Shawan School &amp; College Office</p>
+                </div>
+                <div className="text-right">
+                  <div className="w-24 border-b border-neutral-500 mb-1" />
+                  <p className="text-neutral-500">Principal / Authorized Signature</p>
+                </div>
               </div>
             </div>
 
