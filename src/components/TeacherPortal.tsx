@@ -1251,10 +1251,15 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
             <div className="bg-white rounded-2xl border border-neutral-200 p-6 sm:p-8 shadow-xs space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-neutral-200">
                 <div>
+                  <div className="flex items-center gap-3">
+                    <div className="h-20 w-16 shrink-0 overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50 flex items-center justify-center">
+                      {teacher.profile_photo ? <img src={teacher.profile_photo} crossOrigin="use-credentials" alt={`${teacher.name} profile`} className="h-full w-full object-cover" /> : <span className="text-lg font-bold text-emerald-900">{teacher.name.trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>}
+                    </div>
+                    <div>
                   <h3 className="text-base font-bold text-neutral-900 font-display">Faculty Institutional Dossier</h3>
-                  <p className="text-xs text-neutral-500">
-                    Official faculty credentials, assigned classes, and contact records verified by the school administration.
-                  </p>
+                    </div>
+                  </div>
+
                 </div>
                 <div className="flex items-center gap-2">
                   <button
