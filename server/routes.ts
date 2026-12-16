@@ -35,7 +35,7 @@ import { isClassAssignedToTeacher, normalizeClassAccessLabel } from './classAcce
 import { normalizeAcademicClassName } from './classAccess.ts';
 import { toPublicTeacherDirectory } from './publicTeacherDirectory.ts';
 import { canAssignTeacherHomework, getTeacherAssignmentScopes, isTeacherAssignedToClassSection, isTeacherSubjectAssigned } from './teacherHomeworkAccess.ts';
-import { buildTeacherClassSectionFilter, buildTeacherTimetableFilter } from './teacherDashboardScope.ts';
+import { buildTeacherClassSectionFilter, buildTeacherExplicitSectionFilter, buildTeacherTimetableFilter } from './teacherDashboardScope.ts';
 import { detectInquiryIntent } from './inquiryIntent.ts';
 import {
   verifyInquiryParent,
@@ -13113,36 +13113,12 @@ router.post('/teacher/ai/query', aiRateLimiter, authenticateToken, requireExactR
     const assignedClasses = teacher.classes || [];
     const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
-    // Build a MongoDB-level scope so records outside the teacher's current
-    // class/section assignments are never loaded into the AI request context.
-    const assignedClassNames = Array.from(new Set([
-      ...assignedClasses,
-      ...assignmentScopes.map(assignment => assignment.class_name),
-    ].map(value => String(value || '').trim()).filter(Boolean)));
-    const teacherScopeClauses = assignedClassNames.flatMap(className => {
-      const classAssignments = assignmentScopes.filter(assignment =>
-        isClassAssignedToTeacher([assignment.class_name], className)
-      );
-      const unrestrictedSections = classAssignments.length === 0 ||
-        classAssignments.some(assignment => !String(assignment.section || '').trim());
-      const classPattern = new RegExp(
-        '^(?:(?:class|grade)\\s*[-:]?\\s*)?' +
-        escapeRegexLiteral(normalizeClassAccessLabel(className)) + '$',
-        'i'
-      );
-      if (unrestrictedSections) return [{ class_name: { $regex: classPattern } }];
-      const sectionPatterns = Array.from(new Set(classAssignments.map(assignment =>
-        String(assignment.section || '').trim().replace(/^section\s*/i, '')
-      ).filter(Boolean))).map(section =>
-        new RegExp('^(?:section\\s*)?' + escapeRegexLiteral(section) + '$', 'i')
-      );
-      return sectionPatterns.length
-        ? [{ class_name: { $regex: classPattern }, section: { $in: sectionPatterns } }]
-        : [];
-    });
-    const teacherScopeFilter = teacherScopeClauses.length
-      ? { $or: teacherScopeClauses }
-      : { _id: { $exists: false } };
+    // AI context is stricter than legacy dashboard compatibility:
+    // only explicit class + section assignments may enter the model context.
+    const teacherScopeFilter = buildTeacherExplicitSectionFilter(
+      assignedClasses,
+      assignmentScopes
+    );
 
     const forbiddenTerms = [
       'salary', 'salaries', 'staff pay', 'password', 'passwords', 'jwt', 'secret',
