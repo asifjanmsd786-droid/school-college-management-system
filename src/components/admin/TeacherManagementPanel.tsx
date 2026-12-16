@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { AuthenticatedImage } from '../ui/AuthenticatedImage';
 import { Pencil, UserX, X, Save, Search, RefreshCw } from 'lucide-react';
 import { api } from '../../services/api';
 import { Teacher } from '../../types';
