@@ -280,19 +280,12 @@ export const AdmissionsSection: React.FC<AdmissionsSectionProps> = ({
                         required
                       >
                         <option value="">Select Academic Level &amp; Class</option>
-                        <option value="Nursery">Nursery</option>
-                        <option value="Class 1">Class 1</option>
-                        <option value="Class 2">Class 2</option>
-                        <option value="Class 3">Class 3</option>
-                        <option value="Class 4">Class 4</option>
-                        <option value="Class 5">Class 5</option>
-                        <option value="Class 6">Class 6</option>
-                        <option value="Class 7">Class 7</option>
-                        <option value="Class 8">Class 8</option>
-                        <option value="Class 9">Class 9</option>
-                        <option value="Class 10">Class 10</option>
-                        <option value="Class 11 (1st Year)">Class 11 (1st Year)</option>
-                        <option value="Class 12 (2nd Year)">Class 12 (2nd Year)</option>
+                        {classes.map(item => (
+                          <option key={item.id} value={item.name}>{item.name}</option>
+                        ))}
+                        {classApplying && !classes.some(item => item.name.trim().toLowerCase() === classApplying.trim().toLowerCase()) && (
+                          <option value={classApplying}>{classApplying} (current selection)</option>
+                        )}
                       </select>
                     </div>
 
