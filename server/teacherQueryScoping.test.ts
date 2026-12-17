@@ -106,3 +106,11 @@ test('teacher AI context fails closed when no explicit section assignment exists
   assert.deepEqual(filter, { $or: [] });
 });
 
+test('teacher class access accepts catalog-equivalent punctuation variants without widening numeric classes', () => {
+  assert.equal(isTeacherAssignedToClassSection(
+    ['F.Sc'], [{ class_name: 'FSc', section: 'A', subject: 'Mathematics' }], 'FSc', 'Section A'
+  ), true);
+  assert.equal(isTeacherAssignedToClassSection(
+    ['Class 1'], [{ class_name: 'Class 1', section: 'A', subject: 'Mathematics' }], 'Class 10', 'A'
+  ), false);
+});
