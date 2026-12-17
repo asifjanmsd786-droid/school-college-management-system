@@ -3765,39 +3765,93 @@ router.put('/students/:id', authenticateToken, requireRole(['super_admin', 'admi
       existing.academic_status = body.academic_status;
     }
 
-    await existing.save();
-    const dto = toStudentDto(existing);
+    const session = await mongoose.startSession();
+    let dto: StudentDto | null = null;
+    try {
+      dto = await session.withTransaction(async () => {
+        const currentStudent = await StudentModel.findById(existing._id).session(session);
+        if (!currentStudent) {
+          throw Object.assign(new Error('Student not found'), { statusCode: 404 });
+        }
+        if (
+          currentStudent.updated_at?.getTime() !== existing.updated_at?.getTime()
+        ) {
+          throw Object.assign(new Error('Student record changed while it was being edited. Refresh and try again.'), {
+            statusCode: 409,
+          });
+        }
 
-    // Sync linked student UserModel name if present
-    await UserModel.updateMany(
-      {
-        $or: [
-          { linked_id: dto.id },
-          ...(existing.user_id ? [{ record_id: existing.user_id }] : []),
-        ],
-        role: 'student',
-      },
-      { $set: { name: existing.full_name } }
-    );
+        currentStudent.admission_no = existing.admission_no;
+        currentStudent.full_name = existing.full_name;
+        currentStudent.father_name = existing.father_name;
+        currentStudent.dob = existing.dob;
+        currentStudent.gender = existing.gender;
+        currentStudent.class_name = existing.class_name;
+        currentStudent.section = existing.section;
+        currentStudent.roll_no = existing.roll_no;
+        currentStudent.contact_no = existing.contact_no;
+        currentStudent.address = existing.address;
+        currentStudent.profile_image = existing.profile_image;
+        currentStudent.emergency_contact = existing.emergency_contact;
+        currentStudent.admission_date = existing.admission_date;
+        currentStudent.academic_status = existing.academic_status;
+        await currentStudent.save({ session });
 
-    // Sync active enrollment class/section/roll_no/student_name
-    await EnrollmentModel.updateMany(
-      { student_id: dto.id, status: 'Active' },
-      {
-        $set: {
-          student_name: dto.full_name,
-          class_name: dto.class_name,
-          section: dto.section,
-          roll_no: dto.roll_no,
-        },
-      }
-    );
+        const linkedUsers = await UserModel.find({
+          $or: [
+            { linked_id: existing.record_id || existing._id.toString() },
+            ...(existing.user_id ? [{ record_id: existing.user_id }] : []),
+          ],
+          role: 'student',
+        }).select('_id').session(session);
+        for (const linkedUser of linkedUsers) {
+          await UserModel.updateOne(
+            { _id: linkedUser._id },
+            { $set: { name: currentStudent.full_name } },
+            { session }
+          );
+        }
+
+        const studentAliases = Array.from(new Set([
+          existing.record_id || existing._id.toString(),
+          existing._id.toString(),
+          existing.admission_no,
+        ].filter(Boolean)));
+        const activeEnrollments = await EnrollmentModel.find({
+          student_id: { $in: studentAliases },
+          status: 'Active',
+        }).select('_id').session(session);
+        for (const enrollment of activeEnrollments) {
+          await EnrollmentModel.updateOne(
+            { _id: enrollment._id, status: 'Active' },
+            {
+              $set: {
+                student_name: currentStudent.full_name,
+                class_name: currentStudent.class_name,
+                section: currentStudent.section,
+                roll_no: currentStudent.roll_no,
+              },
+            },
+            { session }
+          );
+        }
+
+        return toStudentDto(currentStudent);
+      });
+    } finally {
+      await session.endSession();
+    }
+
+    if (!dto) {
+      throw new Error('Student update did not complete its database transaction.');
+    }
 
     await recordMongoAudit(req.user!, 'Updated Student Record', 'Student', dto.id, `Name: ${dto.full_name}`);
     return res.json(dto);
   } catch (err: any) {
-    if (err?.code === 11000) {
-      return res.status(409).json({ error: 'Duplicate student admission number or roll number conflict' });
+    if (err?.statusCode === 404) return res.status(404).json({ error: sanitizeErrorMessage(err.message) });
+    if (err?.statusCode === 409 || err?.code === 11000) {
+      return res.status(409).json({ error: sanitizeErrorMessage(err?.message || 'Duplicate student admission number or roll number conflict') });
     }
     return res.status(500).json({ error: sanitizeErrorMessage(err?.message || 'Failed to update student') });
   }
