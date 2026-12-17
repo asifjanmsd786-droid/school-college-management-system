@@ -305,7 +305,7 @@ export const api = {
       body: JSON.stringify(data),
     }),
 
-  confirmLinkChild: (data: { student_id: string; father_name?: string }) =>
+  confirmLinkChild: (data: { student_id: string; father_name: string; student_name: string; class_name: string; roll_no: string }) =>
     request<{
       success: boolean;
       message: string;
