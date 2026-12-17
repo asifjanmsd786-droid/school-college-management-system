@@ -597,7 +597,7 @@ async function getAuthenticatedTeacherMongo(req: AuthenticatedRequest): Promise<
   for (const asg of assignmentDocs) {
     if (
       asg.class_name &&
-      !mergedClasses.some(existing => existing.toLowerCase() === asg.class_name.toLowerCase())
+      !mergedClasses.some(existing => normalizeAcademicClassName(existing) === normalizeAcademicClassName(asg.class_name))
     ) {
       mergedClasses.push(asg.class_name);
     }
@@ -6587,8 +6587,8 @@ router.post('/attendance/batch', authenticateToken, requireRole(['super_admin', 
                 `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
               student_id: canonicalStudentId,
               student_name: rec.student_name || studentDoc.full_name,
-              class_name: rec.class_name || studentDoc.class_name,
-              section: rec.section || studentDoc.section || 'A',
+              class_name: studentDoc.class_name,
+              section: studentDoc.section || 'A',
               date: cleanDate,
               status: rec.status,
               remarks: nextRemarks,
@@ -12303,7 +12303,7 @@ router.post('/teacher/attendance', authenticateToken, requireExactRole(['teacher
         date: cleanDate,
       });
 
-      const resolvedSection = sanitizePlainText(section || rec.section || studentDoc.section || 'A', 60) || 'A';
+      const resolvedSection = sanitizePlainText(studentDoc.section || 'A', 60) || 'A';
       const resolvedRemarks =
         rec.remarks !== undefined
           ? sanitizePlainText(rec.remarks, 500)
