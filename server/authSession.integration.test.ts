@@ -510,6 +510,18 @@ test('admin enrollment transfer atomically closes the old enrollment and moves t
     status: 'Active',
     active_enrollment_key: computeActiveEnrollmentKey('AUTH-ENROLLMENT-TRANSFER-STUDENT', '2026-2027', 'Active'),
   });
+  await EnrollmentModel.create({
+    record_id: 'AUTH-ENROLLMENT-TRANSFER-HISTORY',
+    student_id: 'AUTH-ENROLLMENT-TRANSFER-STUDENT',
+    student_name: 'Enrollment Transfer Student',
+    class_name: 'Grade 4',
+    section: 'A',
+    academic_year: '2025-2026',
+    roll_no: '401',
+    enrollment_date: '2025-08-15',
+    status: 'Active',
+    active_enrollment_key: computeActiveEnrollmentKey('AUTH-ENROLLMENT-TRANSFER-STUDENT', '2025-2026', 'Active'),
+  });
 
   const login = await request('/auth/login', {
     method: 'POST',
@@ -537,6 +549,10 @@ test('admin enrollment transfer atomically closes the old enrollment and moves t
   const oldEnrollment = await EnrollmentModel.findOne({ record_id: 'AUTH-ENROLLMENT-TRANSFER-OLD' }).lean();
   assert.equal(oldEnrollment?.status, 'Transferred');
   assert.equal(oldEnrollment?.active_enrollment_key, undefined);
+  const historicalEnrollment = await EnrollmentModel.findOne({
+    record_id: 'AUTH-ENROLLMENT-TRANSFER-HISTORY',
+  }).lean();
+  assert.equal(historicalEnrollment?.status, 'Active', 'a transfer must not rewrite another academic year');
   const activeEnrollment = await EnrollmentModel.findOne({
     student_id: 'AUTH-ENROLLMENT-TRANSFER-STUDENT',
     academic_year: '2026-2027',
