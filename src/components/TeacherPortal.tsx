@@ -934,8 +934,12 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
         {teacher && (
           <div className="bg-white rounded-2xl border border-neutral-200 p-5 sm:p-7 shadow-xs mb-6 sm:mb-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
             <div className="flex items-center gap-4">
-              <div className="w-16 h-16 rounded-2xl bg-emerald-900 text-white font-bold text-2xl flex items-center justify-center shrink-0 shadow-sm">
-                {teacher.name ? teacher.name.charAt(0) : 'T'}
+              <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden border-2 border-emerald-100 bg-emerald-900 text-white font-bold text-2xl flex items-center justify-center shrink-0 shadow-sm">
+                {teacher.profile_photo ? (
+                  <AuthenticatedImage src={teacher.profile_photo} alt={`${teacher.name} profile`} className="absolute inset-0 block h-full w-full object-cover object-center" style={{ objectFit: 'cover', objectPosition: 'center', display: 'block' }} fallback={<span>{teacher.name ? teacher.name.charAt(0) : 'T'}</span>} />
+                ) : (
+                  <span>{teacher.name ? teacher.name.charAt(0) : 'T'}</span>
+                )}
               </div>
               <div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -1310,8 +1314,8 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-neutral-200">
                 <div>
                   <div className="flex items-center gap-3">
-                    <div className="h-20 w-16 shrink-0 overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50 flex items-center justify-center">
-                      {teacher.profile_photo ? <AuthenticatedImage src={teacher.profile_photo} alt={`${teacher.name} profile`} className="h-full w-full object-cover" fallback={<span className="text-lg font-bold text-emerald-900">{teacher.name.trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>} /> : <span className="text-lg font-bold text-emerald-900">{teacher.name.trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>}
+                    <div className="relative h-20 w-16 shrink-0 overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50 flex items-center justify-center">
+                      {teacher.profile_photo ? <AuthenticatedImage src={teacher.profile_photo} alt={`${teacher.name} profile`} className="absolute inset-0 block h-full w-full object-cover object-center" style={{ objectFit: 'cover', objectPosition: 'center', display: 'block' }} fallback={<span className="text-lg font-bold text-emerald-900">{teacher.name.trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>} /> : <span className="text-lg font-bold text-emerald-900">{teacher.name.trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>}
                     </div>
                     <div>
                   <h3 className="text-base font-bold text-neutral-900 font-display">Faculty Institutional Dossier</h3>
@@ -1447,8 +1451,8 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
 
                   <form onSubmit={handleSaveProfile} className="space-y-4">
                     <div className="flex items-center gap-3">
-                      <div className="h-20 w-16 overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50 flex items-center justify-center">
-                        {editProfilePhoto ? <AuthenticatedImage src={editProfilePhoto} alt="Teacher profile" className="h-full w-full object-cover" fallback={<span className="text-lg font-bold text-emerald-900">{teacher?.name?.trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>} /> : <span className="text-lg font-bold text-emerald-900">{teacher?.name?.trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>}
+                      <div className="relative h-20 w-16 overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50 flex items-center justify-center">
+                        {editProfilePhoto ? <AuthenticatedImage src={editProfilePhoto} alt="Teacher profile" className="absolute inset-0 block h-full w-full object-cover object-center" style={{ objectFit: 'cover', objectPosition: 'center', display: 'block' }} fallback={<span className="text-lg font-bold text-emerald-900">{teacher?.name?.trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>} /> : <span className="text-lg font-bold text-emerald-900">{teacher?.name?.trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>}
                       </div>
                       <div className="flex-1 space-y-1">
                         <label className="block text-xs font-semibold text-neutral-700 mb-1">Profile Photo</label>
