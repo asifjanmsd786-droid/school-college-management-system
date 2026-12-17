@@ -6,6 +6,7 @@ import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import { router } from './routes.ts';
 import { UserModel, type UserRole } from './models/User.ts';
+import { StudentModel } from './models/Student.ts';
 
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
 const TEST_DATABASE_NAME = `school_mgmt_auth_cookie_${process.pid}`;
@@ -196,4 +197,76 @@ test('logout clears the session cookie and revokes cookie-only access', async ()
 
   const restored = await request('/auth/me', { cookie });
   assert.equal(restored.status, 401);
+});
+
+test('parent registration defers child linking to name, class, roll number, and guardian verification', async () => {
+  await StudentModel.create({
+    record_id: 'AUTH-PARENT-LINK-STUDENT',
+    admission_no: 'SSC-AUTH-2026-9001',
+    roll_no: '110',
+    full_name: 'Student Example',
+    father_name: 'Guardian Example',
+    dob: '2010-05-15',
+    gender: 'Male',
+    class_name: 'Grade 9',
+    section: 'A',
+    contact_no: '',
+    address: '',
+    emergency_contact: '',
+    admission_date: '2026-12-17',
+    academic_status: 'Active',
+  });
+
+  const registration = await request('/auth/register-parent', {
+    method: 'POST',
+    forwardedProto: 'https',
+    body: {
+      full_name: 'Guardian Example',
+      email: 'auth-parent-link@example.test',
+      password: TEST_PASSWORD,
+      confirm_password: TEST_PASSWORD,
+      child_admission_no: 'SSC-AUTH-2026-9001',
+      child_dob: '2010-05-15',
+    },
+  });
+  assert.equal(registration.status, 201);
+  const cookie = parseCookie(registration.headers);
+  const initialLinks = objectValue(registration.body, 'linked_students');
+  assert.ok(Array.isArray(initialLinks));
+  assert.equal(initialLinks.length, 0, 'legacy admission number and DOB fields must not link a child during signup');
+
+  const search = await request('/parents/find-child', {
+    method: 'POST',
+    cookie,
+    body: {
+      father_name: 'Guardian Example',
+      student_name: 'Student Example',
+      class_name: 'Grade 9',
+      roll_no: '110',
+    },
+  });
+  assert.equal(search.status, 200);
+  const matches = objectValue(search.body, 'matches');
+  assert.ok(Array.isArray(matches));
+  assert.equal(matches.length, 1);
+  const candidateId = objectValue(matches[0], 'id');
+  assert.equal(candidateId, 'AUTH-PARENT-LINK-STUDENT');
+
+  const confirmation = await request('/parents/confirm-link-child', {
+    method: 'POST',
+    cookie,
+    body: { student_id: candidateId, father_name: 'Guardian Example' },
+  });
+  assert.equal(confirmation.status, 200);
+  const linkedStudents = objectValue(confirmation.body, 'linked_students');
+  assert.ok(Array.isArray(linkedStudents));
+  assert.equal(linkedStudents.length, 1);
+  assert.equal(objectValue(linkedStudents[0], 'id'), 'AUTH-PARENT-LINK-STUDENT');
+
+  const legacyEndpoint = await request('/parents/link-student', {
+    method: 'POST',
+    cookie,
+    body: { admission_no: 'SSC-AUTH-2026-9001', dob: '2010-05-15' },
+  });
+  assert.equal(legacyEndpoint.status, 404);
 });
