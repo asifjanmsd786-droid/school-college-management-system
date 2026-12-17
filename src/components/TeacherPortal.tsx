@@ -1632,6 +1632,20 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
                     </option>
                   ))}
                 </select>
+                <span className="text-xs font-semibold text-neutral-500">Section:</span>
+                <select
+                  value={selectedSection}
+                  onChange={e => {
+                    const nextSection = e.target.value;
+                    setSelectedSection(nextSection);
+                    loadStudents(selectedClass, nextSection);
+                  }}
+                  className="py-1.5 px-3 border border-neutral-300 rounded-lg text-xs font-semibold text-neutral-900 bg-white"
+                >
+                  {(assignedClasses.find((item: any) => item.class_name === selectedClass)?.sections || []).map((section: string) => (
+                    <option key={section} value={section}>{section}</option>
+                  ))}
+                </select>
               </div>
             </div>
 
@@ -1762,6 +1776,21 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
                       <option key={idx} value={cls.class_name}>
                         {cls.class_name}
                       </option>
+                    ))}
+                  </select>
+                  <span className="font-bold text-neutral-700">Section:</span>
+                  <select
+                    value={selectedSection}
+                    onChange={e => {
+                      const nextSection = e.target.value;
+                      setSelectedSection(nextSection);
+                      loadStudents(selectedClass, nextSection);
+                      loadAttendance(selectedClass, nextSection);
+                    }}
+                    className="py-1 px-2 border border-neutral-300 rounded-lg bg-white"
+                  >
+                    {(assignedClasses.find((item: any) => item.class_name === selectedClass)?.sections || []).map((section: string) => (
+                      <option key={section} value={section}>{section}</option>
                     ))}
                   </select>
                 </div>
