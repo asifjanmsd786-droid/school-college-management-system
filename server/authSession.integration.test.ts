@@ -7,6 +7,9 @@ import mongoose from 'mongoose';
 import { router } from './routes.ts';
 import { UserModel, type UserRole } from './models/User.ts';
 import { StudentModel } from './models/Student.ts';
+import { ClassModel } from './models/Class.ts';
+import { SectionModel } from './models/Section.ts';
+import { EnrollmentModel } from './models/Enrollment.ts';
 
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
 const TEST_DATABASE_NAME = `school_mgmt_auth_cookie_${process.pid}`;
@@ -197,6 +200,61 @@ test('logout clears the session cookie and revokes cookie-only access', async ()
 
   const restored = await request('/auth/me', { cookie });
   assert.equal(restored.status, 401);
+});
+
+
+test('student self-registration atomically creates its active enrollment', async () => {
+  await ClassModel.create({
+    record_id: 'AUTH-ENROLLMENT-CLASS-9',
+    name: 'Grade 9',
+    grade_level: '9',
+    stream: 'General',
+    capacity: 40,
+    class_teacher: '',
+  });
+  await SectionModel.create({
+    record_id: 'AUTH-ENROLLMENT-SECTION-9A',
+    name: 'A',
+    class_name: 'Grade 9',
+    capacity: 40,
+    room: '',
+    teacher_name: '',
+  });
+
+  const registration = await request('/auth/register-student', {
+    method: 'POST',
+    forwardedProto: 'https',
+    body: {
+      full_name: 'Enrollment Test Student',
+      email: 'auth-enrollment-student@example.test',
+      password: TEST_PASSWORD,
+      confirm_password: TEST_PASSWORD,
+      father_name: 'Enrollment Test Guardian',
+      dob: '2011-03-14',
+      gender: 'Male',
+      class_name: 'Grade 9',
+      section: 'A',
+      phone: '',
+      address: 'Paharpur',
+    },
+  });
+  assert.equal(registration.status, 201);
+  const profile = objectValue(registration.body, 'studentProfile');
+  const studentId = objectValue(profile, 'id');
+  assert.equal(typeof studentId, 'string');
+
+  const student = await StudentModel.findOne({ record_id: studentId }).lean();
+  assert.ok(student);
+  const enrollments = await EnrollmentModel.find({
+    student_id: studentId,
+    academic_year: '2026-2027',
+    status: 'Active',
+  }).lean();
+  assert.equal(enrollments.length, 1);
+  assert.equal(enrollments[0].class_name, 'Grade 9');
+  assert.equal(enrollments[0].section, 'A');
+  assert.equal(enrollments[0].roll_no, student.roll_no);
+  assert.equal(enrollments[0].enrollment_date, student.admission_date);
 });
 
 test('parent registration defers child linking to name, class, roll number, and guardian verification', async () => {
