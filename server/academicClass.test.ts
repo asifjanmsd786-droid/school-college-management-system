@@ -59,5 +59,6 @@ test('teacher attendance modal loads a fresh roster for its selected class and s
   const portal = readFileSync(new URL('../src/components/TeacherPortal.tsx', import.meta.url), 'utf8');
   assert.match(portal, /handleOpenMarkAttendanceForClass/);
   assert.match(portal, /api\.getTeacherStudents\(\{ class_name: className, section: sectionName \}\)/);
-  assert.match(portal, /setAttendanceRoster\(\(rosterStudents \|\| \[\]\)\.map/);
+  assert.match(portal, /setAttendanceRoster\(activeRoster\.map/);
+  assert.match(portal, /handleOpenMarkAttendance = async \(\) => \{\s*await handleOpenMarkAttendanceForScope\(selectedClass, selectedSection\)/);
 });
