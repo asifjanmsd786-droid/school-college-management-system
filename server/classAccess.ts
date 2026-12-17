@@ -41,7 +41,7 @@ export function normalizeAcademicSectionName(value: unknown): string {
   return String(value ?? '')
     .normalize('NFKC')
     .trim()
-    .replace(/^section\\s*[-:]?\\s*/i, '')
-    .replace(/\\s+/g, ' ')
+    .replace(/^section\s*[-:]?\s*/i, '')
+    .replace(/\s+/g, ' ')
     .toLowerCase();
 }
