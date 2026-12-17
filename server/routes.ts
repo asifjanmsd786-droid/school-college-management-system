@@ -6150,6 +6150,25 @@ router.put('/admissions/:id/status', authenticateToken, requireRole(['super_admi
       return res.status(404).json({ error: 'Application not found' });
     }
 
+    // Validate the target class and section before changing the application status.
+    // This prevents an invalid placement from leaving an Approved application without a student.
+    let canonicalClassName = '';
+    let admissionSectionName = 'A';
+    if (status === 'Approved' && req.body.createStudentRecord) {
+      const classDoc = await resolveExistingClassDoc(existingDoc.class_applying);
+      if (!classDoc) {
+        return res.status(409).json({ error: 'The admission class no longer exists in the academic class catalog. Re-select a valid class before creating the student record.' });
+      }
+      canonicalClassName = String(classDoc.name);
+      const configuredSections = await SectionModel.find({
+        class_name: { $regex: new RegExp('^' + escapeRegexLiteral(canonicalClassName) + '\\x24', 'i') },
+      }).sort({ created_at: 1, _id: 1 }).lean();
+      admissionSectionName =
+        configuredSections.find(section => normalizeAcademicSectionName(section.name) === 'a')?.name ||
+        configuredSections[0]?.name ||
+        'A';
+    }
+
     const nextDedupeKey = computeAdmissionDedupeKey(
       existingDoc.student_name,
       existingDoc.father_name,
@@ -6197,17 +6216,6 @@ router.put('/admissions/:id/status', authenticateToken, requireRole(['super_admi
       }).lean();
 
       if (!existingMongoStudent) {
-        const classDoc = await resolveExistingClassDoc(appDto.class_applying);
-        if (!classDoc) {
-          return res.status(409).json({ error: 'The admission class no longer exists in the academic class catalog. Re-select a valid class before creating the student record.' });
-        }
-        const canonicalClassName = String(classDoc.name);
-        const configuredSections = await SectionModel.find({
-          class_name: { $regex: new RegExp('^' + escapeRegexLiteral(canonicalClassName) + '\x24', 'i') },
-        }).sort({ created_at: 1, _id: 1 }).lean();
-        const admissionSectionName =
-          configuredSections.find(section => normalizeAcademicSectionName(section.name) === 'a')?.name ||
-          configuredSections[0]?.name || 'A';
         const year = new Date().getFullYear();
         const ts = Date.now();
         const randSuffix = Math.random().toString(36).slice(2, 6);
