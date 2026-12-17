@@ -252,10 +252,29 @@ test('parent registration defers child linking to name, class, roll number, and 
   const candidateId = objectValue(matches[0], 'id');
   assert.equal(candidateId, 'AUTH-PARENT-LINK-STUDENT');
 
+  const rejectedConfirmation = await request('/parents/confirm-link-child', {
+    method: 'POST',
+    cookie,
+    body: {
+      student_id: candidateId,
+      father_name: 'Guardian Example',
+      student_name: 'Student Example',
+      class_name: 'Grade 10',
+      roll_no: '110',
+    },
+  });
+  assert.equal(rejectedConfirmation.status, 403, 'confirmation must revalidate the submitted class against the live student record');
+
   const confirmation = await request('/parents/confirm-link-child', {
     method: 'POST',
     cookie,
-    body: { student_id: candidateId, father_name: 'Guardian Example' },
+    body: {
+      student_id: candidateId,
+      father_name: 'Guardian Example',
+      student_name: 'Student Example',
+      class_name: 'Grade 9',
+      roll_no: '110',
+    },
   });
   assert.equal(confirmation.status, 200);
   const linkedStudents = objectValue(confirmation.body, 'linked_students');
