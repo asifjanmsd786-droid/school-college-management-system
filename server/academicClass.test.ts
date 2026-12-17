@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { normalizeAcademicClassName } from './classAccess.ts';
+import { readFileSync } from 'node:fs';
+import { normalizeAcademicClassName, normalizeAcademicSectionName } from './classAccess.ts';
 
 test('class labels normalize formatting-only differences', () => {
   assert.equal(normalizeAcademicClassName('F.Sc'), normalizeAcademicClassName('FSc'));
@@ -22,4 +23,45 @@ test('empty and punctuation-only labels cannot produce a usable class key', () =
 test('class-name normalization resolves punctuation-only stream label variants', () => {
   assert.equal(normalizeAcademicClassName('F.sc'), normalizeAcademicClassName('F.Sc.'));
   assert.equal(normalizeAcademicClassName('F.sc'), normalizeAcademicClassName('FSc'));
+});
+
+
+test('section labels normalize the optional Section prefix and whitespace', () => {
+  assert.equal(normalizeAcademicSectionName('Section A'), normalizeAcademicSectionName('A'));
+  assert.equal(normalizeAcademicSectionName(' section   B '), 'b');
+  assert.notEqual(normalizeAcademicSectionName('A'), normalizeAcademicSectionName('B'));
+});
+
+test('admission placement is validated before approval status is persisted', () => {
+  const routes = readFileSync(new URL('./routes.ts', import.meta.url), 'utf8');
+  const start = routes.indexOf("router.put('/admissions/:id/status'");
+  const end = routes.indexOf("router.delete('/admissions/:id'", start);
+  assert.ok(start >= 0 && end > start);
+  const route = routes.slice(start, end);
+  const classValidation = route.indexOf('resolveExistingClassDoc(existingDoc.class_applying)');
+  const existingStudentCheck = route.search(/(?:const\s+)?existingMongoStudent = await StudentModel\.findOne/);
+  const statusWrite = route.indexOf('AdmissionModel.findOneAndUpdate');
+  assert.ok(classValidation >= 0 && statusWrite > classValidation);
+  assert.ok(existingStudentCheck >= 0 && statusWrite > existingStudentCheck);
+  assert.match(route, /existingClassKey !== requestedClassKey/);
+  assert.match(route, /class_name: canonicalClassName/);
+  assert.match(route, /section: admissionSectionName/);
+});
+
+test('teacher attendance writes the enrolled student class and section, not client labels', () => {
+  const routes = readFileSync(new URL('./routes.ts', import.meta.url), 'utf8');
+  const start = routes.indexOf("router.post('/teacher/attendance'");
+  const end = routes.indexOf('// 20.6 Exam Results', start);
+  assert.ok(start >= 0 && end > start);
+  const route = routes.slice(start, end);
+  assert.match(route, /class_name: studentDoc\.class_name/);
+  assert.match(route, /sanitizePlainText\(studentDoc\.section \|\| 'A', 60\)/);
+});
+
+test('teacher attendance modal loads a fresh roster for its selected class and section', () => {
+  const portal = readFileSync(new URL('../src/components/TeacherPortal.tsx', import.meta.url), 'utf8');
+  assert.match(portal, /handleOpenMarkAttendanceForClass/);
+  assert.match(portal, /api\.getTeacherStudents\(\{ class_name: className, section: sectionName \}\)/);
+  assert.match(portal, /setAttendanceRoster\(activeRoster\.map/);
+  assert.match(portal, /handleOpenMarkAttendance = async \(\) => \{\s*await handleOpenMarkAttendanceForScope\(selectedClass, selectedSection\)/);
 });

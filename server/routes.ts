@@ -32,6 +32,7 @@ import { buildStudentParentClaimFilter } from './parentAccess.ts';
 import { canTrackInquiry, createInquiryReference } from './contactTrackerSecurity.ts';
 import { validateAdminTeacherInitialPassword } from './adminTeacherAccountPolicy.ts';
 import { isClassAssignedToTeacher, normalizeClassAccessLabel } from './classAccess.ts';
+import { normalizeAcademicSectionName } from './classAccess.ts';
 import { normalizeAcademicClassName } from './classAccess.ts';
 import { toPublicTeacherDirectory } from './publicTeacherDirectory.ts';
 import { canAssignTeacherHomework, getTeacherAssignmentScopes, isTeacherAssignedToClassSection, isTeacherSubjectAssigned } from './teacherHomeworkAccess.ts';
@@ -597,7 +598,7 @@ async function getAuthenticatedTeacherMongo(req: AuthenticatedRequest): Promise<
   for (const asg of assignmentDocs) {
     if (
       asg.class_name &&
-      !mergedClasses.some(existing => existing.toLowerCase() === asg.class_name.toLowerCase())
+      !mergedClasses.some(existing => normalizeAcademicClassName(existing) === normalizeAcademicClassName(asg.class_name))
     ) {
       mergedClasses.push(asg.class_name);
     }
@@ -629,7 +630,7 @@ async function validateClassAndSectionForRelation(
       return { valid: false, error: 'Invalid section_id format' };
     }
     const secDoc = await SectionModel.findOne(buildCmsRecordLookupFilter(String(rawSectionId))).lean();
-    if (!secDoc || secDoc.class_name.toLowerCase() !== canonicalClassName.toLowerCase()) {
+    if (!secDoc || normalizeAcademicClassName(secDoc.class_name) !== normalizeAcademicClassName(canonicalClassName)) {
       return { valid: false, error: 'Invalid section_id reference for the specified class' };
     }
     cleanSection = secDoc.name;
@@ -638,22 +639,22 @@ async function validateClassAndSectionForRelation(
       class_name: { $regex: new RegExp(`^${escapeRegexLiteral(canonicalClassName)}$`, 'i') },
     }).lean();
     if (classSections.length > 0) {
-      const secLower = cleanSection.toLowerCase();
-      const validSec = classSections.some(s => {
-        const sLower = s.name.trim().toLowerCase();
+      const matchedSection = classSections.find(s => {
+        const sLower = normalizeAcademicSectionName(s.name);
+        const requestedSection = normalizeAcademicSectionName(cleanSection);
         return (
-          secLower === sLower ||
-          secLower.startsWith(`${sLower} (`) ||
-          sLower.startsWith(`${secLower} (`) ||
-          secLower === `section ${sLower}`
+          requestedSection === sLower ||
+          requestedSection.startsWith(`${sLower} (`) ||
+          sLower.startsWith(`${requestedSection} (`)
         );
       });
-      if (!validSec) {
+      if (!matchedSection) {
         return {
           valid: false,
           error: `Invalid section "${cleanSection}" for class "${canonicalClassName}". Defined sections: ${classSections.map(s => s.name).join(', ')}`,
         };
       }
+      cleanSection = matchedSection.name;
     }
   }
 
@@ -1559,8 +1560,12 @@ router.post('/auth/register-student', authRateLimiter, async (req: Request, res:
       admission_no = `SSC-${year}-${String(ts).slice(-5)}`;
     }
 
-    const cleanClassName = sanitizePlainText(class_name, 120);
-    const cleanSection = sanitizePlainText(section, 60) || 'A';
+    const classSectionCheck = await validateClassAndSectionForRelation(class_name, section);
+    if (!classSectionCheck.valid) {
+      return res.status(400).json({ error: classSectionCheck.error });
+    }
+    const cleanClassName = classSectionCheck.className;
+    const cleanSection = classSectionCheck.sectionName;
 
     // Allocate unique roll_no within (class_name, section)
     const totalStudentsCount = await StudentModel.countDocuments();
@@ -3612,10 +3617,16 @@ router.post('/students', authenticateToken, requireRole(['super_admin', 'admin']
 
     const cleanFullName = sanitizePlainText(full_name, 150);
     const cleanFatherName = sanitizePlainText(father_name, 150);
-    const cleanClassName = sanitizePlainText(class_name, 120);
-    if (!cleanFullName || !cleanFatherName || !cleanClassName) {
+    const requestedClassName = sanitizePlainText(class_name, 120);
+    if (!cleanFullName || !cleanFatherName || !requestedClassName) {
       return res.status(400).json({ error: 'Full name, Father name and Class are required' });
     }
+    const classSectionCheck = await validateClassAndSectionForRelation(requestedClassName, section);
+    if (!classSectionCheck.valid) {
+      return res.status(400).json({ error: classSectionCheck.error });
+    }
+    const cleanClassName = classSectionCheck.className;
+    const targetSection = classSectionCheck.sectionName;
 
     const ts = Date.now();
     const randSuffix = Math.random().toString(36).slice(2, 6);
@@ -3635,7 +3646,6 @@ router.post('/students', authenticateToken, requireRole(['super_admin', 'admin']
       });
     }
 
-    const targetSection = section ? sanitizePlainText(section, 60) || 'A' : 'A';
     let targetRoll = '';
     if (roll_no !== undefined && String(roll_no).trim()) {
       targetRoll = sanitizePlainText(roll_no, 30);
@@ -3778,16 +3788,23 @@ router.put('/students/:id', authenticateToken, requireRole(['super_admin', 'admi
     }
 
     const body = req.body || {};
-    const targetClass =
+    let targetClass =
       body.class_name !== undefined ? sanitizePlainText(body.class_name, 120) : existing.class_name;
-    const targetSec =
+    let targetSec =
       body.section !== undefined ? sanitizePlainText(body.section, 60) || 'A' : existing.section || 'A';
-    const targetRoll =
-      body.roll_no !== undefined ? sanitizePlainText(body.roll_no, 30) : existing.roll_no;
-
     if (!targetClass) {
       return res.status(400).json({ error: 'Class name cannot be empty' });
     }
+    if (body.class_name !== undefined || body.section !== undefined) {
+      const classSectionCheck = await validateClassAndSectionForRelation(targetClass, targetSec);
+      if (!classSectionCheck.valid) {
+        return res.status(400).json({ error: classSectionCheck.error });
+      }
+      targetClass = classSectionCheck.className;
+      targetSec = classSectionCheck.sectionName;
+    }
+    const targetRoll =
+      body.roll_no !== undefined ? sanitizePlainText(body.roll_no, 30) : existing.roll_no;
 
     if (body.admission_no !== undefined) {
       const nextAdm = sanitizePlainText(body.admission_no, 60);
@@ -5900,7 +5917,12 @@ router.post('/admissions/apply', contactRateLimiter, async (req: Request, res: R
   }
 
   try {
-    const dedupeKey = computeAdmissionDedupeKey(trimmedStudent, trimmedFather, trimmedClass, 'Pending')!;
+    const classDoc = await resolveExistingClassDoc(trimmedClass);
+    if (!classDoc) {
+      return res.status(400).json({ error: 'Please select a class that exists in the school academic class catalog.' });
+    }
+    const canonicalClassName = String(classDoc.name);
+    const dedupeKey = computeAdmissionDedupeKey(trimmedStudent, trimmedFather, canonicalClassName, 'Pending')!;
 
     // Check existing non-rejected application in authoritative MongoDB store
     const existingApp = await AdmissionModel.findOne({
@@ -5909,7 +5931,7 @@ router.post('/admissions/apply', contactRateLimiter, async (req: Request, res: R
         {
           student_name: { $regex: new RegExp(`^${escapeRegexLiteral(trimmedStudent)}$`, 'i') },
           father_name: { $regex: new RegExp(`^${escapeRegexLiteral(trimmedFather)}$`, 'i') },
-          class_applying: { $regex: new RegExp(`^${escapeRegexLiteral(trimmedClass)}$`, 'i') },
+          class_applying: { $regex: new RegExp(`^${escapeRegexLiteral(canonicalClassName)}$`, 'i') },
           status: { $ne: 'Rejected' },
         },
       ],
@@ -5917,7 +5939,7 @@ router.post('/admissions/apply', contactRateLimiter, async (req: Request, res: R
 
     if (existingApp) {
       return res.status(409).json({
-        error: `An admission application for ${trimmedStudent} in ${trimmedClass} has already been submitted (Application #${existingApp.application_no}, Status: ${existingApp.status}).`,
+        error: `An admission application for ${trimmedStudent} in ${canonicalClassName} has already been submitted (Application #${existingApp.application_no}, Status: ${existingApp.status}).`,
         application_no: existingApp.application_no,
       });
     }
@@ -5955,7 +5977,7 @@ router.post('/admissions/apply', contactRateLimiter, async (req: Request, res: R
           father_name: trimmedFather,
           dob: typeof dob === 'string' ? dob.trim() : '',
           gender: normalizedGender,
-          class_applying: trimmedClass,
+          class_applying: canonicalClassName,
           previous_school: previous_school ? String(previous_school).trim() : '',
           parent_phone: trimmedPhone,
           parent_email: parent_email ? String(parent_email).trim() : '',
@@ -5971,7 +5993,7 @@ router.post('/admissions/apply', contactRateLimiter, async (req: Request, res: R
           const racedExisting = await AdmissionModel.findOne({ active_dedupe_key: dedupeKey }).lean();
           if (racedExisting) {
             return res.status(409).json({
-              error: `An admission application for ${trimmedStudent} in ${trimmedClass} has already been submitted (Application #${racedExisting.application_no}, Status: ${racedExisting.status}).`,
+              error: `An admission application for ${trimmedStudent} in ${canonicalClassName} has already been submitted (Application #${racedExisting.application_no}, Status: ${racedExisting.status}).`,
               application_no: racedExisting.application_no,
             });
           }
@@ -6139,6 +6161,41 @@ router.put('/admissions/:id/status', authenticateToken, requireRole(['super_admi
       return res.status(404).json({ error: 'Application not found' });
     }
 
+    // Validate the target class and section before changing the application status.
+    // This prevents an invalid placement from leaving an Approved application without a student.
+    let canonicalClassName = '';
+    let admissionSectionName = 'A';
+    if (status === 'Approved' && req.body.createStudentRecord) {
+      const existingMongoStudent = await StudentModel.findOne({
+        full_name: { $regex: new RegExp('^' + escapeRegexLiteral(existingDoc.student_name) + '\\x24', 'i') },
+        father_name: { $regex: new RegExp('^' + escapeRegexLiteral(existingDoc.father_name) + '\\x24', 'i') },
+      }).lean();
+      if (existingMongoStudent) {
+        const existingClassKey = normalizeAcademicClassName(existingMongoStudent.class_name);
+        const requestedClassKey = normalizeAcademicClassName(existingDoc.class_applying);
+        if (!existingClassKey || existingClassKey !== requestedClassKey) {
+          return res.status(409).json({
+            error: 'A student profile with this student and father name already exists in another class. Use the controlled enrollment transfer workflow instead of creating or silently reassigning a second profile.',
+          });
+        }
+        canonicalClassName = String(existingMongoStudent.class_name);
+        admissionSectionName = sanitizePlainText(existingMongoStudent.section || 'A', 60) || 'A';
+      } else {
+        const classDoc = await resolveExistingClassDoc(existingDoc.class_applying);
+        if (!classDoc) {
+          return res.status(409).json({ error: 'The admission class no longer exists in the academic class catalog. Re-select a valid class before creating the student record.' });
+        }
+        canonicalClassName = String(classDoc.name);
+        const configuredSections = await SectionModel.find({
+          class_name: { $regex: new RegExp('^' + escapeRegexLiteral(canonicalClassName) + '\\x24', 'i') },
+        }).sort({ created_at: 1, _id: 1 }).lean();
+        admissionSectionName =
+          configuredSections.find(section => normalizeAcademicSectionName(section.name) === 'a')?.name ||
+          configuredSections[0]?.name ||
+          'A';
+      }
+    }
+
     const nextDedupeKey = computeAdmissionDedupeKey(
       existingDoc.student_name,
       existingDoc.father_name,
@@ -6207,8 +6264,8 @@ router.put('/admissions/:id/status', authenticateToken, requireRole(['super_admi
         let rollNo = String(rollNum);
         while (
           await StudentModel.exists({
-            class_name: { $regex: new RegExp(`^${escapeRegexLiteral(appDto.class_applying)}$`, 'i') },
-            section: { $regex: /^A$/i },
+            class_name: { $regex: new RegExp('^' + escapeRegexLiteral(canonicalClassName) + '\x24', 'i') },
+            section: { $regex: new RegExp('^' + escapeRegexLiteral(admissionSectionName) + '\x24', 'i') },
             roll_no: rollNo,
           })
         ) {
@@ -6225,8 +6282,8 @@ router.put('/admissions/:id/status', authenticateToken, requireRole(['super_admi
           father_name: appDto.father_name,
           dob: appDto.dob || '',
           gender: appDto.gender,
-          class_name: appDto.class_applying,
-          section: 'A',
+          class_name: canonicalClassName,
+          section: admissionSectionName,
           contact_no: appDto.parent_phone,
           address: appDto.address || '',
           emergency_contact: appDto.parent_phone,
@@ -6238,8 +6295,8 @@ router.put('/admissions/:id/status', authenticateToken, requireRole(['super_admi
           record_id: `enr_${ts}_${randSuffix}`,
           student_id: newStudentId,
           student_name: appDto.student_name,
-          class_name: appDto.class_applying,
-          section: 'A',
+          class_name: canonicalClassName,
+          section: admissionSectionName,
           academic_year: '2026-2027',
           roll_no: rollNo,
           enrolled_date: admissionDate,
@@ -6576,8 +6633,8 @@ router.post('/attendance/batch', authenticateToken, requireRole(['super_admin', 
                 `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
               student_id: canonicalStudentId,
               student_name: rec.student_name || studentDoc.full_name,
-              class_name: rec.class_name || studentDoc.class_name,
-              section: rec.section || studentDoc.section || 'A',
+              class_name: studentDoc.class_name,
+              section: studentDoc.section || 'A',
               date: cleanDate,
               status: rec.status,
               remarks: nextRemarks,
@@ -6593,8 +6650,8 @@ router.post('/attendance/batch', authenticateToken, requireRole(['super_admin', 
             $set: {
               student_id: canonicalStudentId,
               student_name: rec.student_name || studentDoc.full_name,
-              class_name: rec.class_name || studentDoc.class_name,
-              section: rec.section || studentDoc.section || 'A',
+              class_name: studentDoc.class_name,
+              section: studentDoc.section || 'A',
               date: cleanDate,
               status: rec.status,
               remarks: rec.remarks ? String(rec.remarks) : '',
@@ -12013,25 +12070,25 @@ router.get('/teacher/classes', authenticateToken, requireExactRole(['teacher']),
     ]);
 
     const classList = assignedClasses.map(className => {
-      const classInfo = allClassDocs.find((c: any) => c.name.toLowerCase() === className.toLowerCase());
+      const classInfo = allClassDocs.find((c: any) => normalizeAcademicClassName(c.name) === normalizeAcademicClassName(className));
       const studentsInClass = allStudentDocs.filter(
         (student: any) =>
-          (student.class_name || '').toLowerCase() === className.toLowerCase() &&
+          normalizeAcademicClassName(student.class_name) === normalizeAcademicClassName(className) &&
           isTeacherAssignedToClassSection(
             assignedClasses, assignmentScopes, String(student.class_name || ''), String(student.section || 'A')
           )
       );
       const mongoSections = allSectionDocs
         .filter((sec: any) =>
-          sec.class_name.toLowerCase() === className.toLowerCase() &&
+          normalizeAcademicClassName(sec.class_name) === normalizeAcademicClassName(className) &&
           isTeacherAssignedToClassSection(assignedClasses, assignmentScopes, className, String(sec.name || 'A'))
         )
         .map((sec: any) => sec.name);
       const studentSections = studentsInClass.map((s: any) => s.section).filter(Boolean);
-      const sections = Array.from(new Set([...mongoSections, ...studentSections]));
+      const sections = Array.from(new Map([...mongoSections, ...studentSections].map(section => [normalizeAcademicSectionName(section), section])).values());
       const todayAttendanceMarked = todayAttDocs.some(
         (attendance: any) =>
-          (attendance.class_name || '').toLowerCase() === className.toLowerCase() &&
+          normalizeAcademicClassName(attendance.class_name) === normalizeAcademicClassName(className) &&
           isTeacherAssignedToClassSection(
             assignedClasses, assignmentScopes, className, String(attendance.section || 'A')
           )
@@ -12042,11 +12099,11 @@ router.get('/teacher/classes', authenticateToken, requireExactRole(['teacher']),
         grade_level: classInfo?.grade_level || 'Secondary',
         stream: classInfo?.stream || 'General',
         student_count: studentsInClass.length,
-        sections: sections.length > 0 ? sections : ['A'],
+        sections,
         subject: teacher.subject,
         todayAttendanceMarked,
       };
-    });
+    }).filter(classEntry => classEntry.sections.length > 0);
 
     return res.json(classList);
   } catch (err: any) {
@@ -12084,12 +12141,12 @@ router.get('/teacher/students', authenticateToken, requireExactRole(['teacher'])
 
     if (class_name) {
       matchedDocs = matchedDocs.filter(
-        doc => String(doc.class_name || '').toLowerCase() === String(class_name).toLowerCase()
+        doc => normalizeAcademicClassName(doc.class_name) === normalizeAcademicClassName(class_name)
       );
     }
     if (section) {
       matchedDocs = matchedDocs.filter(
-        doc => String(doc.section || '').toLowerCase() === String(section).toLowerCase()
+        doc => normalizeAcademicSectionName(doc.section) === normalizeAcademicSectionName(section)
       );
     }
     if (search) {
@@ -12176,10 +12233,10 @@ router.get('/teacher/attendance', authenticateToken, requireExactRole(['teacher'
       .filter(a => isTeacherAssignedToClassSection(assignedClasses, assignmentScopes, a.class_name, a.section));
 
     if (class_name) {
-      records = records.filter(a => a.class_name.toLowerCase() === String(class_name).toLowerCase());
+      records = records.filter(a => normalizeAcademicClassName(a.class_name) === normalizeAcademicClassName(class_name));
     }
     if (section) {
-      records = records.filter(a => a.section.toLowerCase() === String(section).toLowerCase());
+      records = records.filter(a => normalizeAcademicSectionName(a.section) === normalizeAcademicSectionName(section));
     }
     if (date) {
       records = records.filter(a => a.date === String(date));
@@ -12292,7 +12349,7 @@ router.post('/teacher/attendance', authenticateToken, requireExactRole(['teacher
         date: cleanDate,
       });
 
-      const resolvedSection = sanitizePlainText(section || rec.section || studentDoc.section || 'A', 60) || 'A';
+      const resolvedSection = sanitizePlainText(studentDoc.section || 'A', 60) || 'A';
       const resolvedRemarks =
         rec.remarks !== undefined
           ? sanitizePlainText(rec.remarks, 500)

@@ -7,6 +7,7 @@ import { generateToken, revokeToken } from './auth.ts';
 import { UserModel } from './models/User.ts';
 import { ParentModel } from './models/Parent.ts';
 import { StudentModel } from './models/Student.ts';
+import { ClassModel } from './models/Class.ts';
 import { FeeModel } from './models/Fee.ts';
 import { FeePaymentModel } from './models/FeePayment.ts';
 import { NotificationModel } from './models/Notification.ts';
@@ -1381,6 +1382,8 @@ test('real MongoDB: teacher dashboards and attendance are scoped to exact assign
     role: 'super_admin',
     name: admin.name,
   });
+
+  await ClassModel.create({ record_id: 'ADMIN-WORKFLOW-CLASS', name: 'Admin Workflow Class' });
 
   const createdStudent = await request('/students', adminToken, {
     method: 'POST',
