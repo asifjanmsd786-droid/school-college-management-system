@@ -6161,15 +6161,41 @@ router.put('/admissions/:id/status', authenticateToken, requireRole(['super_admi
       return res.status(404).json({ error: 'Application not found' });
     }
 
-    // Validate the target class and section before changing the application status.
-    // This prevents an invalid placement from leaving an Approved application without a student.
+    // Validate the target class and any existing student placement before changing the application status.
+    // This prevents an invalid placement from leaving an Approved application without a matching student.
     let existingMongoStudent: any = null;
     let canonicalClassName = '';
     let admissionSectionName = 'A';
     if (status === 'Approved' && req.body.createStudentRecord) {
       existingMongoStudent = await StudentModel.findOne({
-        full_name: { $regex: new RegExp('^' + escapeRegexLiteral(existingDoc.student_name) + '
+        full_name: { $regex: new RegExp('^' + escapeRegexLiteral(existingDoc.student_name) + '$', 'i') },
+        father_name: { $regex: new RegExp('^' + escapeRegexLiteral(existingDoc.father_name) + '$', 'i') },
+      }).lean();
 
+      if (existingMongoStudent) {
+        const existingClassKey = normalizeAcademicClassName(existingMongoStudent.class_name);
+        const requestedClassKey = normalizeAcademicClassName(existingDoc.class_applying);
+        if (!existingClassKey || existingClassKey !== requestedClassKey) {
+          return res.status(409).json({
+            error: 'A student profile with this student and father name already exists in another class. Use the controlled enrollment transfer workflow instead of creating or silently reassigning a second profile.',
+          });
+        }
+        admissionSectionName = sanitizePlainText(existingMongoStudent.section || 'A', 60) || 'A';
+      } else {
+        const classDoc = await resolveExistingClassDoc(existingDoc.class_applying);
+        if (!classDoc) {
+          return res.status(409).json({ error: 'The admission class no longer exists in the academic class catalog. Re-select a valid class before creating the student record.' });
+        }
+        canonicalClassName = String(classDoc.name);
+        const configuredSections = await SectionModel.find({
+          class_name: { $regex: new RegExp('^' + escapeRegexLiteral(canonicalClassName) + '\\x24', 'i') },
+        }).sort({ created_at: 1, _id: 1 }).lean();
+        admissionSectionName =
+          configuredSections.find(section => normalizeAcademicSectionName(section.name) === 'a')?.name ||
+          configuredSections[0]?.name ||
+          'A';
+      }
+    }
     const nextDedupeKey = computeAdmissionDedupeKey(
       existingDoc.student_name,
       existingDoc.father_name,
