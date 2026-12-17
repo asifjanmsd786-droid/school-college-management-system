@@ -486,6 +486,33 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
     loadResults(newClass);
   };
 
+  // Load the exact class/section roster before opening roll call so stale students from a previous selection cannot be submitted.
+  const handleOpenMarkAttendanceForClass = async (classEntry: any) => {
+    const className = String(classEntry?.class_name || '');
+    const sectionName = Array.isArray(classEntry?.sections) ? String(classEntry.sections[0] || '') : '';
+    if (!className || !sectionName) {
+      setAttendanceMsg({ type: 'error', text: 'This class has no configured section. Ask administration to configure its sections and teacher assignment.' });
+      return;
+    }
+    setSelectedClass(className);
+    setSelectedSection(sectionName);
+    setActiveTab('attendance');
+    setAttendanceMsg(null);
+    try {
+      const rosterStudents = await api.getTeacherStudents({ class_name: className, section: sectionName });
+      setStudents(rosterStudents || []);
+      setAttendanceRoster((rosterStudents || []).map(student => ({
+        student_id: student.id,
+        student_name: student.full_name,
+        status: 'Present' as const,
+        remarks: '',
+      })));
+      setMarkingAttendance(true);
+    } catch (error: unknown) {
+      setAttendanceMsg({ type: 'error', text: error instanceof Error ? error.message : 'Unable to load this class section roster.' });
+    }
+  };
+
   // Setup Attendance Marking Roster
   const handleOpenMarkAttendance = () => {
     const roster = students
@@ -1202,12 +1229,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
                           <span className="text-neutral-300">·</span>
                           <button
                             onClick={() => {
-                              setSelectedClass(cls.class_name);
-                              const nextSection = Array.isArray(cls.sections) ? String(cls.sections[0] || '') : '';
-                              setSelectedSection(nextSection);
-                              loadStudents(cls.class_name, nextSection).then(() => {});
-                              setActiveTab('attendance');
-                              setAttendanceMsg({ type: 'error', text: 'Please select the section roster before opening roll call.' });
+                              handleOpenMarkAttendanceForClass(cls);
                             }}
                             className="text-[11px] font-semibold text-emerald-800 hover:underline cursor-pointer"
                           >
