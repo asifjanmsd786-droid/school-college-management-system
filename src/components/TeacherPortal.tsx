@@ -516,7 +516,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
   // Setup Attendance Marking Roster
   const handleOpenMarkAttendance = () => {
     const roster = students
-      .filter(student => !selectedSection || String(student.section || '').trim().toLowerCase() === selectedSection.trim().toLowerCase())
+      .filter(student => !selectedSection || String(student.section || '').trim().replace(/^section\s*/i, '').toLowerCase() === selectedSection.trim().replace(/^section\s*/i, '').toLowerCase())
       .map(s => ({
       student_id: s.id,
       student_name: s.full_name,
