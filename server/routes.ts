@@ -3557,8 +3557,9 @@ router.post('/students', authenticateToken, requireRole(['super_admin', 'admin']
       }
     }
 
-    let createdUserDoc: any = null;
     let newUserId = '';
+    let newUserEmail = '';
+    let newUserPasswordHash = '';
     if (email && String(email).trim()) {
       const cleanEmail = String(email).trim().toLowerCase();
       if (!validateEmail(cleanEmail)) {
@@ -3569,21 +3570,11 @@ router.post('/students', authenticateToken, requireRole(['super_admin', 'admin']
         return res.status(409).json({ error: 'A user account with this email address already exists' });
       }
       newUserId = `usr_${ts}_${randSuffix}`;
+      newUserEmail = cleanEmail;
       const rawPass =
         password && String(password).trim().length >= 6 ? String(password).trim() : `Student${randomNum}!`;
       const salt = await bcrypt.genSalt(10);
-      const password_hash = await bcrypt.hash(rawPass, salt);
-      createdUserDoc = await UserModel.create({
-        record_id: newUserId,
-        email: cleanEmail,
-        password_hash,
-        name: cleanFullName,
-        role: 'student',
-        phone: contact_no ? sanitizePlainText(contact_no, 40) : '',
-        linked_id: nextId,
-        linked_student_ids: [],
-        status: 'active',
-      });
+      newUserPasswordHash = await bcrypt.hash(rawPass, salt);
     }
 
     const admissionDate =
@@ -3596,46 +3587,65 @@ router.post('/students', authenticateToken, requireRole(['super_admin', 'admin']
     const resolvedGender: 'Male' | 'Female' | 'Other' =
       gender === 'Female' ? 'Female' : gender === 'Other' ? 'Other' : 'Male';
 
-    let createdStudent: any;
+    const academicYear = '2026-2027';
+    let createdStudent: mongoose.HydratedDocument<IStudent> | null = null;
+    const session = await mongoose.startSession();
     try {
-      createdStudent = await StudentModel.create({
-        record_id: nextId,
-        ...(newUserId ? { user_id: newUserId } : {}),
-        admission_no,
-        roll_no: targetRoll,
-        full_name: cleanFullName,
-        father_name: cleanFatherName,
-        dob: dob !== undefined ? sanitizePlainText(dob, 20) : '2010-01-01',
-        gender: resolvedGender,
-        class_name: cleanClassName,
-        section: targetSection,
-        contact_no: contact_no ? sanitizePlainText(contact_no, 40) : '',
-        address: address ? sanitizePlainText(address, 300) : '',
-        emergency_contact: emergency_contact ? sanitizePlainText(emergency_contact, 40) : '',
-        admission_date: admissionDate,
-        academic_status: resolvedAcademicStatus,
+      await session.withTransaction(async () => {
+        if (newUserId) {
+          await UserModel.create([{
+            record_id: newUserId,
+            email: newUserEmail,
+            password_hash: newUserPasswordHash,
+            name: cleanFullName,
+            role: 'student',
+            phone: contact_no ? sanitizePlainText(contact_no, 40) : '',
+            linked_id: nextId,
+            linked_student_ids: [],
+            status: 'active',
+          }], { session });
+        }
+
+        const [studentDoc] = await StudentModel.create([{
+          record_id: nextId,
+          ...(newUserId ? { user_id: newUserId } : {}),
+          admission_no,
+          roll_no: targetRoll,
+          full_name: cleanFullName,
+          father_name: cleanFatherName,
+          dob: dob !== undefined ? sanitizePlainText(dob, 20) : '2010-01-01',
+          gender: resolvedGender,
+          class_name: cleanClassName,
+          section: targetSection,
+          contact_no: contact_no ? sanitizePlainText(contact_no, 40) : '',
+          address: address ? sanitizePlainText(address, 300) : '',
+          emergency_contact: emergency_contact ? sanitizePlainText(emergency_contact, 40) : '',
+          admission_date: admissionDate,
+          academic_status: resolvedAcademicStatus,
+        }], { session });
+        createdStudent = studentDoc;
+
+        if (resolvedAcademicStatus === 'Active') {
+          await EnrollmentModel.create([{
+            record_id: `enr_${ts}_${randSuffix}`,
+            student_id: nextId,
+            student_name: cleanFullName,
+            class_name: cleanClassName,
+            section: targetSection,
+            academic_year: academicYear,
+            roll_no: targetRoll,
+            enrollment_date: admissionDate,
+            status: 'Active',
+            active_enrollment_key: computeActiveEnrollmentKey(nextId, academicYear, 'Active'),
+          }], { session });
+        }
       });
-    } catch (studentCreateErr) {
-      if (createdUserDoc) {
-        await UserModel.deleteOne({ _id: createdUserDoc._id }).catch(() => {});
-      }
-      throw studentCreateErr;
+    } finally {
+      await session.endSession();
     }
 
-    const academicYear = '2026-2027';
-    if (resolvedAcademicStatus === 'Active') {
-      await EnrollmentModel.create({
-        record_id: `enr_${ts}_${randSuffix}`,
-        student_id: nextId,
-        student_name: cleanFullName,
-        class_name: cleanClassName,
-        section: targetSection,
-        academic_year: academicYear,
-        roll_no: targetRoll,
-        enrolled_date: admissionDate,
-        status: 'Active',
-        active_enrollment_key: computeActiveEnrollmentKey(nextId, academicYear, 'Active'),
-      }).catch(() => {});
+    if (!createdStudent) {
+      throw new Error('Student creation did not complete its database transaction.');
     }
 
     const dto = toStudentDto(createdStudent);
