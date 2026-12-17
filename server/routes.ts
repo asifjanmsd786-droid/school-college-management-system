@@ -2135,9 +2135,11 @@ router.post('/parents/find-child', sensitiveActionRateLimiter, authenticateToken
 
 // 2. Confirm & Link Verified Child to Guardian Account
 router.post('/parents/confirm-link-child', sensitiveActionRateLimiter, authenticateToken, requireRole(['parent']), async (req: AuthenticatedRequest, res: Response) => {
-  const { student_id, father_name } = req.body || {};
-  if (!student_id) {
-    return res.status(400).json({ error: 'Student ID is required for confirmation' });
+  const { student_id, father_name, student_name, class_name, roll_no } = req.body || {};
+  if (!student_id || !student_name || !class_name || !roll_no) {
+    return res.status(400).json({
+      error: 'Student ID, student name, class, and roll number are required to confirm the child link.',
+    });
   }
   if (!ensureMongoReady(res)) return;
 
@@ -2150,6 +2152,17 @@ router.post('/parents/confirm-link-child', sensitiveActionRateLimiter, authentic
     const studentDoc = await findStudentByAnyId(String(student_id));
     if (!studentDoc) {
       return res.status(404).json({ error: 'Student record could not be found' });
+    }
+
+    const identityMatches =
+      isStudentNameMatch(studentDoc.full_name, String(student_name)) &&
+      isStudentClassMatch(studentDoc.class_name, String(class_name)) &&
+      isStudentRollMatch(studentDoc.roll_no, String(roll_no));
+
+    if (!identityMatches) {
+      return res.status(403).json({
+        error: 'Student could not be verified. Please check the student name, class, and roll number.',
+      });
     }
 
     const fatherMatches = father_name
