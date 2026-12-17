@@ -1983,23 +1983,10 @@ function isStudentNameMatch(studentName: string, inputName: string): boolean {
 }
 
 function isStudentClassMatch(studentClass: string, inputClass: string): boolean {
-  const s = String(studentClass || '').toLowerCase().trim();
-  const inp = String(inputClass || '').toLowerCase().trim();
-  if (!s || !inp) return false;
-  if (s === inp || s.includes(inp) || inp.includes(s)) return true;
-
-  const sNorm = s.replace(/[^a-z0-9]/g, '');
-  const inpNorm = inp.replace(/[^a-z0-9]/g, '');
-  if (sNorm && inpNorm && (sNorm.includes(inpNorm) || inpNorm.includes(sNorm))) return true;
-
-  const sDigits = s.match(/\b\d+\b/) || s.match(/\d+/);
-  const inpDigits = inp.match(/\b\d+\b/) || inp.match(/\d+/);
-  if (sDigits && inpDigits && sDigits[0] === inpDigits[0]) {
-    return true;
-  }
-  return false;
+  const studentClassKey = normalizeAcademicClassName(studentClass);
+  const inputClassKey = normalizeAcademicClassName(inputClass);
+  return Boolean(studentClassKey && inputClassKey && studentClassKey === inputClassKey);
 }
-
 function isStudentRollMatch(studentRoll: string, inputRoll: string): boolean {
   const s = String(studentRoll || '').trim().toLowerCase();
   const inp = String(inputRoll || '').trim().toLowerCase();
