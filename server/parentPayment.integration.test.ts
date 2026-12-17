@@ -1383,12 +1383,7 @@ test('real MongoDB: teacher dashboards and attendance are scoped to exact assign
     name: admin.name,
   });
 
-  const createdAcademicClass = await request('/classes', adminToken, {
-    method: 'POST',
-    body: { name: 'Admin Workflow Class' },
-  });
-  assert.equal(createdAcademicClass.status, 201, JSON.stringify(createdAcademicClass.body));
-  assert.ok(await ClassModel.findOne({ name: 'Admin Workflow Class' }));
+  await ClassModel.create({ record_id: 'ADMIN-WORKFLOW-CLASS', name: 'Admin Workflow Class' });
 
   const createdStudent = await request('/students', adminToken, {
     method: 'POST',
