@@ -31,7 +31,7 @@ import {
 import { buildStudentParentClaimFilter } from './parentAccess.ts';
 import { canTrackInquiry, createInquiryReference } from './contactTrackerSecurity.ts';
 import { validateAdminTeacherInitialPassword } from './adminTeacherAccountPolicy.ts';
-import { isClassAssignedToTeacher, normalizeClassAccessLabel } from './classAccess.ts';
+import { isClassAssignedToTeacher, normalizeClassAccessLabel, normalizeAcademicSectionName } from './classAccess.ts';
 import { normalizeAcademicClassName } from './classAccess.ts';
 import { toPublicTeacherDirectory } from './publicTeacherDirectory.ts';
 import { canAssignTeacherHomework, getTeacherAssignmentScopes, isTeacherAssignedToClassSection, isTeacherSubjectAssigned } from './teacherHomeworkAccess.ts';
@@ -6404,7 +6404,7 @@ router.get('/attendance', authenticateToken, requireRole(['super_admin', 'admin'
           assignedClasses, assignmentScopes, a.class_name, a.section || 'A'
         ));
       if (class_name) result = result.filter(a => normalizeAcademicClassName(a.class_name) === normalizeAcademicClassName(class_name));
-      if (section) result = result.filter(a => a.section.toLowerCase() === String(section).toLowerCase());
+      if (section) result = result.filter(a => normalizeAcademicSectionName(a.section) === normalizeAcademicSectionName(section));
       if (studentAliasIds) result = result.filter(a => studentAliasIds!.has(a.student_id));
       return res.json(result);
     }
@@ -12094,7 +12094,7 @@ router.get('/teacher/students', authenticateToken, requireExactRole(['teacher'])
     }
     if (section) {
       matchedDocs = matchedDocs.filter(
-        doc => String(doc.section || '').toLowerCase() === String(section).toLowerCase()
+        doc => normalizeAcademicSectionName(doc.section) === normalizeAcademicSectionName(section)
       );
     }
     if (search) {
@@ -12184,7 +12184,7 @@ router.get('/teacher/attendance', authenticateToken, requireExactRole(['teacher'
       records = records.filter(a => normalizeAcademicClassName(a.class_name) === normalizeAcademicClassName(class_name));
     }
     if (section) {
-      records = records.filter(a => a.section.toLowerCase() === String(section).toLowerCase());
+      records = records.filter(a => normalizeAcademicSectionName(a.section) === normalizeAcademicSectionName(section));
     }
     if (date) {
       records = records.filter(a => a.date === String(date));
@@ -19657,7 +19657,7 @@ router.get('/teacher/students', authenticateToken, requireExactRole(['teacher'])
     }
     if (section) {
       matchedDocs = matchedDocs.filter(
-        doc => String(doc.section || '').toLowerCase() === String(section).toLowerCase()
+        doc => normalizeAcademicSectionName(doc.section) === normalizeAcademicSectionName(section)
       );
     }
     if (search) {
