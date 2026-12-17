@@ -5746,6 +5746,7 @@ router.post('/admin/enrollments/transfer', authenticateToken, requireRole(['supe
 
         const currentEnrollments = await EnrollmentModel.find({
           student_id: { $in: [canonicalStudentId, currentStudent._id.toString()] },
+          academic_year: year,
           status: 'Active',
         }).select('_id').session(session);
 
