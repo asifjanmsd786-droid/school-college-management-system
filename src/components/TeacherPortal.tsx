@@ -384,8 +384,11 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
       // Load initial students for the default selected class
       const targetClass = dash?.assignedClasses?.[0] || prof?.classes?.[0];
       if (targetClass) {
-        loadStudents(targetClass);
-        loadAttendance(targetClass);
+        const classEntry = (classes || []).find((item: any) => item.class_name === targetClass);
+        const initialSection = Array.isArray(classEntry?.sections) ? String(classEntry.sections[0] || '') : '';
+        setSelectedSection(initialSection);
+        loadStudents(targetClass, initialSection);
+        loadAttendance(targetClass, initialSection);
         loadResults(targetClass);
       }
     } catch (err: any) {
@@ -396,11 +399,11 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
     }
   };
 
-  const loadStudents = async (className?: string) => {
+  const loadStudents = async (className?: string, sectionName: string = selectedSection) => {
     try {
       const stdList = await api.getTeacherStudents({
         class_name: className || selectedClass,
-        section: selectedSection,
+        section: sectionName || undefined,
         search: studentSearch,
       });
       setStudents(stdList || []);
@@ -409,11 +412,11 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
     }
   };
 
-  const loadAttendance = async (className?: string) => {
+  const loadAttendance = async (className?: string, sectionName: string = selectedSection) => {
     try {
       const att = await api.getTeacherAttendance({
         class_name: className || selectedClass,
-        section: selectedSection,
+        section: sectionName || undefined,
         filter: attendanceFilter,
         date: attendanceFilter === 'today' ? attendanceDate : undefined,
         start_date: customStartDate,
@@ -474,15 +477,20 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
 
   // When selected class changes, refresh students, attendance, and results
   const handleClassChange = (newClass: string) => {
+    const classEntry = assignedClasses.find((item: any) => item.class_name === newClass);
+    const nextSection = Array.isArray(classEntry?.sections) ? String(classEntry.sections[0] || '') : '';
     setSelectedClass(newClass);
-    loadStudents(newClass);
-    loadAttendance(newClass);
+    setSelectedSection(nextSection);
+    loadStudents(newClass, nextSection);
+    loadAttendance(newClass, nextSection);
     loadResults(newClass);
   };
 
   // Setup Attendance Marking Roster
   const handleOpenMarkAttendance = () => {
-    const roster = students.map(s => ({
+    const roster = students
+      .filter(student => !selectedSection || String(student.section || '').trim().toLowerCase() === selectedSection.trim().toLowerCase())
+      .map(s => ({
       student_id: s.id,
       student_name: s.full_name,
       status: 'Present' as const,
@@ -1182,8 +1190,10 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
                           <button
                             onClick={() => {
                               setSelectedClass(cls.class_name);
+                              const nextSection = Array.isArray(cls.sections) ? String(cls.sections[0] || '') : '';
+                              setSelectedSection(nextSection);
                               setActiveTab('students');
-                              loadStudents(cls.class_name);
+                              loadStudents(cls.class_name, nextSection);
                             }}
                             className="text-[11px] font-semibold text-emerald-800 hover:underline cursor-pointer"
                           >
@@ -1193,8 +1203,11 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
                           <button
                             onClick={() => {
                               setSelectedClass(cls.class_name);
+                              const nextSection = Array.isArray(cls.sections) ? String(cls.sections[0] || '') : '';
+                              setSelectedSection(nextSection);
+                              loadStudents(cls.class_name, nextSection).then(() => {});
                               setActiveTab('attendance');
-                              handleOpenMarkAttendance();
+                              setAttendanceMsg({ type: 'error', text: 'Please select the section roster before opening roll call.' });
                             }}
                             className="text-[11px] font-semibold text-emerald-800 hover:underline cursor-pointer"
                           >
