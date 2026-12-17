@@ -12013,17 +12013,17 @@ router.get('/teacher/classes', authenticateToken, requireExactRole(['teacher']),
     ]);
 
     const classList = assignedClasses.map(className => {
-      const classInfo = allClassDocs.find((c: any) => c.name.toLowerCase() === className.toLowerCase());
+      const classInfo = allClassDocs.find((c: any) => normalizeAcademicClassName(c.name) === normalizeAcademicClassName(className));
       const studentsInClass = allStudentDocs.filter(
         (student: any) =>
-          (student.class_name || '').toLowerCase() === className.toLowerCase() &&
+          normalizeAcademicClassName(student.class_name) === normalizeAcademicClassName(className) &&
           isTeacherAssignedToClassSection(
             assignedClasses, assignmentScopes, String(student.class_name || ''), String(student.section || 'A')
           )
       );
       const mongoSections = allSectionDocs
         .filter((sec: any) =>
-          sec.class_name.toLowerCase() === className.toLowerCase() &&
+          normalizeAcademicClassName(sec.class_name) === normalizeAcademicClassName(className) &&
           isTeacherAssignedToClassSection(assignedClasses, assignmentScopes, className, String(sec.name || 'A'))
         )
         .map((sec: any) => sec.name);
@@ -12031,7 +12031,7 @@ router.get('/teacher/classes', authenticateToken, requireExactRole(['teacher']),
       const sections = Array.from(new Set([...mongoSections, ...studentSections]));
       const todayAttendanceMarked = todayAttDocs.some(
         (attendance: any) =>
-          (attendance.class_name || '').toLowerCase() === className.toLowerCase() &&
+          normalizeAcademicClassName(attendance.class_name) === normalizeAcademicClassName(className) &&
           isTeacherAssignedToClassSection(
             assignedClasses, assignmentScopes, className, String(attendance.section || 'A')
           )
@@ -12084,7 +12084,7 @@ router.get('/teacher/students', authenticateToken, requireExactRole(['teacher'])
 
     if (class_name) {
       matchedDocs = matchedDocs.filter(
-        doc => String(doc.class_name || '').toLowerCase() === String(class_name).toLowerCase()
+        doc => normalizeAcademicClassName(doc.class_name) === normalizeAcademicClassName(class_name)
       );
     }
     if (section) {
@@ -12176,7 +12176,7 @@ router.get('/teacher/attendance', authenticateToken, requireExactRole(['teacher'
       .filter(a => isTeacherAssignedToClassSection(assignedClasses, assignmentScopes, a.class_name, a.section));
 
     if (class_name) {
-      records = records.filter(a => a.class_name.toLowerCase() === String(class_name).toLowerCase());
+      records = records.filter(a => normalizeAcademicClassName(a.class_name) === normalizeAcademicClassName(class_name));
     }
     if (section) {
       records = records.filter(a => a.section.toLowerCase() === String(section).toLowerCase());
