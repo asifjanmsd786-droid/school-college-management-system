@@ -1767,12 +1767,6 @@ router.post('/auth/register-parent', authRateLimiter, async (req: Request, res: 
         linked_students: linkedStudentIds,
       });
     } catch (parentCreateError) {
-      if (pendingStudentDoc) {
-        await StudentModel.updateOne(
-          { _id: pendingStudentDoc._id, parent_user_id: newUserId },
-          { $set: { parent_user_id: '' } }
-        ).catch(() => {});
-      }
       await UserModel.deleteOne({ _id: createdUser._id }).catch(() => {});
       throw parentCreateError;
     }
