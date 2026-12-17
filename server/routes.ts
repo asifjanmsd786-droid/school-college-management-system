@@ -630,7 +630,7 @@ async function validateClassAndSectionForRelation(
       return { valid: false, error: 'Invalid section_id format' };
     }
     const secDoc = await SectionModel.findOne(buildCmsRecordLookupFilter(String(rawSectionId))).lean();
-    if (!secDoc || secDoc.class_name.toLowerCase() !== canonicalClassName.toLowerCase()) {
+    if (!secDoc || normalizeAcademicClassName(secDoc.class_name) !== normalizeAcademicClassName(canonicalClassName)) {
       return { valid: false, error: 'Invalid section_id reference for the specified class' };
     }
     cleanSection = secDoc.name;
@@ -640,21 +640,22 @@ async function validateClassAndSectionForRelation(
     }).lean();
     if (classSections.length > 0) {
       const secLower = cleanSection.toLowerCase();
-      const validSec = classSections.some(s => {
-        const sLower = s.name.trim().toLowerCase();
+      const matchedSection = classSections.find(s => {
+        const sLower = normalizeAcademicSectionName(s.name);
+        const requestedSection = normalizeAcademicSectionName(cleanSection);
         return (
-          secLower === sLower ||
-          secLower.startsWith(`${sLower} (`) ||
-          sLower.startsWith(`${secLower} (`) ||
-          secLower === `section ${sLower}`
+          requestedSection === sLower ||
+          requestedSection.startsWith(`${sLower} (`) ||
+          sLower.startsWith(`${requestedSection} (`)
         );
       });
-      if (!validSec) {
+      if (!matchedSection) {
         return {
           valid: false,
           error: `Invalid section "${cleanSection}" for class "${canonicalClassName}". Defined sections: ${classSections.map(s => s.name).join(', ')}`,
         };
       }
+      cleanSection = matchedSection.name;
     }
   }
 
@@ -1560,8 +1561,12 @@ router.post('/auth/register-student', authRateLimiter, async (req: Request, res:
       admission_no = `SSC-${year}-${String(ts).slice(-5)}`;
     }
 
-    const cleanClassName = sanitizePlainText(class_name, 120);
-    const cleanSection = sanitizePlainText(section, 60) || 'A';
+    const classSectionCheck = await validateClassAndSectionForRelation(class_name, section);
+    if (!classSectionCheck.valid) {
+      return res.status(400).json({ error: classSectionCheck.error });
+    }
+    const cleanClassName = classSectionCheck.className;
+    const cleanSection = classSectionCheck.sectionName;
 
     // Allocate unique roll_no within (class_name, section)
     const totalStudentsCount = await StudentModel.countDocuments();
@@ -3613,10 +3618,16 @@ router.post('/students', authenticateToken, requireRole(['super_admin', 'admin']
 
     const cleanFullName = sanitizePlainText(full_name, 150);
     const cleanFatherName = sanitizePlainText(father_name, 150);
-    const cleanClassName = sanitizePlainText(class_name, 120);
-    if (!cleanFullName || !cleanFatherName || !cleanClassName) {
+    const requestedClassName = sanitizePlainText(class_name, 120);
+    if (!cleanFullName || !cleanFatherName || !requestedClassName) {
       return res.status(400).json({ error: 'Full name, Father name and Class are required' });
     }
+    const classSectionCheck = await validateClassAndSectionForRelation(requestedClassName, section);
+    if (!classSectionCheck.valid) {
+      return res.status(400).json({ error: classSectionCheck.error });
+    }
+    const cleanClassName = classSectionCheck.className;
+    const targetSection = classSectionCheck.sectionName;
 
     const ts = Date.now();
     const randSuffix = Math.random().toString(36).slice(2, 6);
@@ -3636,7 +3647,6 @@ router.post('/students', authenticateToken, requireRole(['super_admin', 'admin']
       });
     }
 
-    const targetSection = section ? sanitizePlainText(section, 60) || 'A' : 'A';
     let targetRoll = '';
     if (roll_no !== undefined && String(roll_no).trim()) {
       targetRoll = sanitizePlainText(roll_no, 30);
