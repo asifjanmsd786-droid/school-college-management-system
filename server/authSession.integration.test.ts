@@ -241,8 +241,9 @@ test('student self-registration atomically creates its active enrollment', async
   });
   assert.equal(registration.status, 201);
   const profile = objectValue(registration.body, 'studentProfile');
-  const studentId = objectValue(profile, 'id');
-  assert.equal(typeof studentId, 'string');
+  const studentIdValue = objectValue(profile, 'id');
+  assert.equal(typeof studentIdValue, 'string');
+  const studentId = String(studentIdValue);
 
   const student = await StudentModel.findOne({ record_id: studentId }).lean();
   assert.ok(student);
@@ -302,7 +303,9 @@ test('admin student creation atomically writes the account, student, and active 
     },
   });
   assert.equal(created.status, 201);
-  const studentId = objectValue(created.body, 'id');
+  const studentIdValue = objectValue(created.body, 'id');
+  assert.equal(typeof studentIdValue, 'string');
+  const studentId = String(studentIdValue);
   const student = await StudentModel.findOne({ record_id: studentId }).lean();
   assert.ok(student);
   assert.ok(await UserModel.findOne({ email: 'admin-enrollment-student@example.test', role: 'student' }).lean());
@@ -358,7 +361,7 @@ test('admission approval atomically creates a student and matching active enroll
   assert.equal(login.status, 200);
   const cookie = parseCookie(login.headers);
 
-  const approval = await request(`/admissions/${admission.record_id}/status`, {
+  const approval = await request(`/admissions/${String(admission.record_id)}/status`, {
     method: 'PUT',
     cookie,
     body: { status: 'Approved', createStudentRecord: true },
