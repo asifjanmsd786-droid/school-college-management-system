@@ -6107,13 +6107,12 @@ router.put('/admissions/:id/status', authenticateToken, requireRole(['super_admi
       updateOps.$unset = { active_dedupe_key: 1 };
     }
 
-    let updatedDoc: any = null;
     let appDto: ReturnType<typeof toAdmissionDto> | null = null;
     const session = await mongoose.startSession();
     try {
-      await session.withTransaction(async () => {
+      appDto = await session.withTransaction(async () => {
         try {
-          updatedDoc = await AdmissionModel.findOneAndUpdate({ _id: existingDoc._id }, updateOps, {
+          const updatedDoc = await AdmissionModel.findOneAndUpdate({ _id: existingDoc._id }, updateOps, {
             returnDocument: 'after',
             runValidators: true,
             session,
@@ -6132,13 +6131,13 @@ router.put('/admissions/:id/status', authenticateToken, requireRole(['super_admi
           throw Object.assign(new Error('Application not found'), { statusCode: 404 });
         }
 
-        appDto = toAdmissionDto(updatedDoc);
+        const transactionAppDto = toAdmissionDto(updatedDoc);
 
         // Approval, student creation, and active enrollment are one transaction.
         if (status === 'Approved' && req.body.createStudentRecord) {
           const existingMongoStudent = await StudentModel.findOne({
-            full_name: { $regex: new RegExp(`^${escapeRegexLiteral(appDto.student_name)}$`, 'i') },
-            father_name: { $regex: new RegExp(`^${escapeRegexLiteral(appDto.father_name)}$`, 'i') },
+            full_name: { $regex: new RegExp(`^${escapeRegexLiteral(transactionAppDto.student_name)}$`, 'i') },
+            father_name: { $regex: new RegExp(`^${escapeRegexLiteral(transactionAppDto.father_name)}$`, 'i') },
           }).session(session).lean();
 
           const academicYear = '2026-2027';
@@ -6202,15 +6201,15 @@ router.put('/admissions/:id/status', authenticateToken, requireRole(['super_admi
               record_id: newStudentId,
               admission_no: admissionNo,
               roll_no: rollNo,
-              full_name: appDto.student_name,
-              father_name: appDto.father_name,
-              dob: appDto.dob || '',
-              gender: appDto.gender,
+              full_name: transactionAppDto.student_name,
+              father_name: transactionAppDto.father_name,
+              dob: transactionAppDto.dob || '',
+              gender: transactionAppDto.gender,
               class_name: canonicalClassName,
               section: admissionSectionName,
-              contact_no: appDto.parent_phone,
-              address: appDto.address || '',
-              emergency_contact: appDto.parent_phone,
+              contact_no: transactionAppDto.parent_phone,
+              address: transactionAppDto.address || '',
+              emergency_contact: transactionAppDto.parent_phone,
               admission_date: admissionDate,
               academic_status: 'Active',
             }], { session });
@@ -6218,7 +6217,7 @@ router.put('/admissions/:id/status', authenticateToken, requireRole(['super_admi
             await EnrollmentModel.create([{
               record_id: `enr_${ts}_${randSuffix}`,
               student_id: newStudentId,
-              student_name: appDto.student_name,
+              student_name: transactionAppDto.student_name,
               class_name: canonicalClassName,
               section: admissionSectionName,
               academic_year: academicYear,
@@ -6229,6 +6228,7 @@ router.put('/admissions/:id/status', authenticateToken, requireRole(['super_admi
             }], { session });
           }
         }
+        return transactionAppDto;
       });
     } finally {
       await session.endSession();
