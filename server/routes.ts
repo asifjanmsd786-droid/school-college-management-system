@@ -3788,16 +3788,23 @@ router.put('/students/:id', authenticateToken, requireRole(['super_admin', 'admi
     }
 
     const body = req.body || {};
-    const targetClass =
+    let targetClass =
       body.class_name !== undefined ? sanitizePlainText(body.class_name, 120) : existing.class_name;
-    const targetSec =
+    let targetSec =
       body.section !== undefined ? sanitizePlainText(body.section, 60) || 'A' : existing.section || 'A';
-    const targetRoll =
-      body.roll_no !== undefined ? sanitizePlainText(body.roll_no, 30) : existing.roll_no;
-
     if (!targetClass) {
       return res.status(400).json({ error: 'Class name cannot be empty' });
     }
+    if (body.class_name !== undefined || body.section !== undefined) {
+      const classSectionCheck = await validateClassAndSectionForRelation(targetClass, targetSec);
+      if (!classSectionCheck.valid) {
+        return res.status(400).json({ error: classSectionCheck.error });
+      }
+      targetClass = classSectionCheck.className;
+      targetSec = classSectionCheck.sectionName;
+    }
+    const targetRoll =
+      body.roll_no !== undefined ? sanitizePlainText(body.roll_no, 30) : existing.roll_no;
 
     if (body.admission_no !== undefined) {
       const nextAdm = sanitizePlainText(body.admission_no, 60);
