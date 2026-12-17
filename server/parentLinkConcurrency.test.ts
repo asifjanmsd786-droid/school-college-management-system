@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildStudentParentClaimFilter } from './parentAccess.ts';
-import { isClassAssignedToTeacher, normalizeClassAccessLabel } from './classAccess.ts';
+import { isClassAssignedToTeacher, normalizeClassAccessLabel, normalizeAcademicClassName } from './classAccess.ts';
 import { isTeacherSubjectAssigned, isTeacherAssignedToClassSection } from './teacherHomeworkAccess.ts';
 
 const routes = readFileSync(new URL('./routes.ts', import.meta.url), 'utf8');
@@ -425,6 +425,22 @@ test('parent child discovery queries only unclaimed students or records owned by
   const route = routes.slice(routeStart, routeEnd);
   assert.match(route, /parent_user_id:\s*\{\s*\$in:\s*\[null,\s*'',\s*\.\.\.currentOwnerIds\]\s*\}/);
   assert.doesNotMatch(route, /StudentModel\.find\(\)\.lean\(\)/);
+});
+
+
+test('parent child class verification uses canonical equality and never substring matching', () => {
+  const start = routes.indexOf('function isStudentClassMatch(');
+  const end = routes.indexOf('function isStudentRollMatch', start);
+  assert.ok(start >= 0 && end > start);
+  const helper = routes.slice(start, end);
+  assert.ok(helper.includes('normalizeAcademicClassName(studentClass)'));
+  assert.ok(helper.includes('normalizeAcademicClassName(inputClass)'));
+  assert.ok(helper.includes('studentClassKey === inputClassKey'));
+  assert.equal(helper.includes('.includes('), false);
+  assert.equal(normalizeAcademicClassName('Class 1'), '1');
+  assert.equal(normalizeAcademicClassName('Grade 1'), '1');
+  assert.equal(normalizeAcademicClassName('Class 10'), '10');
+  assert.notEqual(normalizeAcademicClassName('Class 1'), normalizeAcademicClassName('Class 10'));
 });
 
 test('public parent signup does not use admission number or date of birth to link children', () => {
