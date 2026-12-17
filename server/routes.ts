@@ -639,7 +639,6 @@ async function validateClassAndSectionForRelation(
       class_name: { $regex: new RegExp(`^${escapeRegexLiteral(canonicalClassName)}$`, 'i') },
     }).lean();
     if (classSections.length > 0) {
-      const secLower = cleanSection.toLowerCase();
       const matchedSection = classSections.find(s => {
         const sLower = normalizeAcademicSectionName(s.name);
         const requestedSection = normalizeAcademicSectionName(cleanSection);
