@@ -6107,98 +6107,136 @@ router.put('/admissions/:id/status', authenticateToken, requireRole(['super_admi
       updateOps.$unset = { active_dedupe_key: 1 };
     }
 
-    let updatedDoc: any;
+    let updatedDoc: any = null;
+    let appDto: ReturnType<typeof toAdmissionDto> | null = null;
+    const session = await mongoose.startSession();
     try {
-      updatedDoc = await AdmissionModel.findOneAndUpdate({ _id: existingDoc._id }, updateOps, {
-        returnDocument: 'after',
-        runValidators: true,
-      });
-    } catch (updateErr: any) {
-      if (updateErr?.code === 11000) {
-        return res.status(409).json({
-          error: 'Another active admission application already exists for this student and class.',
-        });
-      }
-      throw updateErr;
-    }
+      await session.withTransaction(async () => {
+        try {
+          updatedDoc = await AdmissionModel.findOneAndUpdate({ _id: existingDoc._id }, updateOps, {
+            returnDocument: 'after',
+            runValidators: true,
+            session,
+          });
+        } catch (updateErr: any) {
+          if (updateErr?.code === 11000) {
+            throw Object.assign(
+              new Error('Another active admission application already exists for this student and class.'),
+              { statusCode: 409 }
+            );
+          }
+          throw updateErr;
+        }
 
-    if (!updatedDoc) {
-      return res.status(404).json({ error: 'Application not found' });
-    }
+        if (!updatedDoc) {
+          throw Object.assign(new Error('Application not found'), { statusCode: 404 });
+        }
 
-    const appDto = toAdmissionDto(updatedDoc);
+        appDto = toAdmissionDto(updatedDoc);
 
-    // If approved, create student profile + active enrollment in authoritative MongoDB store if requested
-    if (status === 'Approved' && req.body.createStudentRecord) {
-      const existingMongoStudent = await StudentModel.findOne({
-        full_name: { $regex: new RegExp(`^${escapeRegexLiteral(appDto.student_name)}$`, 'i') },
-        father_name: { $regex: new RegExp(`^${escapeRegexLiteral(appDto.father_name)}$`, 'i') },
-      }).lean();
+        // Approval, student creation, and active enrollment are one transaction.
+        if (status === 'Approved' && req.body.createStudentRecord) {
+          const existingMongoStudent = await StudentModel.findOne({
+            full_name: { $regex: new RegExp(`^${escapeRegexLiteral(appDto.student_name)}$`, 'i') },
+            father_name: { $regex: new RegExp(`^${escapeRegexLiteral(appDto.father_name)}$`, 'i') },
+          }).session(session).lean();
 
-      if (!existingMongoStudent) {
-        const year = new Date().getFullYear();
-        const ts = Date.now();
-        const randSuffix = Math.random().toString(36).slice(2, 6);
-        const newStudentId = `std_${ts}_${randSuffix}`;
+          const academicYear = '2026-2027';
+          const admissionDate = new Date().toISOString().split('T')[0];
 
-        let admissionNo = '';
-        for (let attempt = 0; attempt < 10; attempt++) {
-          const candidate = `SSC-${year}-${Math.floor(1000 + Math.random() * 9000)}`;
-          if (!(await StudentModel.exists({ admission_no: candidate }))) {
-            admissionNo = candidate;
-            break;
+          if (existingMongoStudent) {
+            const studentId = String(existingMongoStudent.record_id || existingMongoStudent._id);
+            const studentMongoId = existingMongoStudent._id.toString();
+            const activeEnrollment = await EnrollmentModel.findOne({
+              student_id: { $in: Array.from(new Set([studentId, studentMongoId])) },
+              academic_year: academicYear,
+              status: 'Active',
+            }).session(session).lean();
+
+            if (!activeEnrollment && existingMongoStudent.academic_status === 'Active') {
+              await EnrollmentModel.create([{
+                record_id: `enr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                student_id: studentId,
+                student_name: existingMongoStudent.full_name,
+                class_name: existingMongoStudent.class_name,
+                section: existingMongoStudent.section || 'A',
+                academic_year: academicYear,
+                roll_no: existingMongoStudent.roll_no || '',
+                enrollment_date: existingMongoStudent.admission_date || admissionDate,
+                status: 'Active',
+                active_enrollment_key: computeActiveEnrollmentKey(studentId, academicYear, 'Active'),
+              }], { session });
+            }
+          } else {
+            const year = new Date().getFullYear();
+            const ts = Date.now();
+            const randSuffix = Math.random().toString(36).slice(2, 6);
+            const newStudentId = `std_${ts}_${randSuffix}`;
+
+            let admissionNo = '';
+            for (let attempt = 0; attempt < 10; attempt++) {
+              const candidate = `SSC-${year}-${Math.floor(1000 + Math.random() * 9000)}`;
+              if (!(await StudentModel.exists({ admission_no: candidate }).session(session))) {
+                admissionNo = candidate;
+                break;
+              }
+            }
+            if (!admissionNo) {
+              admissionNo = `SSC-${year}-${String(ts).slice(-5)}`;
+            }
+
+            let rollNum = (await StudentModel.countDocuments().session(session)) + 101;
+            let rollNo = String(rollNum);
+            while (
+              await StudentModel.exists({
+                class_name: { $regex: new RegExp('^' + escapeRegexLiteral(canonicalClassName) + '\\x24', 'i') },
+                section: { $regex: new RegExp('^' + escapeRegexLiteral(admissionSectionName) + '\\x24', 'i') },
+                roll_no: rollNo,
+              }).session(session)
+            ) {
+              rollNum++;
+              rollNo = String(rollNum);
+            }
+
+            await StudentModel.create([{
+              record_id: newStudentId,
+              admission_no: admissionNo,
+              roll_no: rollNo,
+              full_name: appDto.student_name,
+              father_name: appDto.father_name,
+              dob: appDto.dob || '',
+              gender: appDto.gender,
+              class_name: canonicalClassName,
+              section: admissionSectionName,
+              contact_no: appDto.parent_phone,
+              address: appDto.address || '',
+              emergency_contact: appDto.parent_phone,
+              admission_date: admissionDate,
+              academic_status: 'Active',
+            }], { session });
+
+            await EnrollmentModel.create([{
+              record_id: `enr_${ts}_${randSuffix}`,
+              student_id: newStudentId,
+              student_name: appDto.student_name,
+              class_name: canonicalClassName,
+              section: admissionSectionName,
+              academic_year: academicYear,
+              roll_no: rollNo,
+              enrollment_date: admissionDate,
+              status: 'Active',
+              active_enrollment_key: computeActiveEnrollmentKey(newStudentId, academicYear, 'Active'),
+            }], { session });
           }
         }
-        if (!admissionNo) {
-          admissionNo = `SSC-${year}-${String(ts).slice(-5)}`;
-        }
-
-        let rollNum = (await StudentModel.countDocuments()) + 101;
-        let rollNo = String(rollNum);
-        while (
-          await StudentModel.exists({
-            class_name: { $regex: new RegExp('^' + escapeRegexLiteral(canonicalClassName) + '\x24', 'i') },
-            section: { $regex: new RegExp('^' + escapeRegexLiteral(admissionSectionName) + '\x24', 'i') },
-            roll_no: rollNo,
-          })
-        ) {
-          rollNum++;
-          rollNo = String(rollNum);
-        }
-
-        const admissionDate = new Date().toISOString().split('T')[0];
-        await StudentModel.create({
-          record_id: newStudentId,
-          admission_no: admissionNo,
-          roll_no: rollNo,
-          full_name: appDto.student_name,
-          father_name: appDto.father_name,
-          dob: appDto.dob || '',
-          gender: appDto.gender,
-          class_name: canonicalClassName,
-          section: admissionSectionName,
-          contact_no: appDto.parent_phone,
-          address: appDto.address || '',
-          emergency_contact: appDto.parent_phone,
-          admission_date: admissionDate,
-          academic_status: 'Active',
-        });
-
-        await EnrollmentModel.create({
-          record_id: `enr_${ts}_${randSuffix}`,
-          student_id: newStudentId,
-          student_name: appDto.student_name,
-          class_name: canonicalClassName,
-          section: admissionSectionName,
-          academic_year: '2026-2027',
-          roll_no: rollNo,
-          enrolled_date: admissionDate,
-          status: 'Active',
-          active_enrollment_key: computeActiveEnrollmentKey(newStudentId, '2026-2027', 'Active'),
-        }).catch(() => {});
-      }
+      });
+    } finally {
+      await session.endSession();
     }
 
+    if (!appDto) {
+      throw new Error('Admission status update did not complete its database transaction.');
+    }
     await recordMongoAudit(
       req.user!,
       'Updated Admission Status',
@@ -6209,6 +6247,12 @@ router.put('/admissions/:id/status', authenticateToken, requireRole(['super_admi
 
     res.json({ message: 'Application status updated', application: appDto });
   } catch (err: any) {
+    if (err?.statusCode === 409) {
+      return res.status(409).json({ error: sanitizeErrorMessage(err.message) });
+    }
+    if (err?.statusCode === 404) {
+      return res.status(404).json({ error: sanitizeErrorMessage(err.message) });
+    }
     if (isMongoUnavailableError(err)) {
       return sendRouteError(res, err, 'Failed to update admission status');
     }
