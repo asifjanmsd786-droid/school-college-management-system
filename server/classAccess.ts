@@ -32,3 +32,16 @@ export function normalizeAcademicClassName(value: unknown): string {
     .replace(/[^a-z0-9]/gi, '')
     .toLowerCase();
 }
+
+/**
+ * Normalize section labels so "A" and "Section A" identify the same section.
+ * This is a label comparison only; it does not grant teacher access by itself.
+ */
+export function normalizeAcademicSectionName(value: unknown): string {
+  return String(value ?? '')
+    .normalize('NFKC')
+    .trim()
+    .replace(/^section\\s*[-:]?\\s*/i, '')
+    .replace(/\\s+/g, ' ')
+    .toLowerCase();
+}
