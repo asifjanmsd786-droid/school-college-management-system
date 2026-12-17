@@ -6111,8 +6111,9 @@ router.put('/admissions/:id/status', authenticateToken, requireRole(['super_admi
     const session = await mongoose.startSession();
     try {
       appDto = await session.withTransaction(async () => {
+        let updatedDoc: any;
         try {
-          const updatedDoc = await AdmissionModel.findOneAndUpdate({ _id: existingDoc._id }, updateOps, {
+          updatedDoc = await AdmissionModel.findOneAndUpdate({ _id: existingDoc._id }, updateOps, {
             returnDocument: 'after',
             runValidators: true,
             session,
