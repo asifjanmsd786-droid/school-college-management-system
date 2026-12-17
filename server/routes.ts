@@ -6192,7 +6192,12 @@ router.put('/admissions/:id/status', authenticateToken, requireRole(['super_admi
         }
         const canonicalClassName = String(classDoc.name);
         const configuredSections = await SectionModel.find({
-          class_name: { $regex: new RegExp('^' + escapeRegexLiteral(canonicalClassName) + '
+          class_name: { $regex: new RegExp('^' + escapeRegexLiteral(canonicalClassName) + '\x24', 'i') },
+        }).sort({ created_at: 1, _id: 1 }).lean();
+        const admissionSectionName =
+          configuredSections.find(section => normalizeAcademicSectionName(section.name) === 'a')?.name ||
+          configuredSections[0]?.name || 'A';
+        const year = new Date().getFullYear();
         const ts = Date.now();
         const randSuffix = Math.random().toString(36).slice(2, 6);
         const newStudentId = `std_${ts}_${randSuffix}`;
@@ -6213,7 +6218,8 @@ router.put('/admissions/:id/status', authenticateToken, requireRole(['super_admi
         let rollNo = String(rollNum);
         while (
           await StudentModel.exists({
-            class_name: { $regex: new RegExp('^' + escapeRegexLiteral(canonicalClassName) + '
+            class_name: { $regex: new RegExp('^' + escapeRegexLiteral(canonicalClassName) + '\x24', 'i') },
+            section: { $regex: new RegExp('^' + escapeRegexLiteral(admissionSectionName) + '\x24', 'i') },
             roll_no: rollNo,
           })
         ) {
