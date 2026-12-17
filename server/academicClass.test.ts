@@ -39,7 +39,7 @@ test('admission placement is validated before approval status is persisted', () 
   assert.ok(start >= 0 && end > start);
   const route = routes.slice(start, end);
   const classValidation = route.indexOf('resolveExistingClassDoc(existingDoc.class_applying)');
-  const existingStudentCheck = route.search(/(?:const\\s+)?existingMongoStudent = await StudentModel\\.findOne/);
+  const existingStudentCheck = route.search(/(?:const\s+)?existingMongoStudent = await StudentModel\.findOne/);
   const statusWrite = route.indexOf('AdmissionModel.findOneAndUpdate');
   assert.ok(classValidation >= 0 && statusWrite > classValidation);
   assert.ok(existingStudentCheck >= 0 && statusWrite > existingStudentCheck);
