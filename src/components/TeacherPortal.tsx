@@ -486,10 +486,9 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
     loadResults(newClass);
   };
 
-  // Load the exact class/section roster before opening roll call so stale students from a previous selection cannot be submitted.
-  const handleOpenMarkAttendanceForClass = async (classEntry: any) => {
-    const className = String(classEntry?.class_name || '');
-    const sectionName = Array.isArray(classEntry?.sections) ? String(classEntry.sections[0] || '') : '';
+  // Always fetch the exact class/section roster before opening roll call.
+  // Never reuse students left in state by a previously selected class.
+  const handleOpenMarkAttendanceForScope = async (className: string, sectionName: string) => {
     if (!className || !sectionName) {
       setAttendanceMsg({ type: 'error', text: 'This class has no configured section. Ask administration to configure its sections and teacher assignment.' });
       return;
@@ -500,8 +499,16 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
     setAttendanceMsg(null);
     try {
       const rosterStudents = await api.getTeacherStudents({ class_name: className, section: sectionName });
+      const activeRoster = (rosterStudents || []).filter(student =>
+        String(student.academic_status || 'Active').toLowerCase() === 'active'
+      );
       setStudents(rosterStudents || []);
-      setAttendanceRoster((rosterStudents || []).map(student => ({
+      if (activeRoster.length === 0) {
+        setAttendanceRoster([]);
+        setAttendanceMsg({ type: 'error', text: `No active students are enrolled in ${className} — ${sectionName}.` });
+        return;
+      }
+      setAttendanceRoster(activeRoster.map(student => ({
         student_id: student.id,
         student_name: student.full_name,
         status: 'Present' as const,
@@ -513,19 +520,15 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
     }
   };
 
-  // Setup Attendance Marking Roster
-  const handleOpenMarkAttendance = () => {
-    const roster = students
-      .filter(student => !selectedSection || String(student.section || '').trim().replace(/^section\s*/i, '').toLowerCase() === selectedSection.trim().replace(/^section\s*/i, '').toLowerCase())
-      .map(s => ({
-      student_id: s.id,
-      student_name: s.full_name,
-      status: 'Present' as const,
-      remarks: '',
-    }));
-    setAttendanceRoster(roster);
-    setMarkingAttendance(true);
-    setAttendanceMsg(null);
+  const handleOpenMarkAttendanceForClass = async (classEntry: any) => {
+    const className = String(classEntry?.class_name || '');
+    const sectionName = Array.isArray(classEntry?.sections) ? String(classEntry.sections[0] || '') : '';
+    await handleOpenMarkAttendanceForScope(className, sectionName);
+  };
+
+  // The attendance tab button also reloads the selected scope before showing the roll-call modal.
+  const handleOpenMarkAttendance = async () => {
+    await handleOpenMarkAttendanceForScope(selectedClass, selectedSection);
   };
 
   const handleUpdateRosterStatus = (studentId: string, status: 'Present' | 'Absent' | 'Late' | 'Leave') => {
@@ -1579,20 +1582,18 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
                     <div className="pt-3 border-t border-neutral-200/80 flex items-center justify-between text-xs">
                       <button
                         onClick={() => {
+                          const nextSection = Array.isArray(cls.sections) ? String(cls.sections[0] || '') : '';
                           setSelectedClass(cls.class_name);
+                          setSelectedSection(nextSection);
                           setActiveTab('students');
-                          loadStudents(cls.class_name);
+                          loadStudents(cls.class_name, nextSection);
                         }}
                         className="font-semibold text-emerald-800 hover:underline cursor-pointer"
                       >
                         Student List ({cls.student_count})
                       </button>
                       <button
-                        onClick={() => {
-                          setSelectedClass(cls.class_name);
-                          setActiveTab('attendance');
-                          handleOpenMarkAttendance();
-                        }}
+                        onClick={() => handleOpenMarkAttendanceForClass(cls)}
                         className="px-3 py-1 font-bold text-white bg-emerald-900 hover:bg-emerald-800 rounded-lg cursor-pointer text-[11px] shadow-xs"
                       >
                         Roll Call
