@@ -60,8 +60,10 @@ import {
   toUserDto,
   type UserRole,
   type UserStatus,
+  type IUser,
   StudentModel,
   toStudentDto,
+  type IStudent,
   type StudentDto,
   TeacherModel,
   toTeacherDto,
@@ -1591,55 +1593,64 @@ router.post('/auth/register-student', authRateLimiter, async (req: Request, res:
       gender === 'Female' ? 'Female' : gender === 'Other' ? 'Other' : 'Male';
     const cleanDob = dob ? sanitizePlainText(dob, 20) : '2010-01-01';
 
-    const createdUser = await UserModel.create({
-      record_id: newUserId,
-      email: cleanEmail,
-      password_hash,
-      name: cleanFullName,
-      role: 'student',
-      phone: cleanPhone,
-      linked_id: newStudentId,
-      linked_student_ids: [],
-      status: 'active',
-    });
-
-    let createdStudent: any;
+    const academicYear = '2026-2027';
+    let createdUser: mongoose.HydratedDocument<IUser> | null = null;
+    let createdStudent: mongoose.HydratedDocument<IStudent> | null = null;
+    const session = await mongoose.startSession();
     try {
-      createdStudent = await StudentModel.create({
-        record_id: newStudentId,
-        user_id: newUserId,
-        admission_no,
-        roll_no,
-        full_name: cleanFullName,
-        father_name: cleanFatherName,
-        dob: cleanDob,
-        gender: normalizedGender,
-        class_name: cleanClassName,
-        section: cleanSection,
-        contact_no: cleanPhone,
-        address: cleanAddress,
-        emergency_contact: cleanPhone,
-        admission_date: admissionDate,
-        academic_status: 'Active',
+      await session.withTransaction(async () => {
+        const [userDoc] = await UserModel.create([{
+          record_id: newUserId,
+          email: cleanEmail,
+          password_hash,
+          name: cleanFullName,
+          role: 'student',
+          phone: cleanPhone,
+          linked_id: newStudentId,
+          linked_student_ids: [],
+          status: 'active',
+        }], { session });
+        createdUser = userDoc;
+
+        const [studentDoc] = await StudentModel.create([{
+          record_id: newStudentId,
+          user_id: newUserId,
+          admission_no,
+          roll_no,
+          full_name: cleanFullName,
+          father_name: cleanFatherName,
+          dob: cleanDob,
+          gender: normalizedGender,
+          class_name: cleanClassName,
+          section: cleanSection,
+          contact_no: cleanPhone,
+          address: cleanAddress,
+          emergency_contact: cleanPhone,
+          admission_date: admissionDate,
+          academic_status: 'Active',
+        }], { session });
+        createdStudent = studentDoc;
+
+        await EnrollmentModel.create([{
+          record_id: `enr_${ts}_${randSuffix}`,
+          student_id: newStudentId,
+          student_name: cleanFullName,
+          class_name: cleanClassName,
+          section: cleanSection,
+          academic_year: academicYear,
+          roll_no,
+          enrollment_date: admissionDate,
+          status: 'Active',
+          active_enrollment_key: computeActiveEnrollmentKey(newStudentId, academicYear, 'Active'),
+        }], { session });
       });
-    } catch (studentErr) {
-      await UserModel.deleteOne({ _id: createdUser._id }).catch(() => {});
-      throw studentErr;
+    } finally {
+      await session.endSession();
     }
 
-    const academicYear = '2026-2027';
-    await EnrollmentModel.create({
-      record_id: `enr_${ts}_${randSuffix}`,
-      student_id: newStudentId,
-      student_name: cleanFullName,
-      class_name: cleanClassName,
-      section: cleanSection,
-      academic_year: academicYear,
-      roll_no,
-      enrolled_date: admissionDate,
-      status: 'Active',
-      active_enrollment_key: computeActiveEnrollmentKey(newStudentId, academicYear, 'Active'),
-    }).catch(() => {});
+    if (!createdUser || !createdStudent) {
+      throw new Error('Student registration did not complete its database transaction.');
+    }
 
     const userDto = toUserDto(createdUser);
     const studentDto = toStudentDto(createdStudent);
