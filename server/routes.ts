@@ -12064,7 +12064,7 @@ router.get('/teacher/classes', authenticateToken, requireExactRole(['teacher']),
         )
         .map((sec: any) => sec.name);
       const studentSections = studentsInClass.map((s: any) => s.section).filter(Boolean);
-      const sections = Array.from(new Set([...mongoSections, ...studentSections]));
+      const sections = Array.from(new Map([...mongoSections, ...studentSections].map(section => [normalizeAcademicSectionName(section), section])).values());
       const todayAttendanceMarked = todayAttDocs.some(
         (attendance: any) =>
           normalizeAcademicClassName(attendance.class_name) === normalizeAcademicClassName(className) &&
@@ -12078,11 +12078,11 @@ router.get('/teacher/classes', authenticateToken, requireExactRole(['teacher']),
         grade_level: classInfo?.grade_level || 'Secondary',
         stream: classInfo?.stream || 'General',
         student_count: studentsInClass.length,
-        sections: sections.length > 0 ? sections : ['A'],
+        sections,
         subject: teacher.subject,
         todayAttendanceMarked,
       };
-    });
+    }).filter(classEntry => classEntry.sections.length > 0);
 
     return res.json(classList);
   } catch (err: any) {
