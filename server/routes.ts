@@ -5917,7 +5917,12 @@ router.post('/admissions/apply', contactRateLimiter, async (req: Request, res: R
   }
 
   try {
-    const dedupeKey = computeAdmissionDedupeKey(trimmedStudent, trimmedFather, trimmedClass, 'Pending')!;
+    const classDoc = await resolveExistingClassDoc(trimmedClass);
+    if (!classDoc) {
+      return res.status(400).json({ error: 'Please select a class that exists in the school academic class catalog.' });
+    }
+    const canonicalClassName = String(classDoc.name);
+    const dedupeKey = computeAdmissionDedupeKey(trimmedStudent, trimmedFather, canonicalClassName, 'Pending')!;
 
     // Check existing non-rejected application in authoritative MongoDB store
     const existingApp = await AdmissionModel.findOne({
@@ -5926,7 +5931,7 @@ router.post('/admissions/apply', contactRateLimiter, async (req: Request, res: R
         {
           student_name: { $regex: new RegExp(`^${escapeRegexLiteral(trimmedStudent)}$`, 'i') },
           father_name: { $regex: new RegExp(`^${escapeRegexLiteral(trimmedFather)}$`, 'i') },
-          class_applying: { $regex: new RegExp(`^${escapeRegexLiteral(trimmedClass)}$`, 'i') },
+          class_applying: { $regex: new RegExp(`^${escapeRegexLiteral(canonicalClassName)}$`, 'i') },
           status: { $ne: 'Rejected' },
         },
       ],
@@ -5934,7 +5939,7 @@ router.post('/admissions/apply', contactRateLimiter, async (req: Request, res: R
 
     if (existingApp) {
       return res.status(409).json({
-        error: `An admission application for ${trimmedStudent} in ${trimmedClass} has already been submitted (Application #${existingApp.application_no}, Status: ${existingApp.status}).`,
+        error: `An admission application for ${trimmedStudent} in ${canonicalClassName} has already been submitted (Application #${existingApp.application_no}, Status: ${existingApp.status}).`,
         application_no: existingApp.application_no,
       });
     }
@@ -5972,7 +5977,7 @@ router.post('/admissions/apply', contactRateLimiter, async (req: Request, res: R
           father_name: trimmedFather,
           dob: typeof dob === 'string' ? dob.trim() : '',
           gender: normalizedGender,
-          class_applying: trimmedClass,
+          class_applying: canonicalClassName,
           previous_school: previous_school ? String(previous_school).trim() : '',
           parent_phone: trimmedPhone,
           parent_email: parent_email ? String(parent_email).trim() : '',
@@ -5988,7 +5993,7 @@ router.post('/admissions/apply', contactRateLimiter, async (req: Request, res: R
           const racedExisting = await AdmissionModel.findOne({ active_dedupe_key: dedupeKey }).lean();
           if (racedExisting) {
             return res.status(409).json({
-              error: `An admission application for ${trimmedStudent} in ${trimmedClass} has already been submitted (Application #${racedExisting.application_no}, Status: ${racedExisting.status}).`,
+              error: `An admission application for ${trimmedStudent} in ${canonicalClassName} has already been submitted (Application #${racedExisting.application_no}, Status: ${racedExisting.status}).`,
               application_no: racedExisting.application_no,
             });
           }
