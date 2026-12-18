@@ -21,7 +21,7 @@ test('teacher dashboard scope limits class and section queries to assigned secti
   assert.equal(filter.$or[0].class_name.test('Grade 9'), true);
   assert.equal(filter.$or[0].class_name.test('Class 10'), false);
   assert.equal(filter.$or[0].section?.$in?.some(regex => regex instanceof RegExp && regex.test('Section A')), true);
-  assert.equal(filter.$or[0].section?.$in?.some(regex => regex.test('C')), false);
+  assert.equal(filter.$or[0].section?.$in?.some(regex => regex instanceof RegExp && regex.test('C')), false);
   assert.equal(filter.$or[1].class_name.test('Class 10'), true);
   assert.deepEqual(filter.$or[1].section?.$in?.map(regex => regex.test('C')), [true]);
 });
