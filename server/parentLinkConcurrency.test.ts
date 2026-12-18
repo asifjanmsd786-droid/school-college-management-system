@@ -357,6 +357,7 @@ test('teacher marks read and save routes use the same roster subject assignment 
   assert.ok(readStart >= 0 && readEnd > readStart);
   const readRoute = routes.slice(readStart, readEnd);
   assert.match(readRoute, /getTeacherPanelAssignmentScopes\(teacherIds, teacher\)/);
+  assert.match(readRoute, /assignmentScopes\.some\(scope[\s\S]*normalizeAcademicClassName\(scope\.class_name\)/);
   assert.match(readRoute, /isTeacherAssignedToClassSection/);
 
   const saveStart = routes.indexOf("router.post('/teacher/results'");
