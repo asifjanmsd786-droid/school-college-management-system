@@ -108,7 +108,7 @@ export function buildTeacherTimetableFilter(
     names
       .map(name => String(name || '').trim().replace(/\s*\([^)]*\)\s*$/, '').replace(/^(?:mr|mrs|ms|miss|sir|teacher)\.?\s*/i, '').trim())
       .filter(Boolean)
-      .map(name => '(?:(?:mr|mrs|ms|miss|sir|teacher)\.?\s*)?' + escapeRegex(name).replace(/\s+/g, '\\s+'))
+      .map(name => '(?:(?:mr|mrs|ms|miss|sir|teacher)\\.?\\s*)?' + escapeRegex(name).replace(/\s+/g, '\\s+'))
   )).map(pattern => new RegExp('^' + pattern + '$', 'i'));
   return {
     teacher_name: { $in: patterns },
