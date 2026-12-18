@@ -12909,7 +12909,7 @@ router.get('/teacher/results', authenticateToken, requireExactRole(['teacher']),
     const { exam_id, class_name, subject } = req.query;
     const assignedClasses = teacher.classes || [];
     const teacherIds = await getTeacherIdentityIds(req, teacher);
-    const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
+    const assignmentScopes = await getTeacherPanelAssignmentScopes(teacherIds, teacher);
 
     if (class_name) {
       const isAssigned = isClassAssignedToTeacher(assignedClasses, String(class_name));
@@ -12992,7 +12992,7 @@ router.post('/teacher/results', authenticateToken, requireExactRole(['teacher'])
 
     const assignedClasses = teacher.classes || [];
     const teacherIds = await getTeacherIdentityIds(req, teacher);
-    const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
+    const assignmentScopes = await getTeacherPanelAssignmentScopes(teacherIds, teacher);
     const isAssigned = isTeacherAssignedToClassSection(
       assignedClasses, assignmentScopes, studentDoc.class_name, studentDoc.section || 'A'
     );
