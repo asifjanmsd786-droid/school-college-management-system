@@ -108,6 +108,13 @@ export const AcademicClassManagementPanel: React.FC<AcademicClassManagementPanel
       onClassesChange(current => editingClass
         ? current.map(item => item.id === saved.id ? saved : item)
         : [...current, saved]);
+      if (editingClass && editingClass.name !== saved.name) {
+        onSubjectsChange(current => current.map(subject =>
+          subject.class_name === editingClass.name
+            ? { ...subject, class_name: saved.name }
+            : subject
+        ));
+      }
       if (!selectedClassId) setSelectedClassId(saved.id);
       setClassModalOpen(false);
     } catch (err) {
