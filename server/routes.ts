@@ -9755,7 +9755,9 @@ router.get('/announcements', async (req: Request, res: Response) => {
       if (audience === 'Parents' && !isAdminCaller && !isParentCaller) {
         return res.status(403).json({ error: 'Access denied to parent-only announcements' });
       }
-      filter.audience = { $in: ['All', audience] };
+      filter.audience = audience === 'Teachers' && isTeacherCaller
+        ? { $in: ['All', 'Public', 'Students', 'Teachers'] }
+        : { $in: ['All', audience] };
     } else if (!isAdminCaller && isTeacherCaller) {
       // Teachers may see school/student/staff notices, but never parent-only notices.
       filter.audience = { $in: ['All', 'Public', 'Students', 'Teachers'] };
@@ -12203,7 +12205,7 @@ router.get('/teacher/dashboard', authenticateToken, requireExactRole(['teacher']
       TeacherAssignmentModel.find({ teacher_id: { $in: teacherIds } }).lean(),
       AnnouncementModel.find({
         published: { $ne: false },
-        audience: { $in: ['Teachers', 'All'] },
+        audience: { $in: ['Teachers', 'All', 'Public', 'Students'] },
       })
         .sort({ created_at: -1, _id: -1 })
         .limit(5)
@@ -12235,7 +12237,8 @@ router.get('/teacher/dashboard', authenticateToken, requireExactRole(['teacher']
     // Query only records inside the teacher's class/section scope. This avoids loading
     // the full student, attendance, result and timetable collections into application memory.
     const classSectionFilter = buildTeacherClassSectionFilter(mergedClasses, assignments);
-    const timetableTeacherNames = Array.from(new Set([teacher.name, ...assignments.map(assignment => assignment.teacher_name)].map(name => String(name || '').trim()).filter(Boolean)));\n    const timetableFilter = buildTeacherTimetableFilter(timetableTeacherNames, classSectionFilter);
+    const timetableTeacherNames = Array.from(new Set([teacher.name, ...assignments.map(assignment => assignment.teacher_name)].map(name => String(name || '').trim()).filter(Boolean)));
+    const timetableFilter = buildTeacherTimetableFilter(timetableTeacherNames, classSectionFilter);
     const [studentDocs, timetableDocs, attendanceDocs, resultDocs, taskDocs] = await Promise.all([
       StudentModel.find(classSectionFilter).lean(),
       TimetableModel.find(timetableFilter).sort({ created_at: 1, _id: 1 }).lean(),
@@ -13047,10 +13050,18 @@ router.get('/teacher/timetable', authenticateToken, requireExactRole(['teacher']
       return res.status(404).json({ error: 'Teacher profile not linked.' });
     }
 
-    const ttDocs = await TimetableModel.find().sort({ created_at: 1, _id: 1 }).lean();
-    const timetable = ttDocs.map(toTimetableDto).filter(t =>
-      String(t.teacher_name || '').trim().toLowerCase() === String(teacher.name || '').trim().toLowerCase()
-    );
+    const teacherIds = await getTeacherIdentityIds(req, teacher);
+    const assignmentDocs = await TeacherAssignmentModel.find({ teacher_id: { $in: teacherIds } }).lean();
+    const assignments = assignmentDocs.map(toTeacherAssignmentDto);
+    const assignedClasses = teacher.classes || [];
+    const classSectionFilter = buildTeacherClassSectionFilter(assignedClasses, assignments);
+    const timetableTeacherNames = Array.from(new Set([
+      teacher.name,
+      ...assignments.map(assignment => assignment.teacher_name),
+    ].map(name => String(name || '').trim()).filter(Boolean)));
+    const timetableFilter = buildTeacherTimetableFilter(timetableTeacherNames, classSectionFilter);
+    const ttDocs = await TimetableModel.find(timetableFilter).sort({ created_at: 1, _id: 1 }).lean();
+    const timetable = ttDocs.map(toTimetableDto);
 
     const daysOfWeek = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     const todayDay = daysOfWeek[new Date().getDay()];
