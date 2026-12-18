@@ -12422,8 +12422,8 @@ router.get('/teacher/classes', authenticateToken, requireExactRole(['teacher']),
         .filter(Boolean);
       const sections = Array.from(new Map(
         [...mongoSections, ...studentSections, ...assignmentSections]
-          .map(section => [normalizeAcademicSectionName(section), section])
-          .filter(([key]) => Boolean(key))
+          .filter(section => Boolean(normalizeAcademicSectionName(section)))
+          .map(section => [normalizeAcademicSectionName(section), section] as const)
       ).values());
       const todayAttendanceMarked = todayAttDocs.some(
         (attendance: any) =>
