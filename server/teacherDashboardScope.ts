@@ -90,9 +90,13 @@ export function buildTeacherExplicitSectionFilter(
     const section = String(assignment.section || '').trim();
     if (!normalizedClass || !section || !allowedClasses.includes(normalizedClass)) continue;
 
+    const sectionMatchers: Array<RegExp | null> = [sectionRegex(section)];
+    if (normalizeClassAccessLabel(section.replace(/^section/i, '').trim()) === 'a') {
+      sectionMatchers.push(null, /^$/);
+    }
     conditions.push({
       class_name: classNameRegex(assignment.class_name),
-      section: { $in: [sectionRegex(section)] },
+      section: { $in: sectionMatchers },
     });
   }
 
