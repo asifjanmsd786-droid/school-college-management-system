@@ -83,7 +83,7 @@ export const AcademicClassManagementPanel: React.FC<AcademicClassManagementPanel
       stream: item.stream || 'General',
       monthly_tuition_fee: String(item.monthly_tuition_fee ?? 0),
       capacity: String(item.capacity ?? 40),
-      class_teacher: item.class_teacher || '',
+      class_teacher: item.class_teacher === 'To be assigned' ? '' : (item.class_teacher || ''),
     });
     setError('');
     setClassModalOpen(true);
@@ -231,7 +231,7 @@ export const AcademicClassManagementPanel: React.FC<AcademicClassManagementPanel
                   <td className="py-3 px-4 font-mono tabular-nums font-bold text-emerald-950 whitespace-nowrap">PKR {(Number(item.monthly_tuition_fee) || 0).toLocaleString()}</td>
                   <td className="py-3 px-4 font-mono tabular-nums whitespace-nowrap">{item.capacity || 40}</td>
                   <td className="py-3 px-4 whitespace-nowrap">
-                    {item.class_teacher?.trim() ? item.class_teacher : <span className="text-amber-700">Not assigned</span>}
+                    {item.class_teacher?.trim() && item.class_teacher !== 'To be assigned' ? item.class_teacher : <span className="text-amber-700">Not assigned</span>}
                   </td>
                   <td className="py-3 px-4">
                     <div className="flex justify-end gap-1.5">
@@ -305,7 +305,7 @@ export const AcademicClassManagementPanel: React.FC<AcademicClassManagementPanel
                   <div><label className="block text-xs font-semibold text-neutral-700 mb-1">Monthly Tuition (PKR)</label><input type="number" min="0" max="1000000" step="0.01" value={classForm.monthly_tuition_fee} onChange={event => setClassForm(current => ({ ...current, monthly_tuition_fee: event.target.value }))} className="w-full text-sm py-2 px-3 border border-neutral-300 rounded-lg" /></div>
                   <div><label className="block text-xs font-semibold text-neutral-700 mb-1">Student Capacity</label><input required type="number" min="1" max="1000" step="1" value={classForm.capacity} onChange={event => setClassForm(current => ({ ...current, capacity: event.target.value }))} className="w-full text-sm py-2 px-3 border border-neutral-300 rounded-lg" /></div>
                 </div>
-                <div><label className="block text-xs font-semibold text-neutral-700 mb-1">Class Teacher</label><select value={classForm.class_teacher} onChange={event => setClassForm(current => ({ ...current, class_teacher: event.target.value }))} className="w-full text-sm py-2 px-3 border border-neutral-300 rounded-lg"><option value="">Not assigned</option>{teachers.map(teacher => <option key={teacher.id} value={teacher.name}>{teacher.name}</option>)}</select><p className="text-[11px] text-neutral-500 mt-1">Only active teacher profiles returned by the admin panel are offered.</p></div>
+                <div><label className="block text-xs font-semibold text-neutral-700 mb-1">Class Teacher</label><select value={classForm.class_teacher} onChange={event => setClassForm(current => ({ ...current, class_teacher: event.target.value }))} className="w-full text-sm py-2 px-3 border border-neutral-300 rounded-lg"><option value="">Not assigned</option>{classForm.class_teacher && !teachers.some(teacher => teacher.name === classForm.class_teacher) && <option value={classForm.class_teacher}>{classForm.class_teacher} (existing assignment)</option>}{teachers.map(teacher => <option key={teacher.id} value={teacher.name}>{teacher.name}</option>)}</select><p className="text-[11px] text-neutral-500 mt-1">Only active teacher profiles returned by the admin panel are offered.</p></div>
                 {error && <div role="alert" className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-2">{error}</div>}
                 <div className="flex justify-end gap-2 pt-3 border-t border-neutral-100"><button type="button" onClick={() => setClassModalOpen(false)} disabled={saving} className="px-4 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-100 rounded-lg">Cancel</button><button type="submit" disabled={saving} className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-emerald-900 hover:bg-emerald-800 disabled:opacity-50 rounded-lg"><Save className="w-3.5 h-3.5" />{saving ? 'Saving...' : 'Save Class'}</button></div>
               </form>
