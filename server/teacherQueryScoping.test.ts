@@ -23,7 +23,7 @@ test('teacher dashboard scope limits class and section queries to assigned secti
   assert.equal(filter.$or[0].section?.$in?.some(regex => regex instanceof RegExp && regex.test('Section A')), true);
   assert.equal(filter.$or[0].section?.$in?.some(regex => regex instanceof RegExp && regex.test('C')), false);
   assert.equal(filter.$or[1].class_name.test('Class 10'), true);
-  assert.deepEqual(filter.$or[1].section?.$in?.map(regex => regex.test('C')), [true]);
+  assert.deepEqual(filter.$or[1].section?.$in?.map(regex => regex instanceof RegExp && regex.test('C')), [true]);
 });
 
 test('legacy class-wide assignments fail closed instead of granting every section', () => {
@@ -71,7 +71,7 @@ test('teacher timetable query is restricted by teacher name and class-section sc
   assert.equal(filter.teacher_name.$in.some(regex => regex.test('ayesha khan')), true);
   assert.equal(filter.teacher_name.$in.some(regex => regex.test('Another Teacher')), false);
   assert.equal(filter.$or[0].class_name.test('Class 9'), true);
-  assert.equal(filter.$or[0].section?.$in?.[0].test('A'), true);
+  assert.equal((filter.$or[0].section?.$in?.[0] instanceof RegExp && filter.$or[0].section.$in[0].test('A')), true);
 });
 test('teacher AI context includes only explicitly assigned class sections', () => {
   const filter = buildTeacherExplicitSectionFilter(
@@ -89,7 +89,7 @@ test('teacher AI context includes only explicitly assigned class sections', () =
   assert.equal(filter.$or[0].section?.$in?.some(regex => regex instanceof RegExp && regex.test('A')), true);
   assert.equal(filter.$or[0].section?.$in?.some(value => value === null), true);
   assert.equal(filter.$or[1].class_name.test('Class 9'), true);
-  assert.deepEqual(filter.$or[1].section?.$in?.map(regex => regex.test('B')), [true]);
+  assert.deepEqual(filter.$or[1].section?.$in?.map(regex => regex instanceof RegExp && regex.test('B')), [true]);
 });
 
 test('teacher AI context fails closed for class-only legacy assignments', () => {
