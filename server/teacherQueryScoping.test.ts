@@ -20,7 +20,7 @@ test('teacher dashboard scope limits class and section queries to assigned secti
   assert.equal(filter.$or.length, 2);
   assert.equal(filter.$or[0].class_name.test('Grade 9'), true);
   assert.equal(filter.$or[0].class_name.test('Class 10'), false);
-  assert.deepEqual(filter.$or[0].section?.$in?.map(regex => regex.test('Section A')), [true, false]);
+  assert.deepEqual(filter.$or[0].section?.$in?.map(regex => regex instanceof RegExp && regex.test('Section A')), [true, false]);
   assert.equal(filter.$or[0].section?.$in?.some(regex => regex.test('C')), false);
   assert.equal(filter.$or[1].class_name.test('Class 10'), true);
   assert.deepEqual(filter.$or[1].section?.$in?.map(regex => regex.test('C')), [true]);
@@ -66,10 +66,10 @@ test('teacher timetable query is restricted by teacher name and class-section sc
     ['Class 9'],
     [{ class_name: 'Class 9', section: 'A' }]
   );
-  const filter = buildTeacherTimetableFilter('Ayesha Khan', scope);
+  const filter = buildTeacherTimetableFilter(['Ayesha Khan', 'Ms Ayesha Khan'], scope);
 
-  assert.equal(filter.teacher_name.test('ayesha khan'), true);
-  assert.equal(filter.teacher_name.test('Another Teacher'), false);
+  assert.equal(filter.teacher_name.$in.some(regex => regex.test('ayesha khan')), true);
+  assert.equal(filter.teacher_name.$in.some(regex => regex.test('Another Teacher')), false);
   assert.equal(filter.$or[0].class_name.test('Class 9'), true);
   assert.equal(filter.$or[0].section?.$in?.[0].test('A'), true);
 });
@@ -86,7 +86,7 @@ test('teacher AI context includes only explicitly assigned class sections', () =
 
   assert.equal(filter.$or.length, 2);
   assert.equal(filter.$or[0].class_name.test('Class 8'), true);
-  assert.deepEqual(filter.$or[0].section?.$in?.map(regex => regex.test('A')), [true]);
+  assert.deepEqual(filter.$or[0].section?.$in?.map(regex => regex instanceof RegExp && regex.test('A')), [true]);
   assert.equal(filter.$or[1].class_name.test('Class 9'), true);
   assert.deepEqual(filter.$or[1].section?.$in?.map(regex => regex.test('B')), [true]);
 });
@@ -113,4 +113,28 @@ test('teacher class access accepts catalog-equivalent punctuation variants witho
   assert.equal(isTeacherAssignedToClassSection(
     ['Class 1'], [{ class_name: 'Class 1', section: 'A', subject: 'Mathematics' }], 'Class 10', 'A'
   ), false);
+});
+
+test('legacy records with no section are treated as Section A only', () => {
+  const filter = buildTeacherClassSectionFilter(
+    ['Class 10'],
+    [{ class_name: 'Class 10', section: 'A' }]
+  );
+
+  const allowedSections = filter.$or[0].section?.$in || [];
+  assert.equal(allowedSections.some(value => value === null), true);
+  assert.equal(allowedSections.some(value => value instanceof RegExp && value.test('')), true);
+  assert.equal(allowedSections.some(value => value instanceof RegExp && value.test('B')), false);
+});
+
+test('teacher timetable name matching tolerates honorific and subject-label variants', () => {
+  const scope = buildTeacherClassSectionFilter(
+    ['Class 10'],
+    [{ class_name: 'Class 10', section: 'A' }]
+  );
+  const filter = buildTeacherTimetableFilter(['Usman Khan', 'Mr Usman Khan (English)'], scope);
+
+  assert.equal(filter.teacher_name.$in.some(regex => regex.test('Mr. Usman Khan')), true);
+  assert.equal(filter.teacher_name.$in.some(regex => regex.test('Usman Khan')), true);
+  assert.equal(filter.teacher_name.$in.some(regex => regex.test('Another Teacher')), false);
 });
