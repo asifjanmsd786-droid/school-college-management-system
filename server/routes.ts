@@ -606,8 +606,8 @@ async function getTeacherIdentityIds(req: AuthenticatedRequest, teacher: Teacher
 
 function normalizeTeacherAssignmentName(value: unknown): string {
   return String(value || '')
-    .replace(/\\s*\\([^)]*\\)\\s*$/, '')
-    .replace(/^(?:mr|mrs|ms|miss|sir|teacher)\\.?\\s*/i, '')
+    .replace(/\s*\([^)]*\)\s*$/, '')
+    .replace(/^(?:mr|mrs|ms|miss|sir|teacher)\.?\s*/i, '')
     .replace(/[^a-z0-9]/gi, '')
     .toLowerCase();
 }
