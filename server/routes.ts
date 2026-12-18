@@ -564,6 +564,46 @@ async function getLinkedStudentIdsForParent(user: {
   return ids;
 }
 
+async function getTeacherIdentityIds(req: AuthenticatedRequest, teacher: TeacherDto): Promise<string[]> {
+  const ids = new Set<string>([
+    String(teacher.id || '').trim(),
+    String(teacher.user_id || '').trim(),
+    String(req.user?.linked_id || '').trim(),
+    String(req.user?.id || '').trim(),
+  ].filter(Boolean));
+
+  const clauses: Record<string, unknown>[] = [];
+  if (teacher.id) {
+    clauses.push({ record_id: String(teacher.id) });
+    if (mongoose.Types.ObjectId.isValid(String(teacher.id)) && /^[a-fA-F0-9]{24}$/.test(String(teacher.id))) {
+      clauses.push({ _id: new mongoose.Types.ObjectId(String(teacher.id)) });
+    }
+  }
+  if (teacher.user_id) clauses.push({ user_id: String(teacher.user_id) });
+  if (req.user?.linked_id) clauses.push({ record_id: String(req.user.linked_id) });
+  if (req.user?.id) {
+    clauses.push({ user_id: String(req.user.id) });
+    clauses.push({ record_id: String(req.user.id) });
+    if (mongoose.Types.ObjectId.isValid(String(req.user.id)) && /^[a-fA-F0-9]{24}$/.test(String(req.user.id))) {
+      clauses.push({ _id: new mongoose.Types.ObjectId(String(req.user.id)) });
+    }
+  }
+  if (req.user?.email) clauses.push({ email: String(req.user.email).toLowerCase() });
+
+  if (clauses.length > 0) {
+    const teacherDoc = await TeacherModel.findOne({ $or: clauses })
+      .select('record_id user_id')
+      .lean();
+    if (teacherDoc) {
+      if (teacherDoc.record_id) ids.add(String(teacherDoc.record_id));
+      if (teacherDoc.user_id) ids.add(String(teacherDoc.user_id));
+      if (teacherDoc._id) ids.add(teacherDoc._id.toString());
+    }
+  }
+
+  return Array.from(ids).filter(Boolean);
+}
+
 async function getAuthenticatedTeacherMongo(req: AuthenticatedRequest): Promise<TeacherDto | null> {
   if (!req.user) return null;
   const clauses: Record<string, any>[] = [];
@@ -578,6 +618,10 @@ async function getAuthenticatedTeacherMongo(req: AuthenticatedRequest): Promise<
   }
   if (req.user.id) {
     clauses.push({ user_id: req.user.id });
+    clauses.push({ record_id: String(req.user.id) });
+    if (mongoose.Types.ObjectId.isValid(String(req.user.id)) && /^[a-fA-F0-9]{24}$/.test(String(req.user.id))) {
+      clauses.push({ _id: new mongoose.Types.ObjectId(String(req.user.id)) });
+    }
   }
   if (req.user.email) {
     clauses.push({ email: req.user.email.toLowerCase() });
@@ -588,8 +632,15 @@ async function getAuthenticatedTeacherMongo(req: AuthenticatedRequest): Promise<
   if (!teacherDoc) return null;
 
   const dto = toTeacherDto(teacherDoc);
+  // Assignment records may reference the canonical Teacher ID, the linked User ID,
+  // or the MongoDB Teacher _id. Resolve all supported identities consistently.
   const teacherIds = Array.from(
-    new Set([dto.id, teacherDoc._id ? teacherDoc._id.toString() : ''].filter(Boolean))
+    new Set([
+      dto.id,
+      teacherDoc._id ? teacherDoc._id.toString() : '',
+      req.user.linked_id ? String(req.user.linked_id) : '',
+      req.user.id ? String(req.user.id) : '',
+    ].filter(Boolean))
   );
   const assignmentDocs = await TeacherAssignmentModel.find({
     teacher_id: { $in: teacherIds },
@@ -9719,7 +9770,9 @@ router.get('/announcements', async (req: Request, res: Response) => {
       if (audience === 'Parents' && !isAdminCaller && !isParentCaller) {
         return res.status(403).json({ error: 'Access denied to parent-only announcements' });
       }
-      filter.audience = { $in: ['All', audience] };
+      filter.audience = audience === 'Teachers' && isTeacherCaller
+        ? { $in: ['All', 'Public', 'Students', 'Teachers'] }
+        : { $in: ['All', audience] };
     } else if (!isAdminCaller && isTeacherCaller) {
       // Teachers may see school/student/staff notices, but never parent-only notices.
       filter.audience = { $in: ['All', 'Public', 'Students', 'Teachers'] };
@@ -10807,6 +10860,33 @@ async function resolveNotificationAllowedUserIds(
       if (sid && !baseIds.includes(sid)) baseIds.push(sid);
     }
   }
+
+  // Teacher notifications may target the canonical Teacher record ID rather
+  // than the login user's ID. Resolve that identity here so the list and
+  // unread-count endpoints use the same visibility scope as the dashboard.
+  if (user.role === 'teacher') {
+    const teacherLookup: Record<string, unknown>[] = [];
+    if (user.linked_id) teacherLookup.push({ record_id: String(user.linked_id) });
+    if (user.id) teacherLookup.push({ user_id: String(user.id) });
+    if (user.email) teacherLookup.push({ email: String(user.email).toLowerCase() });
+
+    if (teacherLookup.length > 0) {
+      const teacherDoc = await TeacherModel.findOne({ $or: teacherLookup })
+        .select('record_id user_id')
+        .lean();
+      if (teacherDoc) {
+        const teacherIds = [
+          teacherDoc.record_id ? String(teacherDoc.record_id) : '',
+          teacherDoc.user_id ? String(teacherDoc.user_id) : '',
+          teacherDoc._id ? teacherDoc._id.toString() : '',
+        ];
+        for (const teacherId of teacherIds) {
+          if (teacherId && !baseIds.includes(teacherId)) baseIds.push(teacherId);
+        }
+      }
+    }
+  }
+
   return baseIds;
 }
 
@@ -12134,15 +12214,13 @@ router.get('/teacher/dashboard', authenticateToken, requireExactRole(['teacher']
     }
 
     const assignedClasses = teacher.classes || [];
-    const teacherIds = Array.from(
-      new Set([teacher.id, req.user?.linked_id, req.user?.id].filter(Boolean))
-    );
+    const teacherIds = await getTeacherIdentityIds(req, teacher);
 
     const [assignmentDocs, annDocs, notifCount] = await Promise.all([
       TeacherAssignmentModel.find({ teacher_id: { $in: teacherIds } }).lean(),
       AnnouncementModel.find({
         published: { $ne: false },
-        audience: { $in: ['Teachers', 'All'] },
+        audience: { $in: ['Teachers', 'All', 'Public', 'Students'] },
       })
         .sort({ created_at: -1, _id: -1 })
         .limit(5)
@@ -12174,7 +12252,8 @@ router.get('/teacher/dashboard', authenticateToken, requireExactRole(['teacher']
     // Query only records inside the teacher's class/section scope. This avoids loading
     // the full student, attendance, result and timetable collections into application memory.
     const classSectionFilter = buildTeacherClassSectionFilter(mergedClasses, assignments);
-    const timetableFilter = buildTeacherTimetableFilter(teacher.name, classSectionFilter);
+    const timetableTeacherNames = Array.from(new Set([teacher.name, ...assignments.map(assignment => assignment.teacher_name)].map(name => String(name || '').trim()).filter(Boolean)));
+    const timetableFilter = buildTeacherTimetableFilter(timetableTeacherNames, classSectionFilter);
     const [studentDocs, timetableDocs, attendanceDocs, resultDocs, taskDocs] = await Promise.all([
       StudentModel.find(classSectionFilter).lean(),
       TimetableModel.find(timetableFilter).sort({ created_at: 1, _id: 1 }).lean(),
@@ -12185,9 +12264,10 @@ router.get('/teacher/dashboard', authenticateToken, requireExactRole(['teacher']
 
     const assignedStudents = studentDocs.map(toStudentDto);
 
-    const daysOfWeek = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    const todayDay = daysOfWeek[new Date().getDay()];
-    const todayDate = new Date().toISOString().split('T')[0];
+    const todayDate = getPakistanSchoolDateKey();
+    const [schoolYear, schoolMonth, schoolDay] = todayDate.split('-').map(Number);
+    const todayDay = new Date(Date.UTC(schoolYear, schoolMonth - 1, schoolDay))
+      .toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
 
     const teacherTimetable = timetableDocs.map(toTimetableDto);
     const todayTimetable = teacherTimetable.filter(t => t.day.toLowerCase() === todayDay.toLowerCase());
@@ -12196,12 +12276,19 @@ router.get('/teacher/dashboard', authenticateToken, requireExactRole(['teacher']
 
     const markedClasses: string[] = [];
     const pendingClasses: string[] = [];
-    for (const c of mergedClasses) {
-      const isMarked = assignedAttendance.some(
-        a => a.date === todayDate && a.class_name.toLowerCase() === c.toLowerCase()
+    for (const className of mergedClasses) {
+      const classAssignments = assignments.filter(
+        assignment => normalizeAcademicClassName(assignment.class_name) === normalizeAcademicClassName(className)
       );
-      if (isMarked) markedClasses.push(c);
-      else pendingClasses.push(c);
+      const isMarked = classAssignments.length > 0 && classAssignments.every(assignment =>
+        assignedAttendance.some(a =>
+          a.date === todayDate &&
+          normalizeAcademicClassName(a.class_name) === normalizeAcademicClassName(className) &&
+          normalizeAcademicSectionName(a.section) === normalizeAcademicSectionName(assignment.section)
+        )
+      );
+      if (isMarked) markedClasses.push(className);
+      else pendingClasses.push(className);
     }
 
     const recentAnnouncements = annDocs.map(toAnnouncementDto);
@@ -12351,15 +12438,15 @@ router.get('/teacher/classes', authenticateToken, requireExactRole(['teacher']),
       return res.status(404).json({ error: 'Teacher profile not linked.' });
     }
 
-    const todayDate = new Date().toISOString().split('T')[0];
+    const todayDate = getPakistanSchoolDateKey();
     const assignedClasses = teacher.classes || [];
-    const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const teacherIds = await getTeacherIdentityIds(req, teacher);
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
     const [allClassDocs, allSectionDocs, allStudentDocs, todayAttDocs] = await Promise.all([
       ClassModel.find().lean(),
       SectionModel.find().sort({ created_at: 1, _id: 1 }).lean(),
       StudentModel.find().select('class_name section').lean(),
-      AttendanceModel.find({ date: todayDate }).select('class_name').lean(),
+      AttendanceModel.find({ date: todayDate }).select('class_name section').lean(),
     ]);
 
     const classList = assignedClasses.map(className => {
@@ -12378,13 +12465,27 @@ router.get('/teacher/classes', authenticateToken, requireExactRole(['teacher']),
         )
         .map((sec: any) => sec.name);
       const studentSections = studentsInClass.map((s: any) => s.section).filter(Boolean);
-      const sections = Array.from(new Map([...mongoSections, ...studentSections].map(section => [normalizeAcademicSectionName(section), section])).values());
-      const todayAttendanceMarked = todayAttDocs.some(
-        (attendance: any) =>
+      // Explicit assignment sections are authoritative too; a section must not
+      // disappear merely because the optional Section catalog row is missing.
+      const assignmentSections = assignmentScopes
+        .filter(assignment =>
+          normalizeAcademicClassName(assignment.class_name) === normalizeAcademicClassName(className)
+        )
+        .map(assignment => String(assignment.section || '').trim())
+        .filter(Boolean);
+      const sections = Array.from(new Map(
+        [...mongoSections, ...studentSections, ...assignmentSections]
+          .filter(section => Boolean(normalizeAcademicSectionName(section)))
+          .map(section => [normalizeAcademicSectionName(section), section] as const)
+      ).values());
+      const classAssignments = assignmentScopes.filter(
+        assignment => normalizeAcademicClassName(assignment.class_name) === normalizeAcademicClassName(className)
+      );
+      const todayAttendanceMarked = classAssignments.length > 0 && classAssignments.every(assignment =>
+        todayAttDocs.some((attendance: any) =>
           normalizeAcademicClassName(attendance.class_name) === normalizeAcademicClassName(className) &&
-          isTeacherAssignedToClassSection(
-            assignedClasses, assignmentScopes, className, String(attendance.section || 'A')
-          )
+          normalizeAcademicSectionName(attendance.section || 'A') === normalizeAcademicSectionName(assignment.section)
+        )
       );
 
       return {
@@ -12415,7 +12516,7 @@ router.get('/teacher/students', authenticateToken, requireExactRole(['teacher'])
 
     const { class_name, section, search } = req.query;
     const assignedClasses = teacher.classes || [];
-    const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const teacherIds = await getTeacherIdentityIds(req, teacher);
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
 
     if (class_name) {
@@ -12428,7 +12529,7 @@ router.get('/teacher/students', authenticateToken, requireExactRole(['teacher'])
     const allStudentDocs = await StudentModel.find().sort({ created_at: 1, _id: 1 }).lean();
     let matchedDocs = allStudentDocs.filter(doc =>
       isTeacherAssignedToClassSection(
-        assignedClasses, assignmentScopes, String(doc.class_name || ''), String(doc.section || '')
+        assignedClasses, assignmentScopes, String(doc.class_name || ''), String(doc.section || 'A')
       )
     );
 
@@ -12439,7 +12540,7 @@ router.get('/teacher/students', authenticateToken, requireExactRole(['teacher'])
     }
     if (section) {
       matchedDocs = matchedDocs.filter(
-        doc => normalizeAcademicSectionName(doc.section) === normalizeAcademicSectionName(section)
+        doc => normalizeAcademicSectionName(doc.section || 'A') === normalizeAcademicSectionName(section)
       );
     }
     if (search) {
@@ -12473,7 +12574,7 @@ router.get('/teacher/students', authenticateToken, requireExactRole(['teacher'])
       const studentAtt = attDocs.filter((a: any) => idSet.has(String(a.student_id)));
       const total = studentAtt.length;
       const presents = studentAtt.filter((a: any) => a.status === 'Present').length;
-      const attendancePercentage = total > 0 ? Math.round((presents / total) * 100) : 100;
+      const attendancePercentage = total > 0 ? Math.round((presents / total) * 100) : 0;
 
       return {
         id: s.id,
@@ -12510,7 +12611,7 @@ router.get('/teacher/attendance', authenticateToken, requireExactRole(['teacher'
 
     const { class_name, section, date, filter, start_date, end_date } = req.query;
     const assignedClasses = teacher.classes || [];
-    const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const teacherIds = await getTeacherIdentityIds(req, teacher);
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
 
     if (class_name) {
@@ -12534,7 +12635,7 @@ router.get('/teacher/attendance', authenticateToken, requireExactRole(['teacher'
     if (date) {
       records = records.filter(a => a.date === String(date));
     } else if (filter === 'today') {
-      const today = new Date().toISOString().split('T')[0];
+      const today = getPakistanSchoolDateKey();
       records = records.filter(a => a.date === today);
     } else if (filter === 'week') {
       const now = new Date();
@@ -12557,7 +12658,8 @@ router.get('/teacher/attendance', authenticateToken, requireExactRole(['teacher'
     const absent = records.filter(r => r.status === 'Absent').length;
     const late = records.filter(r => r.status === 'Late').length;
     const leave = records.filter(r => r.status === 'Leave').length;
-    const percentage = total > 0 ? Math.round((present / total) * 100) : 100;
+    // No attendance records means no measured rate, not 100% attendance.
+    const percentage = total > 0 ? Math.round((present / total) * 100) : 0;
 
     return res.json({
       summary: {
@@ -12593,7 +12695,7 @@ router.post('/teacher/attendance', authenticateToken, requireExactRole(['teacher
     }
 
     const assignedClasses = teacher.classes || [];
-    const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const teacherIds = await getTeacherIdentityIds(req, teacher);
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
     const isAssigned = isClassAssignedToTeacher(assignedClasses, String(class_name));
     if (!isAssigned) {
@@ -12726,7 +12828,7 @@ router.get('/teacher/results', authenticateToken, requireExactRole(['teacher']),
 
     const { exam_id, class_name, subject } = req.query;
     const assignedClasses = teacher.classes || [];
-    const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const teacherIds = await getTeacherIdentityIds(req, teacher);
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
 
     if (class_name) {
@@ -12809,7 +12911,7 @@ router.post('/teacher/results', authenticateToken, requireExactRole(['teacher'])
     const canonicalStudentId = studentDoc.record_id || studentDoc._id.toString();
 
     const assignedClasses = teacher.classes || [];
-    const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const teacherIds = await getTeacherIdentityIds(req, teacher);
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
     const isAssigned = isTeacherAssignedToClassSection(
       assignedClasses, assignmentScopes, studentDoc.class_name, studentDoc.section || 'A'
@@ -12973,13 +13075,23 @@ router.get('/teacher/timetable', authenticateToken, requireExactRole(['teacher']
       return res.status(404).json({ error: 'Teacher profile not linked.' });
     }
 
-    const ttDocs = await TimetableModel.find().sort({ created_at: 1, _id: 1 }).lean();
-    const timetable = ttDocs.map(toTimetableDto).filter(t =>
-      String(t.teacher_name || '').trim().toLowerCase() === String(teacher.name || '').trim().toLowerCase()
-    );
+    const teacherIds = await getTeacherIdentityIds(req, teacher);
+    const assignmentDocs = await TeacherAssignmentModel.find({ teacher_id: { $in: teacherIds } }).lean();
+    const assignments = assignmentDocs.map(toTeacherAssignmentDto);
+    const assignedClasses = teacher.classes || [];
+    const classSectionFilter = buildTeacherClassSectionFilter(assignedClasses, assignments);
+    const timetableTeacherNames = Array.from(new Set([
+      teacher.name,
+      ...assignments.map(assignment => assignment.teacher_name),
+    ].map(name => String(name || '').trim()).filter(Boolean)));
+    const timetableFilter = buildTeacherTimetableFilter(timetableTeacherNames, classSectionFilter);
+    const ttDocs = await TimetableModel.find(timetableFilter).sort({ created_at: 1, _id: 1 }).lean();
+    const timetable = ttDocs.map(toTimetableDto);
 
-    const daysOfWeek = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    const todayDay = daysOfWeek[new Date().getDay()];
+    const schoolDate = getPakistanSchoolDateKey();
+    const [schoolYear, schoolMonth, schoolDay] = schoolDate.split('-').map(Number);
+    const todayDay = new Date(Date.UTC(schoolYear, schoolMonth - 1, schoolDay))
+      .toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
 
     return res.json({
       today: todayDay,
@@ -12999,9 +13111,7 @@ router.get('/teacher/tasks', authenticateToken, requireExactRole(['teacher']), a
       return res.status(404).json({ error: 'Teacher profile not linked.' });
     }
 
-    const teacherIds = Array.from(
-      new Set([teacher.id, req.user?.linked_id, req.user?.id].filter(Boolean))
-    );
+    const teacherIds = await getTeacherIdentityIds(req, teacher);
 
     const tasks = await TeacherTaskModel.find({
       teacher_id: { $in: teacherIds },
@@ -13024,9 +13134,7 @@ router.patch('/teacher/tasks/:id', authenticateToken, requireExactRole(['teacher
       return res.status(404).json({ error: 'Teacher profile not linked.' });
     }
 
-    const teacherIds = Array.from(
-      new Set([teacher.id, req.user?.linked_id, req.user?.id].filter(Boolean))
-    );
+    const teacherIds = await getTeacherIdentityIds(req, teacher);
 
     const task = await TeacherTaskModel.findOne({
       $or: [{ task_id: taskId }, ...(isValidObjectId(taskId) ? [{ _id: taskId }] : [])],
@@ -13153,7 +13261,7 @@ router.post('/teacher/homework', authenticateToken, requireExactRole(['teacher']
       subject: cleanSubject,
       teacher_id: teacher.id,
       teacher_name: teacher.name,
-      assigned_date: new Date().toISOString().split('T')[0],
+      assigned_date: getPakistanSchoolDateKey(),
       due_date: String(due_date).trim(),
       total_marks: Number(total_marks) || 10,
       instructions: instructions ? String(instructions).trim() : '',
@@ -13187,7 +13295,7 @@ router.delete('/teacher/homework/:id', authenticateToken, requireExactRole(['tea
       return res.status(404).json({ error: 'Teacher profile not linked.' });
     }
 
-    const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const teacherIds = await getTeacherIdentityIds(req, teacher);
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
     const ownedHomework = await HomeworkModel.findOne({
       $or: [{ homework_id: hwId }, ...(isValidObjectId(hwId) ? [{ _id: hwId }] : [])],
@@ -13580,7 +13688,7 @@ router.post('/teacher/ai/query', aiRateLimiter, authenticateToken, requireExactR
 
     const lower = prompt.toLowerCase().trim();
     const assignedClasses = teacher.classes || [];
-    const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const teacherIds = await getTeacherIdentityIds(req, teacher);
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
     // AI context is stricter than legacy dashboard compatibility:
     // only explicit class + section assignments may enter the model context.
@@ -13648,7 +13756,7 @@ router.post('/teacher/ai/query', aiRateLimiter, authenticateToken, requireExactR
               student_name: targetStudent.full_name,
               class_name: targetStudent.class_name,
               section: targetStudent.section,
-              date: new Date().toISOString().split('T')[0],
+              date: getPakistanSchoolDateKey(),
               status,
             },
           },
@@ -13797,7 +13905,7 @@ router.post('/teacher/ai/query', aiRateLimiter, authenticateToken, requireExactR
     }
 
     if (lower.includes('absent') || lower.includes('attendance today') || lower.includes('attendance percentage')) {
-      const today = new Date().toISOString().split('T')[0];
+      const today = getPakistanSchoolDateKey();
       const todayAttDocs = await AttendanceModel.find({ date: today, ...teacherScopeFilter }).lean();
       const todayAtt = todayAttDocs
         .map(toAttendanceDto)
@@ -13846,7 +13954,7 @@ router.post('/teacher/ai/query', aiRateLimiter, authenticateToken, requireExactR
     }
 
     if (lower.includes('pending') || lower.includes('task') || lower.includes('attendance task')) {
-      const today = new Date().toISOString().split('T')[0];
+      const today = getPakistanSchoolDateKey();
       const todayAttDocs = await AttendanceModel.find({ date: today, ...teacherScopeFilter }).select('class_name section').lean();
       const pending: string[] = [];
       const marked: string[] = [];
@@ -13890,7 +13998,7 @@ router.post('/teacher/ai/execute-action', authenticateToken, requireExactRole(['
       return res.status(404).json({ error: 'Teacher profile not linked to user account.' });
     }
 
-    const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const teacherIds = await getTeacherIdentityIds(req, teacher);
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
     const { actionType, payload, confirmed } = req.body || {};
     if (!confirmed) {
@@ -13902,7 +14010,7 @@ router.post('/teacher/ai/execute-action', authenticateToken, requireExactRole(['
       if (!['Present', 'Absent', 'Late', 'Leave'].includes(status)) {
         return res.status(400).json({ error: `Invalid attendance status "${status}".` });
       }
-      const cleanDate = String(date || new Date().toISOString().split('T')[0]).trim();
+      const cleanDate = String(date || getPakistanSchoolDateKey()).trim();
       if (!isValidIsoCalendarDate(cleanDate)) {
         return res.status(400).json({ error: 'Invalid attendance date format.' });
       }

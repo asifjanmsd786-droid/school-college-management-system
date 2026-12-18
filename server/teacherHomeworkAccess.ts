@@ -24,11 +24,13 @@ export async function getTeacherAssignmentScopes(teacherIds: string[], session?:
   }).select('class_name section subject');
   if (session) query = query.session(session);
   const assignments = await query.lean();
-  return assignments.map(assignment => ({
-    class_name: String(assignment.class_name || ''),
-    section: String(assignment.section || ''),
-    subject: String(assignment.subject || ''),
-  }));
+  return assignments
+    .map(assignment => ({
+      class_name: String(assignment.class_name || '').trim(),
+      section: String(assignment.section || '').trim(),
+      subject: String(assignment.subject || '').trim(),
+    }))
+    .filter(assignment => Boolean(assignment.class_name && assignment.section));
 }
 
 export function isTeacherAssignedToClassSection(

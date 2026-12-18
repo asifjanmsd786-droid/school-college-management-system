@@ -84,7 +84,7 @@ export function toExamDto(doc: any) {
     academic_year: doc.academic_year || '2026-2027',
     start_date: doc.start_date,
     end_date: doc.end_date ?? '',
-    classes: Array.isArray(doc.classes) ? doc.classes : ['All Classes'],
+    classes: Array.isArray(doc.classes) && doc.classes.length > 0 ? doc.classes : ['All Classes'],
     status: doc.status || 'Scheduled',
     ...(typeof doc.max_marks === 'number' ? { max_marks: doc.max_marks } : {}),
     ...(typeof doc.passing_marks === 'number' ? { passing_marks: doc.passing_marks } : {}),

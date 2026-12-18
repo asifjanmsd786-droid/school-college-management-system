@@ -8,7 +8,7 @@ export interface TeacherDashboardAssignmentScope {
 export interface TeacherClassSectionMongoFilter {
   $or: Array<{
     class_name: RegExp;
-    section?: { $in: RegExp[] };
+    section?: { $in: Array<RegExp | null> };
   }>;
 }
 
@@ -58,9 +58,15 @@ export function buildTeacherClassSectionFilter(
     );
     if (sections.length === 0) continue;
 
+    const sectionMatchers: Array<RegExp | null> = sections.map(sectionRegex);
+    // Historical student and timetable records may predate the schema's
+    // default section value. Treat a missing/blank section as Section A only.
+    if (sections.some(section => normalizeClassAccessLabel(section.replace(/^section/i, '').trim()) === 'a')) {
+      sectionMatchers.push(null, /^$/);
+    }
     conditions.push({
       class_name: classNameRegex(className),
-      section: { $in: sections.map(sectionRegex) },
+      section: { $in: sectionMatchers },
     });
   }
 
@@ -84,9 +90,13 @@ export function buildTeacherExplicitSectionFilter(
     const section = String(assignment.section || '').trim();
     if (!normalizedClass || !section || !allowedClasses.includes(normalizedClass)) continue;
 
+    const sectionMatchers: Array<RegExp | null> = [sectionRegex(section)];
+    if (normalizeClassAccessLabel(section.replace(/^section/i, '').trim()) === 'a') {
+      sectionMatchers.push(null, /^$/);
+    }
     conditions.push({
       class_name: classNameRegex(assignment.class_name),
-      section: { $in: [sectionRegex(section)] },
+      section: { $in: sectionMatchers },
     });
   }
 
@@ -94,12 +104,18 @@ export function buildTeacherExplicitSectionFilter(
 }
 
 export function buildTeacherTimetableFilter(
-  teacherName: string,
+  teacherNames: string | string[],
   classSectionFilter: TeacherClassSectionMongoFilter
-): TeacherClassSectionMongoFilter & { teacher_name: RegExp } {
-  const normalizedName = String(teacherName || '').trim();
+): TeacherClassSectionMongoFilter & { teacher_name: { $in: RegExp[] } } {
+  const names = Array.isArray(teacherNames) ? teacherNames : [teacherNames];
+  const patterns = Array.from(new Set(
+    names
+      .map(name => String(name || '').trim().replace(/\s*\([^)]*\)\s*$/, '').replace(/^(?:mr|mrs|ms|miss|sir|teacher)\.?\s*/i, '').trim())
+      .filter(Boolean)
+      .map(name => '(?:(?:mr|mrs|ms|miss|sir|teacher)\\.?\\s*)?' + escapeRegex(name).replace(/\s+/g, '\\s+'))
+  )).map(pattern => new RegExp('^' + pattern + '$', 'i'));
   return {
-    teacher_name: new RegExp('^' + escapeRegex(normalizedName) + '$', 'i'),
+    teacher_name: { $in: patterns },
     ...classSectionFilter,
   };
 }
