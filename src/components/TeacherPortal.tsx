@@ -381,15 +381,28 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
       setHomeworkList(hwkRes?.homework || []);
       setHomeworkScopes(Array.isArray(homeworkScopesRes?.scopes) ? homeworkScopesRes.scopes : []);
 
-      // Load initial students for the default selected class
-      const targetClass = dash?.assignedClasses?.[0] || prof?.classes?.[0];
+      // The teacher classes endpoint is the authoritative, section-aware scope.
+      // Dashboard/profile class labels can be stale or class-wide and must not
+      // override the class/section options returned by the scoped endpoint.
+      const firstAssignedClass = Array.isArray(classes)
+        ? classes.find((item: any) => typeof item?.class_name === 'string' && item.class_name.trim())
+        : undefined;
+      const targetClass = firstAssignedClass?.class_name || '';
       if (targetClass) {
-        const classEntry = (classes || []).find((item: any) => item.class_name === targetClass);
-        const initialSection = Array.isArray(classEntry?.sections) ? String(classEntry.sections[0] || '') : '';
+        const initialSection = Array.isArray(firstAssignedClass?.sections)
+          ? String(firstAssignedClass.sections[0] || '')
+          : '';
+        setSelectedClass(targetClass);
         setSelectedSection(initialSection);
         loadStudents(targetClass, initialSection);
         loadAttendance(targetClass, initialSection);
         loadResults(targetClass, exms?.[0]?.id);
+      } else {
+        setSelectedClass('');
+        setSelectedSection('');
+        setStudents([]);
+        setAttendanceRecords([]);
+        setAttendanceSummary(null);
       }
     } catch (err: any) {
       console.warn('Teacher portal initial load notice:', err);
