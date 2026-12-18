@@ -12525,7 +12525,7 @@ router.get('/teacher/classes', authenticateToken, requireExactRole(['teacher']),
     const [allClassDocs, allSectionDocs, allStudentDocs, todayAttDocs] = await Promise.all([
       ClassModel.find().lean(),
       SectionModel.find().sort({ created_at: 1, _id: 1 }).lean(),
-      StudentModel.find().select('class_name section').lean(),
+      StudentModel.find({ academic_status: 'Active' }).select('class_name section').lean(),
       AttendanceModel.find({ date: todayDate }).select('class_name section').lean(),
     ]);
 
@@ -12606,7 +12606,7 @@ router.get('/teacher/students', authenticateToken, requireExactRole(['teacher'])
       }
     }
 
-    const allStudentDocs = await StudentModel.find().sort({ created_at: 1, _id: 1 }).lean();
+    const allStudentDocs = await StudentModel.find({ academic_status: 'Active' }).sort({ created_at: 1, _id: 1 }).lean();
     let matchedDocs = allStudentDocs.filter(doc =>
       isTeacherAssignedToClassSection(
         assignedClasses, assignmentScopes, String(doc.class_name || ''), String(doc.section || 'A')
