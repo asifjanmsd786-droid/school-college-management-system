@@ -12438,7 +12438,7 @@ router.get('/teacher/classes', authenticateToken, requireExactRole(['teacher']),
       return res.status(404).json({ error: 'Teacher profile not linked.' });
     }
 
-    const todayDate = new Date().toISOString().split('T')[0];
+    const todayDate = getPakistanSchoolDateKey();
     const assignedClasses = teacher.classes || [];
     const teacherIds = await getTeacherIdentityIds(req, teacher);
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
@@ -13261,7 +13261,7 @@ router.post('/teacher/homework', authenticateToken, requireExactRole(['teacher']
       subject: cleanSubject,
       teacher_id: teacher.id,
       teacher_name: teacher.name,
-      assigned_date: new Date().toISOString().split('T')[0],
+      assigned_date: getPakistanSchoolDateKey(),
       due_date: String(due_date).trim(),
       total_marks: Number(total_marks) || 10,
       instructions: instructions ? String(instructions).trim() : '',
@@ -13756,7 +13756,7 @@ router.post('/teacher/ai/query', aiRateLimiter, authenticateToken, requireExactR
               student_name: targetStudent.full_name,
               class_name: targetStudent.class_name,
               section: targetStudent.section,
-              date: new Date().toISOString().split('T')[0],
+              date: getPakistanSchoolDateKey(),
               status,
             },
           },
@@ -13905,7 +13905,7 @@ router.post('/teacher/ai/query', aiRateLimiter, authenticateToken, requireExactR
     }
 
     if (lower.includes('absent') || lower.includes('attendance today') || lower.includes('attendance percentage')) {
-      const today = new Date().toISOString().split('T')[0];
+      const today = getPakistanSchoolDateKey();
       const todayAttDocs = await AttendanceModel.find({ date: today, ...teacherScopeFilter }).lean();
       const todayAtt = todayAttDocs
         .map(toAttendanceDto)
@@ -13954,7 +13954,7 @@ router.post('/teacher/ai/query', aiRateLimiter, authenticateToken, requireExactR
     }
 
     if (lower.includes('pending') || lower.includes('task') || lower.includes('attendance task')) {
-      const today = new Date().toISOString().split('T')[0];
+      const today = getPakistanSchoolDateKey();
       const todayAttDocs = await AttendanceModel.find({ date: today, ...teacherScopeFilter }).select('class_name section').lean();
       const pending: string[] = [];
       const marked: string[] = [];
@@ -14010,7 +14010,7 @@ router.post('/teacher/ai/execute-action', authenticateToken, requireExactRole(['
       if (!['Present', 'Absent', 'Late', 'Leave'].includes(status)) {
         return res.status(400).json({ error: `Invalid attendance status "${status}".` });
       }
-      const cleanDate = String(date || new Date().toISOString().split('T')[0]).trim();
+      const cleanDate = String(date || getPakistanSchoolDateKey()).trim();
       if (!isValidIsoCalendarDate(cleanDate)) {
         return res.status(400).json({ error: 'Invalid attendance date format.' });
       }
