@@ -77,8 +77,6 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   const [parConfirmPassword, setParConfirmPassword] = useState('');
   const [parPhone, setParPhone] = useState('');
   const [parAddress, setParAddress] = useState('Paharpur, Dera Ismail Khan');
-  const [childAdmNo, setChildAdmNo] = useState('');
-  const [childDob, setChildDob] = useState('');
 
   // Teacher Signup State
   const [tchFullName, setTchFullName] = useState('');
@@ -262,8 +260,6 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         confirm_password: parConfirmPassword,
         phone: parPhone.trim(),
         address: parAddress.trim(),
-        child_admission_no: childAdmNo.trim() || undefined,
-        child_dob: childDob.trim() || undefined,
       });
 
       await establishAuthenticatedSession(res.token);
@@ -1183,42 +1179,10 @@ export const LoginModal: React.FC<LoginModalProps> = ({
               </div>
             </div>
 
-            {/* Optional Child Custody Verification */}
-            <div className="border-t border-neutral-200 pt-3">
-              <span className="text-[11px] font-semibold text-neutral-600 uppercase tracking-wider block mb-1">
-                Optional Immediate Child Link
-              </span>
-              <p className="text-[11px] text-neutral-500 mb-2.5">
-                You may also link one or more children after signing in from your Parent Portal dashboard.
+            <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 px-3 py-3">
+              <p className="text-[11px] leading-relaxed text-emerald-900">
+                After registration, open your Parent Portal and link your child using the guardian name, student name, class, and roll number shown in the school record. Your child's admission number and date of birth are not required for this linking process.
               </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="par-admno" className="block text-xs font-semibold text-neutral-700 mb-1">
-                    Child Admission No
-                  </label>
-                  <input
-                    id="par-admno"
-                    type="text"
-                    placeholder="e.g. SSC-2026-001"
-                    value={childAdmNo}
-                    onChange={e => setChildAdmNo(e.target.value)}
-                    className="w-full text-xs py-2 px-3 bg-neutral-50 border border-neutral-300 rounded-xl font-mono focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-700"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="par-childdob" className="block text-xs font-semibold text-neutral-700 mb-1">
-                    Child Date of Birth
-                  </label>
-                  <input
-                    id="par-childdob"
-                    type="date"
-                    value={childDob}
-                    onChange={e => setChildDob(e.target.value)}
-                    className="w-full text-xs py-2 px-3 bg-neutral-50 border border-neutral-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-700"
-                  />
-                </div>
-              </div>
             </div>
 
             <button

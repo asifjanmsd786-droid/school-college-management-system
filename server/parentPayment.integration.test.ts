@@ -661,7 +661,7 @@ test('real MongoDB: sessions honor live role, account status, password changes, 
 });
 
 
-test('real MongoDB: concurrent parent link and confirmation claims have one owner', async () => {
+test('real MongoDB: concurrent parent child confirmation claims have one owner', async () => {
   const parentA = await UserModel.create({
     record_id: 'CLAIM-PARENT-A',
     email: 'claim.parent.a@example.test',
@@ -681,62 +681,29 @@ test('real MongoDB: concurrent parent link and confirmation claims have one owne
   const tokenA = authToken({ id: parentA.record_id!, email: parentA.email, role: 'parent', name: parentA.name });
   const tokenB = authToken({ id: parentB.record_id!, email: parentB.email, role: 'parent', name: parentB.name });
 
-  await StudentModel.create([
-    {
-      record_id: 'CLAIM-STUDENT-DOB',
-      admission_no: 'CLAIM-ADM-DOB',
-      roll_no: 'CLAIM-01',
-      full_name: 'Claim Student DOB',
-      father_name: 'Shared Guardian',
-      dob: '2012-04-05',
-      gender: 'Male',
-      class_name: 'Class 4',
-      section: 'A',
-      academic_status: 'Active',
-    },
-    {
-      record_id: 'CLAIM-STUDENT-CONFIRM',
-      admission_no: 'CLAIM-ADM-CONFIRM',
-      roll_no: 'CLAIM-02',
-      full_name: 'Claim Student Confirm',
-      father_name: 'Shared Guardian',
-      dob: '2013-06-07',
-      gender: 'Female',
-      class_name: 'Class 5',
-      section: 'B',
-      academic_status: 'Active',
-    },
-  ]);
-
-  const dobClaims = await Promise.all([
-    request('/parents/link-student', tokenA, {
-      method: 'POST',
-      body: { admission_no: 'CLAIM-ADM-DOB', dob: '2012-04-05' },
-    }),
-    request('/parents/link-student', tokenB, {
-      method: 'POST',
-      body: { admission_no: 'CLAIM-ADM-DOB', dob: '2012-04-05' },
-    }),
-  ]);
-  assert.deepEqual(dobClaims.map(result => result.status).sort((a, b) => a - b), [200, 409]);
-
-  const dobStudent = await StudentModel.findOne({ record_id: 'CLAIM-STUDENT-DOB' }).lean();
-  assert.ok(['CLAIM-PARENT-A', 'CLAIM-PARENT-B'].includes(String(dobStudent?.parent_user_id)));
-  const dobOwners = await UserModel.countDocuments({
-    record_id: { $in: ['CLAIM-PARENT-A', 'CLAIM-PARENT-B'] },
-    linked_student_ids: 'CLAIM-STUDENT-DOB',
+  await StudentModel.create({
+    record_id: 'CLAIM-STUDENT-CONFIRM',
+    admission_no: 'CLAIM-ADM-CONFIRM',
+    roll_no: '02',
+    full_name: 'Claim Student Confirm',
+    father_name: 'Shared Guardian',
+    dob: '2013-06-07',
+    gender: 'Female',
+    class_name: 'Class 5',
+    section: 'B',
+    academic_status: 'Active',
   });
-  assert.equal(dobOwners, 1);
 
+  const confirmationBody = {
+    student_id: 'CLAIM-STUDENT-CONFIRM',
+    father_name: 'Shared Guardian',
+    student_name: 'Claim Student Confirm',
+    class_name: 'Class 5',
+    roll_no: '02',
+  };
   const confirmClaims = await Promise.all([
-    request('/parents/confirm-link-child', tokenA, {
-      method: 'POST',
-      body: { student_id: 'CLAIM-STUDENT-CONFIRM', father_name: 'Shared Guardian' },
-    }),
-    request('/parents/confirm-link-child', tokenB, {
-      method: 'POST',
-      body: { student_id: 'CLAIM-STUDENT-CONFIRM', father_name: 'Shared Guardian' },
-    }),
+    request('/parents/confirm-link-child', tokenA, { method: 'POST', body: confirmationBody }),
+    request('/parents/confirm-link-child', tokenB, { method: 'POST', body: confirmationBody }),
   ]);
   assert.deepEqual(confirmClaims.map(result => result.status).sort((a, b) => a - b), [200, 409]);
 
@@ -749,12 +716,11 @@ test('real MongoDB: concurrent parent link and confirmation claims have one owne
   assert.equal(confirmedOwners, 1);
 });
 
-
-test('real MongoDB: concurrent public parent signup cannot overwrite a child claim', async () => {
+test('real MongoDB: parent signup never auto-links children through legacy admission/DOB fields', async () => {
   await StudentModel.create({
     record_id: 'SIGNUP-CLAIM-STUDENT',
     admission_no: 'SIGNUP-CLAIM-ADM',
-    roll_no: 'SIGNUP-01',
+    roll_no: '01',
     full_name: 'Signup Claim Student',
     father_name: 'Signup Guardian',
     dob: '2014-08-09',
@@ -780,21 +746,33 @@ test('real MongoDB: concurrent public parent signup cannot overwrite a child cla
     signup('signup.claim.a@example.test', 'Signup Parent A'),
     signup('signup.claim.b@example.test', 'Signup Parent B'),
   ]);
-  assert.deepEqual(attempts.map(result => result.status).sort((a, b) => a - b), [201, 409]);
+  assert.deepEqual(attempts.map(result => result.status).sort((a, b) => a - b), [201, 201]);
 
   const createdUsers = await UserModel.find({
     email: { $in: ['signup.claim.a@example.test', 'signup.claim.b@example.test'] },
   }).lean();
-  assert.equal(createdUsers.length, 1);
-  assert.equal(createdUsers[0].role, 'parent');
-  assert.deepEqual(createdUsers[0].linked_student_ids, ['SIGNUP-CLAIM-STUDENT']);
+  assert.equal(createdUsers.length, 2);
+  assert.ok(createdUsers.every(user => user.role === 'parent'));
+  assert.ok(createdUsers.every(user => (user.linked_student_ids || []).length === 0));
 
-  const claimedStudent = await StudentModel.findOne({ record_id: 'SIGNUP-CLAIM-STUDENT' }).lean();
-  assert.equal(claimedStudent?.parent_user_id, createdUsers[0].record_id);
-  const parentRecords = await ParentModel.countDocuments({ user_id: createdUsers[0].record_id });
-  assert.equal(parentRecords, 1);
+  const student = await StudentModel.findOne({ record_id: 'SIGNUP-CLAIM-STUDENT' }).lean();
+  assert.ok(!student?.parent_user_id, 'legacy admission number and DOB fields must not claim the child during signup');
+  const parentRecords = await ParentModel.countDocuments({
+    user_id: { $in: createdUsers.map(user => user.record_id) },
+  });
+  assert.equal(parentRecords, 2);
+
+  const legacyLink = await request('/parents/link-student', authToken({
+    id: createdUsers[0].record_id!,
+    email: createdUsers[0].email,
+    role: 'parent',
+    name: createdUsers[0].name,
+  }), {
+    method: 'POST',
+    body: { admission_no: 'SIGNUP-CLAIM-ADM', dob: '2014-08-09' },
+  });
+  assert.equal(legacyLink.status, 404);
 });
-
 
 test('real MongoDB: concurrent duplicate deposit slip submissions return one success and one conflict', async () => {
   const parent = await UserModel.create({

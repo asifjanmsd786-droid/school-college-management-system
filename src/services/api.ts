@@ -258,8 +258,6 @@ export const api = {
     confirm_password: string;
     phone?: string;
     address?: string;
-    child_admission_no?: string;
-    child_dob?: string;
   }) =>
     request<{ token: string; user: User; linked_students: Student[] }>('/auth/register-parent', {
       method: 'POST',
@@ -286,12 +284,6 @@ export const api = {
       body: JSON.stringify(data),
     }),
 
-  linkStudentToParent: (admission_no: string, dob: string) =>
-    request<{ message: string; student: Student; linked_students: Student[] }>('/parents/link-student', {
-      method: 'POST',
-      body: JSON.stringify({ admission_no, dob }),
-    }),
-
   // Redesigned verification & linking methods
   findChildToLink: (data: {
     father_name: string;
@@ -313,7 +305,7 @@ export const api = {
       body: JSON.stringify(data),
     }),
 
-  confirmLinkChild: (data: { student_id: string; father_name?: string }) =>
+  confirmLinkChild: (data: { student_id: string; father_name: string; student_name: string; class_name: string; roll_no: string }) =>
     request<{
       success: boolean;
       message: string;

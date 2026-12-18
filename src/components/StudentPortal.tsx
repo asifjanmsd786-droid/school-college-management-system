@@ -696,9 +696,18 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     setLinkError(null);
 
     try {
+      const selectedCandidate = foundStudents.find(candidate => candidate.id === studentIdToLink);
+      if (!selectedCandidate) {
+        setLinkError('Please search for and select a verified student before confirming the link.');
+        return;
+      }
+
       const res = await api.confirmLinkChild({
         student_id: studentIdToLink,
         father_name: fatherName.trim(),
+        student_name: selectedCandidate.full_name,
+        class_name: selectedCandidate.class_name,
+        roll_no: selectedCandidate.roll_no,
       });
 
       setLinkSuccess(`Successfully linked ${res.student.full_name} to your guardian account!`);
