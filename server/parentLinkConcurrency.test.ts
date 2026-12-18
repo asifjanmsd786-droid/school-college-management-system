@@ -277,7 +277,8 @@ test('teacher class overview only counts and lists assigned sections', () => {
   assert.match(route, /getTeacherAssignmentScopes\(teacherIds\)/);
   assert.match(route, /studentsInClass[\s\S]*isTeacherAssignedToClassSection/);
   assert.match(route, /mongoSections[\s\S]*isTeacherAssignedToClassSection/);
-  assert.match(route, /todayAttendanceMarked[\s\S]*classAssignments\.every/);\n  assert.match(route, /normalizeAcademicSectionName\(attendance\.section \|\| 'A'\)/);
+  assert.match(route, /todayAttendanceMarked[\s\S]*classAssignments\.every/);
+  assert.match(route, /normalizeAcademicSectionName\(attendance\.section \|\| 'A'\)/);
 });
 
 test('teacher timetable uses exact owner matching rather than partial name matching', () => {
