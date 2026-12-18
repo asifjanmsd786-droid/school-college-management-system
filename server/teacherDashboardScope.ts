@@ -105,9 +105,11 @@ export function buildTeacherTimetableFilter(
 ): TeacherClassSectionMongoFilter & { teacher_name: { $in: RegExp[] } } {
   const names = Array.isArray(teacherNames) ? teacherNames : [teacherNames];
   const patterns = Array.from(new Set(
-    names.map(name => String(name || '').trim()).filter(Boolean)
-  )).map(name => new RegExp('^' + escapeRegex(name) + '
-, 'i'));
+    names
+      .map(name => String(name || '').trim().replace(/\s*\([^)]*\)\s*$/, '').replace(/^(?:mr|mrs|ms|miss|sir|teacher)\.?\s*/i, '').trim())
+      .filter(Boolean)
+      .map(name => '(?:(?:mr|mrs|ms|miss|sir|teacher)\.?\s*)?' + escapeRegex(name).replace(/\s+/g, '\\s+'))
+  )).map(pattern => new RegExp('^' + pattern + '$', 'i'));
   return {
     teacher_name: { $in: patterns },
     ...classSectionFilter,
