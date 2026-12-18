@@ -8,6 +8,19 @@ export interface TeacherAssignmentScope {
   subject: string;
 }
 
+export function mergeTeacherAssignedClasses(
+  profileClasses: string[],
+  assignments: Pick<TeacherAssignmentScope, 'class_name'>[]
+): string[] {
+  const classes = new Map<string, string>();
+  for (const rawClassName of [...profileClasses, ...assignments.map(assignment => assignment.class_name)]) {
+    const className = String(rawClassName || '').trim();
+    const normalized = normalizeClassAccessLabel(className);
+    if (normalized && !classes.has(normalized)) classes.set(normalized, className);
+  }
+  return Array.from(classes.values());
+}
+
 function normalizeSectionLabel(value: unknown): string {
   const raw = String(value ?? '').trim().toLowerCase();
   return normalizeClassAccessLabel(raw.startsWith('section ') ? raw.slice(8) : raw);
