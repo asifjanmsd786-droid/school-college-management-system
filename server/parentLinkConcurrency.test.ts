@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildStudentParentClaimFilter } from './parentAccess.ts';
-import { isClassAssignedToTeacher, normalizeClassAccessLabel } from './classAccess.ts';
+import { isClassAssignedToTeacher, normalizeClassAccessLabel, normalizeAcademicClassName } from './classAccess.ts';
 import { isTeacherSubjectAssigned, isTeacherAssignedToClassSection } from './teacherHomeworkAccess.ts';
 
 const routes = readFileSync(new URL('./routes.ts', import.meta.url), 'utf8');
@@ -25,34 +25,35 @@ test('parent claim filter permits only unclaimed or same-owner student records',
   assert.deepEqual(buildStudentParentClaimFilter('', '', ''), { _id: null });
 });
 
-test('both parent linking endpoints use one atomic conditional ownership update', () => {
+test('parent child linking uses one atomic conditional ownership update after name/class/roll discovery', () => {
   const helperStart = routes.indexOf('async function claimStudentForParent');
-  const helperEnd = routes.indexOf("// Parent link student endpoint", helperStart);
+  const helperEnd = routes.indexOf('// 1. Find Child for Parent Linking', helperStart);
   assert.ok(helperStart >= 0 && helperEnd > helperStart);
   const helper = routes.slice(helperStart, helperEnd);
-  assert.match(helper, /StudentModel\.findOneAndUpdate\(/);
-  assert.match(helper, /buildStudentParentClaimFilter\(studentDoc\._id, canonicalUserId, mongoUserId\)/);
-  assert.match(helper, /\$set: \{ parent_user_id: canonicalUserId \}/);
+  assert.ok(helper.includes('StudentModel.findOneAndUpdate('));
+  assert.ok(helper.includes('buildStudentParentClaimFilter(studentDoc._id, canonicalUserId, mongoUserId)'));
+  assert.ok(helper.includes('$set: { parent_user_id: canonicalUserId }'));
 
-  const firstStart = routes.indexOf("router.post('/parents/link-student'");
-  const secondStart = routes.indexOf("router.post('/parents/confirm-link-child'");
+  const findStart = routes.indexOf("router.post('/parents/find-child'");
+  const confirmStart = routes.indexOf("router.post('/parents/confirm-link-child'");
   const unlinkStart = routes.indexOf("router.post('/parents/unlink-child'");
-  assert.ok(firstStart >= 0 && secondStart > firstStart && unlinkStart > secondStart);
-  const firstFlow = routes.slice(firstStart, secondStart);
-  const secondFlow = routes.slice(secondStart, unlinkStart);
-  assert.match(firstFlow, /claimStudentForParent\(studentDoc, canonicalUserId, userDoc\._id\.toString\(\)\)/);
-  assert.match(secondFlow, /claimStudentForParent\(studentDoc, canonicalUserId, userDoc\._id\.toString\(\)\)/);
-  assert.match(firstFlow, /\$addToSet: \{ linked_student_ids: canonicalStudentId \}/);
-  assert.match(secondFlow, /\$addToSet: \{ linked_student_ids: canonicalStudentId \}/);
-  assert.doesNotMatch(firstFlow, /studentDoc\.save\(\)/);
-  assert.doesNotMatch(secondFlow, /studentDoc\.save\(\)/);
+  assert.ok(findStart >= 0 && confirmStart > findStart && unlinkStart > confirmStart);
+  const findFlow = routes.slice(findStart, confirmStart);
+  const confirmFlow = routes.slice(confirmStart, unlinkStart);
+  for (const field of ['student_name', 'class_name', 'roll_no', 'father_name']) {
+    assert.ok(findFlow.includes(field), `child discovery must verify ${field}`);
+  }
+  assert.ok(confirmFlow.includes('claimStudentForParent(studentDoc, canonicalUserId, userDoc._id.toString())'));
+  assert.ok(confirmFlow.includes('$addToSet: { linked_student_ids: canonicalStudentId }'));
+  assert.equal(confirmFlow.includes('studentDoc.save()'), false);
+  assert.equal(routes.includes("router.post('/parents/link-student'"), false);
 
   const unlinkEnd = routes.indexOf('// Parent directory & profile CRUD', unlinkStart);
   const unlinkFlow = routes.slice(unlinkStart, unlinkEnd);
-  assert.match(unlinkFlow, /StudentModel\.updateOne\([\s\S]*parent_user_id: \{ \$in:/);
-  assert.doesNotMatch(unlinkFlow, /studentDoc\.save\(\)/);
+  assert.ok(unlinkFlow.includes('StudentModel.updateOne('));
+  assert.ok(unlinkFlow.includes('parent_user_id: { $in:'));
+  assert.equal(unlinkFlow.includes('studentDoc.save()'), false);
 });
-
 test('parent payment history is limited to currently linked children', () => {
   const start = routes.indexOf("router.get('/parent/payments/history'");
   const end = routes.indexOf('// 5. Admin Payments Management', start);
@@ -426,18 +427,36 @@ test('parent child discovery queries only unclaimed students or records owned by
   assert.doesNotMatch(route, /StudentModel\.find\(\)\.lean\(\)/);
 });
 
-test('public parent signup uses atomic child claim instead of overwriting an existing parent link', () => {
-  const start = routes.indexOf("router.post('/auth/register-parent'");
-  const end = routes.indexOf('\n});', start) + 4;
+
+test('parent child class verification uses canonical equality and never substring matching', () => {
+  const start = routes.indexOf('function isStudentClassMatch(');
+  const end = routes.indexOf('function isStudentRollMatch', start);
   assert.ok(start >= 0 && end > start);
-  const route = routes.slice(start, end);
-  assert.match(route, /claimStudentForParent\(\s*pendingStudentDoc, newUserId, createdUser\._id\.toString\(\)/);
-  assert.match(route, /if \(!claimedStudent\)[\s\S]*deleteOne\(\{ _id: createdUser\._id \}\)[\s\S]*409/);
-  assert.doesNotMatch(route, /studentDoc\.parent_user_id\s*=\s*newUserId/);
-  assert.match(route, /ParentModel\.create\([\s\S]*catch \(parentCreateError\)/);
-  assert.match(route, /parent_user_id: newUserId[\s\S]*parent_user_id: ''/);
+  const helper = routes.slice(start, end);
+  assert.ok(helper.includes('normalizeAcademicClassName(studentClass)'));
+  assert.ok(helper.includes('normalizeAcademicClassName(inputClass)'));
+  assert.ok(helper.includes('studentClassKey === inputClassKey'));
+  assert.equal(helper.includes('.includes('), false);
+  assert.equal(normalizeAcademicClassName('Class 1'), '1');
+  assert.equal(normalizeAcademicClassName('Grade 1'), '1');
+  assert.equal(normalizeAcademicClassName('Class 10'), '10');
+  assert.notEqual(normalizeAcademicClassName('Class 1'), normalizeAcademicClassName('Class 10'));
 });
 
+test('public parent signup does not use admission number or date of birth to link children', () => {
+  const start = routes.indexOf("router.post('/auth/register-parent'");
+  const end = routes.indexOf("router.post('/auth/register-teacher'", start);
+  assert.ok(start >= 0 && end > start);
+  const route = routes.slice(start, end);
+  for (const legacyField of ['child_admission_no', 'child_dob', 'admission_no', 'pendingStudentDoc']) {
+    assert.equal(route.includes(legacyField), false, `parent signup must not use ${legacyField}`);
+  }
+  assert.ok(route.includes('linked_student_ids: linkedStudentIds'));
+  assert.ok(route.includes('const linkedStudentIds: string[] = []'));
+  assert.ok(route.includes('linked_students: []'));
+  assert.ok(route.includes('ParentModel.create('));
+  assert.equal(routes.includes("router.post('/parents/link-student'"), false);
+});
 test('public teacher directory delegates to an explicit privacy-safe projection', () => {
   const start = routes.indexOf("router.get('/teachers'");
   const end = routes.indexOf('\n});', start) + 4;
