@@ -632,6 +632,175 @@ test('admin student edits atomically synchronize active enrollment class, sectio
   assert.equal(enrollment?.roll_no, '202');
 });
 
+
+test('class rename atomically updates current academic references and preserves historical enrollments', async () => {
+  await ClassModel.create({
+    record_id: 'AUTH-CLASS-RENAME',
+    name: 'Grade 10',
+    grade_level: '10',
+    stream: 'General',
+    capacity: 40,
+    class_teacher: '',
+  });
+  await SectionModel.create({
+    record_id: 'AUTH-CLASS-RENAME-SECTION',
+    name: 'A',
+    class_name: 'Grade 10',
+    capacity: 40,
+    room: '',
+    teacher_name: '',
+  });
+  await StudentModel.create({
+    record_id: 'AUTH-CLASS-RENAME-STUDENT',
+    admission_no: 'AUTH-CLASS-RENAME-ADM',
+    roll_no: '1001',
+    full_name: 'Class Rename Student',
+    father_name: 'Class Rename Guardian',
+    dob: '2011-01-01',
+    gender: 'Male',
+    class_name: 'Grade 10',
+    section: 'A',
+    admission_date: '2026-12-17',
+    academic_status: 'Active',
+  });
+  await EnrollmentModel.create([
+    {
+      record_id: 'AUTH-CLASS-RENAME-ACTIVE',
+      student_id: 'AUTH-CLASS-RENAME-STUDENT',
+      student_name: 'Class Rename Student',
+      class_name: 'Grade 10',
+      section: 'A',
+      academic_year: '2026-2027',
+      roll_no: '1001',
+      enrollment_date: '2026-12-17',
+      status: 'Active',
+      active_enrollment_key: computeActiveEnrollmentKey('AUTH-CLASS-RENAME-STUDENT', '2026-2027', 'Active'),
+    },
+    {
+      record_id: 'AUTH-CLASS-RENAME-HISTORY',
+      student_id: 'AUTH-CLASS-RENAME-STUDENT',
+      student_name: 'Class Rename Student',
+      class_name: 'Grade 10',
+      section: 'A',
+      academic_year: '2025-2026',
+      roll_no: '1001',
+      enrollment_date: '2025-08-15',
+      status: 'Transferred',
+    },
+  ]);
+
+  const login = await request('/auth/login', {
+    method: 'POST',
+    forwardedProto: 'https',
+    body: { email: 'auth-admin@example.test', password: TEST_PASSWORD },
+  });
+  assert.equal(login.status, 200);
+  const cookie = parseCookie(login.headers);
+  const rename = await request('/classes/AUTH-CLASS-RENAME', {
+    method: 'PUT',
+    cookie,
+    body: { name: 'Class 10' },
+  });
+  assert.equal(rename.status, 200);
+
+  const updatedClass = await ClassModel.findOne({ record_id: 'AUTH-CLASS-RENAME' }).lean();
+  const updatedSection = await SectionModel.findOne({ record_id: 'AUTH-CLASS-RENAME-SECTION' }).lean();
+  const updatedStudent = await StudentModel.findOne({ record_id: 'AUTH-CLASS-RENAME-STUDENT' }).lean();
+  const activeEnrollment = await EnrollmentModel.findOne({ record_id: 'AUTH-CLASS-RENAME-ACTIVE' }).lean();
+  const historicalEnrollment = await EnrollmentModel.findOne({ record_id: 'AUTH-CLASS-RENAME-HISTORY' }).lean();
+  assert.equal(updatedClass?.name, 'Class 10');
+  assert.equal(updatedSection?.class_name, 'Class 10');
+  assert.equal(updatedStudent?.class_name, 'Class 10');
+  assert.equal(activeEnrollment?.class_name, 'Class 10');
+  assert.equal(historicalEnrollment?.class_name, 'Grade 10');
+
+  const deletion = await request('/classes/AUTH-CLASS-RENAME', { method: 'DELETE', cookie });
+  assert.equal(deletion.status, 409, 'a class with live student/enrollment references must not be deleted');
+});
+
+test('section rename atomically updates current students and active enrollments and blocks unsafe deletion', async () => {
+  await ClassModel.create({
+    record_id: 'AUTH-SECTION-RENAME-CLASS',
+    name: 'Grade 11',
+    grade_level: '11',
+    stream: 'General',
+    capacity: 40,
+    class_teacher: '',
+  });
+  await SectionModel.create({
+    record_id: 'AUTH-SECTION-RENAME',
+    name: 'A',
+    class_name: 'Grade 11',
+    capacity: 40,
+    room: '',
+    teacher_name: '',
+  });
+  await StudentModel.create({
+    record_id: 'AUTH-SECTION-RENAME-STUDENT',
+    admission_no: 'AUTH-SECTION-RENAME-ADM',
+    roll_no: '1101',
+    full_name: 'Section Rename Student',
+    father_name: 'Section Rename Guardian',
+    dob: '2010-01-01',
+    gender: 'Female',
+    class_name: 'Grade 11',
+    section: 'A',
+    admission_date: '2026-12-17',
+    academic_status: 'Active',
+  });
+  await EnrollmentModel.create([
+    {
+      record_id: 'AUTH-SECTION-RENAME-ACTIVE',
+      student_id: 'AUTH-SECTION-RENAME-STUDENT',
+      student_name: 'Section Rename Student',
+      class_name: 'Grade 11',
+      section: 'A',
+      academic_year: '2026-2027',
+      roll_no: '1101',
+      enrollment_date: '2026-12-17',
+      status: 'Active',
+      active_enrollment_key: computeActiveEnrollmentKey('AUTH-SECTION-RENAME-STUDENT', '2026-2027', 'Active'),
+    },
+    {
+      record_id: 'AUTH-SECTION-RENAME-HISTORY',
+      student_id: 'AUTH-SECTION-RENAME-STUDENT',
+      student_name: 'Section Rename Student',
+      class_name: 'Grade 11',
+      section: 'A',
+      academic_year: '2025-2026',
+      roll_no: '1101',
+      enrollment_date: '2025-08-15',
+      status: 'Transferred',
+    },
+  ]);
+
+  const login = await request('/auth/login', {
+    method: 'POST',
+    forwardedProto: 'https',
+    body: { email: 'auth-admin@example.test', password: TEST_PASSWORD },
+  });
+  assert.equal(login.status, 200);
+  const cookie = parseCookie(login.headers);
+  const rename = await request('/sections/AUTH-SECTION-RENAME', {
+    method: 'PUT',
+    cookie,
+    body: { name: 'B' },
+  });
+  assert.equal(rename.status, 200);
+
+  const updatedSection = await SectionModel.findOne({ record_id: 'AUTH-SECTION-RENAME' }).lean();
+  const updatedStudent = await StudentModel.findOne({ record_id: 'AUTH-SECTION-RENAME-STUDENT' }).lean();
+  const activeEnrollment = await EnrollmentModel.findOne({ record_id: 'AUTH-SECTION-RENAME-ACTIVE' }).lean();
+  const historicalEnrollment = await EnrollmentModel.findOne({ record_id: 'AUTH-SECTION-RENAME-HISTORY' }).lean();
+  assert.equal(updatedSection?.name, 'B');
+  assert.equal(updatedStudent?.section, 'B');
+  assert.equal(activeEnrollment?.section, 'B');
+  assert.equal(historicalEnrollment?.section, 'A');
+
+  const deletion = await request('/sections/AUTH-SECTION-RENAME', { method: 'DELETE', cookie });
+  assert.equal(deletion.status, 409, 'a section with student/enrollment references must not be deleted');
+});
+
 test('parent registration defers child linking to name, class, roll number, and guardian verification', async () => {
   await StudentModel.create({
     record_id: 'AUTH-PARENT-LINK-STUDENT',

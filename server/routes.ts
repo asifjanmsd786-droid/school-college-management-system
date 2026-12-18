@@ -4823,12 +4823,8 @@ router.put('/classes/:id', authenticateToken, requireRole(['super_admin', 'admin
       existing.name = cleanName;
     }
 
-    if (body.grade_level !== undefined) {
-      existing.grade_level = sanitizePlainText(body.grade_level, 80);
-    }
-    if (body.stream !== undefined) {
-      existing.stream = sanitizePlainText(body.stream, 80) || 'General';
-    }
+    if (body.grade_level !== undefined) existing.grade_level = sanitizePlainText(body.grade_level, 80);
+    if (body.stream !== undefined) existing.stream = sanitizePlainText(body.stream, 80) || 'General';
     if (body.monthly_tuition_fee !== undefined && body.monthly_tuition_fee !== '') {
       const parsedFee = Number(body.monthly_tuition_fee);
       if (!Number.isFinite(parsedFee) || parsedFee < 0 || parsedFee > 1000000) {
@@ -4843,30 +4839,118 @@ router.put('/classes/:id', authenticateToken, requireRole(['super_admin', 'admin
       }
       existing.capacity = parsedCap;
     }
-    if (body.class_teacher !== undefined) {
-      existing.class_teacher = sanitizePlainText(body.class_teacher, 120);
+    if (body.class_teacher !== undefined) existing.class_teacher = sanitizePlainText(body.class_teacher, 120);
+
+    const session = await mongoose.startSession();
+    let dto: ReturnType<typeof toClassDto> | null = null;
+    try {
+      dto = await session.withTransaction(async () => {
+        const currentClass = await ClassModel.findById(existing._id).session(session);
+        if (!currentClass) {
+          throw Object.assign(new Error('Class not found'), { statusCode: 404 });
+        }
+        if (currentClass.updated_at?.getTime() !== existing.updated_at?.getTime()) {
+          throw Object.assign(new Error('Class record changed while it was being edited. Refresh and try again.'), {
+            statusCode: 409,
+          });
+        }
+
+        currentClass.name = existing.name;
+        currentClass.grade_level = existing.grade_level;
+        currentClass.stream = existing.stream;
+        currentClass.monthly_tuition_fee = existing.monthly_tuition_fee;
+        currentClass.capacity = existing.capacity;
+        currentClass.class_teacher = existing.class_teacher;
+        await currentClass.save({ session });
+
+        if (previousName !== currentClass.name) {
+          const previousClassFilter = {
+            class_name: { $regex: new RegExp(`^${escapeRegexLiteral(previousName)}$`, 'i') },
+          };
+
+          const sections = await SectionModel.find(previousClassFilter).select('_id').session(session);
+          for (const sectionDoc of sections) {
+            await SectionModel.updateOne(
+              { _id: sectionDoc._id },
+              { $set: { class_name: currentClass.name } },
+              { session }
+            );
+          }
+
+          const subjects = await SubjectModel.find(previousClassFilter).select('_id').session(session);
+          for (const subjectDoc of subjects) {
+            await SubjectModel.updateOne(
+              { _id: subjectDoc._id },
+              { $set: { class_name: currentClass.name } },
+              { session }
+            );
+          }
+
+          const timetables = await TimetableModel.find(previousClassFilter).select('_id').session(session);
+          for (const timetableDoc of timetables) {
+            await TimetableModel.updateOne(
+              { _id: timetableDoc._id },
+              { $set: { class_name: currentClass.name } },
+              { session }
+            );
+          }
+
+          const students = await StudentModel.find(previousClassFilter).select('_id').session(session);
+          for (const studentDoc of students) {
+            await StudentModel.updateOne(
+              { _id: studentDoc._id },
+              { $set: { class_name: currentClass.name } },
+              { session }
+            );
+          }
+
+          const activeEnrollments = await EnrollmentModel.find({
+            ...previousClassFilter,
+            status: 'Active',
+          }).select('_id').session(session);
+          for (const enrollmentDoc of activeEnrollments) {
+            await EnrollmentModel.updateOne(
+              { _id: enrollmentDoc._id, status: 'Active' },
+              { $set: { class_name: currentClass.name } },
+              { session }
+            );
+          }
+
+          const assignments = await TeacherAssignmentModel.find(previousClassFilter).select('_id').session(session);
+          for (const assignmentDoc of assignments) {
+            await TeacherAssignmentModel.updateOne(
+              { _id: assignmentDoc._id },
+              { $set: { class_name: currentClass.name } },
+              { session }
+            );
+          }
+
+          const homeworkDocs = await HomeworkModel.find(previousClassFilter).select('_id').session(session);
+          for (const homeworkDoc of homeworkDocs) {
+            await HomeworkModel.updateOne(
+              { _id: homeworkDoc._id },
+              { $set: { class_name: currentClass.name } },
+              { session }
+            );
+          }
+        }
+
+        return toClassDto(currentClass);
+      });
+    } finally {
+      await session.endSession();
     }
 
-    await existing.save();
-
-    if (previousName !== existing.name) {
-      const prevRegex = new RegExp(`^${escapeRegexLiteral(previousName)}$`, 'i');
-      await Promise.all([
-        SectionModel.updateMany({ class_name: { $regex: prevRegex } }, { $set: { class_name: existing.name } }),
-        SubjectModel.updateMany({ class_name: { $regex: prevRegex } }, { $set: { class_name: existing.name } }),
-        TimetableModel.updateMany({ class_name: { $regex: prevRegex } }, { $set: { class_name: existing.name } }),
-        StudentModel.updateMany({ class_name: { $regex: prevRegex } }, { $set: { class_name: existing.name } }),
-        EnrollmentModel.updateMany({ class_name: { $regex: prevRegex } }, { $set: { class_name: existing.name } }),
-        TeacherAssignmentModel.updateMany({ class_name: { $regex: prevRegex } }, { $set: { class_name: existing.name } }),
-      ]);
+    if (!dto) {
+      throw new Error('Class update did not complete its database transaction.');
     }
 
-    const dto = toClassDto(existing);
     await recordMongoAudit(req.user!, 'Updated Class', 'Class', dto.id, `Name: ${dto.name}`);
     return res.json(dto);
   } catch (err: any) {
-    if (err?.code === 11000) {
-      return res.status(409).json({ error: 'A class with this name already exists' });
+    if (err?.statusCode === 404) return res.status(404).json({ error: sanitizeErrorMessage(err.message) });
+    if (err?.statusCode === 409 || err?.code === 11000) {
+      return res.status(409).json({ error: sanitizeErrorMessage(err?.message || 'A class with this name already exists') });
     }
     return res.status(500).json({ error: sanitizeErrorMessage(err?.message || 'Failed to update class') });
   }
@@ -4878,6 +4962,31 @@ router.delete('/classes/:id', authenticateToken, requireRole(['super_admin', 'ad
   }
   if (!ensureMongoReady(res)) return;
   try {
+    const existing = await ClassModel.findOne(buildCmsRecordLookupFilter(req.params.id)).lean();
+    if (!existing) {
+      return res.status(404).json({ error: 'Class not found' });
+    }
+
+    const classFilter = {
+      class_name: { $regex: new RegExp(`^${escapeRegexLiteral(existing.name)}$`, 'i') },
+    };
+    const [sections, students, enrollments, subjects, timetables, assignments, homework] = await Promise.all([
+      SectionModel.countDocuments(classFilter),
+      StudentModel.countDocuments(classFilter),
+      EnrollmentModel.countDocuments(classFilter),
+      SubjectModel.countDocuments(classFilter),
+      TimetableModel.countDocuments(classFilter),
+      TeacherAssignmentModel.countDocuments(classFilter),
+      HomeworkModel.countDocuments(classFilter),
+    ]);
+    const references = { sections, students, enrollments, subjects, timetables, teacherAssignments: assignments, homework };
+    if (Object.values(references).some(count => count > 0)) {
+      return res.status(409).json({
+        error: 'This class is still referenced by school records. Move or archive those records before deleting the class.',
+        references,
+      });
+    }
+
     const removedDoc = await ClassModel.findOneAndDelete(buildCmsRecordLookupFilter(req.params.id)).lean();
     if (!removedDoc) {
       return res.status(404).json({ error: 'Class not found' });
@@ -4889,10 +4998,6 @@ router.delete('/classes/:id', authenticateToken, requireRole(['super_admin', 'ad
     return res.status(500).json({ error: sanitizeErrorMessage(err?.message || 'Failed to delete class') });
   }
 });
-
-// ==========================================
-// 6b. SECTIONS MANAGEMENT (MONGODB-AUTHORITATIVE)
-// ==========================================
 
 router.get('/sections', async (req: Request, res: Response) => {
   if (!ensureMongoReady(res)) return;
@@ -4984,6 +5089,8 @@ router.put('/sections/:id', authenticateToken, requireRole(['super_admin', 'admi
     }
 
     const body = req.body || {};
+    const previousClassName = existing.class_name;
+    const previousSectionName = existing.name;
     let nextClassName = existing.class_name;
     let nextName = existing.name;
 
@@ -5016,30 +5123,131 @@ router.put('/sections/:id', authenticateToken, requireRole(['super_admin', 'admi
       return res.status(409).json({ error: 'A section with this name already exists for this class' });
     }
 
+    let nextCapacity = existing.capacity;
     if (body.capacity !== undefined && body.capacity !== '') {
       const parsedCap = Number(body.capacity);
       if (!Number.isFinite(parsedCap) || !Number.isInteger(parsedCap) || parsedCap < 1 || parsedCap > 1000) {
         return res.status(400).json({ error: 'Section capacity must be an integer between 1 and 1000' });
       }
-      existing.capacity = parsedCap;
+      nextCapacity = parsedCap;
+    }
+    const nextRoom = body.room !== undefined ? sanitizePlainText(body.room, 80) : existing.room;
+    const nextTeacherName = body.teacher_name !== undefined
+      ? sanitizePlainText(body.teacher_name, 120)
+      : existing.teacher_name;
+
+    const session = await mongoose.startSession();
+    let dto: ReturnType<typeof toSectionDto> | null = null;
+    try {
+      dto = await session.withTransaction(async () => {
+        const currentSection = await SectionModel.findById(existing._id).session(session);
+        if (!currentSection) {
+          throw Object.assign(new Error('Section not found'), { statusCode: 404 });
+        }
+        if (currentSection.updated_at?.getTime() !== existing.updated_at?.getTime()) {
+          throw Object.assign(new Error('Section record changed while it was being edited. Refresh and try again.'), {
+            statusCode: 409,
+          });
+        }
+
+        if (nextClassName !== previousClassName) {
+          const oldSectionFilter = {
+            class_name: { $regex: new RegExp(`^${escapeRegexLiteral(previousClassName)}$`, 'i') },
+            section: { $regex: new RegExp(`^${escapeRegexLiteral(previousSectionName)}$`, 'i') },
+          };
+          const [students, enrollments, assignments, timetables, homework] = await Promise.all([
+            StudentModel.countDocuments(oldSectionFilter).session(session),
+            EnrollmentModel.countDocuments(oldSectionFilter).session(session),
+            TeacherAssignmentModel.countDocuments(oldSectionFilter).session(session),
+            TimetableModel.countDocuments(oldSectionFilter).session(session),
+            HomeworkModel.countDocuments(oldSectionFilter).session(session),
+          ]);
+          if ([students, enrollments, assignments, timetables, homework].some(count => count > 0)) {
+            throw Object.assign(
+              new Error('This section has students or academic records. Use student transfer workflows before moving the section to another class.'),
+              { statusCode: 409 }
+            );
+          }
+        }
+
+        currentSection.class_name = nextClassName;
+        currentSection.name = nextName;
+        currentSection.capacity = nextCapacity;
+        currentSection.room = nextRoom;
+        currentSection.teacher_name = nextTeacherName;
+        await currentSection.save({ session });
+
+        if (nextClassName === previousClassName && nextName !== previousSectionName) {
+          const oldSectionFilter = {
+            class_name: { $regex: new RegExp(`^${escapeRegexLiteral(previousClassName)}$`, 'i') },
+            section: { $regex: new RegExp(`^${escapeRegexLiteral(previousSectionName)}$`, 'i') },
+          };
+
+          const students = await StudentModel.find(oldSectionFilter).select('_id').session(session);
+          for (const studentDoc of students) {
+            await StudentModel.updateOne(
+              { _id: studentDoc._id },
+              { $set: { section: nextName } },
+              { session }
+            );
+          }
+
+          const activeEnrollments = await EnrollmentModel.find({
+            ...oldSectionFilter,
+            status: 'Active',
+          }).select('_id').session(session);
+          for (const enrollmentDoc of activeEnrollments) {
+            await EnrollmentModel.updateOne(
+              { _id: enrollmentDoc._id, status: 'Active' },
+              { $set: { section: nextName } },
+              { session }
+            );
+          }
+
+          const assignments = await TeacherAssignmentModel.find(oldSectionFilter).select('_id').session(session);
+          for (const assignmentDoc of assignments) {
+            await TeacherAssignmentModel.updateOne(
+              { _id: assignmentDoc._id },
+              { $set: { section: nextName } },
+              { session }
+            );
+          }
+
+          const timetables = await TimetableModel.find(oldSectionFilter).select('_id').session(session);
+          for (const timetableDoc of timetables) {
+            await TimetableModel.updateOne(
+              { _id: timetableDoc._id },
+              { $set: { section: nextName } },
+              { session }
+            );
+          }
+
+          const homeworkDocs = await HomeworkModel.find(oldSectionFilter).select('_id').session(session);
+          for (const homeworkDoc of homeworkDocs) {
+            await HomeworkModel.updateOne(
+              { _id: homeworkDoc._id },
+              { $set: { section: nextName } },
+              { session }
+            );
+          }
+        }
+
+        return toSectionDto(currentSection);
+      });
+    } finally {
+      await session.endSession();
     }
 
-    existing.class_name = nextClassName;
-    existing.name = nextName;
-    if (body.room !== undefined) {
-      existing.room = sanitizePlainText(body.room, 80);
-    }
-    if (body.teacher_name !== undefined) {
-      existing.teacher_name = sanitizePlainText(body.teacher_name, 120);
+    if (!dto) {
+      throw new Error('Section update did not complete its database transaction.');
     }
 
-    await existing.save();
-    const dto = toSectionDto(existing);
     await recordMongoAudit(req.user!, 'Updated Section', 'Section', dto.id, `${dto.class_name} - ${dto.name}`);
     return res.json(dto);
   } catch (err: any) {
-    if (err?.code === 11000) {
-      return res.status(409).json({ error: 'A section with this name already exists for this class' });
+    if (err?.statusCode === 404) return res.status(404).json({ error: sanitizeErrorMessage(err.message) });
+    if (err?.statusCode === 409 || err?.code === 11000) {
+      return res.status(409).json({ error: sanitizeErrorMessage(err?.message || 'A section with this name already exists for this class') });
     }
     return res.status(500).json({ error: sanitizeErrorMessage(err?.message || 'Failed to update section') });
   }
@@ -5051,6 +5259,30 @@ router.delete('/sections/:id', authenticateToken, requireRole(['super_admin', 'a
   }
   if (!ensureMongoReady(res)) return;
   try {
+    const existing = await SectionModel.findOne(buildCmsRecordLookupFilter(req.params.id)).lean();
+    if (!existing) {
+      return res.status(404).json({ error: 'Section not found' });
+    }
+
+    const sectionFilter = {
+      class_name: { $regex: new RegExp(`^${escapeRegexLiteral(existing.class_name)}$`, 'i') },
+      section: { $regex: new RegExp(`^${escapeRegexLiteral(existing.name)}$`, 'i') },
+    };
+    const [students, enrollments, assignments, timetables, homework] = await Promise.all([
+      StudentModel.countDocuments(sectionFilter),
+      EnrollmentModel.countDocuments(sectionFilter),
+      TeacherAssignmentModel.countDocuments(sectionFilter),
+      TimetableModel.countDocuments(sectionFilter),
+      HomeworkModel.countDocuments(sectionFilter),
+    ]);
+    const references = { students, enrollments, teacherAssignments: assignments, timetables, homework };
+    if (Object.values(references).some(count => count > 0)) {
+      return res.status(409).json({
+        error: 'This section is still referenced by school records. Reassign students and academic records before deleting the section.',
+        references,
+      });
+    }
+
     const removedDoc = await SectionModel.findOneAndDelete(buildCmsRecordLookupFilter(req.params.id)).lean();
     if (!removedDoc) {
       return res.status(404).json({ error: 'Section not found' });
