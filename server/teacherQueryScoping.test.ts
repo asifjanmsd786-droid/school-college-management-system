@@ -71,7 +71,8 @@ test('teacher timetable query is restricted by teacher name and class-section sc
   assert.equal(filter.teacher_name.$in.some(regex => regex.test('ayesha khan')), true);
   assert.equal(filter.teacher_name.$in.some(regex => regex.test('Another Teacher')), false);
   assert.equal(filter.$or[0].class_name.test('Class 9'), true);
-  assert.equal((filter.$or[0].section?.$in?.[0] instanceof RegExp && filter.$or[0].section.$in[0].test('A')), true);
+  const firstSectionMatcher = filter.$or[0].section?.$in?.[0];
+  assert.equal(firstSectionMatcher instanceof RegExp && firstSectionMatcher.test('A'), true);
 });
 test('teacher AI context includes only explicitly assigned class sections', () => {
   const filter = buildTeacherExplicitSectionFilter(
