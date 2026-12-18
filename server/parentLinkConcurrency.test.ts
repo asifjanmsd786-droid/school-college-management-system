@@ -274,11 +274,19 @@ test('teacher class overview only counts and lists assigned sections', () => {
   const end = routes.indexOf('\n});', start) + 4;
   assert.ok(start >= 0 && end > start);
   const route = routes.slice(start, end);
-  assert.match(route, /getTeacherAssignmentScopes\(teacherIds\)/);
+  assert.match(route, /getTeacherPanelAssignmentScopes\(teacherIds, teacher\)/);
   assert.match(route, /studentsInClass[\s\S]*isTeacherAssignedToClassSection/);
   assert.match(route, /mongoSections[\s\S]*isTeacherAssignedToClassSection/);
   assert.match(route, /todayAttendanceMarked[\s\S]*classAssignments\.every/);
   assert.match(route, /normalizeAcademicSectionName\(attendance\.section \|\| 'A'\)/);
+});
+
+test('teacher subject allocations feed the same section scopes used by the class overview', () => {
+  assert.match(routes, /function normalizeTeacherAssignmentName/);
+  assert.match(routes, /replace\(\/\\s\*\\\(\[\^)\]\*\\\)\\s\*\$\/, ''\)/);
+  assert.match(routes, /SubjectModel\.find\(\{ status: \{ \$ne: 'Inactive' \} \}\)/);
+  assert.match(routes, /SectionModel\.find\(\{ class_name: \{ \$in: classNames \} \}\)/);
+  assert.match(routes, /getTeacherPanelAssignmentScopes\(teacherIds, teacher\)/);
 });
 
 test('teacher timetable uses exact owner matching rather than partial name matching', () => {
