@@ -12912,7 +12912,12 @@ router.get('/teacher/results', authenticateToken, requireExactRole(['teacher']),
     const assignmentScopes = await getTeacherPanelAssignmentScopes(teacherIds, teacher);
 
     if (class_name) {
-      const isAssigned = isClassAssignedToTeacher(assignedClasses, String(class_name));
+      const requestedClassKey = normalizeAcademicClassName(String(class_name));
+      const isAssigned =
+        isClassAssignedToTeacher(assignedClasses, String(class_name)) ||
+        assignmentScopes.some(scope =>
+          normalizeAcademicClassName(scope.class_name) === requestedClassKey
+        );
       if (!isAssigned) {
         return res.status(403).json({ error: `Access denied: You are not assigned to class "${class_name}".` });
       }
