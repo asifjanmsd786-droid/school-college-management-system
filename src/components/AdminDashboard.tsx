@@ -62,6 +62,7 @@ import { PaymentReceiptModal } from './ui/PaymentReceiptModal';
 import { FinanceReports } from './FinanceReports';
 import { LibraryTransportManagement } from './LibraryTransportManagement';
 import { TeacherManagementPanel } from './admin/TeacherManagementPanel';
+import { AcademicClassManagementPanel } from './admin/AcademicClassManagementPanel';
 import {
   Student,
   Teacher,
@@ -5083,47 +5084,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {/* 8. CLASSES & SUBJECTS */}
         {/* ==================================================== */}
         {activeSection === 'classes' && (
-          <div className="space-y-6">
-            <div>
-              <h2 className="text-2xl font-bold text-neutral-900 font-display">
-                Academic Classes & Subjects
-              </h2>
-              <p className="text-xs text-neutral-500">
-                Grade level structures, tuition fees, and subject allocations
-              </p>
-            </div>
-
-            <div className="bg-white rounded-2xl border border-neutral-200 overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead className="bg-neutral-50 text-neutral-600 font-semibold border-b border-neutral-200">
-                    <tr>
-                      <th scope="col" className="py-3 px-4 whitespace-nowrap">Class</th>
-                      <th scope="col" className="py-3 px-4 whitespace-nowrap">Level</th>
-                      <th scope="col" className="py-3 px-4 whitespace-nowrap">Stream</th>
-                      <th scope="col" className="py-3 px-4 whitespace-nowrap">Tuition Fee</th>
-                      <th scope="col" className="py-3 px-4 whitespace-nowrap">Capacity</th>
-                      <th scope="col" className="py-3 px-4 whitespace-nowrap">Class Teacher</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-neutral-100">
-                    {classes.map(c => (
-                      <tr key={c.id} className="hover:bg-neutral-50/80 transition-colors">
-                        <td className="py-3 px-4 font-bold text-neutral-900 whitespace-nowrap">{c.name}</td>
-                        <td className="py-3 px-4 text-neutral-600 whitespace-nowrap">{c.grade_level}</td>
-                        <td className="py-3 px-4 whitespace-nowrap">{c.stream}</td>
-                        <td className="py-3 px-4 font-mono tabular-nums font-bold text-emerald-950 whitespace-nowrap">
-                          PKR {c.monthly_tuition_fee.toLocaleString()}
-                        </td>
-                        <td className="py-3 px-4 font-mono tabular-nums whitespace-nowrap">{c.capacity}</td>
-                        <td className="py-3 px-4 text-neutral-600 whitespace-nowrap">{c.class_teacher}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
+          <AcademicClassManagementPanel
+            classes={classes}
+            subjects={subjects}
+            teachers={teachers}
+            onClassesChange={setClasses}
+            onSubjectsChange={setSubjects}
+          />
         )}
 
         {/* ==================================================== */}
