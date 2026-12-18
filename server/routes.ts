@@ -35,7 +35,7 @@ import { isClassAssignedToTeacher, normalizeClassAccessLabel } from './classAcce
 import { normalizeAcademicSectionName } from './classAccess.ts';
 import { normalizeAcademicClassName } from './classAccess.ts';
 import { toPublicTeacherDirectory } from './publicTeacherDirectory.ts';
-import { canAssignTeacherHomework, getTeacherAssignmentScopes, isTeacherAssignedToClassSection, isTeacherSubjectAssigned } from './teacherHomeworkAccess.ts';
+import { canAssignTeacherHomework, getTeacherAssignmentScopes, isTeacherAssignedToClassSection, isTeacherSubjectAssigned, mergeTeacherAssignedClasses } from './teacherHomeworkAccess.ts';
 import { canTeacherUploadStudentDocument } from './teacherUploadAccess.ts';
 import { buildTeacherClassSectionFilter, buildTeacherExplicitSectionFilter, buildTeacherTimetableFilter } from './teacherDashboardScope.ts';
 import { detectInquiryIntent } from './inquiryIntent.ts';
@@ -12443,11 +12443,7 @@ router.get('/teacher/classes', authenticateToken, requireExactRole(['teacher']),
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
     // The dashboard already combines profile classes with explicit teaching assignments.
     // Keep every teacher-facing academic endpoint on that same canonical class scope.
-    const assignedClasses = Array.from(new Map(
-      [...(teacher.classes || []), ...assignmentScopes.map(assignment => assignment.class_name)]
-        .map(className => [normalizeAcademicClassName(className), String(className || '').trim()] as const)
-        .filter(([normalized, className]) => Boolean(normalized && className))
-    ).values());
+    const assignedClasses = mergeTeacherAssignedClasses(teacher.classes || [], assignmentScopes);
     const [allClassDocs, allSectionDocs, allStudentDocs, todayAttDocs] = await Promise.all([
       ClassModel.find().lean(),
       SectionModel.find().sort({ created_at: 1, _id: 1 }).lean(),
@@ -12523,11 +12519,7 @@ router.get('/teacher/students', authenticateToken, requireExactRole(['teacher'])
     const { class_name, section, search } = req.query;
     const teacherIds = await getTeacherIdentityIds(req, teacher);
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
-    const assignedClasses = Array.from(new Map(
-      [...(teacher.classes || []), ...assignmentScopes.map(assignment => assignment.class_name)]
-        .map(className => [normalizeAcademicClassName(className), String(className || '').trim()] as const)
-        .filter(([normalized, className]) => Boolean(normalized && className))
-    ).values());
+    const assignedClasses = mergeTeacherAssignedClasses(teacher.classes || [], assignmentScopes);
 
     if (class_name) {
       const isAssigned = isClassAssignedToTeacher(assignedClasses, String(class_name));
@@ -12622,11 +12614,7 @@ router.get('/teacher/attendance', authenticateToken, requireExactRole(['teacher'
     const { class_name, section, date, filter, start_date, end_date } = req.query;
     const teacherIds = await getTeacherIdentityIds(req, teacher);
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
-    const assignedClasses = Array.from(new Map(
-      [...(teacher.classes || []), ...assignmentScopes.map(assignment => assignment.class_name)]
-        .map(className => [normalizeAcademicClassName(className), String(className || '').trim()] as const)
-        .filter(([normalized, className]) => Boolean(normalized && className))
-    ).values());
+    const assignedClasses = mergeTeacherAssignedClasses(teacher.classes || [], assignmentScopes);
 
     if (class_name) {
       const isAssigned = isClassAssignedToTeacher(assignedClasses, String(class_name));
