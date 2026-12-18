@@ -8,7 +8,7 @@ export interface TeacherDashboardAssignmentScope {
 export interface TeacherClassSectionMongoFilter {
   $or: Array<{
     class_name: RegExp;
-    section?: { $in: RegExp[] };
+    section?: { $in: Array<RegExp | null> };
   }>;
 }
 
@@ -58,9 +58,15 @@ export function buildTeacherClassSectionFilter(
     );
     if (sections.length === 0) continue;
 
+    const sectionMatchers: Array<RegExp | null> = sections.map(sectionRegex);
+    // Historical student and timetable records may predate the schema's
+    // default section value. Treat a missing/blank section as Section A only.
+    if (sections.some(section => normalizeClassAccessLabel(section.replace(/^section/i, '').trim()) === 'a')) {
+      sectionMatchers.push(null, /^$/);
+    }
     conditions.push({
       class_name: classNameRegex(className),
-      section: { $in: sections.map(sectionRegex) },
+      section: { $in: sectionMatchers },
     });
   }
 
