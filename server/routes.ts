@@ -576,7 +576,13 @@ async function getTeacherIdentityIds(req: AuthenticatedRequest, teacher: Teacher
   if (teacher.id) clauses.push({ record_id: String(teacher.id) });
   if (teacher.user_id) clauses.push({ user_id: String(teacher.user_id) });
   if (req.user?.linked_id) clauses.push({ record_id: String(req.user.linked_id) });
-  if (req.user?.id) clauses.push({ user_id: String(req.user.id) });
+  if (req.user?.id) {
+    clauses.push({ user_id: String(req.user.id) });
+    clauses.push({ record_id: String(req.user.id) });
+    if (mongoose.Types.ObjectId.isValid(String(req.user.id)) && /^[a-fA-F0-9]{24}$/.test(String(req.user.id))) {
+      clauses.push({ _id: new mongoose.Types.ObjectId(String(req.user.id)) });
+    }
+  }
   if (req.user?.email) clauses.push({ email: String(req.user.email).toLowerCase() });
 
   if (clauses.length > 0) {
@@ -607,6 +613,10 @@ async function getAuthenticatedTeacherMongo(req: AuthenticatedRequest): Promise<
   }
   if (req.user.id) {
     clauses.push({ user_id: req.user.id });
+    clauses.push({ record_id: String(req.user.id) });
+    if (mongoose.Types.ObjectId.isValid(String(req.user.id)) && /^[a-fA-F0-9]{24}$/.test(String(req.user.id))) {
+      clauses.push({ _id: new mongoose.Types.ObjectId(String(req.user.id)) });
+    }
   }
   if (req.user.email) {
     clauses.push({ email: req.user.email.toLowerCase() });
@@ -12251,7 +12261,7 @@ router.get('/teacher/dashboard', authenticateToken, requireExactRole(['teacher']
 
     const daysOfWeek = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     const todayDay = daysOfWeek[new Date().getDay()];
-    const todayDate = new Date().toISOString().split('T')[0];
+    const todayDate = getPakistanSchoolDateKey();
 
     const teacherTimetable = timetableDocs.map(toTimetableDto);
     const todayTimetable = teacherTimetable.filter(t => t.day.toLowerCase() === todayDay.toLowerCase());
@@ -12504,7 +12514,7 @@ router.get('/teacher/students', authenticateToken, requireExactRole(['teacher'])
     const allStudentDocs = await StudentModel.find().sort({ created_at: 1, _id: 1 }).lean();
     let matchedDocs = allStudentDocs.filter(doc =>
       isTeacherAssignedToClassSection(
-        assignedClasses, assignmentScopes, String(doc.class_name || ''), String(doc.section || '')
+        assignedClasses, assignmentScopes, String(doc.class_name || ''), String(doc.section || 'A')
       )
     );
 
@@ -12515,7 +12525,7 @@ router.get('/teacher/students', authenticateToken, requireExactRole(['teacher'])
     }
     if (section) {
       matchedDocs = matchedDocs.filter(
-        doc => normalizeAcademicSectionName(doc.section) === normalizeAcademicSectionName(section)
+        doc => normalizeAcademicSectionName(doc.section || 'A') === normalizeAcademicSectionName(section)
       );
     }
     if (search) {
@@ -12549,7 +12559,7 @@ router.get('/teacher/students', authenticateToken, requireExactRole(['teacher'])
       const studentAtt = attDocs.filter((a: any) => idSet.has(String(a.student_id)));
       const total = studentAtt.length;
       const presents = studentAtt.filter((a: any) => a.status === 'Present').length;
-      const attendancePercentage = total > 0 ? Math.round((presents / total) * 100) : 100;
+      const attendancePercentage = total > 0 ? Math.round((presents / total) * 100) : 0;
 
       return {
         id: s.id,
@@ -12610,7 +12620,7 @@ router.get('/teacher/attendance', authenticateToken, requireExactRole(['teacher'
     if (date) {
       records = records.filter(a => a.date === String(date));
     } else if (filter === 'today') {
-      const today = new Date().toISOString().split('T')[0];
+      const today = getPakistanSchoolDateKey();
       records = records.filter(a => a.date === today);
     } else if (filter === 'week') {
       const now = new Date();
