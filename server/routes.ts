@@ -604,6 +604,84 @@ async function getTeacherIdentityIds(req: AuthenticatedRequest, teacher: Teacher
   return Array.from(ids).filter(Boolean);
 }
 
+function normalizeTeacherAssignmentName(value: unknown): string {
+  return String(value || '')
+    .replace(/\\s*\\([^)]*\\)\\s*$/, '')
+    .replace(/^(?:mr|mrs|ms|miss|sir|teacher)\\.?\\s*/i, '')
+    .replace(/[^a-z0-9]/gi, '')
+    .toLowerCase();
+}
+
+/**
+ * Academic subject allocations store teacher_name + class_name, while the
+ * teacher portal's strict scope is represented by TeacherAssignment rows.
+ * Bridge those records only when the teacher name resolves uniquely, and
+ * only for sections that exist in the section catalog or active student data.
+ */
+async function getTeacherPanelAssignmentScopes(
+  teacherIds: string[],
+  teacher: TeacherDto
+): Promise<Array<{ class_name: string; section: string; subject: string }>> {
+  const explicitScopes = await getTeacherAssignmentScopes(teacherIds);
+  const teacherKey = normalizeTeacherAssignmentName(teacher.name);
+  if (!teacherKey) return explicitScopes;
+
+  const [teacherDocs, subjectDocs] = await Promise.all([
+    TeacherModel.find().select('name').lean(),
+    SubjectModel.find({ status: { $ne: 'Inactive' } })
+      .select('class_name name teacher_name')
+      .lean(),
+  ]);
+  const matchingTeachers = teacherDocs.filter(doc =>
+    normalizeTeacherAssignmentName(doc.name) === teacherKey
+  );
+  if (matchingTeachers.length !== 1) return explicitScopes;
+
+  const subjectAssignments = subjectDocs.filter(doc =>
+    normalizeTeacherAssignmentName(doc.teacher_name) === teacherKey &&
+    String(doc.class_name || '').trim() &&
+    String(doc.name || '').trim()
+  );
+  if (subjectAssignments.length === 0) return explicitScopes;
+
+  const classNames = Array.from(new Set(subjectAssignments.map(doc => String(doc.class_name).trim())));
+  const [sectionDocs, activeStudentDocs] = await Promise.all([
+    SectionModel.find({ class_name: { $in: classNames } }).select('class_name name').lean(),
+    StudentModel.find({
+      class_name: { $in: classNames },
+      academic_status: 'Active',
+    }).select('class_name section').lean(),
+  ]);
+
+  const inferredScopes = subjectAssignments.flatMap(subject => {
+    const className = String(subject.class_name).trim();
+    const classKey = normalizeAcademicClassName(className);
+    const sections = new Set<string>();
+    for (const section of sectionDocs) {
+      if (normalizeAcademicClassName(section.class_name) === classKey && String(section.name || '').trim()) {
+        sections.add(String(section.name).trim());
+      }
+    }
+    for (const student of activeStudentDocs) {
+      if (normalizeAcademicClassName(student.class_name) === classKey && String(student.section || '').trim()) {
+        sections.add(String(student.section).trim());
+      }
+    }
+    return Array.from(sections, section => ({
+      class_name: className,
+      section,
+      subject: String(subject.name).trim(),
+    }));
+  });
+
+  const merged = new Map<string, { class_name: string; section: string; subject: string }>();
+  for (const scope of [...explicitScopes, ...inferredScopes]) {
+    const key = [normalizeAcademicClassName(scope.class_name), normalizeAcademicSectionName(scope.section), scope.subject.toLowerCase()].join('::');
+    if (!merged.has(key)) merged.set(key, scope);
+  }
+  return Array.from(merged.values());
+}
+
 async function getAuthenticatedTeacherMongo(req: AuthenticatedRequest): Promise<TeacherDto | null> {
   if (!req.user) return null;
   const clauses: Record<string, any>[] = [];
@@ -12440,7 +12518,7 @@ router.get('/teacher/classes', authenticateToken, requireExactRole(['teacher']),
 
     const todayDate = getPakistanSchoolDateKey();
     const teacherIds = await getTeacherIdentityIds(req, teacher);
-    const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
+    const assignmentScopes = await getTeacherPanelAssignmentScopes(teacherIds, teacher);
     // The dashboard already combines profile classes with explicit teaching assignments.
     // Keep every teacher-facing academic endpoint on that same canonical class scope.
     const assignedClasses = mergeTeacherAssignedClasses(teacher.classes || [], assignmentScopes);
@@ -12518,7 +12596,7 @@ router.get('/teacher/students', authenticateToken, requireExactRole(['teacher'])
 
     const { class_name, section, search } = req.query;
     const teacherIds = await getTeacherIdentityIds(req, teacher);
-    const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
+    const assignmentScopes = await getTeacherPanelAssignmentScopes(teacherIds, teacher);
     const assignedClasses = mergeTeacherAssignedClasses(teacher.classes || [], assignmentScopes);
 
     if (class_name) {
@@ -12613,7 +12691,7 @@ router.get('/teacher/attendance', authenticateToken, requireExactRole(['teacher'
 
     const { class_name, section, date, filter, start_date, end_date } = req.query;
     const teacherIds = await getTeacherIdentityIds(req, teacher);
-    const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
+    const assignmentScopes = await getTeacherPanelAssignmentScopes(teacherIds, teacher);
     const assignedClasses = mergeTeacherAssignedClasses(teacher.classes || [], assignmentScopes);
 
     if (class_name) {
@@ -12698,7 +12776,7 @@ router.post('/teacher/attendance', authenticateToken, requireExactRole(['teacher
 
     const assignedClasses = teacher.classes || [];
     const teacherIds = await getTeacherIdentityIds(req, teacher);
-    const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
+    const assignmentScopes = await getTeacherPanelAssignmentScopes(teacherIds, teacher);
     const isAssigned = isClassAssignedToTeacher(assignedClasses, String(class_name));
     if (!isAssigned) {
       return res.status(403).json({ error: 'Access denied: You are not assigned to this class.' });
