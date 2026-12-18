@@ -12276,12 +12276,19 @@ router.get('/teacher/dashboard', authenticateToken, requireExactRole(['teacher']
 
     const markedClasses: string[] = [];
     const pendingClasses: string[] = [];
-    for (const c of mergedClasses) {
-      const isMarked = assignedAttendance.some(
-        a => a.date === todayDate && a.class_name.toLowerCase() === c.toLowerCase()
+    for (const className of mergedClasses) {
+      const classAssignments = assignments.filter(
+        assignment => normalizeAcademicClassName(assignment.class_name) === normalizeAcademicClassName(className)
       );
-      if (isMarked) markedClasses.push(c);
-      else pendingClasses.push(c);
+      const isMarked = classAssignments.length > 0 && classAssignments.every(assignment =>
+        assignedAttendance.some(a =>
+          a.date === todayDate &&
+          normalizeAcademicClassName(a.class_name) === normalizeAcademicClassName(className) &&
+          normalizeAcademicSectionName(a.section) === normalizeAcademicSectionName(assignment.section)
+        )
+      );
+      if (isMarked) markedClasses.push(className);
+      else pendingClasses.push(className);
     }
 
     const recentAnnouncements = annDocs.map(toAnnouncementDto);
@@ -12439,7 +12446,7 @@ router.get('/teacher/classes', authenticateToken, requireExactRole(['teacher']),
       ClassModel.find().lean(),
       SectionModel.find().sort({ created_at: 1, _id: 1 }).lean(),
       StudentModel.find().select('class_name section').lean(),
-      AttendanceModel.find({ date: todayDate }).select('class_name').lean(),
+      AttendanceModel.find({ date: todayDate }).select('class_name section').lean(),
     ]);
 
     const classList = assignedClasses.map(className => {
@@ -12471,12 +12478,14 @@ router.get('/teacher/classes', authenticateToken, requireExactRole(['teacher']),
           .filter(section => Boolean(normalizeAcademicSectionName(section)))
           .map(section => [normalizeAcademicSectionName(section), section] as const)
       ).values());
-      const todayAttendanceMarked = todayAttDocs.some(
-        (attendance: any) =>
+      const classAssignments = assignmentScopes.filter(
+        assignment => normalizeAcademicClassName(assignment.class_name) === normalizeAcademicClassName(className)
+      );
+      const todayAttendanceMarked = classAssignments.length > 0 && classAssignments.every(assignment =>
+        todayAttDocs.some((attendance: any) =>
           normalizeAcademicClassName(attendance.class_name) === normalizeAcademicClassName(className) &&
-          isTeacherAssignedToClassSection(
-            assignedClasses, assignmentScopes, className, String(attendance.section || 'A')
-          )
+          normalizeAcademicSectionName(attendance.section || 'A') === normalizeAcademicSectionName(assignment.section)
+        )
       );
 
       return {
