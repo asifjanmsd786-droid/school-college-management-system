@@ -564,6 +564,35 @@ async function getLinkedStudentIdsForParent(user: {
   return ids;
 }
 
+async function getTeacherIdentityIds(req: AuthenticatedRequest, teacher: TeacherDto): Promise<string[]> {
+  const ids = new Set<string>([
+    String(teacher.id || '').trim(),
+    String(teacher.user_id || '').trim(),
+    String(req.user?.linked_id || '').trim(),
+    String(req.user?.id || '').trim(),
+  ].filter(Boolean));
+
+  const clauses: Record<string, unknown>[] = [];
+  if (teacher.id) clauses.push({ record_id: String(teacher.id) });
+  if (teacher.user_id) clauses.push({ user_id: String(teacher.user_id) });
+  if (req.user?.linked_id) clauses.push({ record_id: String(req.user.linked_id) });
+  if (req.user?.id) clauses.push({ user_id: String(req.user.id) });
+  if (req.user?.email) clauses.push({ email: String(req.user.email).toLowerCase() });
+
+  if (clauses.length > 0) {
+    const teacherDoc = await TeacherModel.findOne({ $or: clauses })
+      .select('record_id user_id')
+      .lean();
+    if (teacherDoc) {
+      if (teacherDoc.record_id) ids.add(String(teacherDoc.record_id));
+      if (teacherDoc.user_id) ids.add(String(teacherDoc.user_id));
+      if (teacherDoc._id) ids.add(teacherDoc._id.toString());
+    }
+  }
+
+  return Array.from(ids).filter(Boolean);
+}
+
 async function getAuthenticatedTeacherMongo(req: AuthenticatedRequest): Promise<TeacherDto | null> {
   if (!req.user) return null;
   const clauses: Record<string, any>[] = [];
@@ -12168,9 +12197,7 @@ router.get('/teacher/dashboard', authenticateToken, requireExactRole(['teacher']
     }
 
     const assignedClasses = teacher.classes || [];
-    const teacherIds = Array.from(
-      new Set([teacher.id, req.user?.linked_id, req.user?.id].filter(Boolean))
-    );
+    const teacherIds = await getTeacherIdentityIds(req, teacher);
 
     const [assignmentDocs, annDocs, notifCount] = await Promise.all([
       TeacherAssignmentModel.find({ teacher_id: { $in: teacherIds } }).lean(),
@@ -12208,7 +12235,7 @@ router.get('/teacher/dashboard', authenticateToken, requireExactRole(['teacher']
     // Query only records inside the teacher's class/section scope. This avoids loading
     // the full student, attendance, result and timetable collections into application memory.
     const classSectionFilter = buildTeacherClassSectionFilter(mergedClasses, assignments);
-    const timetableFilter = buildTeacherTimetableFilter(teacher.name, classSectionFilter);
+    const timetableTeacherNames = Array.from(new Set([teacher.name, ...assignments.map(assignment => assignment.teacher_name)].map(name => String(name || '').trim()).filter(Boolean)));\n    const timetableFilter = buildTeacherTimetableFilter(timetableTeacherNames, classSectionFilter);
     const [studentDocs, timetableDocs, attendanceDocs, resultDocs, taskDocs] = await Promise.all([
       StudentModel.find(classSectionFilter).lean(),
       TimetableModel.find(timetableFilter).sort({ created_at: 1, _id: 1 }).lean(),
@@ -12387,7 +12414,7 @@ router.get('/teacher/classes', authenticateToken, requireExactRole(['teacher']),
 
     const todayDate = new Date().toISOString().split('T')[0];
     const assignedClasses = teacher.classes || [];
-    const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const teacherIds = await getTeacherIdentityIds(req, teacher);
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
     const [allClassDocs, allSectionDocs, allStudentDocs, todayAttDocs] = await Promise.all([
       ClassModel.find().lean(),
@@ -12461,7 +12488,7 @@ router.get('/teacher/students', authenticateToken, requireExactRole(['teacher'])
 
     const { class_name, section, search } = req.query;
     const assignedClasses = teacher.classes || [];
-    const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const teacherIds = await getTeacherIdentityIds(req, teacher);
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
 
     if (class_name) {
@@ -12556,7 +12583,7 @@ router.get('/teacher/attendance', authenticateToken, requireExactRole(['teacher'
 
     const { class_name, section, date, filter, start_date, end_date } = req.query;
     const assignedClasses = teacher.classes || [];
-    const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const teacherIds = await getTeacherIdentityIds(req, teacher);
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
 
     if (class_name) {
@@ -12640,7 +12667,7 @@ router.post('/teacher/attendance', authenticateToken, requireExactRole(['teacher
     }
 
     const assignedClasses = teacher.classes || [];
-    const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const teacherIds = await getTeacherIdentityIds(req, teacher);
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
     const isAssigned = isClassAssignedToTeacher(assignedClasses, String(class_name));
     if (!isAssigned) {
@@ -12773,7 +12800,7 @@ router.get('/teacher/results', authenticateToken, requireExactRole(['teacher']),
 
     const { exam_id, class_name, subject } = req.query;
     const assignedClasses = teacher.classes || [];
-    const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const teacherIds = await getTeacherIdentityIds(req, teacher);
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
 
     if (class_name) {
@@ -12856,7 +12883,7 @@ router.post('/teacher/results', authenticateToken, requireExactRole(['teacher'])
     const canonicalStudentId = studentDoc.record_id || studentDoc._id.toString();
 
     const assignedClasses = teacher.classes || [];
-    const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const teacherIds = await getTeacherIdentityIds(req, teacher);
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
     const isAssigned = isTeacherAssignedToClassSection(
       assignedClasses, assignmentScopes, studentDoc.class_name, studentDoc.section || 'A'
@@ -13046,9 +13073,7 @@ router.get('/teacher/tasks', authenticateToken, requireExactRole(['teacher']), a
       return res.status(404).json({ error: 'Teacher profile not linked.' });
     }
 
-    const teacherIds = Array.from(
-      new Set([teacher.id, req.user?.linked_id, req.user?.id].filter(Boolean))
-    );
+    const teacherIds = await getTeacherIdentityIds(req, teacher);
 
     const tasks = await TeacherTaskModel.find({
       teacher_id: { $in: teacherIds },
@@ -13071,9 +13096,7 @@ router.patch('/teacher/tasks/:id', authenticateToken, requireExactRole(['teacher
       return res.status(404).json({ error: 'Teacher profile not linked.' });
     }
 
-    const teacherIds = Array.from(
-      new Set([teacher.id, req.user?.linked_id, req.user?.id].filter(Boolean))
-    );
+    const teacherIds = await getTeacherIdentityIds(req, teacher);
 
     const task = await TeacherTaskModel.findOne({
       $or: [{ task_id: taskId }, ...(isValidObjectId(taskId) ? [{ _id: taskId }] : [])],
@@ -13234,7 +13257,7 @@ router.delete('/teacher/homework/:id', authenticateToken, requireExactRole(['tea
       return res.status(404).json({ error: 'Teacher profile not linked.' });
     }
 
-    const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const teacherIds = await getTeacherIdentityIds(req, teacher);
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
     const ownedHomework = await HomeworkModel.findOne({
       $or: [{ homework_id: hwId }, ...(isValidObjectId(hwId) ? [{ _id: hwId }] : [])],
@@ -13627,7 +13650,7 @@ router.post('/teacher/ai/query', aiRateLimiter, authenticateToken, requireExactR
 
     const lower = prompt.toLowerCase().trim();
     const assignedClasses = teacher.classes || [];
-    const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const teacherIds = await getTeacherIdentityIds(req, teacher);
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
     // AI context is stricter than legacy dashboard compatibility:
     // only explicit class + section assignments may enter the model context.
@@ -13937,7 +13960,7 @@ router.post('/teacher/ai/execute-action', authenticateToken, requireExactRole(['
       return res.status(404).json({ error: 'Teacher profile not linked to user account.' });
     }
 
-    const teacherIds = Array.from(new Set([teacher.id, req.user?.linked_id, req.user?.id].filter((id): id is string => Boolean(id))));
+    const teacherIds = await getTeacherIdentityIds(req, teacher);
     const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
     const { actionType, payload, confirmed } = req.body || {};
     if (!confirmed) {
