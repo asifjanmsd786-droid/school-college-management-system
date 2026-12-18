@@ -10807,6 +10807,33 @@ async function resolveNotificationAllowedUserIds(
       if (sid && !baseIds.includes(sid)) baseIds.push(sid);
     }
   }
+
+  // Teacher notifications may target the canonical Teacher record ID rather
+  // than the login user's ID. Resolve that identity here so the list and
+  // unread-count endpoints use the same visibility scope as the dashboard.
+  if (user.role === 'teacher') {
+    const teacherLookup: Record<string, unknown>[] = [];
+    if (user.linked_id) teacherLookup.push({ record_id: String(user.linked_id) });
+    if (user.id) teacherLookup.push({ user_id: String(user.id) });
+    if (user.email) teacherLookup.push({ email: String(user.email).toLowerCase() });
+
+    if (teacherLookup.length > 0) {
+      const teacherDoc = await TeacherModel.findOne({ $or: teacherLookup })
+        .select('record_id user_id')
+        .lean();
+      if (teacherDoc) {
+        const teacherIds = [
+          teacherDoc.record_id ? String(teacherDoc.record_id) : '',
+          teacherDoc.user_id ? String(teacherDoc.user_id) : '',
+          teacherDoc._id ? teacherDoc._id.toString() : '',
+        ];
+        for (const teacherId of teacherIds) {
+          if (teacherId && !baseIds.includes(teacherId)) baseIds.push(teacherId);
+        }
+      }
+    }
+  }
+
   return baseIds;
 }
 
