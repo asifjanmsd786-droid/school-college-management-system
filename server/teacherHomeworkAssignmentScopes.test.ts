@@ -53,6 +53,8 @@ test('homework list, delete, submission review and creation share the merged tea
   assert.ok(homeworkRoutesStart >= 0 && homeworkRoutesEnd > homeworkRoutesStart);
   assert.match(homeworkRoutes, /getTeacherPanelAssignmentScopes\(teacherIds, teacher\)/);
   assert.match(homeworkRoutes, /getTeacherPanelAssignmentScopes\(teacherIds, teacher, session\)/);
+  assert.match(routes, /Section authorization also checks the teacher profile's class list/);
+  assert.match(routes, /teacher\.classes = mergedClasses/);
   assert.doesNotMatch(homeworkRoutes, /getTeacherAssignmentScopes\(teacherIds(?:, session)?\)/);
 });
 
