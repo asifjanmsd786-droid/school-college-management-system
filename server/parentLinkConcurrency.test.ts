@@ -353,20 +353,20 @@ test('teacher AI confirmed actions revalidate live section and subject assignmen
 
 test('teacher marks read and save routes use the same roster subject assignment scope', () => {
   const readStart = routes.indexOf("router.get('/teacher/results'");
-  const readEnd = routes.indexOf('\\n});', readStart) + 4;
+  const readEnd = routes.indexOf('\n});', readStart) + 4;
   assert.ok(readStart >= 0 && readEnd > readStart);
   const readRoute = routes.slice(readStart, readEnd);
-  assert.match(readRoute, /getTeacherPanelAssignmentScopes\\(teacherIds, teacher\\)/);
+  assert.match(readRoute, /getTeacherPanelAssignmentScopes\(teacherIds, teacher\)/);
   assert.match(readRoute, /isTeacherAssignedToClassSection/);
 
   const saveStart = routes.indexOf("router.post('/teacher/results'");
-  const saveEnd = routes.indexOf('\\n});', saveStart) + 4;
+  const saveEnd = routes.indexOf('\n});', saveStart) + 4;
   assert.ok(saveStart >= 0 && saveEnd > saveStart);
   const saveRoute = routes.slice(saveStart, saveEnd);
-  assert.match(saveRoute, /getTeacherPanelAssignmentScopes\\(teacherIds, teacher\\)/);
+  assert.match(saveRoute, /getTeacherPanelAssignmentScopes\(teacherIds, teacher\)/);
   assert.match(saveRoute, /isTeacherSubjectAssigned/);
-  assert.match(saveRoute, /ResultModel\\.create/);
-  assert.match(saveRoute, /existingDoc\\.save\\(\\)/);
+  assert.match(saveRoute, /ResultModel\.create/);
+  assert.match(saveRoute, /existingDoc\.save\(\)/);
 });
 
 test('teacher homework read and delete routes revalidate current assignment scope', () => {
