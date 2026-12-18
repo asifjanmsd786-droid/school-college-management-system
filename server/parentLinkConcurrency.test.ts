@@ -283,7 +283,8 @@ test('teacher class overview only counts and lists assigned sections', () => {
 
 test('teacher subject allocations feed the same section scopes used by the class overview', () => {
   assert.match(routes, /function normalizeTeacherAssignmentName/);
-  assert.match(routes, /replace\(\/\\s\*\\\(\[\^)\]\*\\\)\\s\*\$\/, ''\)/);
+  assert.ok(routes.includes(String.raw`    .replace(/\s*\([^)]*\)\s*$/, '')`));
+  assert.ok(routes.includes(String.raw`    .replace(/^(?:mr|mrs|ms|miss|sir|teacher)\.?\s*/i, '')`));
   assert.match(routes, /SubjectModel\.find\(\{ status: \{ \$ne: 'Inactive' \} \}\)/);
   assert.match(routes, /SectionModel\.find\(\{ class_name: \{ \$in: classNames \} \}\)/);
   assert.match(routes, /getTeacherPanelAssignmentScopes\(teacherIds, teacher\)/);
