@@ -94,12 +94,16 @@ export function buildTeacherExplicitSectionFilter(
 }
 
 export function buildTeacherTimetableFilter(
-  teacherName: string,
+  teacherNames: string | string[],
   classSectionFilter: TeacherClassSectionMongoFilter
-): TeacherClassSectionMongoFilter & { teacher_name: RegExp } {
-  const normalizedName = String(teacherName || '').trim();
+): TeacherClassSectionMongoFilter & { teacher_name: { $in: RegExp[] } } {
+  const names = Array.isArray(teacherNames) ? teacherNames : [teacherNames];
+  const patterns = Array.from(new Set(
+    names.map(name => String(name || '').trim()).filter(Boolean)
+  )).map(name => new RegExp('^' + escapeRegex(name) + '
+, 'i'));
   return {
-    teacher_name: new RegExp('^' + escapeRegex(normalizedName) + '$', 'i'),
+    teacher_name: { $in: patterns },
     ...classSectionFilter,
   };
 }
