@@ -31,7 +31,8 @@ test('live teacher context merges classes from canonical assignment records befo
 test('teacher homework scope endpoint returns only the authenticated teacher assignment records', () => {
   assert.match(scopeRoute, /authenticateToken, requireExactRole\(\['teacher'\]\)/);
   assert.match(scopeRoute, /getLiveHomeworkTeacherContext\(req\)/);
-  assert.match(scopeRoute, /getTeacherAssignmentScopes\(context\.teacherIds\)/);
+  assert.match(scopeRoute, /getTeacherPanelAssignmentScopes\(context\.teacherIds, context\.teacher\)/);
+  assert.doesNotMatch(scopeRoute, /getTeacherAssignmentScopes\(context\.teacherIds\)/);
   assert.match(scopeRoute, /Cache-Control', 'private, no-store'/);
   assert.match(scopeRoute, /class_name: scope\.class_name\.trim\(\)/);
   assert.match(scopeRoute, /section: scope\.section\.trim\(\)/);
@@ -40,8 +41,21 @@ test('teacher homework scope endpoint returns only the authenticated teacher ass
 
 test('homework creation still enforces server-side class, section and subject authorization', () => {
   assert.match(createRoute, /getLiveHomeworkTeacherContext\(req\)/);
-  assert.match(createRoute, /canAssignTeacherHomework\(/);
+  assert.match(createRoute, /getTeacherPanelAssignmentScopes\(teacherIds, teacher\)/);
+  assert.match(createRoute, /canAssignTeacherHomework\([\s\S]*assignmentScopes\)/);
   assert.match(createRoute, /Access denied: Homework must match your assigned class, section, and subject/);
+});
+
+test('homework list, delete, submission review and creation share the merged teacher assignment scopes', () => {
+  const homeworkRoutesStart = routes.indexOf("router.get('/teacher/homework'");
+  const homeworkRoutesEnd = routes.indexOf("// 20.8 Teacher AI Assistant Query", homeworkRoutesStart);
+  const homeworkRoutes = routes.slice(homeworkRoutesStart, homeworkRoutesEnd);
+  assert.ok(homeworkRoutesStart >= 0 && homeworkRoutesEnd > homeworkRoutesStart);
+  assert.match(homeworkRoutes, /getTeacherPanelAssignmentScopes\(teacherIds, teacher\)/);
+  assert.match(homeworkRoutes, /getTeacherPanelAssignmentScopes\(teacherIds, teacher, session\)/);
+  assert.match(routes, /Section authorization also checks the teacher profile's class list/);
+  assert.match(routes, /teacher\.classes = mergedClasses/);
+  assert.doesNotMatch(homeworkRoutes, /getTeacherAssignmentScopes\(teacherIds(?:, session)?\)/);
 });
 
 test('teacher homework form uses only the returned assigned class, section and subject options', () => {
