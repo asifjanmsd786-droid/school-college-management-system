@@ -7,6 +7,10 @@ import mongoose from 'mongoose';
 import { router } from './routes.ts';
 import { UserModel, type UserRole } from './models/User.ts';
 import { StudentModel } from './models/Student.ts';
+import { ClassModel } from './models/Class.ts';
+import { SectionModel } from './models/Section.ts';
+import { EnrollmentModel, computeActiveEnrollmentKey } from './models/Enrollment.ts';
+import { AdmissionModel } from './models/Admission.ts';
 
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
 const TEST_DATABASE_NAME = `school_mgmt_auth_cookie_${process.pid}`;
@@ -197,6 +201,435 @@ test('logout clears the session cookie and revokes cookie-only access', async ()
 
   const restored = await request('/auth/me', { cookie });
   assert.equal(restored.status, 401);
+});
+
+
+test('student self-registration atomically creates its active enrollment', async () => {
+  await ClassModel.create({
+    record_id: 'AUTH-ENROLLMENT-CLASS-9',
+    name: 'Grade 9',
+    grade_level: '9',
+    stream: 'General',
+    capacity: 40,
+    class_teacher: '',
+  });
+  await SectionModel.create({
+    record_id: 'AUTH-ENROLLMENT-SECTION-9A',
+    name: 'A',
+    class_name: 'Grade 9',
+    capacity: 40,
+    room: '',
+    teacher_name: '',
+  });
+
+  const registration = await request('/auth/register-student', {
+    method: 'POST',
+    forwardedProto: 'https',
+    body: {
+      full_name: 'Enrollment Test Student',
+      email: 'auth-enrollment-student@example.test',
+      password: TEST_PASSWORD,
+      confirm_password: TEST_PASSWORD,
+      father_name: 'Enrollment Test Guardian',
+      dob: '2011-03-14',
+      gender: 'Male',
+      class_name: 'Grade 9',
+      section: 'A',
+      phone: '',
+      address: 'Paharpur',
+    },
+  });
+  assert.equal(registration.status, 201);
+  const profile = objectValue(registration.body, 'studentProfile');
+  const studentIdValue = objectValue(profile, 'id');
+  assert.equal(typeof studentIdValue, 'string');
+  const studentId = String(studentIdValue);
+
+  const student = await StudentModel.findOne({ record_id: studentId }).lean();
+  assert.ok(student);
+  const enrollments = await EnrollmentModel.find({
+    student_id: studentId,
+    academic_year: '2026-2027',
+    status: 'Active',
+  }).lean();
+  assert.equal(enrollments.length, 1);
+  assert.equal(enrollments[0].class_name, 'Grade 9');
+  assert.equal(enrollments[0].section, 'A');
+  assert.equal(enrollments[0].roll_no, student.roll_no);
+  assert.equal(enrollments[0].enrollment_date, student.admission_date);
+});
+
+
+test('admin student creation atomically writes the account, student, and active enrollment', async () => {
+  await ClassModel.create({
+    record_id: 'AUTH-ADMIN-ENROLLMENT-CLASS',
+    name: 'Grade 8',
+    grade_level: '8',
+    stream: 'General',
+    capacity: 40,
+    class_teacher: '',
+  });
+  await SectionModel.create({
+    record_id: 'AUTH-ADMIN-ENROLLMENT-SECTION',
+    name: 'A',
+    class_name: 'Grade 8',
+    capacity: 40,
+    room: '',
+    teacher_name: '',
+  });
+
+  const login = await request('/auth/login', {
+    method: 'POST',
+    forwardedProto: 'https',
+    body: { email: 'auth-admin@example.test', password: TEST_PASSWORD },
+  });
+  assert.equal(login.status, 200);
+  const cookie = parseCookie(login.headers);
+
+  const created = await request('/students', {
+    method: 'POST',
+    cookie,
+    body: {
+      full_name: 'Admin Enrollment Student',
+      father_name: 'Admin Enrollment Guardian',
+      email: 'admin-enrollment-student@example.test',
+      password: TEST_PASSWORD,
+      class_name: 'Grade 8',
+      section: 'A',
+      academic_status: 'Active',
+      gender: 'Male',
+      admission_no: 'SSC-ADMIN-ENROLL-01',
+      roll_no: '801',
+    },
+  });
+  assert.equal(created.status, 201);
+  const studentIdValue = objectValue(created.body, 'id');
+  assert.equal(typeof studentIdValue, 'string');
+  const studentId = String(studentIdValue);
+  const student = await StudentModel.findOne({ record_id: studentId }).lean();
+  assert.ok(student);
+  assert.ok(await UserModel.findOne({ email: 'admin-enrollment-student@example.test', role: 'student' }).lean());
+  const enrollment = await EnrollmentModel.findOne({
+    student_id: studentId,
+    academic_year: '2026-2027',
+    status: 'Active',
+  }).lean();
+  assert.ok(enrollment);
+  assert.equal(enrollment.class_name, 'Grade 8');
+  assert.equal(enrollment.section, 'A');
+  assert.equal(enrollment.roll_no, '801');
+});
+
+test('admission approval atomically creates a student and matching active enrollment', async () => {
+  await ClassModel.create({
+    record_id: 'AUTH-ADMISSION-ENROLLMENT-CLASS',
+    name: 'Grade 7',
+    grade_level: '7',
+    stream: 'General',
+    capacity: 40,
+    class_teacher: '',
+  });
+  await SectionModel.create({
+    record_id: 'AUTH-ADMISSION-ENROLLMENT-SECTION',
+    name: 'A',
+    class_name: 'Grade 7',
+    capacity: 40,
+    room: '',
+    teacher_name: '',
+  });
+  const admission = await AdmissionModel.create({
+    record_id: 'AUTH-ADMISSION-ENROLLMENT-APP',
+    application_no: 'AUTH-APP-ENROLL-01',
+    student_name: 'Admission Enrollment Student',
+    father_name: 'Admission Enrollment Guardian',
+    dob: '2012-02-11',
+    gender: 'Male',
+    class_applying: 'Grade 7',
+    previous_school: '',
+    parent_phone: '03000000000',
+    parent_email: '',
+    address: 'Paharpur',
+    documents: [],
+    status: 'Pending',
+  });
+
+  const login = await request('/auth/login', {
+    method: 'POST',
+    forwardedProto: 'https',
+    body: { email: 'auth-admin@example.test', password: TEST_PASSWORD },
+  });
+  assert.equal(login.status, 200);
+  const cookie = parseCookie(login.headers);
+
+  const approval = await request(`/admissions/${String(admission.record_id)}/status`, {
+    method: 'PUT',
+    cookie,
+    body: { status: 'Approved', createStudentRecord: true },
+  });
+  assert.equal(approval.status, 200);
+  const student = await StudentModel.findOne({
+    full_name: 'Admission Enrollment Student',
+    father_name: 'Admission Enrollment Guardian',
+  }).lean();
+  assert.ok(student);
+  const enrollment = await EnrollmentModel.findOne({
+    student_id: student.record_id,
+    academic_year: '2026-2027',
+    status: 'Active',
+  }).lean();
+  assert.ok(enrollment);
+  assert.equal(enrollment.class_name, 'Grade 7');
+  assert.equal(enrollment.section, 'A');
+  assert.equal(enrollment.roll_no, student.roll_no);
+  const updatedAdmission = await AdmissionModel.findById(admission._id).lean();
+  assert.equal(updatedAdmission?.status, 'Approved');
+});
+
+
+test('admin enrollment creation atomically updates the student class and section', async () => {
+  await ClassModel.create({
+    record_id: 'AUTH-ENROLLMENT-CREATE-CLASS',
+    name: 'Grade 6',
+    grade_level: '6',
+    stream: 'General',
+    capacity: 40,
+    class_teacher: '',
+  });
+  await SectionModel.create({
+    record_id: 'AUTH-ENROLLMENT-CREATE-SECTION',
+    name: 'A',
+    class_name: 'Grade 6',
+    capacity: 40,
+    room: '',
+    teacher_name: '',
+  });
+  await StudentModel.create({
+    record_id: 'AUTH-ENROLLMENT-CREATE-STUDENT',
+    admission_no: 'AUTH-ENROLLMENT-CREATE-ADM',
+    roll_no: '501',
+    full_name: 'Enrollment Create Student',
+    father_name: 'Enrollment Create Guardian',
+    dob: '2012-01-01',
+    gender: 'Male',
+    class_name: 'Grade 5',
+    section: 'A',
+    admission_date: '2026-12-17',
+    academic_status: 'Active',
+  });
+
+  const login = await request('/auth/login', {
+    method: 'POST',
+    forwardedProto: 'https',
+    body: { email: 'auth-admin@example.test', password: TEST_PASSWORD },
+  });
+  assert.equal(login.status, 200);
+  const cookie = parseCookie(login.headers);
+  const created = await request('/admin/enrollments', {
+    method: 'POST',
+    cookie,
+    body: {
+      student_id: 'AUTH-ENROLLMENT-CREATE-STUDENT',
+      class_name: 'Grade 6',
+      section: 'A',
+      academic_year: '2026-2027',
+      roll_no: '601',
+    },
+  });
+  assert.equal(created.status, 201);
+
+  const student = await StudentModel.findOne({ record_id: 'AUTH-ENROLLMENT-CREATE-STUDENT' }).lean();
+  assert.equal(student?.class_name, 'Grade 6');
+  assert.equal(student?.section, 'A');
+  assert.equal(student?.roll_no, '601');
+  const enrollment = await EnrollmentModel.findOne({
+    student_id: 'AUTH-ENROLLMENT-CREATE-STUDENT',
+    academic_year: '2026-2027',
+    status: 'Active',
+  }).lean();
+  assert.ok(enrollment);
+  assert.equal(enrollment.class_name, student?.class_name);
+  assert.equal(enrollment.section, student?.section);
+  assert.equal(enrollment.roll_no, student?.roll_no);
+});
+
+test('admin enrollment transfer atomically closes the old enrollment and moves the student', async () => {
+  await ClassModel.create({
+    record_id: 'AUTH-ENROLLMENT-TRANSFER-CLASS',
+    name: 'Grade 4',
+    grade_level: '4',
+    stream: 'General',
+    capacity: 40,
+    class_teacher: '',
+  });
+  await SectionModel.create({
+    record_id: 'AUTH-ENROLLMENT-TRANSFER-SECTION-A',
+    name: 'A',
+    class_name: 'Grade 4',
+    capacity: 40,
+    room: '',
+    teacher_name: '',
+  });
+  await ClassModel.create({
+    record_id: 'AUTH-ENROLLMENT-TRANSFER-TARGET-CLASS',
+    name: 'Grade 3',
+    grade_level: '3',
+    stream: 'General',
+    capacity: 40,
+    class_teacher: '',
+  });
+  await SectionModel.create({
+    record_id: 'AUTH-ENROLLMENT-TRANSFER-TARGET-SECTION',
+    name: 'B',
+    class_name: 'Grade 3',
+    capacity: 40,
+    room: '',
+    teacher_name: '',
+  });
+  await StudentModel.create({
+    record_id: 'AUTH-ENROLLMENT-TRANSFER-STUDENT',
+    admission_no: 'AUTH-ENROLLMENT-TRANSFER-ADM',
+    roll_no: '401',
+    full_name: 'Enrollment Transfer Student',
+    father_name: 'Enrollment Transfer Guardian',
+    dob: '2013-01-01',
+    gender: 'Female',
+    class_name: 'Grade 4',
+    section: 'A',
+    admission_date: '2026-12-17',
+    academic_status: 'Active',
+  });
+  await EnrollmentModel.create({
+    record_id: 'AUTH-ENROLLMENT-TRANSFER-OLD',
+    student_id: 'AUTH-ENROLLMENT-TRANSFER-STUDENT',
+    student_name: 'Enrollment Transfer Student',
+    class_name: 'Grade 4',
+    section: 'A',
+    academic_year: '2026-2027',
+    roll_no: '401',
+    enrollment_date: '2026-12-17',
+    status: 'Active',
+    active_enrollment_key: computeActiveEnrollmentKey('AUTH-ENROLLMENT-TRANSFER-STUDENT', '2026-2027', 'Active'),
+  });
+  await EnrollmentModel.create({
+    record_id: 'AUTH-ENROLLMENT-TRANSFER-HISTORY',
+    student_id: 'AUTH-ENROLLMENT-TRANSFER-STUDENT',
+    student_name: 'Enrollment Transfer Student',
+    class_name: 'Grade 4',
+    section: 'A',
+    academic_year: '2025-2026',
+    roll_no: '401',
+    enrollment_date: '2025-08-15',
+    status: 'Active',
+    active_enrollment_key: computeActiveEnrollmentKey('AUTH-ENROLLMENT-TRANSFER-STUDENT', '2025-2026', 'Active'),
+  });
+
+  const login = await request('/auth/login', {
+    method: 'POST',
+    forwardedProto: 'https',
+    body: { email: 'auth-admin@example.test', password: TEST_PASSWORD },
+  });
+  assert.equal(login.status, 200);
+  const cookie = parseCookie(login.headers);
+  const transfer = await request('/admin/enrollments/transfer', {
+    method: 'POST',
+    cookie,
+    body: {
+      student_id: 'AUTH-ENROLLMENT-TRANSFER-STUDENT',
+      new_class_name: 'Grade 3',
+      new_section: 'B',
+      academic_year: '2026-2027',
+      reason: 'Integration test transfer',
+    },
+  });
+  assert.equal(transfer.status, 200);
+
+  const student = await StudentModel.findOne({ record_id: 'AUTH-ENROLLMENT-TRANSFER-STUDENT' }).lean();
+  assert.equal(student?.class_name, 'Grade 3');
+  assert.equal(student?.section, 'B');
+  const oldEnrollment = await EnrollmentModel.findOne({ record_id: 'AUTH-ENROLLMENT-TRANSFER-OLD' }).lean();
+  assert.equal(oldEnrollment?.status, 'Transferred');
+  assert.equal(oldEnrollment?.active_enrollment_key, undefined);
+  const historicalEnrollment = await EnrollmentModel.findOne({
+    record_id: 'AUTH-ENROLLMENT-TRANSFER-HISTORY',
+  }).lean();
+  assert.equal(historicalEnrollment?.status, 'Active', 'a transfer must not rewrite another academic year');
+  const activeEnrollment = await EnrollmentModel.findOne({
+    student_id: 'AUTH-ENROLLMENT-TRANSFER-STUDENT',
+    academic_year: '2026-2027',
+    status: 'Active',
+  }).lean();
+  assert.ok(activeEnrollment);
+  assert.equal(activeEnrollment.class_name, student?.class_name);
+  assert.equal(activeEnrollment.section, student?.section);
+  assert.equal(activeEnrollment.roll_no, student?.roll_no);
+});
+
+
+test('admin student edits atomically synchronize active enrollment class, section, and roll number', async () => {
+  await ClassModel.create({
+    record_id: 'AUTH-STUDENT-UPDATE-CLASS',
+    name: 'Grade 2',
+    grade_level: '2',
+    stream: 'General',
+    capacity: 40,
+    class_teacher: '',
+  });
+  await SectionModel.create({
+    record_id: 'AUTH-STUDENT-UPDATE-SECTION',
+    name: 'B',
+    class_name: 'Grade 2',
+    capacity: 40,
+    room: '',
+    teacher_name: '',
+  });
+  await StudentModel.create({
+    record_id: 'AUTH-STUDENT-UPDATE-RECORD',
+    admission_no: 'AUTH-STUDENT-UPDATE-ADM',
+    roll_no: '201',
+    full_name: 'Student Update Example',
+    father_name: 'Student Update Guardian',
+    dob: '2014-01-01',
+    gender: 'Male',
+    class_name: 'Grade 1',
+    section: 'A',
+    admission_date: '2026-12-17',
+    academic_status: 'Active',
+  });
+  await EnrollmentModel.create({
+    record_id: 'AUTH-STUDENT-UPDATE-ENROLLMENT',
+    student_id: 'AUTH-STUDENT-UPDATE-RECORD',
+    student_name: 'Student Update Example',
+    class_name: 'Grade 1',
+    section: 'A',
+    academic_year: '2026-2027',
+    roll_no: '201',
+    enrollment_date: '2026-12-17',
+    status: 'Active',
+    active_enrollment_key: computeActiveEnrollmentKey('AUTH-STUDENT-UPDATE-RECORD', '2026-2027', 'Active'),
+  });
+
+  const login = await request('/auth/login', {
+    method: 'POST',
+    forwardedProto: 'https',
+    body: { email: 'auth-admin@example.test', password: TEST_PASSWORD },
+  });
+  assert.equal(login.status, 200);
+  const cookie = parseCookie(login.headers);
+  const update = await request('/students/AUTH-STUDENT-UPDATE-RECORD', {
+    method: 'PUT',
+    cookie,
+    body: { class_name: 'Grade 2', section: 'B', roll_no: '202' },
+  });
+  assert.equal(update.status, 200);
+
+  const student = await StudentModel.findOne({ record_id: 'AUTH-STUDENT-UPDATE-RECORD' }).lean();
+  assert.equal(student?.class_name, 'Grade 2');
+  assert.equal(student?.section, 'B');
+  assert.equal(student?.roll_no, '202');
+  const enrollment = await EnrollmentModel.findOne({ record_id: 'AUTH-STUDENT-UPDATE-ENROLLMENT' }).lean();
+  assert.equal(enrollment?.class_name, 'Grade 2');
+  assert.equal(enrollment?.section, 'B');
+  assert.equal(enrollment?.roll_no, '202');
 });
 
 test('parent registration defers child linking to name, class, roll number, and guardian verification', async () => {

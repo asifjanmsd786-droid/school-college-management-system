@@ -60,8 +60,10 @@ import {
   toUserDto,
   type UserRole,
   type UserStatus,
+  type IUser,
   StudentModel,
   toStudentDto,
+  type IStudent,
   type StudentDto,
   TeacherModel,
   toTeacherDto,
@@ -69,6 +71,7 @@ import {
   ParentModel,
   toParentDto,
   EnrollmentModel,
+  type IEnrollment,
   computeActiveEnrollmentKey,
   toEnrollmentDto,
   TeacherAssignmentModel,
@@ -1591,55 +1594,64 @@ router.post('/auth/register-student', authRateLimiter, async (req: Request, res:
       gender === 'Female' ? 'Female' : gender === 'Other' ? 'Other' : 'Male';
     const cleanDob = dob ? sanitizePlainText(dob, 20) : '2010-01-01';
 
-    const createdUser = await UserModel.create({
-      record_id: newUserId,
-      email: cleanEmail,
-      password_hash,
-      name: cleanFullName,
-      role: 'student',
-      phone: cleanPhone,
-      linked_id: newStudentId,
-      linked_student_ids: [],
-      status: 'active',
-    });
-
-    let createdStudent: any;
+    const academicYear = '2026-2027';
+    let createdUser: mongoose.HydratedDocument<IUser> | null = null;
+    let createdStudent: mongoose.HydratedDocument<IStudent> | null = null;
+    const session = await mongoose.startSession();
     try {
-      createdStudent = await StudentModel.create({
-        record_id: newStudentId,
-        user_id: newUserId,
-        admission_no,
-        roll_no,
-        full_name: cleanFullName,
-        father_name: cleanFatherName,
-        dob: cleanDob,
-        gender: normalizedGender,
-        class_name: cleanClassName,
-        section: cleanSection,
-        contact_no: cleanPhone,
-        address: cleanAddress,
-        emergency_contact: cleanPhone,
-        admission_date: admissionDate,
-        academic_status: 'Active',
+      await session.withTransaction(async () => {
+        const [userDoc] = await UserModel.create([{
+          record_id: newUserId,
+          email: cleanEmail,
+          password_hash,
+          name: cleanFullName,
+          role: 'student',
+          phone: cleanPhone,
+          linked_id: newStudentId,
+          linked_student_ids: [],
+          status: 'active',
+        }], { session });
+        createdUser = userDoc;
+
+        const [studentDoc] = await StudentModel.create([{
+          record_id: newStudentId,
+          user_id: newUserId,
+          admission_no,
+          roll_no,
+          full_name: cleanFullName,
+          father_name: cleanFatherName,
+          dob: cleanDob,
+          gender: normalizedGender,
+          class_name: cleanClassName,
+          section: cleanSection,
+          contact_no: cleanPhone,
+          address: cleanAddress,
+          emergency_contact: cleanPhone,
+          admission_date: admissionDate,
+          academic_status: 'Active',
+        }], { session });
+        createdStudent = studentDoc;
+
+        await EnrollmentModel.create([{
+          record_id: `enr_${ts}_${randSuffix}`,
+          student_id: newStudentId,
+          student_name: cleanFullName,
+          class_name: cleanClassName,
+          section: cleanSection,
+          academic_year: academicYear,
+          roll_no,
+          enrollment_date: admissionDate,
+          status: 'Active',
+          active_enrollment_key: computeActiveEnrollmentKey(newStudentId, academicYear, 'Active'),
+        }], { session });
       });
-    } catch (studentErr) {
-      await UserModel.deleteOne({ _id: createdUser._id }).catch(() => {});
-      throw studentErr;
+    } finally {
+      await session.endSession();
     }
 
-    const academicYear = '2026-2027';
-    await EnrollmentModel.create({
-      record_id: `enr_${ts}_${randSuffix}`,
-      student_id: newStudentId,
-      student_name: cleanFullName,
-      class_name: cleanClassName,
-      section: cleanSection,
-      academic_year: academicYear,
-      roll_no,
-      enrolled_date: admissionDate,
-      status: 'Active',
-      active_enrollment_key: computeActiveEnrollmentKey(newStudentId, academicYear, 'Active'),
-    }).catch(() => {});
+    if (!createdUser || !createdStudent) {
+      throw new Error('Student registration did not complete its database transaction.');
+    }
 
     const userDto = toUserDto(createdUser);
     const studentDto = toStudentDto(createdStudent);
@@ -3546,8 +3558,9 @@ router.post('/students', authenticateToken, requireRole(['super_admin', 'admin']
       }
     }
 
-    let createdUserDoc: any = null;
     let newUserId = '';
+    let newUserEmail = '';
+    let newUserPasswordHash = '';
     if (email && String(email).trim()) {
       const cleanEmail = String(email).trim().toLowerCase();
       if (!validateEmail(cleanEmail)) {
@@ -3558,21 +3571,11 @@ router.post('/students', authenticateToken, requireRole(['super_admin', 'admin']
         return res.status(409).json({ error: 'A user account with this email address already exists' });
       }
       newUserId = `usr_${ts}_${randSuffix}`;
+      newUserEmail = cleanEmail;
       const rawPass =
         password && String(password).trim().length >= 6 ? String(password).trim() : `Student${randomNum}!`;
       const salt = await bcrypt.genSalt(10);
-      const password_hash = await bcrypt.hash(rawPass, salt);
-      createdUserDoc = await UserModel.create({
-        record_id: newUserId,
-        email: cleanEmail,
-        password_hash,
-        name: cleanFullName,
-        role: 'student',
-        phone: contact_no ? sanitizePlainText(contact_no, 40) : '',
-        linked_id: nextId,
-        linked_student_ids: [],
-        status: 'active',
-      });
+      newUserPasswordHash = await bcrypt.hash(rawPass, salt);
     }
 
     const admissionDate =
@@ -3585,46 +3588,65 @@ router.post('/students', authenticateToken, requireRole(['super_admin', 'admin']
     const resolvedGender: 'Male' | 'Female' | 'Other' =
       gender === 'Female' ? 'Female' : gender === 'Other' ? 'Other' : 'Male';
 
-    let createdStudent: any;
+    const academicYear = '2026-2027';
+    let createdStudent: mongoose.HydratedDocument<IStudent> | null = null;
+    const session = await mongoose.startSession();
     try {
-      createdStudent = await StudentModel.create({
-        record_id: nextId,
-        ...(newUserId ? { user_id: newUserId } : {}),
-        admission_no,
-        roll_no: targetRoll,
-        full_name: cleanFullName,
-        father_name: cleanFatherName,
-        dob: dob !== undefined ? sanitizePlainText(dob, 20) : '2010-01-01',
-        gender: resolvedGender,
-        class_name: cleanClassName,
-        section: targetSection,
-        contact_no: contact_no ? sanitizePlainText(contact_no, 40) : '',
-        address: address ? sanitizePlainText(address, 300) : '',
-        emergency_contact: emergency_contact ? sanitizePlainText(emergency_contact, 40) : '',
-        admission_date: admissionDate,
-        academic_status: resolvedAcademicStatus,
+      await session.withTransaction(async () => {
+        if (newUserId) {
+          await UserModel.create([{
+            record_id: newUserId,
+            email: newUserEmail,
+            password_hash: newUserPasswordHash,
+            name: cleanFullName,
+            role: 'student',
+            phone: contact_no ? sanitizePlainText(contact_no, 40) : '',
+            linked_id: nextId,
+            linked_student_ids: [],
+            status: 'active',
+          }], { session });
+        }
+
+        const [studentDoc] = await StudentModel.create([{
+          record_id: nextId,
+          ...(newUserId ? { user_id: newUserId } : {}),
+          admission_no,
+          roll_no: targetRoll,
+          full_name: cleanFullName,
+          father_name: cleanFatherName,
+          dob: dob !== undefined ? sanitizePlainText(dob, 20) : '2010-01-01',
+          gender: resolvedGender,
+          class_name: cleanClassName,
+          section: targetSection,
+          contact_no: contact_no ? sanitizePlainText(contact_no, 40) : '',
+          address: address ? sanitizePlainText(address, 300) : '',
+          emergency_contact: emergency_contact ? sanitizePlainText(emergency_contact, 40) : '',
+          admission_date: admissionDate,
+          academic_status: resolvedAcademicStatus,
+        }], { session });
+        createdStudent = studentDoc;
+
+        if (resolvedAcademicStatus === 'Active') {
+          await EnrollmentModel.create([{
+            record_id: `enr_${ts}_${randSuffix}`,
+            student_id: nextId,
+            student_name: cleanFullName,
+            class_name: cleanClassName,
+            section: targetSection,
+            academic_year: academicYear,
+            roll_no: targetRoll,
+            enrollment_date: admissionDate,
+            status: 'Active',
+            active_enrollment_key: computeActiveEnrollmentKey(nextId, academicYear, 'Active'),
+          }], { session });
+        }
       });
-    } catch (studentCreateErr) {
-      if (createdUserDoc) {
-        await UserModel.deleteOne({ _id: createdUserDoc._id }).catch(() => {});
-      }
-      throw studentCreateErr;
+    } finally {
+      await session.endSession();
     }
 
-    const academicYear = '2026-2027';
-    if (resolvedAcademicStatus === 'Active') {
-      await EnrollmentModel.create({
-        record_id: `enr_${ts}_${randSuffix}`,
-        student_id: nextId,
-        student_name: cleanFullName,
-        class_name: cleanClassName,
-        section: targetSection,
-        academic_year: academicYear,
-        roll_no: targetRoll,
-        enrolled_date: admissionDate,
-        status: 'Active',
-        active_enrollment_key: computeActiveEnrollmentKey(nextId, academicYear, 'Active'),
-      }).catch(() => {});
+    if (!createdStudent) {
+      throw new Error('Student creation did not complete its database transaction.');
     }
 
     const dto = toStudentDto(createdStudent);
@@ -3743,39 +3765,93 @@ router.put('/students/:id', authenticateToken, requireRole(['super_admin', 'admi
       existing.academic_status = body.academic_status;
     }
 
-    await existing.save();
-    const dto = toStudentDto(existing);
+    const session = await mongoose.startSession();
+    let dto: StudentDto | null = null;
+    try {
+      dto = await session.withTransaction(async () => {
+        const currentStudent = await StudentModel.findById(existing._id).session(session);
+        if (!currentStudent) {
+          throw Object.assign(new Error('Student not found'), { statusCode: 404 });
+        }
+        if (
+          currentStudent.updated_at?.getTime() !== existing.updated_at?.getTime()
+        ) {
+          throw Object.assign(new Error('Student record changed while it was being edited. Refresh and try again.'), {
+            statusCode: 409,
+          });
+        }
 
-    // Sync linked student UserModel name if present
-    await UserModel.updateMany(
-      {
-        $or: [
-          { linked_id: dto.id },
-          ...(existing.user_id ? [{ record_id: existing.user_id }] : []),
-        ],
-        role: 'student',
-      },
-      { $set: { name: existing.full_name } }
-    );
+        currentStudent.admission_no = existing.admission_no;
+        currentStudent.full_name = existing.full_name;
+        currentStudent.father_name = existing.father_name;
+        currentStudent.dob = existing.dob;
+        currentStudent.gender = existing.gender;
+        currentStudent.class_name = existing.class_name;
+        currentStudent.section = existing.section;
+        currentStudent.roll_no = existing.roll_no;
+        currentStudent.contact_no = existing.contact_no;
+        currentStudent.address = existing.address;
+        currentStudent.profile_image = existing.profile_image;
+        currentStudent.emergency_contact = existing.emergency_contact;
+        currentStudent.admission_date = existing.admission_date;
+        currentStudent.academic_status = existing.academic_status;
+        await currentStudent.save({ session });
 
-    // Sync active enrollment class/section/roll_no/student_name
-    await EnrollmentModel.updateMany(
-      { student_id: dto.id, status: 'Active' },
-      {
-        $set: {
-          student_name: dto.full_name,
-          class_name: dto.class_name,
-          section: dto.section,
-          roll_no: dto.roll_no,
-        },
-      }
-    );
+        const linkedUsers = await UserModel.find({
+          $or: [
+            { linked_id: existing.record_id || existing._id.toString() },
+            ...(existing.user_id ? [{ record_id: existing.user_id }] : []),
+          ],
+          role: 'student',
+        }).select('_id').session(session);
+        for (const linkedUser of linkedUsers) {
+          await UserModel.updateOne(
+            { _id: linkedUser._id },
+            { $set: { name: currentStudent.full_name } },
+            { session }
+          );
+        }
+
+        const studentAliases = Array.from(new Set([
+          existing.record_id || existing._id.toString(),
+          existing._id.toString(),
+          existing.admission_no,
+        ].filter(Boolean)));
+        const activeEnrollments = await EnrollmentModel.find({
+          student_id: { $in: studentAliases },
+          status: 'Active',
+        }).select('_id').session(session);
+        for (const enrollment of activeEnrollments) {
+          await EnrollmentModel.updateOne(
+            { _id: enrollment._id, status: 'Active' },
+            {
+              $set: {
+                student_name: currentStudent.full_name,
+                class_name: currentStudent.class_name,
+                section: currentStudent.section,
+                roll_no: currentStudent.roll_no,
+              },
+            },
+            { session }
+          );
+        }
+
+        return toStudentDto(currentStudent);
+      });
+    } finally {
+      await session.endSession();
+    }
+
+    if (!dto) {
+      throw new Error('Student update did not complete its database transaction.');
+    }
 
     await recordMongoAudit(req.user!, 'Updated Student Record', 'Student', dto.id, `Name: ${dto.full_name}`);
     return res.json(dto);
   } catch (err: any) {
-    if (err?.code === 11000) {
-      return res.status(409).json({ error: 'Duplicate student admission number or roll number conflict' });
+    if (err?.statusCode === 404) return res.status(404).json({ error: sanitizeErrorMessage(err.message) });
+    if (err?.statusCode === 409 || err?.code === 11000) {
+      return res.status(409).json({ error: sanitizeErrorMessage(err?.message || 'Duplicate student admission number or roll number conflict') });
     }
     return res.status(500).json({ error: sanitizeErrorMessage(err?.message || 'Failed to update student') });
   }
@@ -5559,62 +5635,88 @@ router.post('/admin/enrollments', authenticateToken, requireRole(['super_admin',
 
     const year = academic_year ? sanitizePlainText(academic_year, 30) : '2026-2027';
     const activeKey = computeActiveEnrollmentKey(canonicalStudentId, year, 'Active');
-
-    const existingActive = await EnrollmentModel.findOne({
-      $or: [
-        { active_enrollment_key: activeKey },
-        { student_id: canonicalStudentId, academic_year: year, status: 'Active' },
-      ],
-    }).lean();
-    if (existingActive) {
-      return res.status(409).json({
-        error:
-          'Student already has an active enrollment for this academic year. Use controlled transfer workflow to change class.',
-      });
-    }
-
-    const resolvedRoll =
-      roll_no !== undefined && String(roll_no).trim()
-        ? sanitizePlainText(roll_no, 30)
-        : studentDoc.roll_no || '';
-
     const recordId = `enr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const enrolledDate = new Date().toISOString().split('T')[0];
+    const enrollmentDate = new Date().toISOString().split('T')[0];
 
-    const created = await EnrollmentModel.create({
-      record_id: recordId,
-      student_id: canonicalStudentId,
-      student_name: studentDoc.full_name,
-      class_name: classSecCheck.className,
-      section: classSecCheck.sectionName,
-      academic_year: year,
-      roll_no: resolvedRoll,
-      enrolled_date: enrolledDate,
-      status: 'Active',
-      active_enrollment_key: activeKey,
-    });
+    const session = await mongoose.startSession();
+    let result: {
+      created: mongoose.HydratedDocument<IEnrollment>;
+      student: mongoose.HydratedDocument<IStudent>;
+    } | null = null;
+    try {
+      result = await session.withTransaction(async () => {
+        const currentStudent = await StudentModel.findById(studentDoc._id).session(session);
+        if (!currentStudent) {
+          throw Object.assign(new Error('Student not found'), { statusCode: 404 });
+        }
+        if (
+          currentStudent.class_name !== studentDoc.class_name ||
+          (currentStudent.section || 'A') !== (studentDoc.section || 'A')
+        ) {
+          throw Object.assign(new Error('Student class or section changed. Refresh and try again.'), { statusCode: 409 });
+        }
 
-    studentDoc.class_name = classSecCheck.className;
-    studentDoc.section = classSecCheck.sectionName;
-    if (resolvedRoll) {
-      studentDoc.roll_no = resolvedRoll;
+        const existingActive = await EnrollmentModel.findOne({
+          $or: [
+            { active_enrollment_key: activeKey },
+            { student_id: canonicalStudentId, academic_year: year, status: 'Active' },
+            { student_id: currentStudent._id.toString(), academic_year: year, status: 'Active' },
+          ],
+        }).session(session).lean();
+        if (existingActive) {
+          throw Object.assign(
+            new Error('Student already has an active enrollment for this academic year. Use controlled transfer workflow to change class.'),
+            { statusCode: 409 }
+          );
+        }
+
+        const resolvedRoll =
+          roll_no !== undefined && String(roll_no).trim()
+            ? sanitizePlainText(roll_no, 30)
+            : currentStudent.roll_no || '';
+
+        const [created] = await EnrollmentModel.create([{
+          record_id: recordId,
+          student_id: canonicalStudentId,
+          student_name: currentStudent.full_name,
+          class_name: classSecCheck.className,
+          section: classSecCheck.sectionName,
+          academic_year: year,
+          roll_no: resolvedRoll,
+          enrollment_date: enrollmentDate,
+          status: 'Active',
+          active_enrollment_key: activeKey,
+        }], { session });
+
+        currentStudent.class_name = classSecCheck.className;
+        currentStudent.section = classSecCheck.sectionName;
+        if (resolvedRoll) currentStudent.roll_no = resolvedRoll;
+        await currentStudent.save({ session });
+
+        return { created, student: currentStudent };
+      });
+    } finally {
+      await session.endSession();
     }
-    await studentDoc.save();
 
-    const dto = toEnrollmentDto(created);
+    if (!result) {
+      throw new Error('Enrollment creation did not complete its database transaction.');
+    }
+
+    const dto = toEnrollmentDto(result.created);
     await recordMongoAudit(
       req.user!,
       'Enrolled Student',
       'Enrollment',
       dto.id,
-      `${studentDoc.full_name} into ${dto.class_name} (${dto.section})`
+      `${result.student.full_name} into ${dto.class_name} (${dto.section})`
     );
     return res.status(201).json(dto);
   } catch (err: any) {
-    if (err?.code === 11000) {
+    if (err?.statusCode === 404) return res.status(404).json({ error: sanitizeErrorMessage(err.message) });
+    if (err?.statusCode === 409 || err?.code === 11000) {
       return res.status(409).json({
-        error:
-          'Student already has an active enrollment for this academic year. Use controlled transfer workflow to change class.',
+        error: sanitizeErrorMessage(err?.message || 'Student already has an active enrollment for this academic year.'),
       });
     }
     return res.status(500).json({ error: sanitizeErrorMessage(err?.message || 'Failed to create enrollment') });
@@ -5635,13 +5737,12 @@ router.post('/admin/enrollments/transfer', authenticateToken, requireRole(['supe
       return res.status(404).json({ error: 'Student not found' });
     }
     const canonicalStudentId = studentDoc.record_id || studentDoc._id.toString();
-
-    const prevClass = studentDoc.class_name;
-    const prevSection = studentDoc.section || 'A';
+    const previousClass = studentDoc.class_name;
+    const previousSection = studentDoc.section || 'A';
 
     const classSecCheck = await validateClassAndSectionForRelation(
       new_class_name,
-      new_section !== undefined ? new_section : prevSection,
+      new_section !== undefined ? new_section : previousSection,
       section_id
     );
     if (classSecCheck.valid === false) {
@@ -5650,83 +5751,126 @@ router.post('/admin/enrollments/transfer', authenticateToken, requireRole(['supe
 
     const year = academic_year ? sanitizePlainText(academic_year, 30) : '2026-2027';
     const cleanReason = reason ? sanitizePlainText(reason, 300) : 'Administrative re-allocation';
-
-    // Mark any previous Active enrollment(s) for this student as Transferred and unset active_enrollment_key
-    await EnrollmentModel.updateMany(
-      {
-        student_id: { $in: [canonicalStudentId, studentDoc._id.toString()] },
-        status: 'Active',
-      },
-      {
-        $set: { status: 'Transferred', transfer_reason: cleanReason },
-        $unset: { active_enrollment_key: 1 },
-      }
-    );
-
     const recordId = `enr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const enrolledDate = new Date().toISOString().split('T')[0];
+    const enrollmentDate = new Date().toISOString().split('T')[0];
 
-    // Ensure student roll_no does not collide in the destination class/section
-    let nextRoll = studentDoc.roll_no || '';
-    const rollConflict = await StudentModel.findOne({
-      _id: { $ne: studentDoc._id },
-      class_name: { $regex: new RegExp(`^${escapeRegexLiteral(classSecCheck.className)}$`, 'i') },
-      section: { $regex: new RegExp(`^${escapeRegexLiteral(classSecCheck.sectionName)}$`, 'i') },
-      roll_no: nextRoll,
-    }).lean();
-    if (rollConflict) {
-      let candidateNum = (await StudentModel.countDocuments()) + 101;
-      nextRoll = String(candidateNum);
-      while (
-        await StudentModel.exists({
-          _id: { $ne: studentDoc._id },
+    const session = await mongoose.startSession();
+    let result: {
+      createdTransfer: mongoose.HydratedDocument<IEnrollment>;
+      student: mongoose.HydratedDocument<IStudent>;
+      previousClass: string;
+      previousSection: string;
+    } | null = null;
+    try {
+      result = await session.withTransaction(async () => {
+        const currentStudent = await StudentModel.findById(studentDoc._id).session(session);
+        if (!currentStudent) {
+          throw Object.assign(new Error('Student not found'), { statusCode: 404 });
+        }
+        if (
+          currentStudent.class_name !== previousClass ||
+          (currentStudent.section || 'A') !== previousSection
+        ) {
+          throw Object.assign(new Error('Student class or section changed. Refresh and try again.'), { statusCode: 409 });
+        }
+
+        let nextRoll = currentStudent.roll_no || '';
+        const rollConflict = await StudentModel.findOne({
+          _id: { $ne: currentStudent._id },
           class_name: { $regex: new RegExp(`^${escapeRegexLiteral(classSecCheck.className)}$`, 'i') },
           section: { $regex: new RegExp(`^${escapeRegexLiteral(classSecCheck.sectionName)}$`, 'i') },
           roll_no: nextRoll,
-        })
-      ) {
-        candidateNum++;
-        nextRoll = String(candidateNum);
-      }
+        }).session(session).lean();
+
+        if (rollConflict) {
+          let candidateNum = (await StudentModel.countDocuments().session(session)) + 101;
+          nextRoll = String(candidateNum);
+          while (
+            await StudentModel.exists({
+              _id: { $ne: currentStudent._id },
+              class_name: { $regex: new RegExp(`^${escapeRegexLiteral(classSecCheck.className)}$`, 'i') },
+              section: { $regex: new RegExp(`^${escapeRegexLiteral(classSecCheck.sectionName)}$`, 'i') },
+              roll_no: nextRoll,
+            }).session(session)
+          ) {
+            candidateNum++;
+            nextRoll = String(candidateNum);
+          }
+        }
+
+        const currentEnrollments = await EnrollmentModel.find({
+          student_id: { $in: [canonicalStudentId, currentStudent._id.toString()] },
+          academic_year: year,
+          status: 'Active',
+        }).select('_id').session(session);
+
+        for (const enrollment of currentEnrollments) {
+          await EnrollmentModel.updateOne(
+            { _id: enrollment._id, status: 'Active' },
+            {
+              $set: { status: 'Transferred', transfer_reason: cleanReason },
+              $unset: { active_enrollment_key: 1 },
+            },
+            { session }
+          );
+        }
+
+        const [createdTransfer] = await EnrollmentModel.create([{
+          record_id: recordId,
+          student_id: canonicalStudentId,
+          student_name: currentStudent.full_name,
+          class_name: classSecCheck.className,
+          section: classSecCheck.sectionName,
+          academic_year: year,
+          roll_no: nextRoll,
+          enrollment_date: enrollmentDate,
+          status: 'Active',
+          transfer_reason: cleanReason,
+          active_enrollment_key: computeActiveEnrollmentKey(canonicalStudentId, year, 'Active'),
+        }], { session });
+
+        currentStudent.class_name = classSecCheck.className;
+        currentStudent.section = classSecCheck.sectionName;
+        currentStudent.roll_no = nextRoll;
+        await currentStudent.save({ session });
+
+        return {
+          createdTransfer,
+          student: currentStudent,
+          previousClass,
+          previousSection,
+        };
+      });
+    } finally {
+      await session.endSession();
     }
 
-    const createdTransfer = await EnrollmentModel.create({
-      record_id: recordId,
-      student_id: canonicalStudentId,
-      student_name: studentDoc.full_name,
-      class_name: classSecCheck.className,
-      section: classSecCheck.sectionName,
-      academic_year: year,
-      roll_no: nextRoll,
-      enrolled_date: enrolledDate,
-      status: 'Active',
-      transfer_reason: cleanReason,
-      active_enrollment_key: computeActiveEnrollmentKey(canonicalStudentId, year, 'Active'),
-    });
+    if (!result) {
+      throw new Error('Student transfer did not complete its database transaction.');
+    }
 
-    studentDoc.class_name = classSecCheck.className;
-    studentDoc.section = classSecCheck.sectionName;
-    studentDoc.roll_no = nextRoll;
-    await studentDoc.save();
-
-    const dto = toEnrollmentDto(createdTransfer);
+    const dto = toEnrollmentDto(result.createdTransfer);
     await recordMongoAudit(
       req.user!,
       'Transferred Student Class',
       'Enrollment',
       dto.id,
-      `${studentDoc.full_name}: From ${prevClass} (${prevSection}) to ${dto.class_name} (${dto.section}). Reason: ${cleanReason}`
+      `${result.student.full_name}: From ${result.previousClass} (${result.previousSection}) to ${dto.class_name} (${dto.section}). Reason: ${cleanReason}`
     );
 
     return res.json({
       message: 'Student class transition successfully executed without loss of historical records',
-      previous_class: prevClass,
-      previous_section: prevSection,
-      new_class: studentDoc.class_name,
-      new_section: studentDoc.section,
+      previous_class: result.previousClass,
+      previous_section: result.previousSection,
+      new_class: result.student.class_name,
+      new_section: result.student.section,
       enrollment: dto,
     });
   } catch (err: any) {
+    if (err?.statusCode === 404) return res.status(404).json({ error: sanitizeErrorMessage(err.message) });
+    if (err?.statusCode === 409 || err?.code === 11000) {
+      return res.status(409).json({ error: sanitizeErrorMessage(err?.message || 'Student enrollment changed concurrently. Refresh and try again.') });
+    }
     return res.status(500).json({ error: sanitizeErrorMessage(err?.message || 'Failed to transfer student enrollment') });
   }
 });
@@ -6086,98 +6230,137 @@ router.put('/admissions/:id/status', authenticateToken, requireRole(['super_admi
       updateOps.$unset = { active_dedupe_key: 1 };
     }
 
-    let updatedDoc: any;
+    let appDto: ReturnType<typeof toAdmissionDto> | null = null;
+    const session = await mongoose.startSession();
     try {
-      updatedDoc = await AdmissionModel.findOneAndUpdate({ _id: existingDoc._id }, updateOps, {
-        returnDocument: 'after',
-        runValidators: true,
-      });
-    } catch (updateErr: any) {
-      if (updateErr?.code === 11000) {
-        return res.status(409).json({
-          error: 'Another active admission application already exists for this student and class.',
-        });
-      }
-      throw updateErr;
-    }
+      appDto = await session.withTransaction(async () => {
+        let updatedDoc: any;
+        try {
+          updatedDoc = await AdmissionModel.findOneAndUpdate({ _id: existingDoc._id }, updateOps, {
+            returnDocument: 'after',
+            runValidators: true,
+            session,
+          });
+        } catch (updateErr: any) {
+          if (updateErr?.code === 11000) {
+            throw Object.assign(
+              new Error('Another active admission application already exists for this student and class.'),
+              { statusCode: 409 }
+            );
+          }
+          throw updateErr;
+        }
 
-    if (!updatedDoc) {
-      return res.status(404).json({ error: 'Application not found' });
-    }
+        if (!updatedDoc) {
+          throw Object.assign(new Error('Application not found'), { statusCode: 404 });
+        }
 
-    const appDto = toAdmissionDto(updatedDoc);
+        const transactionAppDto = toAdmissionDto(updatedDoc);
 
-    // If approved, create student profile + active enrollment in authoritative MongoDB store if requested
-    if (status === 'Approved' && req.body.createStudentRecord) {
-      const existingMongoStudent = await StudentModel.findOne({
-        full_name: { $regex: new RegExp(`^${escapeRegexLiteral(appDto.student_name)}$`, 'i') },
-        father_name: { $regex: new RegExp(`^${escapeRegexLiteral(appDto.father_name)}$`, 'i') },
-      }).lean();
+        // Approval, student creation, and active enrollment are one transaction.
+        if (status === 'Approved' && req.body.createStudentRecord) {
+          const existingMongoStudent = await StudentModel.findOne({
+            full_name: { $regex: new RegExp(`^${escapeRegexLiteral(transactionAppDto.student_name)}$`, 'i') },
+            father_name: { $regex: new RegExp(`^${escapeRegexLiteral(transactionAppDto.father_name)}$`, 'i') },
+          }).session(session).lean();
 
-      if (!existingMongoStudent) {
-        const year = new Date().getFullYear();
-        const ts = Date.now();
-        const randSuffix = Math.random().toString(36).slice(2, 6);
-        const newStudentId = `std_${ts}_${randSuffix}`;
+          const academicYear = '2026-2027';
+          const admissionDate = new Date().toISOString().split('T')[0];
 
-        let admissionNo = '';
-        for (let attempt = 0; attempt < 10; attempt++) {
-          const candidate = `SSC-${year}-${Math.floor(1000 + Math.random() * 9000)}`;
-          if (!(await StudentModel.exists({ admission_no: candidate }))) {
-            admissionNo = candidate;
-            break;
+          if (existingMongoStudent) {
+            const studentId = String(existingMongoStudent.record_id || existingMongoStudent._id);
+            const studentMongoId = existingMongoStudent._id.toString();
+            const activeEnrollment = await EnrollmentModel.findOne({
+              student_id: { $in: Array.from(new Set([studentId, studentMongoId])) },
+              academic_year: academicYear,
+              status: 'Active',
+            }).session(session).lean();
+
+            if (!activeEnrollment && existingMongoStudent.academic_status === 'Active') {
+              await EnrollmentModel.create([{
+                record_id: `enr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                student_id: studentId,
+                student_name: existingMongoStudent.full_name,
+                class_name: existingMongoStudent.class_name,
+                section: existingMongoStudent.section || 'A',
+                academic_year: academicYear,
+                roll_no: existingMongoStudent.roll_no || '',
+                enrollment_date: existingMongoStudent.admission_date || admissionDate,
+                status: 'Active',
+                active_enrollment_key: computeActiveEnrollmentKey(studentId, academicYear, 'Active'),
+              }], { session });
+            }
+          } else {
+            const year = new Date().getFullYear();
+            const ts = Date.now();
+            const randSuffix = Math.random().toString(36).slice(2, 6);
+            const newStudentId = `std_${ts}_${randSuffix}`;
+
+            let admissionNo = '';
+            for (let attempt = 0; attempt < 10; attempt++) {
+              const candidate = `SSC-${year}-${Math.floor(1000 + Math.random() * 9000)}`;
+              if (!(await StudentModel.exists({ admission_no: candidate }).session(session))) {
+                admissionNo = candidate;
+                break;
+              }
+            }
+            if (!admissionNo) {
+              admissionNo = `SSC-${year}-${String(ts).slice(-5)}`;
+            }
+
+            let rollNum = (await StudentModel.countDocuments().session(session)) + 101;
+            let rollNo = String(rollNum);
+            while (
+              await StudentModel.exists({
+                class_name: { $regex: new RegExp('^' + escapeRegexLiteral(canonicalClassName) + '\\x24', 'i') },
+                section: { $regex: new RegExp('^' + escapeRegexLiteral(admissionSectionName) + '\\x24', 'i') },
+                roll_no: rollNo,
+              }).session(session)
+            ) {
+              rollNum++;
+              rollNo = String(rollNum);
+            }
+
+            await StudentModel.create([{
+              record_id: newStudentId,
+              admission_no: admissionNo,
+              roll_no: rollNo,
+              full_name: transactionAppDto.student_name,
+              father_name: transactionAppDto.father_name,
+              dob: transactionAppDto.dob || '',
+              gender: transactionAppDto.gender,
+              class_name: canonicalClassName,
+              section: admissionSectionName,
+              contact_no: transactionAppDto.parent_phone,
+              address: transactionAppDto.address || '',
+              emergency_contact: transactionAppDto.parent_phone,
+              admission_date: admissionDate,
+              academic_status: 'Active',
+            }], { session });
+
+            await EnrollmentModel.create([{
+              record_id: `enr_${ts}_${randSuffix}`,
+              student_id: newStudentId,
+              student_name: transactionAppDto.student_name,
+              class_name: canonicalClassName,
+              section: admissionSectionName,
+              academic_year: academicYear,
+              roll_no: rollNo,
+              enrollment_date: admissionDate,
+              status: 'Active',
+              active_enrollment_key: computeActiveEnrollmentKey(newStudentId, academicYear, 'Active'),
+            }], { session });
           }
         }
-        if (!admissionNo) {
-          admissionNo = `SSC-${year}-${String(ts).slice(-5)}`;
-        }
-
-        let rollNum = (await StudentModel.countDocuments()) + 101;
-        let rollNo = String(rollNum);
-        while (
-          await StudentModel.exists({
-            class_name: { $regex: new RegExp('^' + escapeRegexLiteral(canonicalClassName) + '\x24', 'i') },
-            section: { $regex: new RegExp('^' + escapeRegexLiteral(admissionSectionName) + '\x24', 'i') },
-            roll_no: rollNo,
-          })
-        ) {
-          rollNum++;
-          rollNo = String(rollNum);
-        }
-
-        const admissionDate = new Date().toISOString().split('T')[0];
-        await StudentModel.create({
-          record_id: newStudentId,
-          admission_no: admissionNo,
-          roll_no: rollNo,
-          full_name: appDto.student_name,
-          father_name: appDto.father_name,
-          dob: appDto.dob || '',
-          gender: appDto.gender,
-          class_name: canonicalClassName,
-          section: admissionSectionName,
-          contact_no: appDto.parent_phone,
-          address: appDto.address || '',
-          emergency_contact: appDto.parent_phone,
-          admission_date: admissionDate,
-          academic_status: 'Active',
-        });
-
-        await EnrollmentModel.create({
-          record_id: `enr_${ts}_${randSuffix}`,
-          student_id: newStudentId,
-          student_name: appDto.student_name,
-          class_name: canonicalClassName,
-          section: admissionSectionName,
-          academic_year: '2026-2027',
-          roll_no: rollNo,
-          enrolled_date: admissionDate,
-          status: 'Active',
-          active_enrollment_key: computeActiveEnrollmentKey(newStudentId, '2026-2027', 'Active'),
-        }).catch(() => {});
-      }
+        return transactionAppDto;
+      });
+    } finally {
+      await session.endSession();
     }
 
+    if (!appDto) {
+      throw new Error('Admission status update did not complete its database transaction.');
+    }
     await recordMongoAudit(
       req.user!,
       'Updated Admission Status',
@@ -6188,6 +6371,12 @@ router.put('/admissions/:id/status', authenticateToken, requireRole(['super_admi
 
     res.json({ message: 'Application status updated', application: appDto });
   } catch (err: any) {
+    if (err?.statusCode === 409) {
+      return res.status(409).json({ error: sanitizeErrorMessage(err.message) });
+    }
+    if (err?.statusCode === 404) {
+      return res.status(404).json({ error: sanitizeErrorMessage(err.message) });
+    }
     if (isMongoUnavailableError(err)) {
       return sendRouteError(res, err, 'Failed to update admission status');
     }
