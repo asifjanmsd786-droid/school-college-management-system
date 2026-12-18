@@ -685,6 +685,19 @@ async function getTeacherPanelAssignmentScopes(
     const key = [normalizeAcademicClassName(scope.class_name), normalizeAcademicSectionName(scope.section), scope.subject.toLowerCase()].join('::');
     if (!merged.has(key)) merged.set(key, scope);
   }
+
+  // Section authorization also checks the teacher profile's class list. Keep that
+  // list aligned with uniquely resolved Subject allocations used to infer scopes.
+  const mergedClasses = [...(teacher.classes || [])];
+  for (const scope of merged.values()) {
+    const className = String(scope.class_name || '').trim();
+    if (className && !mergedClasses.some(existing =>
+      normalizeAcademicClassName(existing) === normalizeAcademicClassName(className)
+    )) {
+      mergedClasses.push(className);
+    }
+  }
+  teacher.classes = mergedClasses;
   return Array.from(merged.values());
 }
 
