@@ -620,17 +620,21 @@ function normalizeTeacherAssignmentName(value: unknown): string {
  */
 async function getTeacherPanelAssignmentScopes(
   teacherIds: string[],
-  teacher: TeacherDto
+  teacher: TeacherDto,
+  session?: mongoose.ClientSession
 ): Promise<Array<{ class_name: string; section: string; subject: string }>> {
-  const explicitScopes = await getTeacherAssignmentScopes(teacherIds);
+  const explicitScopes = session
+    ? await getTeacherAssignmentScopes(teacherIds, session)
+    : await getTeacherAssignmentScopes(teacherIds);
   const teacherKey = normalizeTeacherAssignmentName(teacher.name);
   if (!teacherKey) return explicitScopes;
 
+  const teacherQuery = TeacherModel.find().select('name');
+  const subjectQuery = SubjectModel.find({ status: { $ne: 'Inactive' } })
+    .select('class_name name teacher_name');
   const [teacherDocs, subjectDocs] = await Promise.all([
-    TeacherModel.find().select('name').lean(),
-    SubjectModel.find({ status: { $ne: 'Inactive' } })
-      .select('class_name name teacher_name')
-      .lean(),
+    (session ? teacherQuery.session(session) : teacherQuery).lean(),
+    (session ? subjectQuery.session(session) : subjectQuery).lean(),
   ]);
   const matchingTeachers = teacherDocs.filter(doc =>
     normalizeTeacherAssignmentName(doc.name) === teacherKey
@@ -645,12 +649,14 @@ async function getTeacherPanelAssignmentScopes(
   if (subjectAssignments.length === 0) return explicitScopes;
 
   const classNames = Array.from(new Set(subjectAssignments.map(doc => String(doc.class_name).trim())));
+  const sectionQuery = SectionModel.find({ class_name: { $in: classNames } }).select('class_name name');
+  const activeStudentQuery = StudentModel.find({
+    class_name: { $in: classNames },
+    academic_status: 'Active',
+  }).select('class_name section');
   const [sectionDocs, activeStudentDocs] = await Promise.all([
-    SectionModel.find({ class_name: { $in: classNames } }).select('class_name name').lean(),
-    StudentModel.find({
-      class_name: { $in: classNames },
-      academic_status: 'Active',
-    }).select('class_name section').lean(),
+    (session ? sectionQuery.session(session) : sectionQuery).lean(),
+    (session ? activeStudentQuery.session(session) : activeStudentQuery).lean(),
   ]);
 
   const inferredScopes = subjectAssignments.flatMap(subject => {
@@ -13264,7 +13270,7 @@ router.get('/teacher/homework/assignment-scopes', authenticateToken, requireExac
   try {
     const context = await getLiveHomeworkTeacherContext(req);
     if (!context) return res.status(404).json({ error: 'Teacher profile not linked.' });
-    const scopes = await getTeacherAssignmentScopes(context.teacherIds);
+    const scopes = await getTeacherPanelAssignmentScopes(context.teacherIds, context.teacher);
     const uniqueScopes = Array.from(new Map(
       scopes
         .filter(scope => scope.class_name.trim() && scope.section.trim() && scope.subject.trim())
@@ -13288,7 +13294,7 @@ router.get('/teacher/homework', authenticateToken, requireExactRole(['teacher'])
       return res.status(404).json({ error: 'Teacher profile not linked.' });
     }
     const { teacher, teacherIds } = teacherContext;
-    const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
+    const assignmentScopes = await getTeacherPanelAssignmentScopes(teacherIds, teacher);
     const filter: Record<string, any> = {
       teacher_id: { $in: teacherIds },
     };
@@ -13329,8 +13335,9 @@ router.post('/teacher/homework', authenticateToken, requireExactRole(['teacher']
     const cleanClassName = sanitizePlainText(class_name, 120);
     const cleanSection = sanitizePlainText(section, 60);
     const cleanSubject = sanitizePlainText(subject, 120);
+    const assignmentScopes = await getTeacherPanelAssignmentScopes(teacherIds, teacher);
     const authorizedScope = await canAssignTeacherHomework(
-      teacher, teacherIds, cleanClassName, cleanSection, cleanSubject
+      teacher, teacherIds, cleanClassName, cleanSection, cleanSubject, assignmentScopes
     );
     if (!authorizedScope) {
       return res.status(403).json({ error: 'Access denied: Homework must match your assigned class, section, and subject.' });
@@ -13381,7 +13388,7 @@ router.delete('/teacher/homework/:id', authenticateToken, requireExactRole(['tea
     }
 
     const teacherIds = await getTeacherIdentityIds(req, teacher);
-    const assignmentScopes = await getTeacherAssignmentScopes(teacherIds);
+    const assignmentScopes = await getTeacherPanelAssignmentScopes(teacherIds, teacher);
     const ownedHomework = await HomeworkModel.findOne({
       $or: [{ homework_id: hwId }, ...(isValidObjectId(hwId) ? [{ _id: hwId }] : [])],
       teacher_id: { $in: teacherIds },
@@ -13682,7 +13689,7 @@ router.get('/teacher/homework/:id/submissions', authenticateToken, requireExactR
     const context = await getLiveHomeworkTeacherContext(req);
     if (!context) return res.status(404).json({ error: 'Teacher profile not linked.' });
     const { teacher, teacherIds } = context;
-    const scopes = await getTeacherAssignmentScopes(teacherIds);
+    const scopes = await getTeacherPanelAssignmentScopes(teacherIds, teacher);
     const homeworkId = String(req.params.id || '').trim();
     const homework = await HomeworkModel.findOne({
       $or: [{ homework_id: homeworkId }, ...(isValidObjectId(homeworkId) ? [{ _id: homeworkId }] : [])],
@@ -13724,7 +13731,7 @@ router.patch('/teacher/homework-submissions/:id/review', authenticateToken, requ
         homework_id: submission.homework_id, teacher_id: { $in: teacherIds },
       }).session(session).lean();
       if (!homework) throw Object.assign(new Error('Submission not found or unauthorized.'), { status: 404 });
-      const scopes = await getTeacherAssignmentScopes(teacherIds, session);
+      const scopes = await getTeacherPanelAssignmentScopes(teacherIds, teacher, session);
       if (!isTeacherAssignedToClassSection(teacher.classes || [], scopes, homework.class_name, homework.section || 'A')) {
         throw Object.assign(new Error('Submission not found or unauthorized.'), { status: 404 });
       }
