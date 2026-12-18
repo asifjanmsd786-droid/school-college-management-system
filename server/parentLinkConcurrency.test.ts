@@ -285,7 +285,8 @@ test('teacher timetable uses exact owner matching rather than partial name match
   const end = routes.indexOf('\n});', start) + 4;
   assert.ok(start >= 0 && end > start);
   const route = routes.slice(start, end);
-  assert.match(route, /=== String\(teacher\.name \|\| ''\)\.trim\(\)\.toLowerCase\(\)/);
+  assert.match(route, /buildTeacherTimetableFilter\(timetableTeacherNames, classSectionFilter\)/);
+  assert.match(route, /assignment\.teacher_name/);
   assert.doesNotMatch(route, /\.includes\(teacher\.name/);
 });
 
@@ -492,9 +493,10 @@ test('teacher dashboard timetable uses exact teacher-name matching', () => {
   const end = routes.indexOf('\n});', start) + 4;
   assert.ok(start >= 0 && end > start);
   const route = routes.slice(start, end);
-  assert.match(route, /buildTeacherTimetableFilter\(teacher\.name, classSectionFilter\)/);
+  assert.match(route, /buildTeacherTimetableFilter\(timetableTeacherNames, classSectionFilter\)/);
+  assert.match(route, /assignment\.teacher_name/);
   assert.match(route, /TimetableModel\.find\(timetableFilter\)/);
-  assert.match(teacherDashboardScopeConfig, /teacher_name: new RegExp/);
+  assert.match(teacherDashboardScopeConfig, /teacher_name: \{ \$in: patterns \}/);
   assert.doesNotMatch(route, /teacher_name\.toLowerCase\(\)\.includes/);
 });
 
