@@ -5,7 +5,23 @@ import {
   buildTeacherExplicitSectionFilter,
   buildTeacherTimetableFilter,
 } from './teacherDashboardScope.ts';
-import { isTeacherAssignedToClassSection } from './teacherHomeworkAccess.ts';
+import { isTeacherAssignedToClassSection, mergeTeacherAssignedClasses } from './teacherHomeworkAccess.ts';
+
+
+test('teacher class scope includes explicit assignment classes missing from the profile', () => {
+  const classes = mergeTeacherAssignedClasses(
+    [],
+    [{ class_name: 'Class 10' }, { class_name: 'Class 10' }]
+  );
+
+  assert.deepEqual(classes, ['Class 10']);
+  assert.equal(isTeacherAssignedToClassSection(
+    classes,
+    [{ class_name: 'Class 10', section: 'A', subject: 'English' }],
+    'Class 10',
+    'A'
+  ), true);
+});
 
 test('teacher dashboard scope limits class and section queries to assigned sections', () => {
   const filter = buildTeacherClassSectionFilter(
