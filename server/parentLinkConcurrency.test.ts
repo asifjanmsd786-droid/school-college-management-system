@@ -12,6 +12,7 @@ const envConfig = readFileSync(new URL('./config/env.ts', import.meta.url), 'utf
 const authConfig = readFileSync(new URL('./auth.ts', import.meta.url), 'utf8');
 const aiServiceConfig = readFileSync(new URL('./services/aiAssistantService.ts', import.meta.url), 'utf8');
 const adminAiUi = readFileSync(new URL('../src/components/AdminAiAssistant.tsx', import.meta.url), 'utf8');
+const teacherPortalUi = readFileSync(new URL('../src/components/TeacherPortal.tsx', import.meta.url), 'utf8');
 
 test('parent claim filter permits only unclaimed or same-owner student records', () => {
   assert.deepEqual(buildStudentParentClaimFilter('student-mongo-id', 'parent-record-id', 'parent-mongo-id'), {
@@ -279,6 +280,13 @@ test('teacher class overview only counts and lists assigned sections', () => {
   assert.match(route, /mongoSections[\s\S]*isTeacherAssignedToClassSection/);
   assert.match(route, /todayAttendanceMarked[\s\S]*classAssignments\.every/);
   assert.match(route, /normalizeAcademicSectionName\(attendance\.section \|\| 'A'\)/);
+  assert.match(route, /StudentModel\.find\(\{ academic_status: 'Active' \}\)/);
+});
+
+test('teacher portal chooses its initial class and section from the scoped classes endpoint', () => {
+  assert.match(teacherPortalUi, /const firstAssignedClass = Array\.isArray\(classes\)/);
+  assert.match(teacherPortalUi, /const targetClass = firstAssignedClass\?\.class_name \|\| ''/);
+  assert.doesNotMatch(teacherPortalUi, /const targetClass = dash\?\.assignedClasses\?\.\[0\] \|\| prof\?\.classes\?\.\[0\]/);
 });
 
 test('teacher subject allocations feed the same section scopes used by the class overview', () => {
