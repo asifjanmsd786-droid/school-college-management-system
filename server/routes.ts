@@ -573,7 +573,12 @@ async function getTeacherIdentityIds(req: AuthenticatedRequest, teacher: Teacher
   ].filter(Boolean));
 
   const clauses: Record<string, unknown>[] = [];
-  if (teacher.id) clauses.push({ record_id: String(teacher.id) });
+  if (teacher.id) {
+    clauses.push({ record_id: String(teacher.id) });
+    if (mongoose.Types.ObjectId.isValid(String(teacher.id)) && /^[a-fA-F0-9]{24}$/.test(String(teacher.id))) {
+      clauses.push({ _id: new mongoose.Types.ObjectId(String(teacher.id)) });
+    }
+  }
   if (teacher.user_id) clauses.push({ user_id: String(teacher.user_id) });
   if (req.user?.linked_id) clauses.push({ record_id: String(req.user.linked_id) });
   if (req.user?.id) {
@@ -12259,9 +12264,10 @@ router.get('/teacher/dashboard', authenticateToken, requireExactRole(['teacher']
 
     const assignedStudents = studentDocs.map(toStudentDto);
 
-    const daysOfWeek = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    const todayDay = daysOfWeek[new Date().getDay()];
     const todayDate = getPakistanSchoolDateKey();
+    const [schoolYear, schoolMonth, schoolDay] = todayDate.split('-').map(Number);
+    const todayDay = new Date(Date.UTC(schoolYear, schoolMonth - 1, schoolDay))
+      .toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
 
     const teacherTimetable = timetableDocs.map(toTimetableDto);
     const todayTimetable = teacherTimetable.filter(t => t.day.toLowerCase() === todayDay.toLowerCase());
@@ -13073,8 +13079,10 @@ router.get('/teacher/timetable', authenticateToken, requireExactRole(['teacher']
     const ttDocs = await TimetableModel.find(timetableFilter).sort({ created_at: 1, _id: 1 }).lean();
     const timetable = ttDocs.map(toTimetableDto);
 
-    const daysOfWeek = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    const todayDay = daysOfWeek[new Date().getDay()];
+    const schoolDate = getPakistanSchoolDateKey();
+    const [schoolYear, schoolMonth, schoolDay] = schoolDate.split('-').map(Number);
+    const todayDay = new Date(Date.UTC(schoolYear, schoolMonth - 1, schoolDay))
+      .toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
 
     return res.json({
       today: todayDay,
