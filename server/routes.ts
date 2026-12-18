@@ -588,8 +588,15 @@ async function getAuthenticatedTeacherMongo(req: AuthenticatedRequest): Promise<
   if (!teacherDoc) return null;
 
   const dto = toTeacherDto(teacherDoc);
+  // Assignment records may reference the canonical Teacher ID, the linked User ID,
+  // or the MongoDB Teacher _id. Resolve all supported identities consistently.
   const teacherIds = Array.from(
-    new Set([dto.id, teacherDoc._id ? teacherDoc._id.toString() : ''].filter(Boolean))
+    new Set([
+      dto.id,
+      teacherDoc._id ? teacherDoc._id.toString() : '',
+      req.user.linked_id ? String(req.user.linked_id) : '',
+      req.user.id ? String(req.user.id) : '',
+    ].filter(Boolean))
   );
   const assignmentDocs = await TeacherAssignmentModel.find({
     teacher_id: { $in: teacherIds },
@@ -12405,7 +12412,19 @@ router.get('/teacher/classes', authenticateToken, requireExactRole(['teacher']),
         )
         .map((sec: any) => sec.name);
       const studentSections = studentsInClass.map((s: any) => s.section).filter(Boolean);
-      const sections = Array.from(new Map([...mongoSections, ...studentSections].map(section => [normalizeAcademicSectionName(section), section])).values());
+      // Explicit assignment sections are authoritative too; a section must not
+      // disappear merely because the optional Section catalog row is missing.
+      const assignmentSections = assignmentScopes
+        .filter(assignment =>
+          normalizeAcademicClassName(assignment.class_name) === normalizeAcademicClassName(className)
+        )
+        .map(assignment => String(assignment.section || '').trim())
+        .filter(Boolean);
+      const sections = Array.from(new Map(
+        [...mongoSections, ...studentSections, ...assignmentSections]
+          .map(section => [normalizeAcademicSectionName(section), section])
+          .filter(([key]) => Boolean(key))
+      ).values());
       const todayAttendanceMarked = todayAttDocs.some(
         (attendance: any) =>
           normalizeAcademicClassName(attendance.class_name) === normalizeAcademicClassName(className) &&
@@ -12584,7 +12603,8 @@ router.get('/teacher/attendance', authenticateToken, requireExactRole(['teacher'
     const absent = records.filter(r => r.status === 'Absent').length;
     const late = records.filter(r => r.status === 'Late').length;
     const leave = records.filter(r => r.status === 'Leave').length;
-    const percentage = total > 0 ? Math.round((present / total) * 100) : 100;
+    // No attendance records means no measured rate, not 100% attendance.
+    const percentage = total > 0 ? Math.round((present / total) * 100) : 0;
 
     return res.json({
       summary: {
