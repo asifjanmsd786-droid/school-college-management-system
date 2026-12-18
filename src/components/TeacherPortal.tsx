@@ -389,7 +389,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
         setSelectedSection(initialSection);
         loadStudents(targetClass, initialSection);
         loadAttendance(targetClass, initialSection);
-        loadResults(targetClass);
+        loadResults(targetClass, exms?.[0]?.id);
       }
     } catch (err: any) {
       console.warn('Teacher portal initial load notice:', err);
