@@ -86,7 +86,7 @@ test('teacher AI context includes only explicitly assigned class sections', () =
 
   assert.equal(filter.$or.length, 2);
   assert.equal(filter.$or[0].class_name.test('Class 8'), true);
-  assert.deepEqual(filter.$or[0].section?.$in?.map(regex => regex instanceof RegExp && regex.test('A')), [true]);
+  assert.equal(filter.$or[0].section?.$in?.some(regex => regex instanceof RegExp && regex.test('A')), true);\n  assert.equal(filter.$or[0].section?.$in?.some(value => value === null), true);
   assert.equal(filter.$or[1].class_name.test('Class 9'), true);
   assert.deepEqual(filter.$or[1].section?.$in?.map(regex => regex.test('B')), [true]);
 });
