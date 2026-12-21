@@ -1010,3 +1010,61 @@ test('password reset email lifecycle works for all five portal roles with a sing
     else process.env.FRONTEND_URL = previousFrontendUrl;
   }
 });
+
+
+test('Google Apps Script relay sends password reset mail to the registered recipient', async () => {
+  const originalFetch = globalThis.fetch;
+  const previousRelayUrl = process.env.GMAIL_APPS_SCRIPT_URL;
+  const previousRelaySecret = process.env.GMAIL_APPS_SCRIPT_SECRET;
+  const previousApiKey = process.env.RESEND_API_KEY;
+  const previousFrom = process.env.RESEND_FROM;
+  const previousRecipient = process.env.RESEND_TEST_RECIPIENT;
+  const previousFrontendUrl = process.env.FRONTEND_URL;
+  const relayRequests: Record<string, unknown>[] = [];
+
+  try {
+    process.env.GMAIL_APPS_SCRIPT_URL = 'https://script.google.com/macros/s/test-deployment-id/exec';
+    process.env.GMAIL_APPS_SCRIPT_SECRET = 'integration-test-apps-script-relay-secret-2026';
+    delete process.env.RESEND_API_KEY;
+    delete process.env.RESEND_FROM;
+    delete process.env.RESEND_TEST_RECIPIENT;
+    process.env.FRONTEND_URL = 'https://school.example.test';
+
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input) === process.env.GMAIL_APPS_SCRIPT_URL) {
+        relayRequests.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return originalFetch(input, init);
+    }) as typeof fetch;
+
+    const forgot = await request('/auth/forgot-password', {
+      method: 'POST',
+      body: { email: 'auth-admin@example.test' },
+    });
+    assert.equal(forgot.status, 200);
+    assert.equal(relayRequests.length, 1);
+    assert.equal(relayRequests[0]?.to, 'auth-admin@example.test');
+    assert.equal(relayRequests[0]?.secret, process.env.GMAIL_APPS_SCRIPT_SECRET);
+    assert.match(String(relayRequests[0]?.subject || ''), /Password Reset Request/i);
+    assert.match(String(relayRequests[0]?.text || ''), /reset-password\?token=/);
+    assert.match(String(relayRequests[0]?.html || ''), /Reset Portal Password/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previousRelayUrl === undefined) delete process.env.GMAIL_APPS_SCRIPT_URL;
+    else process.env.GMAIL_APPS_SCRIPT_URL = previousRelayUrl;
+    if (previousRelaySecret === undefined) delete process.env.GMAIL_APPS_SCRIPT_SECRET;
+    else process.env.GMAIL_APPS_SCRIPT_SECRET = previousRelaySecret;
+    if (previousApiKey === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = previousApiKey;
+    if (previousFrom === undefined) delete process.env.RESEND_FROM;
+    else process.env.RESEND_FROM = previousFrom;
+    if (previousRecipient === undefined) delete process.env.RESEND_TEST_RECIPIENT;
+    else process.env.RESEND_TEST_RECIPIENT = previousRecipient;
+    if (previousFrontendUrl === undefined) delete process.env.FRONTEND_URL;
+    else process.env.FRONTEND_URL = previousFrontendUrl;
+  }
+});
