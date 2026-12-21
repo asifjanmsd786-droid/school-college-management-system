@@ -895,7 +895,7 @@ test('parent registration defers child linking to name, class, roll number, and 
 });
 
 
-test('password reset request, Resend sandbox delivery, verification, and single-use confirmation work end-to-end', async () => {
+test('password reset email lifecycle works for all five portal roles with a single-use token', async () => {
   const originalFetch = globalThis.fetch;
   const previousApiKey = process.env.RESEND_API_KEY;
   const previousFrom = process.env.RESEND_FROM;
@@ -920,78 +920,84 @@ test('password reset request, Resend sandbox delivery, verification, and single-
       return originalFetch(input, init);
     }) as typeof fetch;
 
-    const loginBeforeReset = await request('/auth/login', {
-      method: 'POST',
-      forwardedProto: 'https',
-      body: { email: 'auth-student@example.test', password: TEST_PASSWORD },
-    });
-    assert.equal(loginBeforeReset.status, 200);
-    const oldSessionCookie = parseCookie(loginBeforeReset.headers);
+    for (const role of roles) {
+      const email = 'auth-' + role + '@example.test';
+      const loginBeforeReset = await request('/auth/login', {
+        method: 'POST',
+        forwardedProto: 'https',
+        body: { email, password: TEST_PASSWORD },
+      });
+      assert.equal(loginBeforeReset.status, 200, role + ' should log in before reset');
+      const oldSessionCookie = parseCookie(loginBeforeReset.headers);
 
-    const forgot = await request('/auth/forgot-password', {
-      method: 'POST',
-      body: { email: ' AUTH-STUDENT@example.test ' },
-    });
-    assert.equal(forgot.status, 200);
-    assert.equal(providerBodies.length, 1, 'only the configured test recipient should reach the mocked Resend API');
-    assert.deepEqual(providerBodies[0]?.to, ['auth-student@example.test']);
+      const previousProviderCount = providerBodies.length;
+      const forgot = await request('/auth/forgot-password', {
+        method: 'POST',
+        body: { email: ' ' + email.toUpperCase() + ' ' },
+      });
+      assert.equal(forgot.status, 200, role + ' should receive the generic reset response');
+      assert.equal(providerBodies.length, previousProviderCount + 1, role + ' reset email should reach the mocked provider');
+      assert.deepEqual(providerBodies[previousProviderCount]?.to, [email]);
 
-    const messageText = String(providerBodies[0]?.text || '');
-    const tokenMatch = messageText.match(/token=([a-f0-9]{64})/i);
-    assert.ok(tokenMatch, 'the mocked email should contain a 64-character reset token');
-    const rawToken = tokenMatch[1] as string;
-    const storedHash = createHash('sha256').update(rawToken).digest('hex');
-    const storedToken = await PasswordResetTokenModel.findOne({ token_hash: storedHash }).lean();
-    assert.ok(storedToken, 'only the SHA-256 hash of the raw token should be stored');
-    assert.equal(storedToken.email, 'auth-student@example.test');
-    assert.equal(storedToken.used_at, null);
-    assert.ok(storedToken.expires_at.getTime() > Date.now());
-    assert.equal(JSON.stringify(storedToken).includes(rawToken), false);
+      const messageText = String(providerBodies[previousProviderCount]?.text || '');
+      const tokenMatch = messageText.match(/token=([a-f0-9]{64})/i);
+      assert.ok(tokenMatch, role + ' reset email should contain a 64-character token');
+      const rawToken = tokenMatch[1] as string;
+      const storedHash = createHash('sha256').update(rawToken).digest('hex');
+      const storedToken = await PasswordResetTokenModel.findOne({ token_hash: storedHash }).lean();
+      assert.ok(storedToken, role + ' should store the token hash');
+      assert.equal(storedToken.email, email);
+      assert.equal(storedToken.used_at, null);
+      assert.ok(storedToken.expires_at.getTime() > Date.now());
+      assert.equal(JSON.stringify(storedToken).includes(rawToken), false);
 
-    const verify = await request('/auth/verify-reset-token?token=' + rawToken);
-    assert.equal(verify.status, 200);
-    assert.equal(objectValue(verify.body, 'valid'), true);
+      const verify = await request('/auth/verify-reset-token?token=' + rawToken);
+      assert.equal(verify.status, 200, role + ' token should verify');
+      assert.equal(objectValue(verify.body, 'valid'), true);
 
-    const confirm = await request('/auth/confirm-reset-password', {
-      method: 'POST',
-      forwardedProto: 'https',
-      body: {
-        token: rawToken,
-        new_password: 'Reset-Test-Password-2026!',
-        confirm_password: 'Reset-Test-Password-2026!',
-      },
-    });
-    assert.equal(confirm.status, 200);
-    assert.match(String(objectValue(confirm.body, 'message')), /reset successfully/i);
+      const confirm = await request('/auth/confirm-reset-password', {
+        method: 'POST',
+        forwardedProto: 'https',
+        body: {
+          token: rawToken,
+          new_password: 'Reset-Test-Password-2026!',
+          confirm_password: 'Reset-Test-Password-2026!',
+        },
+      });
+      assert.equal(confirm.status, 200, role + ' password should reset');
+      assert.match(String(objectValue(confirm.body, 'message')), /reset successfully/i);
 
-    const consumedToken = await PasswordResetTokenModel.findOne({ token_hash: storedHash }).lean();
-    assert.ok(consumedToken?.used_at, 'the reset token must be marked used after confirmation');
+      const consumedToken = await PasswordResetTokenModel.findOne({ token_hash: storedHash }).lean();
+      assert.ok(consumedToken?.used_at, role + ' token must be marked used');
 
-    const reuse = await request('/auth/confirm-reset-password', {
-      method: 'POST',
-      body: {
-        token: rawToken,
-        new_password: 'Another-Test-Password-2026!',
-        confirm_password: 'Another-Test-Password-2026!',
-      },
-    });
-    assert.equal(reuse.status, 400, 'a consumed reset token must not be reusable');
+      const reuse = await request('/auth/confirm-reset-password', {
+        method: 'POST',
+        body: {
+          token: rawToken,
+          new_password: 'Another-Test-Password-2026!',
+          confirm_password: 'Another-Test-Password-2026!',
+        },
+      });
+      assert.equal(reuse.status, 400, role + ' consumed token must not be reusable');
 
-    const oldSession = await request('/auth/me', { cookie: oldSessionCookie });
-    assert.equal(oldSession.status, 401, 'password reset must invalidate existing sessions');
+      const oldSession = await request('/auth/me', { cookie: oldSessionCookie });
+      assert.equal(oldSession.status, 401, role + ' reset must invalidate existing sessions');
 
-    const oldPasswordLogin = await request('/auth/login', {
-      method: 'POST',
-      body: { email: 'auth-student@example.test', password: TEST_PASSWORD },
-    });
-    assert.equal(oldPasswordLogin.status, 401);
+      const oldPasswordLogin = await request('/auth/login', {
+        method: 'POST',
+        body: { email, password: TEST_PASSWORD },
+      });
+      assert.equal(oldPasswordLogin.status, 401, role + ' old password must stop working');
 
-    const newPasswordLogin = await request('/auth/login', {
-      method: 'POST',
-      forwardedProto: 'https',
-      body: { email: 'auth-student@example.test', password: 'Reset-Test-Password-2026!' },
-    });
-    assert.equal(newPasswordLogin.status, 200, 'the new password must authenticate successfully');
+      const newPasswordLogin = await request('/auth/login', {
+        method: 'POST',
+        forwardedProto: 'https',
+        body: { email, password: 'Reset-Test-Password-2026!' },
+      });
+      assert.equal(newPasswordLogin.status, 200, role + ' new password must authenticate');
+    }
+
+    assert.equal(providerBodies.length, roles.length, 'all five roles should dispatch one reset email each');
   } finally {
     globalThis.fetch = originalFetch;
     if (previousApiKey === undefined) delete process.env.RESEND_API_KEY;
