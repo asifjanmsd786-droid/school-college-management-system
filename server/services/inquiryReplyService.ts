@@ -17,7 +17,6 @@ import { detectInquiryIntent } from '../inquiryIntent.ts';
 import {
   openAuthenticatedEmailTransport,
   isEmailConfigured,
-  EmailDeliveryError,
 } from './passwordResetEmailService.ts';
 import { sanitizeErrorMessage } from '../config/db.ts';
 
