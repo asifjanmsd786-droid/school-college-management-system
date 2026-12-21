@@ -160,7 +160,7 @@ class MinimalSmtpSession {
 
   async sendCommand(cmd: string, expectedCodes: number[]): Promise<{ code: number; text: string }> {
     try {
-      this.socket.write(`${cmd}\\r\\n`);
+      this.socket.write(`${cmd}\r\n`);
       const resp = await this.readResponse();
       if (!expectedCodes.includes(resp.code)) {
         throw new SmtpDeliveryError(`Unexpected SMTP status code ${resp.code}`, this.diagnosticStage);
