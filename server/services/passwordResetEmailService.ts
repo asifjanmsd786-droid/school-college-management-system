@@ -74,7 +74,8 @@ function getEmailConfig(): EmailConfig | null {
         !parsed.pathname.startsWith('/macros/s/') ||
         !parsed.pathname.endsWith('/exec') ||
         secret.length < 32 ||
-        /[\\r\\n]/.test(secret)
+        secret.includes(String.fromCharCode(13)) ||
+        secret.includes(String.fromCharCode(10))
       ) {
         return null;
       }
