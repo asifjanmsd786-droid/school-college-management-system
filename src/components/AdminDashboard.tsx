@@ -8069,7 +8069,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   const newStd = await api.createStudent({
                     full_name: form.full_name.value,
                     father_name: form.father_name.value,
-                    class_name: form.class_name.value,
+                    class_id: form.class_id.value,
+                    class_name: classes.find(item => item.id === form.class_id.value)?.name || '',
                     section: form.section.value,
                     contact_no: form.contact_no.value,
                     dob: form.dob.value,
@@ -8111,9 +8112,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-neutral-700 mb-1">Class *</label>
-                  <select name="class_name" className="w-full text-xs py-2 px-3 border border-neutral-300 rounded-lg">
+                  <select name="class_id" required className="w-full text-xs py-2 px-3 border border-neutral-300 rounded-lg">
+                    <option value="">Select an existing class</option>
                     {classes.map(c => (
-                      <option key={c.id} value={c.name}>{c.name}</option>
+                      <option key={c.id} value={c.id}>{c.name}</option>
                     ))}
                   </select>
                 </div>
