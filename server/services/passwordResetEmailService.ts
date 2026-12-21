@@ -34,7 +34,7 @@ export function getFrontendBaseUrl(): string {
     .find(value => Boolean(value) && value !== '*');
   if (firstCorsOrigin) return firstCorsOrigin;
   const port = process.env.PORT ? Number(process.env.PORT) : 3000;
-  return \`http://localhost:\${port}\`;
+  return 'http://localhost:' + port;
 }
 
 function getResendConfig(): ResendConfig | null {
@@ -69,7 +69,7 @@ async function sendResendEmail(
     response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
-        Authorization: \`Bearer \${config.apiKey}\`,
+        Authorization: 'Bearer ' + config.apiKey,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
@@ -89,7 +89,7 @@ async function sendResendEmail(
   }
 
   if (!response.ok) {
-    throw new EmailDeliveryError(\`Email provider rejected the message (HTTP \${response.status})\`, 'provider_response');
+    throw new EmailDeliveryError('Email provider rejected the message (HTTP ' + response.status + ')', 'provider_response');
   }
 }
 
@@ -123,12 +123,12 @@ export async function openAuthenticatedEmailTransport(): Promise<OpenEmailTransp
     publicAppUrl: config.publicAppUrl,
     async sendPasswordResetMail({ toEmail, recipientName, rawResetToken, expiresInMinutes }) {
       const safeName = cleanText(recipientName, 'Portal User');
-      const resetUrl = \`\${config.publicAppUrl}/reset-password?token=\${encodeURIComponent(rawResetToken)}\`;
+      const resetUrl = config.publicAppUrl + '/reset-password?token=' + encodeURIComponent(rawResetToken);
       const text = [
-        \`Assalam-o-Alaikum \${safeName},\`,
+        'Assalam-o-Alaikum ' + safeName + ',',
         '',
         'We received a request to reset the password for your Shawan School & College portal account.',
-        \`Use this secure single-use link within \${expiresInMinutes} minutes:\`,
+        'Use this secure single-use link within ' + expiresInMinutes + ' minutes:',
         resetUrl,
         '',
         'If you did not request this password reset, you can safely ignore this email.',
@@ -138,10 +138,10 @@ export async function openAuthenticatedEmailTransport(): Promise<OpenEmailTransp
       const html = [
         '<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#171717;line-height:1.5">',
         '<h2 style="color:#064e3b">Shawan School &amp; College</h2>',
-        \`<p>Assalam-o-Alaikum <strong>\${escapeHtml(safeName)}</strong>,</p>\`,
+        '<p>Assalam-o-Alaikum <strong>' + escapeHtml(safeName) + '</strong>,</p>',
         '<p>We received a request to reset the password for your institutional portal account.</p>',
-        \`<p>This single-use reset link expires in <strong>\${expiresInMinutes} minutes</strong>:</p>\`,
-        \`<p><a href="\${escapeHtml(resetUrl)}" style="background:#064e3b;color:#fff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:bold">Reset Portal Password</a></p>\`,
+        '<p>This single-use reset link expires in <strong>' + expiresInMinutes + ' minutes</strong>:</p>',
+        '<p><a href="' + escapeHtml(resetUrl) + '" style="background:#064e3b;color:#fff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:bold">Reset Portal Password</a></p>',
         '<p style="font-size:12px;color:#525252">If you did not request a password reset, please ignore this message.</p>',
         '</div>',
       ].join('');
@@ -158,9 +158,9 @@ export async function openAuthenticatedEmailTransport(): Promise<OpenEmailTransp
       const safeRef = cleanText(referenceNo, 'INQ');
       const safeReply = String(replyMessage || '').trim();
       const text = [
-        \`Assalam-o-Alaikum \${safeName},\`,
+        'Assalam-o-Alaikum ' + safeName + ',',
         '',
-        \`Thank you for contacting Shawan School & College. Regarding your inquiry [\${safeRef}: "\${safeSubject}"]:\`,
+        'Thank you for contacting Shawan School & College. Regarding your inquiry [' + safeRef + ': "' + safeSubject + '"]:',
         '',
         safeReply,
         '',
@@ -171,16 +171,16 @@ export async function openAuthenticatedEmailTransport(): Promise<OpenEmailTransp
       const html = [
         '<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#171717;line-height:1.6">',
         '<h2 style="color:#064e3b">Shawan School &amp; College</h2>',
-        \`<p>Assalam-o-Alaikum <strong>\${escapeHtml(safeName)}</strong>,</p>\`,
-        \`<p>Regarding your inquiry <strong>[\${escapeHtml(safeRef)}]</strong> about <em>"\${escapeHtml(safeSubject)}"</em>:</p>\`,
-        \`<div style="background:#f9fafb;border-left:4px solid #064e3b;padding:14px 18px;white-space:pre-wrap">\${escapeHtml(safeReply)}</div>\`,
-        \`<p><a href="\${escapeHtml(config.publicAppUrl)}">Institutional Portal</a></p>\`,
+        '<p>Assalam-o-Alaikum <strong>' + escapeHtml(safeName) + '</strong>,</p>',
+        '<p>Regarding your inquiry <strong>[' + escapeHtml(safeRef) + ']</strong> about <em>"' + escapeHtml(safeSubject) + '"</em>:</p>',
+        '<div style="background:#f9fafb;border-left:4px solid #064e3b;padding:14px 18px;white-space:pre-wrap">' + escapeHtml(safeReply) + '</div>',
+        '<p><a href="' + escapeHtml(config.publicAppUrl) + '">Institutional Portal</a></p>',
         '<p>Office of Administration &amp; Student Affairs</p>',
         '</div>',
       ].join('');
       await sendResendEmail(config, {
         toEmail: cleanText(toEmail),
-        subject: \`Re: [\${safeRef}] \${safeSubject} - Shawan School & College\`,
+        subject: 'Re: [' + safeRef + '] ' + safeSubject + ' - Shawan School & College',
         text,
         html,
       });
