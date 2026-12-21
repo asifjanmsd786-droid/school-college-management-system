@@ -1329,9 +1329,12 @@ router.post('/auth/forgot-password', passwordResetRateLimiter, async (req: Reque
       await PasswordResetTokenModel.deleteOne({ token_hash: createdTokenHash }).catch(() => {});
     }
     console.warn('[Password Reset Error]', sanitizeErrorMessage(err?.message || 'Reset dispatch failed'));
+    if (err instanceof EmailDeliveryError) {
+      // Keep the response identical for unknown accounts and provider delivery failures.
+      return res.json({ message: uniformResponseMessage });
+    }
     return res.status(503).json({
-      error:
-        'Password recovery email could not be delivered at this time. Please try again later or contact school administration.',
+      error: 'Password recovery is temporarily unavailable. Please try again later.',
     });
   }
 });
