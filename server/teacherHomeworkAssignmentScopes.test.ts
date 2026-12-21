@@ -42,7 +42,7 @@ test('teacher homework scope endpoint returns only the authenticated teacher ass
 test('homework creation still enforces server-side class, section and subject authorization', () => {
   assert.match(createRoute, /getLiveHomeworkTeacherContext\(req\)/);
   assert.match(createRoute, /getTeacherPanelAssignmentScopes\(teacherIds, teacher\)/);
-  assert.match(createRoute, /canAssignTeacherHomework\([\s\S]*assignmentScopes\)/);
+  assert.match(createRoute, /canAssignTeacherHomework\([\s\S]*assignmentScopes\s*\)/);
   assert.match(createRoute, /Access denied: Homework must match your assigned class, section, and subject/);
 });
 
