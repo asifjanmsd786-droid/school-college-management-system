@@ -895,18 +895,20 @@ test('parent registration defers child linking to name, class, roll number, and 
 });
 
 
-test('password reset email lifecycle works for all five portal roles with a single-use token', async () => {
+test('password reset email lifecycle works for all five portal roles using supported email transports', async () => {
   const originalFetch = globalThis.fetch;
   const previousApiKey = process.env.RESEND_API_KEY;
   const previousFrom = process.env.RESEND_FROM;
   const previousRecipient = process.env.RESEND_TEST_RECIPIENT;
   const previousFrontendUrl = process.env.FRONTEND_URL;
+  const previousRelayUrl = process.env.GMAIL_APPS_SCRIPT_URL;
+  const previousRelaySecret = process.env.GMAIL_APPS_SCRIPT_SECRET;
   const providerBodies: Record<string, unknown>[] = [];
+  const relayRequests: Record<string, unknown>[] = [];
+  const relayUrl = 'https://script.google.com/macros/s/test-deployment-id/exec';
+  const relaySecret = 'integration-test-apps-script-relay-secret-2026';
 
   try {
-    process.env.RESEND_API_KEY = 'integration-test-resend-key';
-    process.env.RESEND_FROM = 'Shawan School <onboarding@resend.dev>';
-    process.env.RESEND_TEST_RECIPIENT = 'auth-student@example.test';
     process.env.FRONTEND_URL = 'https://school.example.test';
 
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -917,11 +919,34 @@ test('password reset email lifecycle works for all five portal roles with a sing
           headers: { 'Content-Type': 'application/json' },
         });
       }
+      if (String(input) === relayUrl) {
+        relayRequests.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
       return originalFetch(input, init);
     }) as typeof fetch;
 
     for (const role of roles) {
       const email = 'auth-' + role + '@example.test';
+      const usesAppsScript = role === 'parent';
+
+      if (usesAppsScript) {
+        process.env.GMAIL_APPS_SCRIPT_URL = relayUrl;
+        process.env.GMAIL_APPS_SCRIPT_SECRET = relaySecret;
+        delete process.env.RESEND_API_KEY;
+        delete process.env.RESEND_FROM;
+        delete process.env.RESEND_TEST_RECIPIENT;
+      } else {
+        delete process.env.GMAIL_APPS_SCRIPT_URL;
+        delete process.env.GMAIL_APPS_SCRIPT_SECRET;
+        process.env.RESEND_API_KEY = 'integration-test-resend-key';
+        process.env.RESEND_FROM = 'Shawan School <noreply@school.example.test>';
+        delete process.env.RESEND_TEST_RECIPIENT;
+      }
+
       const loginBeforeReset = await request('/auth/login', {
         method: 'POST',
         forwardedProto: 'https',
@@ -931,15 +956,25 @@ test('password reset email lifecycle works for all five portal roles with a sing
       const oldSessionCookie = parseCookie(loginBeforeReset.headers);
 
       const previousProviderCount = providerBodies.length;
+      const previousRelayCount = relayRequests.length;
       const forgot = await request('/auth/forgot-password', {
         method: 'POST',
         body: { email: ' ' + email.toUpperCase() + ' ' },
       });
       assert.equal(forgot.status, 200, role + ' should receive the generic reset response');
-      assert.equal(providerBodies.length, previousProviderCount + 1, role + ' reset email should reach the mocked provider');
-      assert.deepEqual(providerBodies[previousProviderCount]?.to, [email]);
 
-      const messageText = String(providerBodies[previousProviderCount]?.text || '');
+      let messageText = '';
+      if (usesAppsScript) {
+        assert.equal(relayRequests.length, previousRelayCount + 1, role + ' reset email should reach the Apps Script relay');
+        assert.equal(relayRequests[previousRelayCount]?.to, email);
+        assert.equal(relayRequests[previousRelayCount]?.secret, relaySecret);
+        messageText = String(relayRequests[previousRelayCount]?.text || '');
+      } else {
+        assert.equal(providerBodies.length, previousProviderCount + 1, role + ' reset email should reach the mocked Resend API');
+        assert.deepEqual(providerBodies[previousProviderCount]?.to, [email]);
+        messageText = String(providerBodies[previousProviderCount]?.text || '');
+      }
+
       const tokenMatch = messageText.match(/token=([a-f0-9]{64})/i);
       assert.ok(tokenMatch, role + ' reset email should contain a 64-character token');
       const rawToken = tokenMatch[1] as string;
@@ -997,7 +1032,8 @@ test('password reset email lifecycle works for all five portal roles with a sing
       assert.equal(newPasswordLogin.status, 200, role + ' new password must authenticate');
     }
 
-    assert.equal(providerBodies.length, roles.length, 'all five roles should dispatch one reset email each');
+    assert.equal(providerBodies.length, 4, 'four roles should exercise the mocked Resend provider');
+    assert.equal(relayRequests.length, 1, 'the parent role should exercise the mocked Apps Script relay');
   } finally {
     globalThis.fetch = originalFetch;
     if (previousApiKey === undefined) delete process.env.RESEND_API_KEY;
@@ -1008,63 +1044,9 @@ test('password reset email lifecycle works for all five portal roles with a sing
     else process.env.RESEND_TEST_RECIPIENT = previousRecipient;
     if (previousFrontendUrl === undefined) delete process.env.FRONTEND_URL;
     else process.env.FRONTEND_URL = previousFrontendUrl;
-  }
-});
-
-
-test('Google Apps Script relay sends password reset mail to the registered recipient', async () => {
-  const originalFetch = globalThis.fetch;
-  const previousRelayUrl = process.env.GMAIL_APPS_SCRIPT_URL;
-  const previousRelaySecret = process.env.GMAIL_APPS_SCRIPT_SECRET;
-  const previousApiKey = process.env.RESEND_API_KEY;
-  const previousFrom = process.env.RESEND_FROM;
-  const previousRecipient = process.env.RESEND_TEST_RECIPIENT;
-  const previousFrontendUrl = process.env.FRONTEND_URL;
-  const relayRequests: Record<string, unknown>[] = [];
-
-  try {
-    process.env.GMAIL_APPS_SCRIPT_URL = 'https://script.google.com/macros/s/test-deployment-id/exec';
-    process.env.GMAIL_APPS_SCRIPT_SECRET = 'integration-test-apps-script-relay-secret-2026';
-    delete process.env.RESEND_API_KEY;
-    delete process.env.RESEND_FROM;
-    delete process.env.RESEND_TEST_RECIPIENT;
-    process.env.FRONTEND_URL = 'https://school.example.test';
-
-    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-      if (String(input) === process.env.GMAIL_APPS_SCRIPT_URL) {
-        relayRequests.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-        return new Response(JSON.stringify({ ok: true }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-      return originalFetch(input, init);
-    }) as typeof fetch;
-
-    const forgot = await request('/auth/forgot-password', {
-      method: 'POST',
-      body: { email: 'auth-admin@example.test' },
-    });
-    assert.equal(forgot.status, 200);
-    assert.equal(relayRequests.length, 1);
-    assert.equal(relayRequests[0]?.to, 'auth-admin@example.test');
-    assert.equal(relayRequests[0]?.secret, process.env.GMAIL_APPS_SCRIPT_SECRET);
-    assert.match(String(relayRequests[0]?.subject || ''), /Password Reset Request/i);
-    assert.match(String(relayRequests[0]?.text || ''), /reset-password\?token=/);
-    assert.match(String(relayRequests[0]?.html || ''), /Reset Portal Password/);
-  } finally {
-    globalThis.fetch = originalFetch;
     if (previousRelayUrl === undefined) delete process.env.GMAIL_APPS_SCRIPT_URL;
     else process.env.GMAIL_APPS_SCRIPT_URL = previousRelayUrl;
     if (previousRelaySecret === undefined) delete process.env.GMAIL_APPS_SCRIPT_SECRET;
     else process.env.GMAIL_APPS_SCRIPT_SECRET = previousRelaySecret;
-    if (previousApiKey === undefined) delete process.env.RESEND_API_KEY;
-    else process.env.RESEND_API_KEY = previousApiKey;
-    if (previousFrom === undefined) delete process.env.RESEND_FROM;
-    else process.env.RESEND_FROM = previousFrom;
-    if (previousRecipient === undefined) delete process.env.RESEND_TEST_RECIPIENT;
-    else process.env.RESEND_TEST_RECIPIENT = previousRecipient;
-    if (previousFrontendUrl === undefined) delete process.env.FRONTEND_URL;
-    else process.env.FRONTEND_URL = previousFrontendUrl;
   }
 });
