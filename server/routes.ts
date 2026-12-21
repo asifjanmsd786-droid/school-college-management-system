@@ -166,7 +166,9 @@ let cachedTransactionsSupported: boolean | null = null;
 function getUploadsBaseDir(): string {
   return process.env.UPLOAD_STORAGE_DIR
     ? path.resolve(process.env.UPLOAD_STORAGE_DIR)
-    : path.resolve(process.cwd(), 'data', 'uploads');
+    : isProductionEnvironment()
+      ? path.resolve('/data', 'uploads')
+      : path.resolve(process.cwd(), 'data', 'uploads');
 }
 
 function getPrivateUploadsDir(): string {
