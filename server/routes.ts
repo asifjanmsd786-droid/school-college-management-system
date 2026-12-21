@@ -761,15 +761,24 @@ async function getAuthenticatedTeacherMongo(req: AuthenticatedRequest): Promise<
 async function validateClassAndSectionForRelation(
   rawClassName: unknown,
   rawSection?: unknown,
-  rawSectionId?: unknown
+  rawSectionId?: unknown,
+  rawClassId?: unknown
 ): Promise<{ valid: true; className: string; sectionName: string } | { valid: false; error: string }> {
   const cleanClassInput = sanitizePlainText(rawClassName, 120);
   if (!cleanClassInput) {
     return { valid: false, error: 'Class name is required' };
   }
-  const matchedClass = await resolveExistingClassDoc(cleanClassInput);
+  const hasClassId = rawClassId !== undefined && rawClassId !== null && String(rawClassId).trim() !== '';
+  const matchedClass = hasClassId
+    ? await resolveExistingClassDocById(rawClassId)
+    : await resolveExistingClassDoc(cleanClassInput);
   if (!matchedClass) {
-    return { valid: false, error: `Invalid class reference: class "${cleanClassInput}" does not exist` };
+    return { valid: false, error: hasClassId
+      ? 'The selected class is no longer available. Refresh the class list and try again.'
+      : `Invalid class reference: class "${cleanClassInput}" does not exist` };
+  }
+  if (hasClassId && normalizeAcademicClassName(cleanClassInput) !== normalizeAcademicClassName(matchedClass.name)) {
+    return { valid: false, error: 'The selected class label does not match its academic class record. Refresh the class list and try again.' };
   }
   const canonicalClassName = matchedClass.name;
 
@@ -3637,6 +3646,7 @@ router.post('/students', authenticateToken, requireRole(['super_admin', 'admin']
       dob,
       gender,
       class_name,
+      class_id,
       section,
       contact_no,
       address,
@@ -3653,7 +3663,7 @@ router.post('/students', authenticateToken, requireRole(['super_admin', 'admin']
     if (!cleanFullName || !cleanFatherName || !requestedClassName) {
       return res.status(400).json({ error: 'Full name, Father name and Class are required' });
     }
-    const classSectionCheck = await validateClassAndSectionForRelation(requestedClassName, section);
+    const classSectionCheck = await validateClassAndSectionForRelation(requestedClassName, section, undefined, class_id);
     if (!classSectionCheck.valid) {
       return res.status(400).json({ error: classSectionCheck.error });
     }
