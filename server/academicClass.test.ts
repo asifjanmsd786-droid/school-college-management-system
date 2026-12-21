@@ -65,3 +65,17 @@ test('teacher attendance modal loads a fresh roster for its selected class and s
   assert.match(portal, /setAttendanceRoster\(activeRoster\.map/);
   assert.match(portal, /handleOpenMarkAttendance = async \(\) => \{\s*await handleOpenMarkAttendanceForScope\(selectedClass, selectedSection\)/);
 });
+
+test('admin student enrollment submits the selected academic class record ID', () => {
+  const admin = readFileSync(new URL('../src/components/AdminDashboard.tsx', import.meta.url), 'utf8');
+  assert.match(admin, /name="class_id" required/);
+  assert.match(admin, /class_id: form\.class_id\.value/);
+  assert.match(admin, /classes\.find\(item => item\.id === form\.class_id\.value\)\?\.name/);
+});
+
+test('student creation validates the selected class record ID and stores its canonical name', () => {
+  const routes = readFileSync(new URL('./routes.ts', import.meta.url), 'utf8');
+  assert.match(routes, /resolveExistingClassDocById\(rawClassId\)/);
+  assert.match(routes, /validateClassAndSectionForRelation\(requestedClassName, section, undefined, class_id\)/);
+  assert.match(routes, /const cleanClassName = classSectionCheck\.className/);
+});

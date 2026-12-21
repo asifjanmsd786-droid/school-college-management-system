@@ -408,7 +408,7 @@ export const api = {
       results: ResultRecord[];
       timetable: TimetableEntry[];
     }>(`/students/${id}`),
-  createStudent: (student: Partial<Student>) =>
+  createStudent: (student: Partial<Student> & { class_id?: string }) =>
     request<Student>('/students', { method: 'POST', body: JSON.stringify(student) }),
   updateStudent: (id: string, student: Partial<Student>) =>
     request<Student>(`/students/${id}`, { method: 'PUT', body: JSON.stringify(student) }),
