@@ -48,7 +48,7 @@ function SchoolApp() {
   const [currentView, setCurrentView] = useState<'public' | 'portal' | 'admin' | 'teacher'>('public');
   const [loginModalOpen, setLoginModalOpen] = useState(false);
   const [pendingResetToken, setPendingResetToken] = useState<string | null>(null);
-  const [preselectedClass, setPreselectedClass] = useState<string>('Grade 9 - Matric');
+  const [preselectedClass, setPreselectedClass] = useState<string>('');
 
   // School Public Data
   const [settings, setSettings] = useState<SchoolSettings | null>(null);

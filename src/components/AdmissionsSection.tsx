@@ -20,7 +20,7 @@ export const AdmissionsSection: React.FC<AdmissionsSectionProps> = ({
   const [fatherName, setFatherName] = useState('');
   const [dob, setDob] = useState('');
   const [gender, setGender] = useState<'Male' | 'Female' | 'Other'>('Male');
-  const [classApplying, setClassApplying] = useState(preselectedClass || '');
+  const [classApplying, setClassApplying] = useState('');
   const [previousSchool, setPreviousSchool] = useState('');
   const [parentPhone, setParentPhone] = useState('');
   const [parentEmail, setParentEmail] = useState('');
@@ -40,10 +40,16 @@ export const AdmissionsSection: React.FC<AdmissionsSectionProps> = ({
   const [trackError, setTrackError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (preselectedClass) {
-      setClassApplying(preselectedClass);
+    if (!preselectedClass || classes.length === 0) return;
+
+    const matchingClass = classes.find(
+      item => item.name.trim().toLocaleLowerCase() === preselectedClass.trim().toLocaleLowerCase()
+    );
+    setClassApplying(matchingClass?.name ?? '');
+    if (!matchingClass) {
+      setSubmitError('The previously selected class is not in the current academic class catalog. Please select an available class.');
     }
-  }, [preselectedClass]);
+  }, [classes, preselectedClass]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -275,7 +281,10 @@ export const AdmissionsSection: React.FC<AdmissionsSectionProps> = ({
                       <select
                         id="adm-class"
                         value={classApplying}
-                        onChange={e => setClassApplying(e.target.value)}
+                        onChange={e => {
+                          setClassApplying(e.target.value);
+                          setSubmitError(null);
+                        }}
                         className="w-full text-xs py-2.5 px-3 bg-white border border-neutral-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-700"
                         required
                       >
@@ -283,9 +292,7 @@ export const AdmissionsSection: React.FC<AdmissionsSectionProps> = ({
                         {classes.map(item => (
                           <option key={item.id} value={item.name}>{item.name}</option>
                         ))}
-                        {classApplying && !classes.some(item => item.name.trim().toLowerCase() === classApplying.trim().toLowerCase()) && (
-                          <option value={classApplying}>{classApplying} (current selection)</option>
-                        )}
+
                       </select>
                     </div>
 
