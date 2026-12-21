@@ -10,6 +10,7 @@ const originalFetch = globalThis.fetch;
 const originalApiKey = process.env.RESEND_API_KEY;
 const originalFrom = process.env.RESEND_FROM;
 const originalFrontendUrl = process.env.FRONTEND_URL;
+const originalTestRecipient = process.env.RESEND_TEST_RECIPIENT;
 
 function restoreEnvironment(): void {
   globalThis.fetch = originalFetch;
@@ -19,6 +20,8 @@ function restoreEnvironment(): void {
   else process.env.RESEND_FROM = originalFrom;
   if (originalFrontendUrl === undefined) delete process.env.FRONTEND_URL;
   else process.env.FRONTEND_URL = originalFrontendUrl;
+  if (originalTestRecipient === undefined) delete process.env.RESEND_TEST_RECIPIENT;
+  else process.env.RESEND_TEST_RECIPIENT = originalTestRecipient;
 }
 
 test('email provider requires an API key and configured sender', () => {
@@ -95,6 +98,46 @@ test('provider rejection does not expose the provider response body', async () =
         return true;
       },
     );
+  } finally {
+    restoreEnvironment();
+  }
+});
+
+
+test('Resend sandbox sender requires and enforces a single test recipient', async () => {
+  let fetchCalled = false;
+  try {
+    process.env.RESEND_API_KEY = 'test_key';
+    process.env.RESEND_FROM = 'Shawan School <onboarding@resend.dev>';
+    delete process.env.RESEND_TEST_RECIPIENT;
+    assert.equal(isEmailConfigured(), false);
+
+    process.env.RESEND_TEST_RECIPIENT = 'asifjanmsd786@gmail.com';
+    assert.equal(isEmailConfigured(), true);
+    globalThis.fetch = (async () => {
+      fetchCalled = true;
+      return new Response(null, { status: 200 });
+    }) as typeof fetch;
+
+    const transport = await openAuthenticatedEmailTransport();
+    await assert.rejects(
+      transport.sendPasswordResetMail({
+        toEmail: 'student@example.com',
+        recipientName: 'Student',
+        rawResetToken: 'a'.repeat(64),
+        expiresInMinutes: 15,
+      }),
+      (error: unknown) => error instanceof EmailDeliveryError && error.stage === 'recipient_guard',
+    );
+    assert.equal(fetchCalled, false);
+
+    await transport.sendPasswordResetMail({
+      toEmail: 'asifjanmsd786@gmail.com',
+      recipientName: 'Test Recipient',
+      rawResetToken: 'b'.repeat(64),
+      expiresInMinutes: 15,
+    });
+    assert.equal(fetchCalled, true);
   } finally {
     restoreEnvironment();
   }
