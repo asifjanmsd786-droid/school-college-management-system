@@ -22,6 +22,7 @@ const TEST_PASSWORD = 'IntegrationOnly-Strong-Password-2026';
 const roles: UserRole[] = ['super_admin', 'admin', 'teacher', 'student', 'parent'];
 let server: Server | null = null;
 let baseUrl = '';
+let requestClientIp: string | null = null;
 let previousNodeEnv: string | undefined;
 let previousJwtSecret: string | undefined;
 
@@ -44,6 +45,7 @@ async function request(path: string, init: {
       ...(init.body === undefined ? {} : { 'Content-Type': 'application/json' }),
       ...(init.cookie ? { Cookie: init.cookie } : {}),
       ...(init.forwardedProto ? { 'x-forwarded-proto': init.forwardedProto } : {}),
+      ...(requestClientIp ? { 'x-forwarded-for': requestClientIp } : {}),
     },
     ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
   });
@@ -94,6 +96,7 @@ before(async () => {
 
   const app = express();
   app.use(express.json());
+  app.set('trust proxy', true);
   app.use(router);
   const listeningServer = app.listen(0, '127.0.0.1');
   server = listeningServer;
@@ -929,7 +932,8 @@ test('password reset email lifecycle works for all five portal roles using suppo
       return originalFetch(input, init);
     }) as typeof fetch;
 
-    for (const role of roles) {
+    for (const [roleIndex, role] of roles.entries()) {
+      requestClientIp = `198.51.100.${roleIndex + 1}`;
       const email = 'auth-' + role + '@example.test';
       const usesAppsScript = role === 'parent';
 
@@ -1036,6 +1040,7 @@ test('password reset email lifecycle works for all five portal roles using suppo
     assert.equal(relayRequests.length, 1, 'the parent role should exercise the mocked Apps Script relay');
   } finally {
     globalThis.fetch = originalFetch;
+    requestClientIp = null;
     if (previousApiKey === undefined) delete process.env.RESEND_API_KEY;
     else process.env.RESEND_API_KEY = previousApiKey;
     if (previousFrom === undefined) delete process.env.RESEND_FROM;
