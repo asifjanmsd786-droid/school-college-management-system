@@ -11,6 +11,8 @@ import { ClassModel } from './models/Class.ts';
 import { SectionModel } from './models/Section.ts';
 import { EnrollmentModel, computeActiveEnrollmentKey } from './models/Enrollment.ts';
 import { AdmissionModel } from './models/Admission.ts';
+import { PasswordResetTokenModel } from './models/PasswordResetToken.ts';
+import { createHash } from 'node:crypto';
 
 const BASE_TEST_DATABASE_NAME = 'school_management_integration_test';
 const TEST_DATABASE_NAME = `school_mgmt_auth_cookie_${process.pid}`;
@@ -890,4 +892,115 @@ test('parent registration defers child linking to name, class, roll number, and 
     body: { admission_no: 'SSC-AUTH-2026-9001', dob: '2010-05-15' },
   });
   assert.equal(legacyEndpoint.status, 404);
+});
+
+
+test('password reset request, Resend sandbox delivery, verification, and single-use confirmation work end-to-end', async () => {
+  const originalFetch = globalThis.fetch;
+  const previousApiKey = process.env.RESEND_API_KEY;
+  const previousFrom = process.env.RESEND_FROM;
+  const previousRecipient = process.env.RESEND_TEST_RECIPIENT;
+  const previousFrontendUrl = process.env.FRONTEND_URL;
+  const providerBodies: Record<string, unknown>[] = [];
+
+  try {
+    process.env.RESEND_API_KEY = 'integration-test-resend-key';
+    process.env.RESEND_FROM = 'Shawan School <onboarding@resend.dev>';
+    process.env.RESEND_TEST_RECIPIENT = 'auth-student@example.test';
+    process.env.FRONTEND_URL = 'https://school.example.test';
+
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input) === 'https://api.resend.com/emails') {
+        providerBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return new Response(JSON.stringify({ id: 're_test_password_reset' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return originalFetch(input, init);
+    }) as typeof fetch;
+
+    const loginBeforeReset = await request('/auth/login', {
+      method: 'POST',
+      forwardedProto: 'https',
+      body: { email: 'auth-student@example.test', password: TEST_PASSWORD },
+    });
+    assert.equal(loginBeforeReset.status, 200);
+    const oldSessionCookie = parseCookie(loginBeforeReset.headers);
+
+    const forgot = await request('/auth/forgot-password', {
+      method: 'POST',
+      body: { email: ' AUTH-STUDENT@example.test ' },
+    });
+    assert.equal(forgot.status, 200);
+    assert.equal(providerBodies.length, 1, 'only the configured test recipient should reach the mocked Resend API');
+    assert.deepEqual(providerBodies[0]?.to, ['auth-student@example.test']);
+
+    const messageText = String(providerBodies[0]?.text || '');
+    const tokenMatch = messageText.match(/reset-password\\?token=([a-f0-9]{64})/i);
+    assert.ok(tokenMatch, 'the mocked email should contain a 64-character reset token');
+    const rawToken = tokenMatch[1] as string;
+    const storedHash = createHash('sha256').update(rawToken).digest('hex');
+    const storedToken = await PasswordResetTokenModel.findOne({ token_hash: storedHash }).lean();
+    assert.ok(storedToken, 'only the SHA-256 hash of the raw token should be stored');
+    assert.equal(storedToken.email, 'auth-student@example.test');
+    assert.equal(storedToken.used_at, null);
+    assert.ok(storedToken.expires_at.getTime() > Date.now());
+    assert.equal(JSON.stringify(storedToken).includes(rawToken), false);
+
+    const verify = await request('/auth/verify-reset-token?token=' + rawToken);
+    assert.equal(verify.status, 200);
+    assert.equal(objectValue(verify.body, 'valid'), true);
+
+    const confirm = await request('/auth/confirm-reset-password', {
+      method: 'POST',
+      forwardedProto: 'https',
+      body: {
+        token: rawToken,
+        new_password: 'Reset-Test-Password-2026!',
+        confirm_password: 'Reset-Test-Password-2026!',
+      },
+    });
+    assert.equal(confirm.status, 200);
+    assert.match(String(objectValue(confirm.body, 'message')), /reset successfully/i);
+
+    const consumedToken = await PasswordResetTokenModel.findOne({ token_hash: storedHash }).lean();
+    assert.ok(consumedToken?.used_at, 'the reset token must be marked used after confirmation');
+
+    const reuse = await request('/auth/confirm-reset-password', {
+      method: 'POST',
+      body: {
+        token: rawToken,
+        new_password: 'Another-Test-Password-2026!',
+        confirm_password: 'Another-Test-Password-2026!',
+      },
+    });
+    assert.equal(reuse.status, 400, 'a consumed reset token must not be reusable');
+
+    const oldSession = await request('/auth/me', { cookie: oldSessionCookie });
+    assert.equal(oldSession.status, 401, 'password reset must invalidate existing sessions');
+
+    const oldPasswordLogin = await request('/auth/login', {
+      method: 'POST',
+      body: { email: 'auth-student@example.test', password: TEST_PASSWORD },
+    });
+    assert.equal(oldPasswordLogin.status, 401);
+
+    const newPasswordLogin = await request('/auth/login', {
+      method: 'POST',
+      forwardedProto: 'https',
+      body: { email: 'auth-student@example.test', password: 'Reset-Test-Password-2026!' },
+    });
+    assert.equal(newPasswordLogin.status, 200, 'the new password must authenticate successfully');
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previousApiKey === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = previousApiKey;
+    if (previousFrom === undefined) delete process.env.RESEND_FROM;
+    else process.env.RESEND_FROM = previousFrom;
+    if (previousRecipient === undefined) delete process.env.RESEND_TEST_RECIPIENT;
+    else process.env.RESEND_TEST_RECIPIENT = previousRecipient;
+    if (previousFrontendUrl === undefined) delete process.env.FRONTEND_URL;
+    else process.env.FRONTEND_URL = previousFrontendUrl;
+  }
 });
