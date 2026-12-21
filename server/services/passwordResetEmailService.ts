@@ -76,6 +76,10 @@ export function isSmtpConfigured(): boolean {
   return getSmtpConfig() !== null;
 }
 
+export function formatSmtpCommand(command: string): string {
+  return `${command}\r\n`;
+}
+
 function sanitizeHeaderValue(val: string): string {
   return String(val || '').replace(/[\r\n]+/g, ' ').trim();
 }
@@ -160,7 +164,7 @@ class MinimalSmtpSession {
 
   async sendCommand(cmd: string, expectedCodes: number[]): Promise<{ code: number; text: string }> {
     try {
-      this.socket.write(`${cmd}\r\n`);
+      this.socket.write(formatSmtpCommand(cmd));
       const resp = await this.readResponse();
       if (!expectedCodes.includes(resp.code)) {
         throw new SmtpDeliveryError(`Unexpected SMTP status code ${resp.code}`, this.diagnosticStage);
