@@ -15,9 +15,8 @@ import {
 import { getGeminiClient } from './aiAssistantService.ts';
 import { detectInquiryIntent } from '../inquiryIntent.ts';
 import {
-  openAuthenticatedSmtpTransport,
-  isSmtpConfigured,
-  SmtpDeliveryError,
+  openAuthenticatedEmailTransport,
+  isEmailConfigured,
 } from './passwordResetEmailService.ts';
 import { sanitizeErrorMessage } from '../config/db.ts';
 
@@ -803,9 +802,9 @@ export async function dispatchApprovedReply(
 
   // Student inquiries are delivered in their own portal, not to a guardian email
   // address that may have been shared on the student's contact profile.
-  if (!isStudentInquiry && sendEmail && inquiry.email && isSmtpConfigured()) {
+  if (!isStudentInquiry && sendEmail && inquiry.email && isEmailConfigured()) {
     try {
-      const transport = await openAuthenticatedSmtpTransport();
+      const transport = await openAuthenticatedEmailTransport();
       await transport.sendInquiryReplyMail({
         toEmail: inquiry.email,
         recipientName: inquiry.name,
@@ -815,8 +814,8 @@ export async function dispatchApprovedReply(
       });
       await transport.close();
       emailSent = true;
-    } catch (smtpErr: any) {
-      console.warn('[Inquiry Email Error]', sanitizeErrorMessage(smtpErr?.message || 'SMTP delivery failed'));
+    } catch (emailErr: any) {
+      console.warn('[Inquiry Email Provider Error]', sanitizeErrorMessage(emailErr?.message || 'email provider delivery failed'));
     }
   }
 

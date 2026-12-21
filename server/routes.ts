@@ -137,10 +137,10 @@ import {
   BootstrapConflictError,
 } from './services/bootstrapService.ts';
 import {
-  isSmtpConfigured,
-  openAuthenticatedSmtpTransport,
-  SmtpConfigurationError,
-  SmtpDeliveryError,
+  isEmailConfigured,
+  openAuthenticatedEmailTransport,
+  EmailConfigurationError,
+  EmailDeliveryError,
   getFrontendBaseUrl,
 } from './services/passwordResetEmailService.ts';
 
@@ -1230,14 +1230,14 @@ router.post('/auth/bootstrap-super-admin', bootstrapRateLimiter, async (req: Req
   }
 });
 
-// Self-service Forgot Password: issues short-lived (15m), single-use, SHA-256-hashed reset token via SMTP
+// Self-service Forgot Password: issues a short-lived (15m), single-use, SHA-256-hashed reset token via Resend HTTPS API
 router.post('/auth/forgot-password', passwordResetRateLimiter, async (req: Request, res: Response) => {
   const rawEmail = req.body?.email;
   if (!rawEmail || typeof rawEmail !== 'string' || !validateEmail(rawEmail)) {
     return res.status(400).json({ error: 'Please provide a valid email address.' });
   }
 
-  if (!isSmtpConfigured()) {
+  if (!isEmailConfigured()) {
     return res.status(503).json({
       error:
         'Email-based password recovery is not currently configured on this server. Please contact school administration for an authorized password reset.',
@@ -1251,13 +1251,13 @@ router.post('/auth/forgot-password', passwordResetRateLimiter, async (req: Reque
   const cleanEmail = rawEmail.trim().toLowerCase();
   const expiresInMinutes = 15;
 
-  let smtpTransport: Awaited<ReturnType<typeof openAuthenticatedSmtpTransport>> | null = null;
+  let smtpTransport: Awaited<ReturnType<typeof openAuthenticatedEmailTransport>> | null = null;
   try {
-    // Open and authenticate SMTP BEFORE querying UserModel so missing/failing SMTP cannot leak account existence
-    smtpTransport = await openAuthenticatedSmtpTransport();
+    // Validate email provider configuration BEFORE querying UserModel to preserve uniform account-existence behavior
+    smtpTransport = await openAuthenticatedEmailTransport();
   } catch (err: any) {
-    if (err instanceof SmtpConfigurationError || err instanceof SmtpDeliveryError) {
-      console.warn('[Password Reset Mailer] SMTP unavailable:', sanitizeErrorMessage(err.message));
+    if (err instanceof EmailConfigurationError || err instanceof EmailDeliveryError) {
+      console.warn('[Password Reset Mailer] Email provider unavailable:', sanitizeErrorMessage(err.message));
       return res.status(503).json({
         error:
           'Password recovery email service is temporarily unavailable. Please try again later or contact school administration.',
@@ -1315,7 +1315,7 @@ router.post('/auth/forgot-password', passwordResetRateLimiter, async (req: Reque
       action: 'Requested Password Reset Email',
       entity: 'User',
       entity_id: userId,
-      details: 'Password reset link dispatched via SMTP (15-minute single-use token)',
+      details: 'Password reset link dispatched via Resend HTTPS API (15-minute single-use token)',
       ip_address: req.ip || '',
       created_at: new Date(),
     }).catch(() => {});
@@ -1329,9 +1329,12 @@ router.post('/auth/forgot-password', passwordResetRateLimiter, async (req: Reque
       await PasswordResetTokenModel.deleteOne({ token_hash: createdTokenHash }).catch(() => {});
     }
     console.warn('[Password Reset Error]', sanitizeErrorMessage(err?.message || 'Reset dispatch failed'));
+    if (err instanceof EmailDeliveryError) {
+      // Keep the response identical for unknown accounts and provider delivery failures.
+      return res.json({ message: uniformResponseMessage });
+    }
     return res.status(503).json({
-      error:
-        'Password recovery email could not be delivered at this time. Please try again later or contact school administration.',
+      error: 'Password recovery is temporarily unavailable. Please try again later.',
     });
   }
 });
