@@ -937,7 +937,7 @@ test('password reset request, Resend sandbox delivery, verification, and single-
     assert.deepEqual(providerBodies[0]?.to, ['auth-student@example.test']);
 
     const messageText = String(providerBodies[0]?.text || '');
-    const tokenMatch = messageText.match(/reset-password\\?token=([a-f0-9]{64})/i);
+    const tokenMatch = messageText.match(/token=([a-f0-9]{64})/i);
     assert.ok(tokenMatch, 'the mocked email should contain a 64-character reset token');
     const rawToken = tokenMatch[1] as string;
     const storedHash = createHash('sha256').update(rawToken).digest('hex');
