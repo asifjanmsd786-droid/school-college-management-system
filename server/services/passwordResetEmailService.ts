@@ -21,6 +21,7 @@ interface ResendConfig {
   apiKey: string;
   from: string;
   publicAppUrl: string;
+  sandboxRecipient?: string;
 }
 
 export function getFrontendBaseUrl(): string {
@@ -41,7 +42,15 @@ function getResendConfig(): ResendConfig | null {
   const apiKey = String(process.env.RESEND_API_KEY || '').trim();
   const from = String(process.env.RESEND_FROM || '').trim();
   if (!apiKey || !from || /[\r\n]/.test(from)) return null;
-  return { apiKey, from, publicAppUrl: getFrontendBaseUrl() };
+  const usesResendSandbox = /onboarding@resend\.dev/i.test(from);
+  const sandboxRecipient = String(process.env.RESEND_TEST_RECIPIENT || '').trim().toLowerCase();
+  if (usesResendSandbox && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(sandboxRecipient)) return null;
+  return {
+    apiKey,
+    from,
+    publicAppUrl: getFrontendBaseUrl(),
+    ...(usesResendSandbox ? { sandboxRecipient } : {}),
+  };
 }
 
 export function isEmailConfigured(): boolean {
@@ -64,6 +73,10 @@ async function sendResendEmail(
   config: ResendConfig,
   message: { toEmail: string; subject: string; text: string; html: string }
 ): Promise<void> {
+  if (config.sandboxRecipient && message.toEmail.trim().toLowerCase() !== config.sandboxRecipient) {
+    throw new EmailDeliveryError('Resend sandbox sender is restricted to the configured test recipient', 'recipient_guard');
+  }
+
   let response: Response;
   try {
     response = await fetch('https://api.resend.com/emails', {
