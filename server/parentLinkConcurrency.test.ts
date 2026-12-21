@@ -375,7 +375,8 @@ test('teacher homework read and delete routes revalidate current assignment scop
   const readEnd = routes.indexOf('\n});', readStart) + 4;
   assert.ok(readStart >= 0 && readEnd > readStart);
   const readRoute = routes.slice(readStart, readEnd);
-  assert.match(readRoute, /getTeacherAssignmentScopes\(teacherIds\)/);
+  assert.match(readRoute, /getTeacherPanelAssignmentScopes\(teacherIds, teacher\)/);
+  assert.doesNotMatch(readRoute, /getTeacherAssignmentScopes\(teacherIds\)/);
   assert.match(readRoute, /authorizedDocs = docs\.filter[\s\S]*isTeacherAssignedToClassSection/);
 
   const deleteStart = routes.indexOf("router.delete('/teacher/homework/:id'");
