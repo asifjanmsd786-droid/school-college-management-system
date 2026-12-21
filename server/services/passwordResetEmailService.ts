@@ -119,6 +119,25 @@ export async function openAuthenticatedEmailTransport(): Promise<OpenEmailTransp
     );
   }
 
+  // Check provider connectivity and API-key validity before account lookup.
+  // This keeps forgot-password responses independent of whether an email exists.
+  let providerCheck: Response;
+  try {
+    providerCheck = await fetch('https://api.resend.com/domains', {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${config.apiKey}` },
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch {
+    throw new EmailDeliveryError('Unable to reach email provider over HTTPS', 'provider_preflight');
+  }
+  if (!providerCheck.ok) {
+    throw new EmailDeliveryError(
+      `Email provider configuration check failed (HTTP ${providerCheck.status})`,
+      'provider_preflight'
+    );
+  }
+
   return {
     publicAppUrl: config.publicAppUrl,
     async sendPasswordResetMail({ toEmail, recipientName, rawResetToken, expiresInMinutes }) {
