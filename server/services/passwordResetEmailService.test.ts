@@ -39,7 +39,7 @@ test('email provider requires an API key and configured sender', () => {
 
 test('password reset mail is sent through Resend HTTPS with escaped HTML', async () => {
   let requestUrl = '';
-  let requestBody: Record<string, unknown> | null = null;
+  const requestBodies: Record<string, unknown>[] = [];
 
   try {
     process.env.RESEND_API_KEY = 'test_key';
@@ -48,7 +48,7 @@ test('password reset mail is sent through Resend HTTPS with escaped HTML', async
 
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       requestUrl = String(input);
-      requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      requestBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
       return new Response(null, { status: 200 });
     }) as typeof fetch;
 
@@ -61,11 +61,11 @@ test('password reset mail is sent through Resend HTTPS with escaped HTML', async
     });
 
     assert.equal(requestUrl, 'https://api.resend.com/emails');
-    assert.equal(requestBody?.from, 'Shawan School <noreply@example.com>');
-    assert.deepEqual(requestBody?.to, ['parent@example.com']);
-    assert.equal(requestBody?.subject, 'Password Reset Request - Shawan School & College');
-    assert.match(String(requestBody?.html), /&lt;Parent&gt;/);
-    assert.match(String(requestBody?.text), /https:\/\/school\.example\.com\/reset-password\?token=/);
+    assert.equal(requestBodies[0]?.from, 'Shawan School <noreply@example.com>');
+    assert.deepEqual(requestBodies[0]?.to, ['parent@example.com']);
+    assert.equal(requestBodies[0]?.subject, 'Password Reset Request - Shawan School & College');
+    assert.match(String(requestBodies[0]?.html), /&lt;Parent&gt;/);
+    assert.match(String(requestBodies[0]?.text), /https:\/\/school\.example\.com\/reset-password\?token=/);
     assert.equal(transport.publicAppUrl, 'https://school.example.com');
     await transport.close();
   } finally {
