@@ -1230,7 +1230,7 @@ router.post('/auth/bootstrap-super-admin', bootstrapRateLimiter, async (req: Req
   }
 });
 
-// Self-service Forgot Password: issues short-lived (15m), single-use, SHA-256-hashed reset token via SMTP
+// Self-service Forgot Password: issues a short-lived (15m), single-use, SHA-256-hashed reset token via Resend HTTPS API
 router.post('/auth/forgot-password', passwordResetRateLimiter, async (req: Request, res: Response) => {
   const rawEmail = req.body?.email;
   if (!rawEmail || typeof rawEmail !== 'string' || !validateEmail(rawEmail)) {
@@ -1253,7 +1253,7 @@ router.post('/auth/forgot-password', passwordResetRateLimiter, async (req: Reque
 
   let smtpTransport: Awaited<ReturnType<typeof openAuthenticatedEmailTransport>> | null = null;
   try {
-    // Open and authenticate email provider configuration BEFORE querying UserModel so missing/failing SMTP cannot leak account existence
+    // Validate email provider configuration BEFORE querying UserModel to preserve uniform account-existence behavior
     smtpTransport = await openAuthenticatedEmailTransport();
   } catch (err: any) {
     if (err instanceof EmailConfigurationError || err instanceof EmailDeliveryError) {
