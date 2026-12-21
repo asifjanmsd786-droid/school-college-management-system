@@ -1315,7 +1315,7 @@ router.post('/auth/forgot-password', passwordResetRateLimiter, async (req: Reque
       action: 'Requested Password Reset Email',
       entity: 'User',
       entity_id: userId,
-      details: 'Password reset link dispatched via Resend HTTPS API (15-minute single-use token)',
+      details: 'Password reset link dispatched via configured email transport (15-minute single-use token)',
       ip_address: req.ip || '',
       created_at: new Date(),
     }).catch(() => {});

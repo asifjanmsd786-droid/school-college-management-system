@@ -22,6 +22,7 @@ const TEST_PASSWORD = 'IntegrationOnly-Strong-Password-2026';
 const roles: UserRole[] = ['super_admin', 'admin', 'teacher', 'student', 'parent'];
 let server: Server | null = null;
 let baseUrl = '';
+let requestClientIp: string | null = null;
 let previousNodeEnv: string | undefined;
 let previousJwtSecret: string | undefined;
 
@@ -44,6 +45,7 @@ async function request(path: string, init: {
       ...(init.body === undefined ? {} : { 'Content-Type': 'application/json' }),
       ...(init.cookie ? { Cookie: init.cookie } : {}),
       ...(init.forwardedProto ? { 'x-forwarded-proto': init.forwardedProto } : {}),
+      ...(requestClientIp ? { 'x-forwarded-for': requestClientIp } : {}),
     },
     ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
   });
@@ -94,6 +96,7 @@ before(async () => {
 
   const app = express();
   app.use(express.json());
+  app.set('trust proxy', true);
   app.use(router);
   const listeningServer = app.listen(0, '127.0.0.1');
   server = listeningServer;
@@ -895,18 +898,20 @@ test('parent registration defers child linking to name, class, roll number, and 
 });
 
 
-test('password reset request, Resend sandbox delivery, verification, and single-use confirmation work end-to-end', async () => {
+test('password reset email lifecycle works for all five portal roles using supported email transports', async () => {
   const originalFetch = globalThis.fetch;
   const previousApiKey = process.env.RESEND_API_KEY;
   const previousFrom = process.env.RESEND_FROM;
   const previousRecipient = process.env.RESEND_TEST_RECIPIENT;
   const previousFrontendUrl = process.env.FRONTEND_URL;
+  const previousRelayUrl = process.env.GMAIL_APPS_SCRIPT_URL;
+  const previousRelaySecret = process.env.GMAIL_APPS_SCRIPT_SECRET;
   const providerBodies: Record<string, unknown>[] = [];
+  const relayRequests: Record<string, unknown>[] = [];
+  const relayUrl = 'https://script.google.com/macros/s/test-deployment-id/exec';
+  const relaySecret = 'integration-test-apps-script-relay-secret-2026';
 
   try {
-    process.env.RESEND_API_KEY = 'integration-test-resend-key';
-    process.env.RESEND_FROM = 'Shawan School <onboarding@resend.dev>';
-    process.env.RESEND_TEST_RECIPIENT = 'auth-student@example.test';
     process.env.FRONTEND_URL = 'https://school.example.test';
 
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -917,83 +922,125 @@ test('password reset request, Resend sandbox delivery, verification, and single-
           headers: { 'Content-Type': 'application/json' },
         });
       }
+      if (String(input) === relayUrl) {
+        relayRequests.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
       return originalFetch(input, init);
     }) as typeof fetch;
 
-    const loginBeforeReset = await request('/auth/login', {
-      method: 'POST',
-      forwardedProto: 'https',
-      body: { email: 'auth-student@example.test', password: TEST_PASSWORD },
-    });
-    assert.equal(loginBeforeReset.status, 200);
-    const oldSessionCookie = parseCookie(loginBeforeReset.headers);
+    for (const [roleIndex, role] of roles.entries()) {
+      requestClientIp = `198.51.100.${roleIndex + 1}`;
+      const email = 'auth-' + role + '@example.test';
+      const usesAppsScript = role === 'parent';
 
-    const forgot = await request('/auth/forgot-password', {
-      method: 'POST',
-      body: { email: ' AUTH-STUDENT@example.test ' },
-    });
-    assert.equal(forgot.status, 200);
-    assert.equal(providerBodies.length, 1, 'only the configured test recipient should reach the mocked Resend API');
-    assert.deepEqual(providerBodies[0]?.to, ['auth-student@example.test']);
+      if (usesAppsScript) {
+        process.env.GMAIL_APPS_SCRIPT_URL = relayUrl;
+        process.env.GMAIL_APPS_SCRIPT_SECRET = relaySecret;
+        delete process.env.RESEND_API_KEY;
+        delete process.env.RESEND_FROM;
+        delete process.env.RESEND_TEST_RECIPIENT;
+      } else {
+        delete process.env.GMAIL_APPS_SCRIPT_URL;
+        delete process.env.GMAIL_APPS_SCRIPT_SECRET;
+        process.env.RESEND_API_KEY = 'integration-test-resend-key';
+        process.env.RESEND_FROM = 'Shawan School <noreply@school.example.test>';
+        delete process.env.RESEND_TEST_RECIPIENT;
+      }
 
-    const messageText = String(providerBodies[0]?.text || '');
-    const tokenMatch = messageText.match(/token=([a-f0-9]{64})/i);
-    assert.ok(tokenMatch, 'the mocked email should contain a 64-character reset token');
-    const rawToken = tokenMatch[1] as string;
-    const storedHash = createHash('sha256').update(rawToken).digest('hex');
-    const storedToken = await PasswordResetTokenModel.findOne({ token_hash: storedHash }).lean();
-    assert.ok(storedToken, 'only the SHA-256 hash of the raw token should be stored');
-    assert.equal(storedToken.email, 'auth-student@example.test');
-    assert.equal(storedToken.used_at, null);
-    assert.ok(storedToken.expires_at.getTime() > Date.now());
-    assert.equal(JSON.stringify(storedToken).includes(rawToken), false);
+      const loginBeforeReset = await request('/auth/login', {
+        method: 'POST',
+        forwardedProto: 'https',
+        body: { email, password: TEST_PASSWORD },
+      });
+      assert.equal(loginBeforeReset.status, 200, role + ' should log in before reset');
+      const oldSessionCookie = parseCookie(loginBeforeReset.headers);
 
-    const verify = await request('/auth/verify-reset-token?token=' + rawToken);
-    assert.equal(verify.status, 200);
-    assert.equal(objectValue(verify.body, 'valid'), true);
+      const previousProviderCount = providerBodies.length;
+      const previousRelayCount = relayRequests.length;
+      const forgot = await request('/auth/forgot-password', {
+        method: 'POST',
+        body: { email: ' ' + email.toUpperCase() + ' ' },
+      });
+      assert.equal(forgot.status, 200, role + ' should receive the generic reset response');
 
-    const confirm = await request('/auth/confirm-reset-password', {
-      method: 'POST',
-      forwardedProto: 'https',
-      body: {
-        token: rawToken,
-        new_password: 'Reset-Test-Password-2026!',
-        confirm_password: 'Reset-Test-Password-2026!',
-      },
-    });
-    assert.equal(confirm.status, 200);
-    assert.match(String(objectValue(confirm.body, 'message')), /reset successfully/i);
+      let messageText = '';
+      if (usesAppsScript) {
+        assert.equal(relayRequests.length, previousRelayCount + 1, role + ' reset email should reach the Apps Script relay');
+        assert.equal(relayRequests[previousRelayCount]?.to, email);
+        assert.equal(relayRequests[previousRelayCount]?.secret, relaySecret);
+        messageText = String(relayRequests[previousRelayCount]?.text || '');
+      } else {
+        assert.equal(providerBodies.length, previousProviderCount + 1, role + ' reset email should reach the mocked Resend API');
+        assert.deepEqual(providerBodies[previousProviderCount]?.to, [email]);
+        messageText = String(providerBodies[previousProviderCount]?.text || '');
+      }
 
-    const consumedToken = await PasswordResetTokenModel.findOne({ token_hash: storedHash }).lean();
-    assert.ok(consumedToken?.used_at, 'the reset token must be marked used after confirmation');
+      const tokenMatch = messageText.match(/token=([a-f0-9]{64})/i);
+      assert.ok(tokenMatch, role + ' reset email should contain a 64-character token');
+      const rawToken = tokenMatch[1] as string;
+      const storedHash = createHash('sha256').update(rawToken).digest('hex');
+      const storedToken = await PasswordResetTokenModel.findOne({ token_hash: storedHash }).lean();
+      assert.ok(storedToken, role + ' should store the token hash');
+      assert.equal(storedToken.email, email);
+      assert.equal(storedToken.used_at, null);
+      assert.ok(storedToken.expires_at.getTime() > Date.now());
+      assert.equal(JSON.stringify(storedToken).includes(rawToken), false);
 
-    const reuse = await request('/auth/confirm-reset-password', {
-      method: 'POST',
-      body: {
-        token: rawToken,
-        new_password: 'Another-Test-Password-2026!',
-        confirm_password: 'Another-Test-Password-2026!',
-      },
-    });
-    assert.equal(reuse.status, 400, 'a consumed reset token must not be reusable');
+      const verify = await request('/auth/verify-reset-token?token=' + rawToken);
+      assert.equal(verify.status, 200, role + ' token should verify');
+      assert.equal(objectValue(verify.body, 'valid'), true);
 
-    const oldSession = await request('/auth/me', { cookie: oldSessionCookie });
-    assert.equal(oldSession.status, 401, 'password reset must invalidate existing sessions');
+      const confirm = await request('/auth/confirm-reset-password', {
+        method: 'POST',
+        forwardedProto: 'https',
+        body: {
+          token: rawToken,
+          new_password: 'Reset-Test-Password-2026!',
+          confirm_password: 'Reset-Test-Password-2026!',
+        },
+      });
+      assert.equal(confirm.status, 200, role + ' password should reset');
+      assert.match(String(objectValue(confirm.body, 'message')), /reset successfully/i);
 
-    const oldPasswordLogin = await request('/auth/login', {
-      method: 'POST',
-      body: { email: 'auth-student@example.test', password: TEST_PASSWORD },
-    });
-    assert.equal(oldPasswordLogin.status, 401);
+      const consumedToken = await PasswordResetTokenModel.findOne({ token_hash: storedHash }).lean();
+      assert.ok(consumedToken?.used_at, role + ' token must be marked used');
 
-    const newPasswordLogin = await request('/auth/login', {
-      method: 'POST',
-      forwardedProto: 'https',
-      body: { email: 'auth-student@example.test', password: 'Reset-Test-Password-2026!' },
-    });
-    assert.equal(newPasswordLogin.status, 200, 'the new password must authenticate successfully');
+      const reuse = await request('/auth/confirm-reset-password', {
+        method: 'POST',
+        body: {
+          token: rawToken,
+          new_password: 'Another-Test-Password-2026!',
+          confirm_password: 'Another-Test-Password-2026!',
+        },
+      });
+      assert.equal(reuse.status, 400, role + ' consumed token must not be reusable');
+
+      const oldSession = await request('/auth/me', { cookie: oldSessionCookie });
+      assert.equal(oldSession.status, 401, role + ' reset must invalidate existing sessions');
+
+      const oldPasswordLogin = await request('/auth/login', {
+        method: 'POST',
+        body: { email, password: TEST_PASSWORD },
+      });
+      assert.equal(oldPasswordLogin.status, 401, role + ' old password must stop working');
+
+      const newPasswordLogin = await request('/auth/login', {
+        method: 'POST',
+        forwardedProto: 'https',
+        body: { email, password: 'Reset-Test-Password-2026!' },
+      });
+      assert.equal(newPasswordLogin.status, 200, role + ' new password must authenticate');
+    }
+
+    assert.equal(providerBodies.length, 4, 'four roles should exercise the mocked Resend provider');
+    assert.equal(relayRequests.length, 1, 'the parent role should exercise the mocked Apps Script relay');
   } finally {
     globalThis.fetch = originalFetch;
+    requestClientIp = null;
     if (previousApiKey === undefined) delete process.env.RESEND_API_KEY;
     else process.env.RESEND_API_KEY = previousApiKey;
     if (previousFrom === undefined) delete process.env.RESEND_FROM;
@@ -1002,5 +1049,9 @@ test('password reset request, Resend sandbox delivery, verification, and single-
     else process.env.RESEND_TEST_RECIPIENT = previousRecipient;
     if (previousFrontendUrl === undefined) delete process.env.FRONTEND_URL;
     else process.env.FRONTEND_URL = previousFrontendUrl;
+    if (previousRelayUrl === undefined) delete process.env.GMAIL_APPS_SCRIPT_URL;
+    else process.env.GMAIL_APPS_SCRIPT_URL = previousRelayUrl;
+    if (previousRelaySecret === undefined) delete process.env.GMAIL_APPS_SCRIPT_SECRET;
+    else process.env.GMAIL_APPS_SCRIPT_SECRET = previousRelaySecret;
   }
 });

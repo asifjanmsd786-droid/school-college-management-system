@@ -24,6 +24,14 @@ interface ResendConfig {
   sandboxRecipient?: string;
 }
 
+interface AppsScriptConfig {
+  endpointUrl: string;
+  secret: string;
+  publicAppUrl: string;
+}
+
+type EmailConfig = ResendConfig | AppsScriptConfig;
+
 export function getFrontendBaseUrl(): string {
   const explicitFrontend = String(process.env.FRONTEND_URL || '').trim().replace(/\/+$/, '');
   if (explicitFrontend) return explicitFrontend;
@@ -53,8 +61,34 @@ function getResendConfig(): ResendConfig | null {
   };
 }
 
+function getEmailConfig(): EmailConfig | null {
+  const endpointUrl = String(process.env.GMAIL_APPS_SCRIPT_URL || '').trim();
+  const secret = String(process.env.GMAIL_APPS_SCRIPT_SECRET || '').trim();
+
+  if (endpointUrl || secret) {
+    try {
+      const parsed = new URL(endpointUrl);
+      if (
+        parsed.protocol !== 'https:' ||
+        parsed.hostname !== 'script.google.com' ||
+        !parsed.pathname.startsWith('/macros/s/') ||
+        !parsed.pathname.endsWith('/exec') ||
+        secret.length < 32 ||
+        secret.includes(String.fromCharCode(13)) ||
+        secret.includes(String.fromCharCode(10))
+      ) {
+        return null;
+      }
+    } catch {
+      return null;
+    }
+    return { endpointUrl, secret, publicAppUrl: getFrontendBaseUrl() };
+  }
+  return getResendConfig();
+}
+
 export function isEmailConfigured(): boolean {
-  return getResendConfig() !== null;
+  return getEmailConfig() !== null;
 }
 
 export const isSmtpConfigured = isEmailConfigured;
@@ -106,6 +140,56 @@ async function sendResendEmail(
   }
 }
 
+async function sendAppsScriptEmail(
+  config: AppsScriptConfig,
+  message: { toEmail: string; subject: string; text: string; html: string }
+): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch(config.endpointUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        secret: config.secret,
+        to: message.toEmail,
+        subject: message.subject,
+        text: message.text,
+        html: message.html,
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch (error: unknown) {
+    const reason = error instanceof Error && error.name === 'TimeoutError'
+      ? 'Email relay request timed out'
+      : 'Unable to reach the Google email relay over HTTPS';
+    throw new EmailDeliveryError(reason, 'provider_request');
+  }
+
+  let result: unknown;
+  try {
+    result = await response.json();
+  } catch {
+    throw new EmailDeliveryError('Email relay returned an unreadable response', 'provider_response');
+  }
+
+  const accepted = typeof result === 'object' && result !== null &&
+    Reflect.get(result, 'ok') === true;
+  if (!response.ok || !accepted) {
+    throw new EmailDeliveryError('Google email relay rejected the message', 'provider_response');
+  }
+}
+
+async function sendEmail(
+  config: EmailConfig,
+  message: { toEmail: string; subject: string; text: string; html: string }
+): Promise<void> {
+  if ('endpointUrl' in config) {
+    await sendAppsScriptEmail(config, message);
+    return;
+  }
+  await sendResendEmail(config, message);
+}
+
 export interface OpenEmailTransport {
   publicAppUrl: string;
   sendPasswordResetMail: (params: {
@@ -125,10 +209,10 @@ export interface OpenEmailTransport {
 }
 
 export async function openAuthenticatedEmailTransport(): Promise<OpenEmailTransport> {
-  const config = getResendConfig();
+  const config = getEmailConfig();
   if (!config) {
     throw new EmailConfigurationError(
-      'Email delivery is not configured. Set RESEND_API_KEY and RESEND_FROM.'
+      'Email delivery is not configured. Set GMAIL_APPS_SCRIPT_URL and GMAIL_APPS_SCRIPT_SECRET, or RESEND_API_KEY and RESEND_FROM.'
     );
   }
 
@@ -158,7 +242,7 @@ export async function openAuthenticatedEmailTransport(): Promise<OpenEmailTransp
         '<p style="font-size:12px;color:#525252">If you did not request a password reset, please ignore this message.</p>',
         '</div>',
       ].join('');
-      await sendResendEmail(config, {
+      await sendEmail(config, {
         toEmail: cleanText(toEmail),
         subject: 'Password Reset Request - Shawan School & College',
         text,
@@ -191,7 +275,7 @@ export async function openAuthenticatedEmailTransport(): Promise<OpenEmailTransp
         '<p>Office of Administration &amp; Student Affairs</p>',
         '</div>',
       ].join('');
-      await sendResendEmail(config, {
+      await sendEmail(config, {
         toEmail: cleanText(toEmail),
         subject: 'Re: [' + safeRef + '] ' + safeSubject + ' - Shawan School & College',
         text,
