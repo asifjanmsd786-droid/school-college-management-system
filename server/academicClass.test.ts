@@ -79,3 +79,13 @@ test('student creation validates the selected class record ID and stores its can
   assert.match(routes, /validateClassAndSectionForRelation\(requestedClassName, section, undefined, class_id\)/);
   assert.match(routes, /const cleanClassName = classSectionCheck\.className/);
 });
+
+ 
+test('student self-signup uses canonical names from the live academic class catalog', () => {
+  const modal = readFileSync(new URL('../src/components/LoginModal.tsx', import.meta.url), 'utf8');
+  assert.match(modal, /api\.getClasses\(\)/);
+  assert.match(modal, /studentClasses\.map\(classItem/);
+  assert.match(modal, /value={classItem\.name}/);
+  assert.match(modal, /studentClasses\.some\(item => item\.name === stdClassName\)/);
+  assert.doesNotMatch(modal, /<option value="Grade 10 - Matric">/);
+});
