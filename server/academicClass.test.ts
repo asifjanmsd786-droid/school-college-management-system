@@ -89,3 +89,13 @@ test('student self-signup uses canonical names from the live academic class cata
   assert.match(modal, /studentClasses\.some\(item => item\.name === stdClassName\)/);
   assert.doesNotMatch(modal, /<option value="Grade 10 - Matric">/);
 });
+
+
+test('admin fee generation loads all student pages instead of relying on the default 100-record list', () => {
+  const dashboard = readFileSync(new URL('../src/components/AdminDashboard.tsx', import.meta.url), 'utf8');
+  assert.ok(dashboard.includes('api.getStudents({ limit: pageSize, page })'));
+  assert.ok(dashboard.includes('const pageSize = 200'));
+  assert.ok(dashboard.includes('feeGenerationStudents.filter'));
+  assert.ok(dashboard.includes('feeGenerationStudents.map'));
+  assert.ok(dashboard.includes('handleOpenCreateFeeModal'));
+});

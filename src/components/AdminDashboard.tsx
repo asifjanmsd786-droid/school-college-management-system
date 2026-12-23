@@ -274,6 +274,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [showRecordFeeModal, setShowRecordFeeModal] = useState<FeeRecord | null>(null);
   const [showCreateFeeModal, setShowCreateFeeModal] = useState(false);
   const [feeVoucherSaving, setFeeVoucherSaving] = useState(false);
+  const [feeGenerationStudents, setFeeGenerationStudents] = useState<Student[]>([]);
+  const [feeGenerationStudentsLoading, setFeeGenerationStudentsLoading] = useState(false);
   const [feeVoucherDraft, setFeeVoucherDraft] = useState({
     class_name: '',
     fee_month: new Date().toLocaleString('en-US', { month: 'long' }),
@@ -1499,6 +1501,53 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  // Load every page from the MongoDB-backed student endpoint. The default endpoint
+  // response is capped at 100 records, which is not sufficient for fee generation.
+  const handleOpenCreateFeeModal = async () => {
+    if (feeGenerationStudentsLoading || feeVoucherSaving) return;
+    setFeeGenerationStudentsLoading(true);
+    try {
+      const allStudents: Student[] = [];
+      const pageSize = 200;
+      const maxPages = 100;
+      for (let page = 1; page <= maxPages; page += 1) {
+        const pageRecords = await api.getStudents({ limit: pageSize, page });
+        const records = Array.isArray(pageRecords) ? pageRecords : [];
+        allStudents.push(...records);
+        if (records.length < pageSize) break;
+        if (page === maxPages) {
+          throw new Error('The student list is too large to load safely. Please contact technical support.');
+        }
+      }
+
+      const activeStudents = allStudents.filter(student =>
+        String(student.academic_status || '').trim().toLowerCase() === 'active' &&
+        Boolean(String(student.class_name || '').trim())
+      );
+      setFeeGenerationStudents(activeStudents);
+
+      const activeClassNames = Array.from(new Set(activeStudents.map(student => student.class_name.trim()))).sort();
+      const firstClass = activeClassNames[0] || '';
+      const configuredClass = classes.find(item => item.name === firstClass);
+      setFeeVoucherDraft(current => ({
+        ...current,
+        class_name: firstClass,
+        tuition_fee: configuredClass?.monthly_tuition_fee
+          ? String(configuredClass.monthly_tuition_fee)
+          : current.tuition_fee,
+      }));
+      if (activeStudents.length === 0) {
+        showError('No active enrolled students are available for fee generation.');
+        return;
+      }
+      setShowCreateFeeModal(true);
+    } catch (error: unknown) {
+      showError(error instanceof Error ? error.message : 'Unable to load all enrolled students for fee generation.');
+    } finally {
+      setFeeGenerationStudentsLoading(false);
+    }
+  };
+
   // Generate one MongoDB-backed monthly voucher for every active student in the selected class.
   const handleCreateFeeVouchers = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1516,8 +1565,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       showError('Please enter a valid class, billing month, year, fee amount and due date.');
       return;
     }
-    const targets = students.filter(student =>
-      student.academic_status === 'Active' && student.class_name.trim() === className
+    const targets = feeGenerationStudents.filter(student =>
+      String(student.academic_status || '').trim().toLowerCase() === 'active' &&
+      student.class_name.trim() === className
     );
     if (targets.length === 0) {
       showError('No active students were found in the selected class. Check student enrollment and class names.');
@@ -3166,21 +3216,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    const activeClassNames = Array.from(new Set(students
-                      .filter(student => student.academic_status === 'Active')
-                      .map(student => student.class_name.trim())
-                      .filter(Boolean)));
-                    const firstClass = activeClassNames[0] || '';
-                    const configuredClass = classes.find(item => item.name === firstClass);
-                    setFeeVoucherDraft(current => ({
-                      ...current,
-                      class_name: firstClass,
-                      tuition_fee: configuredClass?.monthly_tuition_fee ? String(configuredClass.monthly_tuition_fee) : current.tuition_fee,
-                    }));
-                    setShowCreateFeeModal(true);
-                  }}
-                  disabled={students.every(student => student.academic_status !== 'Active')}
+                  onClick={handleOpenCreateFeeModal}
+                  disabled={feeGenerationStudentsLoading || feeVoucherSaving}
                   className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-emerald-900 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Plus className="h-4 w-4" /> Generate Monthly Challans
@@ -6840,9 +6877,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <div className="mb-5 flex items-start justify-between gap-4">
               <div>
                 <h3 className="text-lg font-bold text-neutral-900">Generate Monthly Fee Challans</h3>
-                <p className="mt-1 text-xs text-neutral-500">Creates one voucher for each active student in the selected class. Existing vouchers for the same month and year are safely skipped.</p>
+                <p className="mt-1 text-xs text-neutral-500">Creates one voucher for every active enrolled student in the selected class, including students with no previous fee record. Existing vouchers for the same month and year are safely skipped.</p>
               </div>
-              <button type="button" onClick={() => setShowCreateFeeModal(false)} disabled={feeVoucherSaving} className="rounded-lg p-2 text-neutral-500 hover:bg-neutral-100 disabled:opacity-40" aria-label="Close fee voucher form"><X className="h-5 w-5" /></button>
+              <button type="button" onClick={() => setShowCreateFeeModal(false)} disabled={feeVoucherSaving || feeGenerationStudentsLoading} className="rounded-lg p-2 text-neutral-500 hover:bg-neutral-100 disabled:opacity-40" aria-label="Close fee voucher form"><X className="h-5 w-5" /></button>
             </div>
             <form onSubmit={handleCreateFeeVouchers} className="grid gap-4 sm:grid-cols-2">
               <label className="grid gap-1 text-xs font-semibold text-neutral-700 sm:col-span-2">
@@ -6862,11 +6899,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   className="min-h-10 rounded-lg border border-neutral-300 px-3 font-normal"
                 >
                   <option value="">Select class</option>
-                  {Array.from(new Set(students.filter(student => student.academic_status === 'Active').map(student => student.class_name.trim()).filter(Boolean))).sort().map(className => (
+                  {Array.from(new Set(feeGenerationStudents.map(student => student.class_name.trim()).filter(Boolean))).sort().map(className => (
                     <option key={className} value={className}>{className}</option>
                   ))}
                 </select>
-                <span className="font-normal text-neutral-500">{students.filter(student => student.academic_status === 'Active' && student.class_name.trim() === feeVoucherDraft.class_name.trim()).length} active student(s) will receive a voucher.</span>
+                <span className="font-normal text-neutral-500">{feeGenerationStudents.filter(student => student.class_name.trim() === feeVoucherDraft.class_name.trim()).length} active student(s) will receive a voucher.</span>
               </label>
               <label className="grid gap-1 text-xs font-semibold text-neutral-700">
                 Billing month
