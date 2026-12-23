@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api, establishAuthenticatedSession } from '../services/api';
+import type { ClassItem } from '../types';
 
 interface LoginModalProps {
   isOpen: boolean;
@@ -67,7 +68,9 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   const [stdFatherName, setStdFatherName] = useState('');
   const [stdPhone, setStdPhone] = useState('');
   const [stdAddress, setStdAddress] = useState('Paharpur, Dera Ismail Khan');
-  const [stdClassName, setStdClassName] = useState('Grade 9 - Matric');
+  const [stdClassName, setStdClassName] = useState('');
+  const [studentClasses, setStudentClasses] = useState<ClassItem[]>([]);
+  const [studentClassesLoading, setStudentClassesLoading] = useState(false);
   const [stdSection, setStdSection] = useState('A');
 
   // Parent Signup State
@@ -149,6 +152,44 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     }
   }, [isOpen, initialTab, initialResetToken]);
 
+  // Load canonical class records from the MongoDB-backed public class catalog.
+  useEffect(() => {
+    if (!isOpen || activeTab !== 'student-signup') return;
+    let cancelled = false;
+    setStudentClassesLoading(true);
+
+    api.getClasses()
+      .then(records => {
+        const availableClasses = Array.isArray(records)
+          ? records.filter((item): item is ClassItem =>
+              Boolean(item && typeof item.id === 'string' && typeof item.name === 'string' && item.name.trim())
+            )
+          : [];
+        if (cancelled) return;
+        setStudentClasses(availableClasses);
+        setStdClassName(current =>
+          availableClasses.some(item => item.name === current) ? current : availableClasses[0]?.name ?? ''
+        );
+        if (availableClasses.length === 0) {
+          setError('No academic classes are currently available. Please contact the school office.');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setStudentClasses([]);
+          setStdClassName('');
+          setError('Unable to load the school class list. Please close and reopen Student Signup.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setStudentClassesLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, activeTab]);
+
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -198,6 +239,11 @@ export const LoginModal: React.FC<LoginModalProps> = ({
 
     if (stdPassword.length < 6) {
       setError('Password must be at least 6 characters long.');
+      return;
+    }
+
+    if (!studentClasses.some(item => item.name === stdClassName)) {
+      setError('Please select a class from the current school class list.');
       return;
     }
 
@@ -985,18 +1031,21 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                     id="std-class"
                     value={stdClassName}
                     onChange={e => setStdClassName(e.target.value)}
+                    disabled={studentClassesLoading || studentClasses.length === 0}
+                    required
                     className="w-full text-xs py-2 pl-9 pr-3 bg-neutral-50 border border-neutral-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-700"
                   >
-                    <option value="Playgroup & Nursery">Playgroup &amp; Nursery</option>
-                    <option value="Kindergarten (KG)">Kindergarten (KG)</option>
-                    <option value="Grade 1 - Primary">Grade 1 - Primary</option>
-                    <option value="Grade 5 - Primary">Grade 5 - Primary</option>
-                    <option value="Grade 8 - Middle">Grade 8 - Middle</option>
-                    <option value="Grade 9 - Matric">Grade 9 - Matric (Science)</option>
-                    <option value="Grade 10 - Matric">Grade 10 - Matric (Science)</option>
-                    <option value="F.Sc Pre-Medical (Part-I)">F.Sc Pre-Medical</option>
-                    <option value="F.Sc Pre-Engineering (Part-I)">F.Sc Pre-Engineering</option>
-                    <option value="ICS (Computer Science Part-I)">ICS Computer Science</option>
+                    {studentClassesLoading ? (
+                      <option value="">Loading school classes...</option>
+                    ) : studentClasses.length === 0 ? (
+                      <option value="">No classes available</option>
+                    ) : (
+                      studentClasses.map(classItem => (
+                        <option key={classItem.id} value={classItem.name}>
+                          {classItem.name}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
               </div>
@@ -1054,7 +1103,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
 
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || studentClassesLoading || studentClasses.length === 0}
               className="min-h-[44px] w-full py-3 text-xs font-bold text-white bg-emerald-900 hover:bg-emerald-800 disabled:opacity-50 rounded-xl shadow-xs transition-colors cursor-pointer mt-2"
             >
               {loading ? 'Creating Student Account...' : 'Complete Student Registration'}
