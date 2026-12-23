@@ -124,3 +124,12 @@ test('admin payment proof viewer supports authenticated private image and PDF do
   assert.ok(student.includes('api.uploadFile(dataUrl, file.name)'));
   assert.ok(student.includes('application/pdf'));
 });
+
+
+test('student sees selected deposit slip image or PDF preview before submitting payment', () => {
+  const student = readFileSync(new URL('../src/components/StudentPortal.tsx', import.meta.url), 'utf8');
+  assert.ok(student.includes('Preview your deposit slip before submitting'));
+  assert.ok(student.includes('Selected bank deposit slip preview'));
+  assert.ok(student.includes('title="Deposit slip preview"'));
+  assert.ok(student.includes('setPaySlipPreviewUrl(reader.result)'));
+});
