@@ -17,7 +17,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!api/|assets/|src/assets/|favicon\\.ico).*)",
+      "source": "/((?!api/|assets/|src/assets/|favicon\\.ico|robots\\.txt|sitemap\\.xml|llms\\.txt|\\.well-known/).*)",
       "destination": "/index.html"
     }
   ]
