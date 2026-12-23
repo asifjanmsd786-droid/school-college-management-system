@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { AuthenticatedImage } from './ui/AuthenticatedImage';
+import { AuthenticatedDocument } from './ui/AuthenticatedDocument';
 import { usePanelHistory } from '../hooks/usePanelHistory';
 import { QRCodeSVG } from 'qrcode.react';
 import {
@@ -4233,14 +4234,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </button>
                     </div>
                     <div className="max-h-[70vh] overflow-auto flex items-center justify-center bg-neutral-50 rounded-xl p-2">
-                      <img
+                      <AuthenticatedDocument
                         src={slipZoomImageUrl}
-                        alt="Bank Deposit Slip Proof"
+                        title="Bank Deposit Slip Proof"
                         className="max-w-full max-h-[65vh] object-contain rounded-lg"
-                        onError={(e: any) => {
-                          e.currentTarget.src = '';
-                          e.currentTarget.alt = 'Deposit slip document preview not available as an image file.';
-                        }}
                       />
                     </div>
                   </div>

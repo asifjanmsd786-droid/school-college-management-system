@@ -264,6 +264,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const [payDepositDate, setPayDepositDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [payDepositSlipRef, setPayDepositSlipRef] = useState<string>('');
   const [paySlipAttachmentUrl, setPaySlipAttachmentUrl] = useState<string>('');
+  const [paySlipUploading, setPaySlipUploading] = useState<boolean>(false);
+  const [paySlipFilename, setPaySlipFilename] = useState<string>('');
   const [payParentPhone, setPayParentPhone] = useState<string>(user?.phone || '');
   const [payNotes, setPayNotes] = useState<string>('');
   const [payModalSubmitting, setPayModalSubmitting] = useState<boolean>(false);
@@ -846,6 +848,11 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
 
     if (amt > payingFee.pending_amount) {
       setPayModalError(`Payment amount cannot exceed voucher remaining balance (PKR ${payingFee.pending_amount.toLocaleString()}).`);
+      return;
+    }
+
+    if (paySlipUploading) {
+      setPayModalError('Please wait for the deposit slip upload to finish.');
       return;
     }
 
@@ -3844,15 +3851,59 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                     />
                   </div>
 
-                  <div className="space-y-1">
+                  <div className="space-y-2">
                     <label className="text-[11px] font-semibold text-neutral-700 block">
-                      Deposit Slip Document URL (Optional):
+                      Upload Deposit Slip Proof (JPG, PNG, WebP or PDF · max 5 MB):
                     </label>
                     <input
-                      type="text"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf"
+                      disabled={paySlipUploading || payModalSubmitting}
+                      onChange={async event => {
+                        const file = event.currentTarget.files?.[0];
+                        if (!file) return;
+                        const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+                        if (!allowedTypes.includes(file.type)) {
+                          setPayModalError('Please choose a JPG, PNG, WebP or PDF deposit slip.');
+                          event.currentTarget.value = '';
+                          return;
+                        }
+                        if (file.size <= 0 || file.size > 5 * 1024 * 1024) {
+                          setPayModalError('Deposit slip must be smaller than 5 MB.');
+                          event.currentTarget.value = '';
+                          return;
+                        }
+                        setPaySlipUploading(true);
+                        setPayModalError(null);
+                        try {
+                          const dataUrl = await new Promise<string>((resolve, reject) => {
+                            const reader = new FileReader();
+                            reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Unable to read the selected deposit slip.'));
+                            reader.onerror = () => reject(new Error('Unable to read the selected deposit slip.'));
+                            reader.readAsDataURL(file);
+                          });
+                          const uploaded = await api.uploadFile(dataUrl, file.name);
+                          setPaySlipAttachmentUrl(uploaded.url);
+                          setPaySlipFilename(file.name);
+                        } catch (error: unknown) {
+                          setPayModalError(error instanceof Error ? error.message : 'Deposit slip upload failed.');
+                        } finally {
+                          setPaySlipUploading(false);
+                        }
+                      }}
+                      className="w-full py-2 px-3 rounded-lg border border-neutral-300 text-xs bg-white"
+                    />
+                    {paySlipUploading && <p className="text-xs text-emerald-700">Uploading deposit slip securely…</p>}
+                    {paySlipFilename && paySlipAttachmentUrl && (
+                      <p className="text-xs text-emerald-700">Proof attached: {paySlipFilename}</p>
+                    )}
+                    <p className="text-[10px] text-neutral-500">The uploaded file is stored privately. Admin accounts can open image and PDF proofs for verification.</p>
+                    <label className="text-[10px] font-medium text-neutral-500 block">Or paste an existing document URL:</label>
+                    <input
+                      type="url"
                       value={paySlipAttachmentUrl}
-                      onChange={e => setPaySlipAttachmentUrl(e.target.value)}
-                      placeholder="https://... or slip reference photo URL"
+                      onChange={e => { setPaySlipAttachmentUrl(e.target.value); setPaySlipFilename(''); }}
+                      placeholder="https://..."
                       className="w-full py-2 px-3 rounded-lg border border-neutral-300 text-xs font-mono bg-white"
                     />
                   </div>
