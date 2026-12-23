@@ -111,3 +111,16 @@ test('student pay outstanding dues loads a fresh unpaid voucher before opening t
   assert.ok(portal.includes('payVoucherLoading'));
   assert.ok(portal.includes('payActionError'));
 });
+
+
+test('admin payment proof viewer supports authenticated private image and PDF documents', () => {
+  const admin = readFileSync(new URL('../src/components/AdminDashboard.tsx', import.meta.url), 'utf8');
+  const viewer = readFileSync(new URL('../src/components/ui/AuthenticatedDocument.tsx', import.meta.url), 'utf8');
+  const student = readFileSync(new URL('../src/components/StudentPortal.tsx', import.meta.url), 'utf8');
+  assert.ok(admin.includes('<AuthenticatedDocument'));
+  assert.ok(viewer.includes("src.includes('/api/documents/')"));
+  assert.ok(viewer.includes("detectedType !== 'application/pdf'"));
+  assert.ok(viewer.includes('URL.createObjectURL(blob)'));
+  assert.ok(student.includes('api.uploadFile(dataUrl, file.name)'));
+  assert.ok(student.includes('application/pdf'));
+});
