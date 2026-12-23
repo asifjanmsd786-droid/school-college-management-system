@@ -266,6 +266,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const [paySlipAttachmentUrl, setPaySlipAttachmentUrl] = useState<string>('');
   const [paySlipUploading, setPaySlipUploading] = useState<boolean>(false);
   const [paySlipFilename, setPaySlipFilename] = useState<string>('');
+  const [paySlipPreviewUrl, setPaySlipPreviewUrl] = useState<string>('');
+  const [paySlipPreviewType, setPaySlipPreviewType] = useState<string>('');
   const [payParentPhone, setPayParentPhone] = useState<string>(user?.phone || '');
   const [payNotes, setPayNotes] = useState<string>('');
   const [payModalSubmitting, setPayModalSubmitting] = useState<boolean>(false);
@@ -3878,7 +3880,15 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                         try {
                           const dataUrl = await new Promise<string>((resolve, reject) => {
                             const reader = new FileReader();
-                            reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Unable to read the selected deposit slip.'));
+                            reader.onload = () => {
+                              if (typeof reader.result !== 'string') {
+                                reject(new Error('Unable to read the selected deposit slip.'));
+                                return;
+                              }
+                              setPaySlipPreviewUrl(reader.result);
+                              setPaySlipPreviewType(file.type);
+                              resolve(reader.result);
+                            };
                             reader.onerror = () => reject(new Error('Unable to read the selected deposit slip.'));
                             reader.readAsDataURL(file);
                           });
@@ -3895,14 +3905,35 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                     />
                     {paySlipUploading && <p className="text-xs text-emerald-700">Uploading deposit slip securely…</p>}
                     {paySlipFilename && paySlipAttachmentUrl && (
-                      <p className="text-xs text-emerald-700">Proof attached: {paySlipFilename}</p>
+                      <p className="text-xs text-emerald-700">Proof uploaded: {paySlipFilename}</p>
+                    )}
+                    {paySlipPreviewUrl && (
+                      <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-semibold text-emerald-900">Preview your deposit slip before submitting</p>
+                          <span className="text-[10px] text-emerald-800">Check that it is clear and correct</span>
+                        </div>
+                        {paySlipPreviewType === 'application/pdf' ? (
+                          <iframe
+                            src={paySlipPreviewUrl}
+                            title="Deposit slip preview"
+                            className="h-80 w-full rounded-lg border border-neutral-200 bg-white"
+                          />
+                        ) : (
+                          <img
+                            src={paySlipPreviewUrl}
+                            alt="Selected bank deposit slip preview"
+                            className="max-h-80 w-full rounded-lg border border-neutral-200 bg-white object-contain"
+                          />
+                        )}
+                      </div>
                     )}
                     <p className="text-[10px] text-neutral-500">The uploaded file is stored privately. Admin accounts can open image and PDF proofs for verification.</p>
                     <label className="text-[10px] font-medium text-neutral-500 block">Or paste an existing document URL:</label>
                     <input
                       type="url"
                       value={paySlipAttachmentUrl}
-                      onChange={e => { setPaySlipAttachmentUrl(e.target.value); setPaySlipFilename(''); }}
+                      onChange={e => { setPaySlipAttachmentUrl(e.target.value); setPaySlipFilename(''); setPaySlipPreviewUrl(''); setPaySlipPreviewType(''); }}
                       placeholder="https://..."
                       className="w-full py-2 px-3 rounded-lg border border-neutral-300 text-xs font-mono bg-white"
                     />
