@@ -99,3 +99,15 @@ test('admin fee generation loads all student pages instead of relying on the def
   assert.ok(dashboard.includes('feeGenerationStudents.map'));
   assert.ok(dashboard.includes('handleOpenCreateFeeModal'));
 });
+
+
+test('student pay outstanding dues loads a fresh unpaid voucher before opening the payment form', () => {
+  const portal = readFileSync(new URL('../src/components/StudentPortal.tsx', import.meta.url), 'utf8');
+  assert.ok(portal.includes('const handleOpenPayModal = async (targetFee?: FeeRecord)'));
+  assert.ok(portal.includes('api.getFees('));
+  assert.ok(portal.includes('Number(fee.pending_amount) > 0'));
+  assert.ok(portal.includes('setPayingFee(selectedFee)'));
+  assert.ok(portal.includes('setShowPayModal(true)'));
+  assert.ok(portal.includes('payVoucherLoading'));
+  assert.ok(portal.includes('payActionError'));
+});
