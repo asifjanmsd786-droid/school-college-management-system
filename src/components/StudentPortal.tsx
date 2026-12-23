@@ -267,6 +267,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const [payParentPhone, setPayParentPhone] = useState<string>(user?.phone || '');
   const [payNotes, setPayNotes] = useState<string>('');
   const [payModalSubmitting, setPayModalSubmitting] = useState<boolean>(false);
+  const [payVoucherLoading, setPayVoucherLoading] = useState<boolean>(false);
+  const [payActionError, setPayActionError] = useState<string | null>(null);
   const [payModalError, setPayModalError] = useState<string | null>(null);
   const [payModalSuccess, setPayModalSuccess] = useState<string | null>(null);
 
@@ -777,17 +779,53 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   };
 
   // Payment Modal Handlers
-  const handleOpenPayModal = (targetFee?: FeeRecord) => {
+  const handleOpenPayModal = async (targetFee?: FeeRecord) => {
+    setPayActionError(null);
     setPayModalError(null);
     setPayModalSuccess(null);
-    if (targetFee) {
-      setPayingFee(targetFee);
-      setPayAmount(targetFee.pending_amount);
-    } else {
-      const pendingVoucher = fees.find(f => f.pending_amount > 0);
-      setPayingFee(pendingVoucher || null);
-      setPayAmount(pendingVoucher ? pendingVoucher.pending_amount : (feeSummary?.total_outstanding || 0));
+
+    let selectedFee = targetFee;
+    if (!selectedFee) {
+      setPayVoucherLoading(true);
+      try {
+        const targetStudentId = selectedStudentId || student?.id || user?.linked_id || '';
+        const latestFees = await api.getFees(
+          targetStudentId ? { student_id: targetStudentId } : undefined
+        );
+        const currentFees = Array.isArray(latestFees) ? latestFees : [];
+        setFees(currentFees);
+
+        // The summary can include several vouchers. This form submits one voucher
+        // at a time, starting with the earliest due outstanding voucher.
+        selectedFee = currentFees
+          .filter(fee => Number.isFinite(Number(fee.pending_amount)) && Number(fee.pending_amount) > 0)
+          .sort((left, right) =>
+            String(left.due_date || '9999-12-31').localeCompare(String(right.due_date || '9999-12-31')) ||
+            Number(left.year) - Number(right.year)
+          )[0];
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : 'Unable to load your outstanding fee vouchers.';
+        setPayActionError(message);
+        setPayVoucherLoading(false);
+        return;
+      } finally {
+        setPayVoucherLoading(false);
+      }
+
+      if (!selectedFee) {
+        await loadPaymentData(selectedStudentId || student?.id || undefined);
+        setPayActionError('No unpaid fee voucher was found. Please refresh the Fees page or contact the accounts office if your balance still shows outstanding.');
+        return;
+      }
     }
+
+    if (Number(selectedFee.pending_amount) <= 0) {
+      setPayActionError('This fee voucher is already fully paid. Refresh the Fees page and select an unpaid voucher.');
+      return;
+    }
+
+    setPayingFee(selectedFee);
+    setPayAmount(selectedFee.pending_amount);
     setPayBankName(paymentSettings?.bank_accounts?.[0]?.bank_name || '');
     setPayDepositDate(new Date().toISOString().split('T')[0]);
     setShowPayModal(true);
@@ -2730,15 +2768,19 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                   </div>
                 </div>
 
+                {payActionError && (
+                  <p role="alert" className="text-xs font-medium text-rose-300 sm:text-right">{payActionError}</p>
+                )}
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
                   <button
                     type="button"
-                    onClick={() => handleOpenPayModal()}
-                    disabled={(feeSummary?.total_outstanding ?? totalPendingFee) <= 0}
+                    onClick={() => void handleOpenPayModal()}
+                    disabled={payVoucherLoading || (feeSummary?.total_outstanding ?? totalPendingFee) <= 0}
+                    aria-busy={payVoucherLoading}
                     className="min-h-[44px] px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:bg-neutral-800 disabled:text-neutral-500 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-bold rounded-xl flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
                   >
-                    <CreditCard className="w-4 h-4" />
-                    <span>{(feeSummary?.total_outstanding ?? totalPendingFee) > 0 ? 'Pay Outstanding Dues' : 'Dues Cleared'}</span>
+                    {payVoucherLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <CreditCard className="w-4 h-4" />}
+                    <span>{payVoucherLoading ? 'Loading Outstanding Dues...' : (feeSummary?.total_outstanding ?? totalPendingFee) > 0 ? 'Pay Outstanding Dues' : 'Dues Cleared'}</span>
                   </button>
                   <button
                     type="button"
