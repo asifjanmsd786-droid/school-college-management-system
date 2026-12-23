@@ -1,6 +1,7 @@
 import React from 'react';
 import { ArrowRight, MapPin, CheckCircle2, BookOpen, ShieldCheck } from 'lucide-react';
 import { SchoolSettings } from '../types';
+import heroCampusImage from '../assets/images/hero_school_campus_1790606578302.jpg';
 
 interface HeroSectionProps {
   settings: SchoolSettings;
@@ -19,10 +20,13 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
         {/* Background Campus Image with balanced contrast scrim */}
         <div className="ssc-hero-media absolute inset-0 z-0">
           <img
-            src="/src/assets/images/hero_school_campus_1790606578302.jpg"
+            src={heroCampusImage}
             alt="Shawan School and College Campus in Paharpur"
+            width={1376}
+            height={768}
+            fetchPriority="high"
+            decoding="async"
             className="w-full h-full object-cover object-center"
-            referrerPolicy="no-referrer"
           />
           <div className="ssc-hero-scrim absolute inset-0 bg-gradient-to-r from-neutral-950/95 via-neutral-950/85 to-neutral-950/50" />
         </div>
