@@ -907,7 +907,6 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         setTimeout(() => setViewingReceiptPayment(res.payment), 1200);
       }
 
-      setPayActionError('Payment submitted successfully. Your bank deposit is awaiting admin verification.');
       window.setTimeout(() => {
         setShowPayModal(false);
         setPayingFee(null);
