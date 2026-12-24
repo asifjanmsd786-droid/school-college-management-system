@@ -8064,7 +8064,13 @@ router.patch('/parent/payments/:paymentId/slip-proof', authenticateToken, requir
     const user = req.user!;
     const paymentId = String(req.params.paymentId || '').trim();
     const attachmentUrl = String(req.body?.receipt_attachment_url || '').trim();
-    const documentMatch = attachmentUrl.match(/^\\/api\\/documents\\/([A-Za-z0-9_-]+\\.(?:jpg|jpeg|png|webp|pdf))$/i);
+    let documentPath = '';
+    try {
+      documentPath = new URL(attachmentUrl, 'http://localhost').pathname;
+    } catch {
+      documentPath = '';
+    }
+    const documentMatch = documentPath.match(/^\\/api\\/documents\\/([A-Za-z0-9_-]+\\.(?:jpg|jpeg|png|webp|pdf))$/i);
     if (!documentMatch) {
       return res.status(400).json({ error: 'Upload a valid private deposit slip before attaching it to this payment.' });
     }
@@ -8102,7 +8108,7 @@ router.patch('/parent/payments/:paymentId/slip-proof', authenticateToken, requir
       return res.status(403).json({ error: 'The uploaded slip could not be verified for this student.' });
     }
 
-    payment.receipt_attachment_url = attachmentUrl;
+    payment.receipt_attachment_url = `/api/documents/${documentMatch[1]}`;
     payment.status = 'Pending Verification';
     payment.verification_status = 'Pending';
     payment.rejection_reason = '';
