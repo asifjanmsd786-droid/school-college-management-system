@@ -255,6 +255,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
   const [feeSummary, setFeeSummary] = useState<OutstandingFeeSummary | null>(null);
   const [paymentSettings, setPaymentSettings] = useState<PaymentSettings | null>(null);
   const [paymentHistory, setPaymentHistory] = useState<PaymentTransaction[]>([]);
+  const [reuploadingPaymentId, setReuploadingPaymentId] = useState<string | null>(null);
   const [viewingReceiptPayment, setViewingReceiptPayment] = useState<PaymentTransaction | null>(null);
   const [showPayModal, setShowPayModal] = useState<boolean>(false);
   const [payingFee, setPayingFee] = useState<FeeRecord | null>(null);
@@ -855,6 +856,11 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
 
     if (paySlipUploading) {
       setPayModalError('Please wait for the deposit slip upload to finish.');
+      return;
+    }
+
+    if (payMethod === 'Bank Deposit' && !paySlipAttachmentUrl.startsWith('/api/documents/')) {
+      setPayModalError('Please upload the bank deposit slip and wait until the secure upload is complete before submitting.');
       return;
     }
 
@@ -2985,10 +2991,46 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                               >
                                 View Receipt
                               </button>
-                            ) : p.status === 'Rejected' ? (
-                              <span className="text-[11px] text-rose-600 italic" title={p.rejection_reason}>
-                                Rejected: {p.rejection_reason || 'Slip mismatch'}
-                              </span>
+                            ) : p.status === 'Rejected' || p.verification_status === 'Rejected' ? (
+                              <div className="flex flex-col items-end gap-2">
+                                <span className="text-[11px] text-rose-600 italic text-right" title={p.rejection_reason}>
+                                  Rejected: {p.rejection_reason || 'Slip mismatch'}
+                                </span>
+                                <label className="inline-flex cursor-pointer items-center rounded-md border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-900 hover:bg-emerald-100">
+                                  {reuploadingPaymentId === p.id ? 'Uploading…' : 'Upload Missing / Correct Slip'}
+                                  <input
+                                    type="file"
+                                    accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf"
+                                    disabled={reuploadingPaymentId !== null}
+                                    className="sr-only"
+                                    onChange={async event => {
+                                      const file = event.currentTarget.files?.[0];
+                                      event.currentTarget.value = '';
+                                      if (!file) return;
+                                      if (!['image/jpeg', 'image/png', 'image/webp', 'application/pdf'].includes(file.type) || file.size <= 0 || file.size > 5 * 1024 * 1024) {
+                                        showError('Choose a JPG, PNG, WebP or PDF slip smaller than 5 MB.');
+                                        return;
+                                      }
+                                      setReuploadingPaymentId(p.id);
+                                      try {
+                                        const dataUrl = await new Promise<string>((resolve, reject) => {
+                                          const reader = new FileReader();
+                                          reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Unable to read the selected slip.'));
+                                          reader.onerror = () => reject(new Error('Unable to read the selected slip.'));
+                                          reader.readAsDataURL(file);
+                                        });
+                                        const uploaded = await api.uploadFile(dataUrl, file.name, p.student_id);
+                                        await api.attachRejectedPaymentSlip(p.id, uploaded.url);
+                                        await loadPaymentData(targetStudentId);
+                                      } catch (error: unknown) {
+                                        showError(error instanceof Error ? error.message : 'Replacement slip upload failed.');
+                                      } finally {
+                                        setReuploadingPaymentId(null);
+                                      }
+                                    }}
+                                  />
+                                </label>
+                              </div>
                             ) : (
                               <span className="text-[11px] text-neutral-400 italic">
                                 Verification in progress
@@ -3892,7 +3934,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                             reader.onerror = () => reject(new Error('Unable to read the selected deposit slip.'));
                             reader.readAsDataURL(file);
                           });
-                          const uploaded = await api.uploadFile(dataUrl, file.name);
+                          const uploaded = await api.uploadFile(dataUrl, file.name, payingFee?.student_id);
                           setPaySlipAttachmentUrl(uploaded.url);
                           setPaySlipFilename(file.name);
                         } catch (error: unknown) {
