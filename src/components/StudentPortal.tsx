@@ -3008,9 +3008,10 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                                       event.currentTarget.value = '';
                                       if (!file) return;
                                       if (!['image/jpeg', 'image/png', 'image/webp', 'application/pdf'].includes(file.type) || file.size <= 0 || file.size > 5 * 1024 * 1024) {
-                                        showError('Choose a JPG, PNG, WebP or PDF slip smaller than 5 MB.');
+                                        setPayActionError('Choose a JPG, PNG, WebP or PDF slip smaller than 5 MB.');
                                         return;
                                       }
+                                      setPayActionError(null);
                                       setReuploadingPaymentId(p.id);
                                       try {
                                         const dataUrl = await new Promise<string>((resolve, reject) => {
@@ -3021,9 +3022,10 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
                                         });
                                         const uploaded = await api.uploadFile(dataUrl, file.name, p.student_id);
                                         await api.attachRejectedPaymentSlip(p.id, uploaded.url);
-                                        await loadPaymentData(targetStudentId);
+                                        await loadPaymentData(p.student_id);
+                                        setPayActionError('Slip uploaded successfully. Your payment is now pending admin verification.');
                                       } catch (error: unknown) {
-                                        showError(error instanceof Error ? error.message : 'Replacement slip upload failed.');
+                                        setPayActionError(error instanceof Error ? error.message : 'Replacement slip upload failed.');
                                       } finally {
                                         setReuploadingPaymentId(null);
                                       }
