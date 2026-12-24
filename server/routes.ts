@@ -7870,7 +7870,35 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
       return res.status(403).json({ error: 'Access denied: This fee voucher does not belong to the selected student' });
     }
 
-    const cleanSlipRef = String(deposit_slip_ref || notes || '').trim();
+    // A bank-deposit request must carry a real private document uploaded by
+    // this account for this student. Never persist an empty or arbitrary URL.
+    let canonicalReceiptAttachmentUrl = '';
+    if (method === 'Bank Deposit' || method === 'Bank Transfer') {
+      let slipPath = '';
+      try {
+        slipPath = new URL(String(receipt_attachment_url || ''), 'http://localhost').pathname;
+      } catch {
+        slipPath = '';
+      }
+      const slipMatch = slipPath.match(/^\/api\/documents\/([A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp|pdf))$/i);
+      if (!slipMatch) {
+        return res.status(400).json({ error: 'Upload your bank deposit slip before submitting the payment.' });
+      }
+      const storedSlip = await StoredDocumentModel.findOne({
+        filename: slipMatch[1],
+        student_id: String(feeDoc.student_id),
+        uploaded_by_user_id: user.id,
+        category: 'student_document',
+        visibility: 'private',
+        mime_type: { $in: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] },
+      }).lean();
+      if (!storedSlip) {
+        return res.status(403).json({ error: 'The uploaded deposit slip could not be verified for this student account.' });
+      }
+      canonicalReceiptAttachmentUrl = `/api/documents/${slipMatch[1]}`;
+    }
+
+    const cleanSlipRef = String(deposit_slip_ref || '').trim();
     if (cleanSlipRef) {
       const [existingTxnDoc, existingEmbeddedTxn] = await Promise.all([
         FeePaymentModel.findOne({ transaction_id: cleanSlipRef }).lean(),
@@ -7955,7 +7983,7 @@ router.post('/parent/payments/initiate', authenticateToken, requireRole(['parent
         account_number: account_number || '',
         deposit_date: deposit_date || new Date().toISOString().split('T')[0],
         deposit_slip_ref: cleanSlipRef,
-        receipt_attachment_url: receipt_attachment_url || '',
+        receipt_attachment_url: canonicalReceiptAttachmentUrl,
         notes: notes || 'Bank deposit submitted by parent, awaiting verification',
         received_by: 'Accounts Office (Pending Review)',
       });
