@@ -859,7 +859,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
       return;
     }
 
-    if (payMethod === 'Bank Deposit' && !paySlipAttachmentUrl.startsWith('/api/documents/')) {
+    if (payMethod === 'Bank Deposit' && !paySlipAttachmentUrl.includes('/api/documents/')) {
       setPayModalError('Please upload the bank deposit slip and wait until the secure upload is complete before submitting.');
       return;
     }
