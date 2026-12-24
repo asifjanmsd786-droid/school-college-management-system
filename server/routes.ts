@@ -8070,7 +8070,7 @@ router.patch('/parent/payments/:paymentId/slip-proof', authenticateToken, requir
     } catch {
       documentPath = '';
     }
-    const documentMatch = documentPath.match(/^\\/api\\/documents\\/([A-Za-z0-9_-]+\\.(?:jpg|jpeg|png|webp|pdf))$/i);
+    const documentMatch = documentPath.match(/^\/api\/documents\/([A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp|pdf))$/i);
     if (!documentMatch) {
       return res.status(400).json({ error: 'Upload a valid private deposit slip before attaching it to this payment.' });
     }
