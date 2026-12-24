@@ -882,23 +882,37 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
         notes: payNotes,
       });
 
-      setPayModalSuccess(res.message || 'Payment processed successfully.');
-      if (selectedStudentId) {
-        const details = await api.getStudentById(selectedStudentId).catch(() => null);
+      setPayModalSuccess(res.message || 'Payment submitted successfully and is awaiting admin verification.');
+
+      // Clear every sensitive/form field only after the server confirms persistence.
+      setPayAmount('');
+      setPayBankName('');
+      setPayDepositDate(new Date().toISOString().split('T')[0]);
+      setPayDepositSlipRef('');
+      setPaySlipAttachmentUrl('');
+      setPaySlipFilename('');
+      setPaySlipPreviewUrl('');
+      setPaySlipPreviewType('');
+      setPayParentPhone(user?.phone || '');
+      setPayNotes('');
+
+      const targetStudentId = payingFee.student_id || selectedStudentId || student?.id;
+      if (targetStudentId) {
+        const details = await api.getStudentById(targetStudentId).catch(() => null);
         if (details?.fees) setFees(details.fees);
-        await loadPaymentData(selectedStudentId);
+        await loadPaymentData(targetStudentId);
       }
 
       if (res.payment.status === 'Paid') {
-        setTimeout(() => {
-          setViewingReceiptPayment(res.payment);
-        }, 1200);
+        setTimeout(() => setViewingReceiptPayment(res.payment), 1200);
       }
 
-      setTimeout(() => {
+      setPayActionError('Payment submitted successfully. Your bank deposit is awaiting admin verification.');
+      window.setTimeout(() => {
         setShowPayModal(false);
+        setPayingFee(null);
         setPayModalSuccess(null);
-      }, 2000);
+      }, 1800);
     } catch (err: any) {
       setPayModalError(err.message || 'Failed to submit fee payment.');
     } finally {
