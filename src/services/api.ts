@@ -570,6 +570,11 @@ export const api = {
     }),
   getParentPaymentHistory: () =>
     request<PaymentTransaction[]>('/parent/payments/history'),
+  attachRejectedPaymentSlip: (paymentId: string, receiptAttachmentUrl: string) =>
+    request<{ message: string; payment: PaymentTransaction }>(`/parent/payments/${encodeURIComponent(paymentId)}/slip-proof`, {
+      method: 'PATCH',
+      body: JSON.stringify({ receipt_attachment_url: receiptAttachmentUrl }),
+    }),
   getAdminPayments: (params?: {
     status?: string;
     verification_status?: string;
@@ -774,10 +779,14 @@ export const api = {
   getAuditLogs: () => request<any[]>('/audit-logs'),
 
   // Upload
-  uploadFile: async (dataUrl: string, filename: string) => {
+  uploadFile: async (dataUrl: string, filename: string, studentId?: string) => {
     const uploaded = await request<{ url: string; filename: string; size: number; mimeType: string }>('/upload', {
       method: 'POST',
-      body: JSON.stringify({ dataUrl, filename }),
+      body: JSON.stringify({
+        dataUrl,
+        filename,
+        ...(studentId ? { student_id: studentId, category: 'student_document', visibility: 'private' } : {}),
+      }),
     });
     return {
       ...uploaded,
