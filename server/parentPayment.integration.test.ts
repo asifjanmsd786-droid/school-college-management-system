@@ -10,6 +10,7 @@ import { StudentModel } from './models/Student.ts';
 import { ClassModel } from './models/Class.ts';
 import { FeeModel } from './models/Fee.ts';
 import { FeePaymentModel } from './models/FeePayment.ts';
+import { StoredDocumentModel } from './models/StoredDocument.ts';
 import { NotificationModel } from './models/Notification.ts';
 import { TeacherModel } from './models/Teacher.ts';
 import { TeacherAssignmentModel } from './models/TeacherAssignment.ts';
@@ -27,6 +28,26 @@ let baseUrl = '';
 
 function authToken(user: { id: string; email: string; role: 'parent' | 'super_admin' | 'teacher'; name: string; linked_id?: string; linked_student_ids?: string[] }) {
   return generateToken({ ...user, linked_student_ids: user.linked_student_ids || [] });
+}
+
+let integrationSlipSequence = 0;
+async function createPrivateSlip(studentId: string, userId: string, role = 'parent'): Promise<string> {
+  integrationSlipSequence += 1;
+  const filename = `integration-slip-${process.pid}-${integrationSlipSequence}.jpg`;
+  await StoredDocumentModel.create({
+    filename,
+    original_name: filename,
+    mime_type: 'image/jpeg',
+    size_bytes: 128,
+    visibility: 'private',
+    category: 'student_document',
+    uploaded_by_user_id: userId,
+    uploaded_by_role: role,
+    student_id: studentId,
+    storage_backend: 'local_fs',
+    relative_path: `private/${filename}`,
+  });
+  return `/api/documents/${filename}`;
 }
 
 async function request(path: string, token: string, init: { method?: string; body?: unknown } = {}) {
@@ -392,6 +413,7 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
   assert.equal(blockedPayment.status, 403);
 
   // A still-linked child can submit a manual deposit, but the voucher is not credited before admin approval.
+  const submittedSlip = await createPrivateSlip('STU-INTEGRATION-B', parent.record_id!);
   const submitted = await request('/parent/payments/initiate', parentToken, {
     method: 'POST',
     body: {
@@ -402,6 +424,7 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
       bank_name: 'Integration Test Bank',
       deposit_date: '2026-11-13',
       deposit_slip_ref: 'SLIP-INTEGRATION-APPROVE',
+      receipt_attachment_url: submittedSlip,
     },
   });
   assert.equal(submitted.status, 201, JSON.stringify(submitted.body));
@@ -449,6 +472,7 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
   assert.equal(feeB?.paid_amount, 1000);
   assert.equal(feeB?.payment_history.length, 1);
 
+  const rejectedSlip = await createPrivateSlip('STU-INTEGRATION-B', parent.record_id!);
   const rejectedSubmission = await request('/parent/payments/initiate', parentToken, {
     method: 'POST',
     body: {
@@ -457,6 +481,7 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
       amount: 1000,
       method: 'Bank Deposit',
       deposit_slip_ref: 'SLIP-INTEGRATION-REJECT',
+      receipt_attachment_url: rejectedSlip,
     },
   });
   assert.equal(rejectedSubmission.status, 201, JSON.stringify(rejectedSubmission.body));
@@ -484,6 +509,7 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
   assert.equal(feeB?.payment_history.length, 1);
 
   // Reusing an already settled deposit slip / transaction ID must be rejected.
+  const duplicateCheckSlip = await createPrivateSlip('STU-INTEGRATION-B', parent.record_id!);
   const duplicateSlip = await request('/parent/payments/initiate', parentToken, {
     method: 'POST',
     body: {
@@ -492,11 +518,13 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
       amount: 1000,
       method: 'Bank Deposit',
       deposit_slip_ref: 'SLIP-INTEGRATION-APPROVE',
+      receipt_attachment_url: duplicateCheckSlip,
     },
   });
   assert.equal(duplicateSlip.status, 409);
 
   // Concurrent approvals must have exactly one winner and must credit the voucher only once.
+  const concurrentSubmissionSlip = await createPrivateSlip('STU-INTEGRATION-B', parent.record_id!);
   const concurrentSubmission = await request('/parent/payments/initiate', parentToken, {
     method: 'POST',
     body: {
@@ -505,6 +533,7 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
       amount: 1000,
       method: 'Bank Deposit',
       deposit_slip_ref: 'SLIP-INTEGRATION-CONCURRENT',
+      receipt_attachment_url: concurrentSubmissionSlip,
     },
   });
   assert.equal(concurrentSubmission.status, 201, JSON.stringify(concurrentSubmission.body));
@@ -819,6 +848,7 @@ test('real MongoDB: concurrent duplicate deposit slip submissions return one suc
     name: parent.name,
     linked_student_ids: ['DUP-SLIP-STUDENT'],
   });
+  const duplicateConcurrencySlip = await createPrivateSlip('DUP-SLIP-STUDENT', parent.record_id!);
   const submit = () => request('/parent/payments/initiate', token, {
     method: 'POST',
     body: {
@@ -829,6 +859,7 @@ test('real MongoDB: concurrent duplicate deposit slip submissions return one suc
       bank_name: 'Integration Test Bank',
       deposit_date: '2026-11-13',
       deposit_slip_ref: 'DUPLICATE-SLIP-CONCURRENT-1',
+      receipt_attachment_url: duplicateConcurrencySlip,
     },
   });
 
