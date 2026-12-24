@@ -833,6 +833,13 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
     setPayAmount(selectedFee.pending_amount);
     setPayBankName(paymentSettings?.bank_accounts?.[0]?.bank_name || '');
     setPayDepositDate(new Date().toISOString().split('T')[0]);
+    setPayDepositSlipRef('');
+    setPaySlipAttachmentUrl('');
+    setPaySlipFilename('');
+    setPaySlipPreviewUrl('');
+    setPaySlipPreviewType('');
+    setPayParentPhone(user?.phone || '');
+    setPayNotes('');
     setShowPayModal(true);
   };
 
@@ -887,13 +894,13 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToWebsite })
       // Clear every sensitive/form field only after the server confirms persistence.
       setPayAmount('');
       setPayBankName('');
-      setPayDepositDate(new Date().toISOString().split('T')[0]);
+      setPayDepositDate('');
       setPayDepositSlipRef('');
       setPaySlipAttachmentUrl('');
       setPaySlipFilename('');
       setPaySlipPreviewUrl('');
       setPaySlipPreviewType('');
-      setPayParentPhone(user?.phone || '');
+      setPayParentPhone('');
       setPayNotes('');
 
       const targetStudentId = payingFee.student_id || selectedStudentId || student?.id;
