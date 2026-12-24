@@ -424,7 +424,6 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
       bank_name: 'Integration Test Bank',
       deposit_date: '2026-11-13',
       deposit_slip_ref: 'SLIP-INTEGRATION-APPROVE',
-      receipt_attachment_url: duplicateCheckSlip,
       receipt_attachment_url: submittedSlip,
     },
   });
@@ -519,6 +518,7 @@ test('real MongoDB: stale parent session loses unlinked-child access and payment
       amount: 1000,
       method: 'Bank Deposit',
       deposit_slip_ref: 'SLIP-INTEGRATION-APPROVE',
+      receipt_attachment_url: duplicateCheckSlip,
     },
   });
   assert.equal(duplicateSlip.status, 409);
