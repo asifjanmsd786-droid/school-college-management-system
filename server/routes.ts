@@ -8057,6 +8057,70 @@ router.get('/parent/payments/history', authenticateToken, async (req: Authentica
   }
 });
 
+// Allow the original student/linked parent to attach a missing slip to a rejected payment.
+router.patch('/parent/payments/:paymentId/slip-proof', authenticateToken, requireRole(['parent', 'student']), sensitiveActionRateLimiter, async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureMongoReady(res)) return;
+  try {
+    const user = req.user!;
+    const paymentId = String(req.params.paymentId || '').trim();
+    const attachmentUrl = String(req.body?.receipt_attachment_url || '').trim();
+    let documentPath = '';
+    try {
+      documentPath = new URL(attachmentUrl, 'http://localhost').pathname;
+    } catch {
+      documentPath = '';
+    }
+    const documentMatch = documentPath.match(/^\/api\/documents\/([A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp|pdf))$/i);
+    if (!documentMatch) {
+      return res.status(400).json({ error: 'Upload a valid private deposit slip before attaching it to this payment.' });
+    }
+
+    let authorizedStudentIds = new Set<string>();
+    if (user.role === 'student') {
+      const studentDoc = await StudentModel.findOne({
+        $or: [{ user_id: user.id }, { email: user.email.toLowerCase() }],
+      }).lean();
+      authorizedStudentIds = new Set(
+        [studentDoc?.record_id, studentDoc?._id?.toString(), studentDoc?.admission_no]
+          .filter(Boolean).map((value: unknown) => String(value))
+      );
+    } else if (user.role === 'parent') {
+      authorizedStudentIds = await getLinkedStudentIdsForParent(user);
+    }
+
+    const payment = await FeePaymentModel.findById(paymentId);
+    if (!payment || !authorizedStudentIds.has(String(payment.student_id || ''))) {
+      return res.status(404).json({ error: 'Rejected payment not found for this account.' });
+    }
+    if (payment.status !== 'Rejected' && payment.verification_status !== 'Rejected') {
+      return res.status(409).json({ error: 'Only rejected payments can receive a replacement slip.' });
+    }
+
+    const document = await StoredDocumentModel.findOne({
+      filename: documentMatch[1],
+      student_id: String(payment.student_id),
+      uploaded_by_user_id: user.id,
+      category: 'student_document',
+      visibility: 'private',
+      mime_type: { $in: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] },
+    }).lean();
+    if (!document) {
+      return res.status(403).json({ error: 'The uploaded slip could not be verified for this student.' });
+    }
+
+    payment.receipt_attachment_url = `/api/documents/${documentMatch[1]}`;
+    payment.status = 'Pending Verification';
+    payment.verification_status = 'Pending';
+    payment.rejection_reason = '';
+    payment.notes = [payment.notes, 'Replacement deposit slip submitted by account holder; awaiting verification.'].filter(Boolean).join(' ');
+    await payment.save();
+
+    return res.json({ message: 'Replacement slip submitted. The payment is pending admin verification.', payment: toFeePaymentDto(payment) });
+  } catch (err: unknown) {
+    return sendRouteError(res, err, 'Failed to attach replacement deposit slip');
+  }
+});
+
 // 5. Admin Payments Management & Collection Analytics
 router.get('/admin/payments', authenticateToken, requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res: Response) => {
   if (!ensureMongoReady(res)) return;
