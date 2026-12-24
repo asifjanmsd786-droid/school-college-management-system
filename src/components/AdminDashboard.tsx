@@ -676,7 +676,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       loadAdminPayments();
       loadAdminPaymentSettings();
     }
-  }, [activeSection, attClass, attDate, user, paymentTabFilter]);
+  }, [activeSection, attClass, attDate, user, paymentTabFilter, paymentSearchQuery]);
 
   const handleAdminLinkParent = async (parentId?: string, studentId?: string) => {
     const pId = parentId || manualLinkParentId;
@@ -1413,6 +1413,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       lastAdminNotificationIds.current = nextIds;
     }
   }, 12000, Boolean(user && ['super_admin', 'admin'].includes(user.role)));
+
+  // Refresh the payment verification queue while an administrator is viewing it.
+  // This ensures newly submitted student deposits appear without a manual refresh.
+  useVisiblePolling(
+    () => activeSection === 'payments' && paymentTabFilter !== 'settings'
+      ? loadAdminPayments()
+      : undefined,
+    15000,
+    Boolean(user && ['super_admin', 'admin'].includes(user.role) && activeSection === 'payments' && paymentTabFilter !== 'settings'),
+  );
 
   // Keep the attendance selector aligned with the canonical classes returned by MongoDB.
   useEffect(() => {
