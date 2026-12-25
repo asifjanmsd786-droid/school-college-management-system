@@ -142,7 +142,7 @@ test('student attendance reads the student record by user ID when the legacy lin
   });
   const student = await StudentModel.create({
     record_id: 'TR-ATT-STUDENT', user_id: studentUser.record_id, admission_no: 'TR-ATT-ADM-109',
-    roll_no: '109', full_name: 'Ali Raza', father_name: 'Kamran Khan', gender: 'Male',
+    roll_no: 'TR-ATT-109', full_name: 'Ali Raza', father_name: 'Kamran Khan', gender: 'Male',
     class_name: 'Class 10th', section: 'A', academic_status: 'Active',
   });
   await AttendanceModel.create({
