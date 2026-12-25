@@ -77,8 +77,11 @@ export const GallerySection: React.FC<GallerySectionProps> = ({ gallery }) => {
                   <img
                     src={item.image_url}
                     alt={item.title}
+                    width={640}
+                    height={480}
+                    loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                    referrerPolicy="no-referrer"
                   />
                   <div className="absolute inset-0 bg-neutral-950/20 group-hover:bg-neutral-950/40 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
                     <div className="w-9 h-9 rounded-full bg-white/95 text-neutral-900 flex items-center justify-center shadow-md">
@@ -135,8 +138,10 @@ export const GallerySection: React.FC<GallerySectionProps> = ({ gallery }) => {
                 <img
                   src={activeImage.image_url}
                   alt={activeImage.title}
+                  width={1200}
+                  height={750}
+                  decoding="async"
                   className="w-full h-full object-cover"
-                  referrerPolicy="no-referrer"
                 />
               </div>
 
