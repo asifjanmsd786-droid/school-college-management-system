@@ -995,6 +995,8 @@ test('real MongoDB: teacher dashboards and attendance are scoped to exact assign
     status: 'Active',
     email: teacherUser.email,
   });
+  // Keep the assigned class in the authoritative Admin Classes catalog.
+  await ClassModel.create({ name: 'ScopeClass-Regression-5' });
   await TeacherAssignmentModel.create({
     record_id: 'TEACHER-SCOPE-ASG-1',
     teacher_id: 'TEACHER-SCOPE-PROFILE-1',

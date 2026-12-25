@@ -69,3 +69,15 @@ test('teacher homework form uses only the returned assigned class, section and s
   assert.doesNotMatch(portal, /<option value="B">Section B<\/option>/);
   assert.doesNotMatch(portal, /<option value="C">Section C<\/option>/);
 });
+
+test('teacher panel refreshes canonical class and homework assignment scopes while open', () => {
+  const pollingStart = portal.indexOf('useVisiblePolling(async () =>');
+  const pollingEnd = portal.indexOf('}, 10000, Boolean(user && user.role === \'teacher\'));', pollingStart);
+  assert.ok(pollingStart >= 0 && pollingEnd > pollingStart);
+  const polling = portal.slice(pollingStart, pollingEnd);
+  assert.match(polling, /api\.getTeacherClasses\(\)/);
+  assert.match(polling, /api\.getTeacherHomeworkAssignmentScopes\(\)/);
+  assert.match(polling, /setAssignedClasses\(nextClasses\)/);
+  assert.match(polling, /setHomeworkScopes\(nextScopes\)/);
+  assert.match(polling, /currentScopeStillAssigned/);
+});

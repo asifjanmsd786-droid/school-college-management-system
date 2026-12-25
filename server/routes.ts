@@ -625,9 +625,21 @@ async function getTeacherPanelAssignmentScopes(
   teacher: TeacherDto,
   session?: mongoose.ClientSession
 ): Promise<Array<{ class_name: string; section: string; subject: string }>> {
-  const explicitScopes = session
-    ? await getTeacherAssignmentScopes(teacherIds, session)
-    : await getTeacherAssignmentScopes(teacherIds);
+  const [rawExplicitScopes, classCatalog] = await Promise.all([
+    session
+      ? getTeacherAssignmentScopes(teacherIds, session)
+      : getTeacherAssignmentScopes(teacherIds),
+    (session ? ClassModel.find().select('name').session(session) : ClassModel.find().select('name')).lean(),
+  ]);
+  // Teacher assignments are references, not class creation records. A scope is
+  // valid only while its class still exists in the Admin Classes catalog.
+  const validClassNames = new Set(classCatalog.map(doc => normalizeAcademicClassName(doc.name)));
+  const explicitScopes = rawExplicitScopes.filter(scope =>
+    validClassNames.has(normalizeAcademicClassName(scope.class_name))
+  );
+  teacher.classes = (teacher.classes || []).filter(className =>
+    validClassNames.has(normalizeAcademicClassName(className))
+  );
   const teacherKey = normalizeTeacherAssignmentName(teacher.name);
   if (!teacherKey) return explicitScopes;
 
@@ -646,6 +658,7 @@ async function getTeacherPanelAssignmentScopes(
   const subjectAssignments = subjectDocs.filter(doc =>
     normalizeTeacherAssignmentName(doc.teacher_name) === teacherKey &&
     String(doc.class_name || '').trim() &&
+    validClassNames.has(normalizeAcademicClassName(doc.class_name)) &&
     String(doc.name || '').trim()
   );
   if (subjectAssignments.length === 0) return explicitScopes;
@@ -741,14 +754,18 @@ async function getAuthenticatedTeacherMongo(req: AuthenticatedRequest): Promise<
       req.user.id ? String(req.user.id) : '',
     ].filter(Boolean))
   );
-  const assignmentDocs = await TeacherAssignmentModel.find({
-    teacher_id: { $in: teacherIds },
-  })
-    .select('class_name')
-    .lean();
+  const [assignmentDocs, classCatalog] = await Promise.all([
+    TeacherAssignmentModel.find({ teacher_id: { $in: teacherIds } }).select('class_name').lean(),
+    ClassModel.find().select('name').lean(),
+  ]);
+  const validClassNames = new Set(classCatalog.map(doc => normalizeAcademicClassName(doc.name)));
+  dto.classes = dto.classes.filter(className =>
+    validClassNames.has(normalizeAcademicClassName(className))
+  );
 
   const mergedClasses = [...dto.classes];
   for (const asg of assignmentDocs) {
+    if (!validClassNames.has(normalizeAcademicClassName(asg.class_name))) continue;
     if (
       asg.class_name &&
       !mergedClasses.some(existing => normalizeAcademicClassName(existing) === normalizeAcademicClassName(asg.class_name))
@@ -12420,8 +12437,9 @@ router.get('/teacher/dashboard', authenticateToken, requireExactRole(['teacher']
     const assignedClasses = teacher.classes || [];
     const teacherIds = await getTeacherIdentityIds(req, teacher);
 
-    const [assignmentDocs, annDocs, notifCount] = await Promise.all([
+    const [rawAssignmentDocs, classCatalog, annDocs, notifCount] = await Promise.all([
       TeacherAssignmentModel.find({ teacher_id: { $in: teacherIds } }).lean(),
+      ClassModel.find().select('name').lean(),
       AnnouncementModel.find({
         published: { $ne: false },
         audience: { $in: ['Teachers', 'All', 'Public', 'Students'] },
@@ -12441,7 +12459,10 @@ router.get('/teacher/dashboard', authenticateToken, requireExactRole(['teacher']
       })().catch(() => 0),
     ]);
 
-    const assignments = assignmentDocs.map(toTeacherAssignmentDto);
+    const validClassNames = new Set(classCatalog.map(doc => normalizeAcademicClassName(doc.name)));
+    const assignments = rawAssignmentDocs
+      .filter(doc => validClassNames.has(normalizeAcademicClassName(doc.class_name)))
+      .map(toTeacherAssignmentDto);
     const isClassTeacher = assignments.some(a => a.is_class_teacher);
     const classTeacherAssignments = assignments.filter(a => a.is_class_teacher);
 

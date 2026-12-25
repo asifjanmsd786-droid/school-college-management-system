@@ -27,6 +27,7 @@ import { router } from './routes.ts';
 import { generateToken } from './auth.ts';
 import { UserModel } from './models/User.ts';
 import { StudentModel } from './models/Student.ts';
+import { ClassModel } from './models/Class.ts';
 import { TeacherModel } from './models/Teacher.ts';
 import { TeacherAssignmentModel } from './models/TeacherAssignment.ts';
 import { HomeworkModel } from './models/Homework.ts';
@@ -76,7 +77,7 @@ before(async () => {
   parsed.pathname = `/${TEST_DATABASE_NAME}`;
   await mongoose.connect(parsed.toString());
   await Promise.all([
-    UserModel.init(), StudentModel.init(), TeacherModel.init(), TeacherAssignmentModel.init(),
+    UserModel.init(), StudentModel.init(), ClassModel.init(), TeacherModel.init(), TeacherAssignmentModel.init(),
     HomeworkModel.init(), HomeworkSubmissionModel.init(), AuditLogModel.init(),
   ]);
   const app = express();
@@ -137,6 +138,8 @@ test('real MongoDB: student ownership, unique submissions, teacher scope, atomic
     { record_id: 'HW-TEACHER', user_id: teacherUser.record_id, name: 'Homework Teacher', subject: 'Math', classes: ['Class 5'], status: 'Active' },
     { record_id: 'HW-OTHER-TEACHER', user_id: otherTeacherUser.record_id, name: 'Other Homework Teacher', subject: 'Science', classes: ['Class 9'], status: 'Active' },
   ]);
+  // Teacher panel scopes are valid only for classes present in the Admin Classes catalog.
+  await ClassModel.create([{ name: 'Class 5' }, { name: 'Class 9' }]);
   await TeacherAssignmentModel.create([
     { teacher_id: 'HW-TEACHER', teacher_name: 'Homework Teacher', class_name: 'Class 5', section: 'A', subject: 'Math', academic_session: '2026-2027', assigned_date: '2026-11-01' },
     { teacher_id: 'HW-OTHER-TEACHER', teacher_name: 'Other Homework Teacher', class_name: 'Class 9', section: 'B', subject: 'Science', academic_session: '2026-2027', assigned_date: '2026-11-01' },
