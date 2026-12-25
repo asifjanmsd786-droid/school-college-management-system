@@ -16,7 +16,7 @@
     "bootstrap:super-admin": "node scripts/bootstrap-super-admin.ts",
     "seed:demo": "tsx scripts/seed-demo-data.ts",
     "test": "node scripts/run-unit-tests.mjs",
-    "test:integration": "node --import tsx --test --test-concurrency=1 server/parentPayment.integration.test.ts server/libraryTransportQr.integration.test.ts server/homeworkAccess.integration.test.ts server/homeworkSubmission.integration.test.ts server/feeRefund.integration.test.ts server/announcementAcknowledgements.integration.test.ts server/authSession.integration.test.ts server/reconciliationAudit.integration.test.ts",
+    "test:integration": "node --import tsx --test --test-concurrency=1 server/parentPayment.integration.test.ts server/libraryTransportQr.integration.test.ts server/homeworkAccess.integration.test.ts server/homeworkSubmission.integration.test.ts server/feeRefund.integration.test.ts server/announcementAcknowledgements.integration.test.ts server/authSession.integration.test.ts server/reconciliationAudit.integration.test.ts server/teacherResults.integration.test.ts",
     "audit:production-indexes": "tsx scripts/audit-production-indexes.ts",
     "audit:production-records": "tsx scripts/reconcile-production-records.ts"
   },

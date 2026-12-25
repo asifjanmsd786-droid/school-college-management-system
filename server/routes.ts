@@ -13252,6 +13252,9 @@ router.post('/teacher/results', authenticateToken, requireExactRole(['teacher'])
       if (remarks !== undefined && String(remarks).trim() !== '') {
         existingDoc.remarks = sanitizePlainText(remarks, 1000);
       }
+      // Teacher-entered marks are immediately visible to the student portal.
+      // Keep updates consistent with the create path, which publishes new records.
+      existingDoc.published = true;
       await existingDoc.save();
     } else {
       existingDoc = await ResultModel.create({
