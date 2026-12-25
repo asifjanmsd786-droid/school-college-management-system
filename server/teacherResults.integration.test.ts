@@ -12,6 +12,7 @@ import { TeacherAssignmentModel } from './models/TeacherAssignment.ts';
 import { ClassModel } from './models/Class.ts';
 import { ExamModel } from './models/Exam.ts';
 import { ResultModel } from './models/Result.ts';
+import { AttendanceModel } from './models/Attendance.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
 
 const TEST_DATABASE_NAME = `school_mgmt_teacher_results_${process.pid}`;
@@ -46,7 +47,7 @@ before(async () => {
   await mongoose.connect(parsed.toString());
   await Promise.all([
     UserModel.init(), StudentModel.init(), TeacherModel.init(), TeacherAssignmentModel.init(),
-    ClassModel.init(), ExamModel.init(), ResultModel.init(), AuditLogModel.init(),
+    ClassModel.init(), ExamModel.init(), ResultModel.init(), AttendanceModel.init(), AuditLogModel.init(),
   ]);
   const app = express();
   app.use(express.json());
@@ -132,4 +133,39 @@ test('teacher update republishes an existing result so the student can see the s
   assert.equal(studentResults[0].id, 'TR-RESULT');
   assert.equal(studentResults[0].obtained_marks, 56);
   assert.equal(studentResults[0].published, true);
+});
+
+test('student attendance reads the student record by user ID when the legacy linked ID is stale', async () => {
+  const studentUser = await UserModel.create({
+    record_id: 'TR-ATT-USER', email: 'student-attendance@example.test', password_hash: 'integration-only',
+    name: 'Ali Raza', role: 'student', status: 'active', linked_id: 'TR-OLD-LINK',
+  });
+  const student = await StudentModel.create({
+    record_id: 'TR-ATT-STUDENT', user_id: studentUser.record_id, admission_no: 'TR-ATT-ADM-109',
+    roll_no: '109', full_name: 'Ali Raza', father_name: 'Kamran Khan', gender: 'Male',
+    class_name: 'Class 10th', section: 'A', academic_status: 'Active',
+  });
+  await AttendanceModel.create({
+    record_id: 'TR-ATT-RECORD', student_id: student.record_id, student_name: student.full_name,
+    class_name: student.class_name, section: 'A', date: '2026-12-24', status: 'Present',
+    marked_by: 'Mr Usman',
+  });
+
+  const studentToken = token({
+    id: studentUser.record_id!, email: studentUser.email!, role: 'student',
+    name: studentUser.name, linked_id: 'TR-OLD-LINK',
+  });
+
+  const listResponse = await request('/attendance', studentToken);
+  assert.equal(listResponse.status, 200);
+  const attendanceRows = listResponse.body as Array<{ student_id: string; status: string }>;
+  assert.equal(attendanceRows.length, 1);
+  assert.equal(attendanceRows[0].student_id, 'TR-ATT-STUDENT');
+  assert.equal(attendanceRows[0].status, 'Present');
+
+  const summaryResponse = await request('/attendance/student/TR-ATT-STUDENT', studentToken);
+  assert.equal(summaryResponse.status, 200);
+  const summaryBody = summaryResponse.body as { summary?: { total?: number }; records?: Array<{ student_id: string }> };
+  assert.equal(summaryBody.summary?.total, 1);
+  assert.equal(summaryBody.records?.[0]?.student_id, 'TR-ATT-STUDENT');
 });
