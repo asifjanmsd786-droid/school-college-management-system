@@ -463,12 +463,14 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
   // Refresh each teacher feed independently so one unavailable endpoint does not
   // block notifications, task updates, announcements or homework from the others.
   useVisiblePolling(async () => {
-    const [notifs, unread, taskRes, anns, homeworkRes] = await Promise.allSettled([
+    const [notifs, unread, taskRes, anns, homeworkRes, classesRes, homeworkScopesRes] = await Promise.allSettled([
       api.getNotifications(),
       api.getUnreadNotificationCount(),
       api.getTeacherTasks(),
       api.getAnnouncements({ audience: 'Teachers' }),
       api.getTeacherHomework(),
+      api.getTeacherClasses(),
+      api.getTeacherHomeworkAssignmentScopes(),
     ]);
 
     if (notifs.status === 'fulfilled') {
@@ -485,6 +487,59 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
     }
     if (homeworkRes.status === 'fulfilled') {
       setHomeworkList(Array.isArray(homeworkRes.value?.homework) ? homeworkRes.value.homework : []);
+    }
+
+    // Keep academic scopes in sync with Admin changes while the teacher portal stays open.
+    if (classesRes.status === 'fulfilled') {
+      const nextClasses = Array.isArray(classesRes.value) ? classesRes.value : [];
+      setAssignedClasses(nextClasses);
+      const currentClassEntry = nextClasses.find((item: any) => item.class_name === selectedClass);
+      const nextClassEntry = currentClassEntry || nextClasses[0];
+      if (!nextClassEntry) {
+        if (selectedClass) {
+          setSelectedClass('');
+          setSelectedSection('');
+          setStudents([]);
+          setAttendanceRecords([]);
+          setAttendanceSummary(null);
+        }
+      } else {
+        const availableSections = Array.isArray(nextClassEntry.sections)
+          ? nextClassEntry.sections.map((section: unknown) => String(section || '').trim()).filter(Boolean)
+          : [];
+        const nextSection = availableSections.includes(selectedSection)
+          ? selectedSection
+          : (availableSections[0] || '');
+        if (nextClassEntry.class_name !== selectedClass || nextSection !== selectedSection) {
+          setSelectedClass(nextClassEntry.class_name);
+          setSelectedSection(nextSection);
+          loadStudents(nextClassEntry.class_name, nextSection);
+          loadAttendance(nextClassEntry.class_name, nextSection);
+          loadResults(nextClassEntry.class_name);
+        }
+      }
+    }
+
+    if (homeworkScopesRes.status === 'fulfilled') {
+      const nextScopes = Array.isArray(homeworkScopesRes.value?.scopes)
+        ? homeworkScopesRes.value.scopes
+        : [];
+      setHomeworkScopes(nextScopes);
+      setHomeworkForm(previous => {
+        const currentScopeStillAssigned = nextScopes.some((scope: any) =>
+          scope.class_name === previous.class_name &&
+          scope.section === previous.section &&
+          (scope.subject === previous.subject || (scope.subject === 'All' && previous.subject === (teacher?.subject || '')))
+        );
+        if (currentScopeStillAssigned) return previous;
+        const firstScope = nextScopes[0];
+        return {
+          ...previous,
+          class_name: firstScope?.class_name || '',
+          section: firstScope?.section || '',
+          subject: firstScope?.subject === 'All' ? (teacher?.subject || '') : (firstScope?.subject || ''),
+        };
+      });
     }
   }, 10000, Boolean(user && user.role === 'teacher'));
 
