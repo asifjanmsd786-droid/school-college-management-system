@@ -493,7 +493,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
     if (classesRes.status === 'fulfilled') {
       const nextClasses = Array.isArray(classesRes.value) ? classesRes.value : [];
       setAssignedClasses(nextClasses);
-      const currentClassEntry = nextClasses.find((item: any) => item.class_name === selectedClass);
+      const currentClassEntry = nextClasses.find(item => item.class_name === selectedClass);
       const nextClassEntry = currentClassEntry || nextClasses[0];
       if (!nextClassEntry) {
         if (selectedClass) {
@@ -526,7 +526,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ onBackToWebsite })
         : [];
       setHomeworkScopes(nextScopes);
       setHomeworkForm(previous => {
-        const currentScopeStillAssigned = nextScopes.some((scope: any) =>
+        const currentScopeStillAssigned = nextScopes.some(scope =>
           scope.class_name === previous.class_name &&
           scope.section === previous.section &&
           (scope.subject === previous.subject || (scope.subject === 'All' && previous.subject === (teacher?.subject || '')))
