@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  assertUploadsPathIsSafe,
+  assertUploadsPathIsSafe,\n  ensureUploadsDirectory,
   resolveUploadsBaseDir,
 } from './uploadStoragePolicy.ts';
 
@@ -71,4 +71,47 @@ test('production rejects a symlinked uploads root', t => {
 
 test('development path validation remains a no-op', () => {
   assert.doesNotThrow(() => assertUploadsPathIsSafe('/tmp/outside-uploads', false, '/data/uploads'));
+});
+
+
+test('production directory creation rejects a symlinked uploads root before creating children', t => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'shawan-uploads-'));
+  t.after(() => fs.rmSync(tempRoot, { recursive: true, force: true }));
+  const realRoot = path.join(tempRoot, 'real-uploads');
+  const linkedRoot = path.join(tempRoot, 'uploads-link');
+  fs.mkdirSync(realRoot);
+  fs.symlinkSync(realRoot, linkedRoot, 'dir');
+
+  assert.throws(
+    () => ensureUploadsDirectory(path.join(linkedRoot, 'private'), true, linkedRoot),
+    /must not be a symbolic link/
+  );
+  assert.equal(fs.existsSync(path.join(realRoot, 'private')), false);
+});
+
+test('production directory creation rejects a symlinked child before descending', t => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'shawan-uploads-'));
+  t.after(() => fs.rmSync(tempRoot, { recursive: true, force: true }));
+  const root = path.join(tempRoot, 'uploads');
+  const outside = path.join(tempRoot, 'outside');
+  fs.mkdirSync(root);
+  fs.mkdirSync(outside);
+  fs.symlinkSync(outside, path.join(root, 'private'), 'dir');
+
+  assert.throws(
+    () => ensureUploadsDirectory(path.join(root, 'private', 'nested'), true, root),
+    /unsafe filesystem entry/
+  );
+  assert.equal(fs.existsSync(path.join(outside, 'nested')), false);
+});
+
+test('production directory creation creates a safe nested directory', t => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'shawan-uploads-'));
+  t.after(() => fs.rmSync(tempRoot, { recursive: true, force: true }));
+  const root = path.join(tempRoot, 'uploads');
+  const nested = path.join(root, 'private', 'fee-slips');
+
+  ensureUploadsDirectory(nested, true, root);
+  assert.equal(fs.statSync(nested).isDirectory(), true);
+  assert.doesNotThrow(() => assertUploadsPathIsSafe(nested, true, root));
 });
