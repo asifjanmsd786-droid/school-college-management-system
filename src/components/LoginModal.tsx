@@ -552,15 +552,15 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                 <form onSubmit={handleSignIn} className="space-y-4">
                   <div>
                     <label htmlFor="signin-email" className="block text-xs font-semibold text-neutral-700 mb-1.5">
-                      Registered Email Address
+                      Email Address or Student Admission Number
                     </label>
                     <div className="relative">
                       <Mail className="w-4 h-4 text-neutral-400 absolute left-3 top-3 pointer-events-none" />
                       <input
                         id="signin-email"
-                        type="email"
-                        autoComplete="email"
-                        placeholder="name@shawanschool.edu.pk"
+                        type="text"
+                        autoComplete="username"
+                        placeholder="Email or e.g. SSC-2026-1234"
                         value={email}
                         onChange={e => setEmail(e.target.value)}
                         className="w-full text-xs py-2.5 pl-9.5 pr-3 bg-neutral-50 border border-neutral-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-700"
