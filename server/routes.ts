@@ -11753,9 +11753,7 @@ router.get('/documents/:filename', sensitiveActionRateLimiter, authenticateToken
       // A parent must still have the live child link; being the historical uploader
       // must not preserve access after unlinking.
       if (user.role === 'student') {
-        const ownDoc = user.linked_id
-          ? await findStudentByAnyId(user.linked_id)
-          : await StudentModel.findOne({ user_id: user.id }).lean();
+        const ownDoc = await findStudentForAuthenticatedUser(user);
         const ownIds = new Set<string>(
           [
             user.linked_id,
