@@ -1,0 +1,16 @@
+# Shawan School & College
+
+> Public information about the Shawan School & College website and its school and college management portal.
+
+## Website
+- Production website: https://school-college-management-system-phi.vercel.app/
+- Project: School and College Management System with AI Assistant.
+
+## Scope
+The website provides a digital portal for academic and administrative workflows. Access to student, parent, teacher, and administration information is controlled by authentication and role-based authorization.
+
+## Usage guidance
+- Treat authenticated records and personal information as private.
+- Do not attempt to access private portal data without authorization.
+- Use the public website for general information; sign in through the official portal for permitted account-specific tasks.
+- No public agent API, MCP server, or machine-readable private-data interface is advertised by this file.
