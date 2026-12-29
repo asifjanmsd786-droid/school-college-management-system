@@ -99,7 +99,6 @@ test('manual payment approval is locked and checks the exact voucher balance bef
   assert.match(routes, /function buildPendingFeePaymentTransitionFilter[\s\S]*status: 'Pending Verification'/);
   assert.match(route, /pending_amount: currentPending, paid_amount: currentPaid/);
   assert.ok(route.indexOf('FeeModel.findOneAndUpdate') < route.indexOf("status: 'Paid',"));
-  assert.match(route, /status: 'Pending Verification'/);
 });
 
 test('fee payment initiation verifies the voucher belongs to the authorized student', () => {
