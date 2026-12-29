@@ -3015,9 +3015,10 @@ router.get('/auth/me', authenticateToken, async (req: AuthenticatedRequest, res:
     let linkedStudents: StudentDto[] = [];
 
     if (userDto.role === 'student') {
-      const studentDoc =
-        (userDto.linked_id ? await findStudentByAnyId(userDto.linked_id) : null) ||
-        (await StudentModel.findOne({ user_id: userDto.id }));
+      const studentDoc = await findStudentForAuthenticatedUser({
+        id: userDto.id,
+        linked_id: userDto.linked_id,
+      });
       studentProfile = studentDoc ? toStudentDto(studentDoc) : null;
     } else if (userDto.role === 'teacher') {
       teacherProfile = await getAuthenticatedTeacherMongo(req);
