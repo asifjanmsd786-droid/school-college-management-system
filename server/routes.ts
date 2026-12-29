@@ -1137,6 +1137,19 @@ router.post('/auth/login', authRateLimiter, async (req: Request, res: Response) 
     const cleanEmail = email.trim().toLowerCase();
     let userDoc = await UserModel.findOne({ email: cleanEmail });
 
+    // Students can sign in with their school-issued admission number as well as email.
+    if (!userDoc) {
+      const studentDoc = await StudentModel.findOne({
+        admission_no: cleanEmail.toUpperCase(),
+      }).select('record_id user_id').lean();
+      if (studentDoc) {
+        const studentRecordId = String(studentDoc.record_id || studentDoc._id);
+        userDoc = studentDoc.user_id
+          ? await UserModel.findOne({ record_id: String(studentDoc.user_id), role: 'student' })
+          : await UserModel.findOne({ linked_id: studentRecordId, role: 'student' });
+      }
+    }
+
     // Prevent account enumeration with unified error message
     if (!userDoc || !userDoc.password_hash) {
       return res.status(401).json({ error: 'Invalid email or password' });
@@ -6670,6 +6683,14 @@ router.put('/admissions/:id/status', authenticateToken, requireRole(['super_admi
     }
 
     let appDto: ReturnType<typeof toAdmissionDto> | null = null;
+    let accountCredentials: { admission_no: string; temporary_password: string } | null = null;
+    const admissionTemporaryPassword =
+      status === 'Approved' && req.body.createStudentRecord
+        ? `${crypto.randomBytes(16).toString('hex')}Aa1!`
+        : '';
+    const admissionPasswordHash = admissionTemporaryPassword
+      ? await bcrypt.hash(admissionTemporaryPassword, 12)
+      : '';
     const session = await mongoose.startSession();
     try {
       appDto = await session.withTransaction(async () => {
@@ -6709,6 +6730,49 @@ router.put('/admissions/:id/status', authenticateToken, requireRole(['super_admi
           if (existingMongoStudent) {
             const studentId = String(existingMongoStudent.record_id || existingMongoStudent._id);
             const studentMongoId = existingMongoStudent._id.toString();
+
+            // Reuse an existing linked student account; otherwise provision one exactly once.
+            let linkedStudentUser = existingMongoStudent.user_id
+              ? await UserModel.findOne({ record_id: String(existingMongoStudent.user_id), role: 'student' }).session(session)
+              : null;
+            if (!linkedStudentUser) {
+              linkedStudentUser = await UserModel.findOne({ linked_id: studentId, role: 'student' }).session(session);
+            }
+            if (!linkedStudentUser) {
+              const admissionNoForAccount = String(existingMongoStudent.admission_no || '').trim();
+              if (!admissionNoForAccount) {
+                throw Object.assign(new Error('Existing student record has no admission number. Correct the student record before issuing login credentials.'), { statusCode: 409 });
+              }
+              const accountUserId = `usr_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+              const accountEmail = `student.${admissionNoForAccount.toLowerCase()}@students.shawan.local`;
+              const [createdAccount] = await UserModel.create([{
+                record_id: accountUserId,
+                email: accountEmail,
+                password_hash: admissionPasswordHash,
+                name: String(existingMongoStudent.full_name || transactionAppDto.student_name),
+                role: 'student',
+                phone: String(existingMongoStudent.contact_no || transactionAppDto.parent_phone || ''),
+                linked_id: studentId,
+                linked_student_ids: [],
+                status: 'active',
+              }], { session });
+              await StudentModel.updateOne(
+                { _id: existingMongoStudent._id },
+                { $set: { user_id: accountUserId } },
+                { session }
+              );
+              linkedStudentUser = createdAccount;
+              accountCredentials = {
+                admission_no: admissionNoForAccount,
+                temporary_password: admissionTemporaryPassword,
+              };
+            } else if (!existingMongoStudent.user_id) {
+              await StudentModel.updateOne(
+                { _id: existingMongoStudent._id },
+                { $set: { user_id: String(linkedStudentUser.record_id || linkedStudentUser._id) } },
+                { session }
+              );
+            }
             const activeEnrollment = await EnrollmentModel.findOne({
               student_id: { $in: Array.from(new Set([studentId, studentMongoId])) },
               academic_year: academicYear,
@@ -6760,8 +6824,27 @@ router.put('/admissions/:id/status', authenticateToken, requireRole(['super_admi
               rollNo = String(rollNum);
             }
 
+            const newUserId = `usr_${ts}_${randSuffix}`;
+            const accountEmail = `student.${admissionNo.toLowerCase()}@students.shawan.local`;
+            await UserModel.create([{
+              record_id: newUserId,
+              email: accountEmail,
+              password_hash: admissionPasswordHash,
+              name: transactionAppDto.student_name,
+              role: 'student',
+              phone: transactionAppDto.parent_phone || '',
+              linked_id: newStudentId,
+              linked_student_ids: [],
+              status: 'active',
+            }], { session });
+            accountCredentials = {
+              admission_no: admissionNo,
+              temporary_password: admissionTemporaryPassword,
+            };
+
             await StudentModel.create([{
               record_id: newStudentId,
+              user_id: newUserId,
               admission_no: admissionNo,
               roll_no: rollNo,
               full_name: transactionAppDto.student_name,
@@ -6808,7 +6891,11 @@ router.put('/admissions/:id/status', authenticateToken, requireRole(['super_admi
       `Application ${appDto.application_no} set to ${status}`
     );
 
-    res.json({ message: 'Application status updated', application: appDto });
+    res.json({
+      message: 'Application status updated',
+      application: appDto,
+      ...(accountCredentials ? { account_credentials: accountCredentials } : {}),
+    });
   } catch (err: any) {
     if (err?.statusCode === 409) {
       return res.status(409).json({ error: sanitizeErrorMessage(err.message) });
