@@ -1,5 +1,9 @@
 import React from 'react';
 import { SchoolSettings } from '../types';
+import scienceLabImage from '../assets/images/school_science_lab_1790606594349.jpg';
+import libraryHallImage from '../assets/images/school_library_hall_1790606612341.jpg';
+import sportsGroundImage from '../assets/images/school_sports_ground_1790606627159.jpg';
+import heroCampusImage from '../assets/images/hero_school_campus_1790606578302.jpg';
 
 interface FacilitiesSectionProps {
   settings: SchoolSettings;
@@ -10,28 +14,28 @@ export const FacilitiesSection: React.FC<FacilitiesSectionProps> = ({ settings }
     {
       title: 'Advanced Science & Practical Laboratories',
       category: 'STEM Facilities',
-      image: '/src/assets/images/school_science_lab_1790606594349.jpg',
+      image: scienceLabImage,
       description:
         'Dedicated apparatus for Physics experiments, chemical testing workstations, and biological microscopic studies conforming to BISE Dera Ismail Khan practical examination standards.',
     },
     {
       title: 'Central Library & Reference Center',
       category: 'Research & Study',
-      image: '/src/assets/images/school_library_hall_1790606612341.jpg',
+      image: libraryHallImage,
       description:
         'A comprehensive repository of board-prescribed textbooks, national encyclopedias, past decade exam papers, and peaceful individual study desks.',
     },
     {
       title: 'Athletic Sports Grounds & Courtyards',
       category: 'Physical Education',
-      image: '/src/assets/images/school_sports_ground_1790606627159.jpg',
+      image: sportsGroundImage,
       description:
         'Open natural green grounds supporting physical training (PT), cricket, volleyball, athletic drills, and inter-house annual sports tournaments.',
     },
     {
       title: 'Modern Campus Infrastructure on Rangpur Road',
       category: 'Campus Grounds',
-      image: '/src/assets/images/hero_school_campus_1790606578302.jpg',
+      image: heroCampusImage,
       description:
         'Secure walled campus with round-the-clock surveillance, backup generator power for uninterrupted study, and filtered mineral drinking water.',
     },
