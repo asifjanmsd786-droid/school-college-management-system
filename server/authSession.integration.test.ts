@@ -325,7 +325,7 @@ test('admin student creation atomically writes the account, student, and active 
   assert.equal(enrollment.roll_no, '801');
 });
 
-test('admission approval atomically creates a student and matching active enrollment', async () => {
+test('admission approval atomically provisions a student login account and supports admission-number sign-in', async () => {
   await ClassModel.create({
     record_id: 'AUTH-ADMISSION-ENROLLMENT-CLASS',
     name: 'Grade 7',
@@ -358,25 +358,42 @@ test('admission approval atomically creates a student and matching active enroll
     status: 'Pending',
   });
 
-  const login = await request('/auth/login', {
+  const adminLogin = await request('/auth/login', {
     method: 'POST',
     forwardedProto: 'https',
     body: { email: 'auth-admin@example.test', password: TEST_PASSWORD },
   });
-  assert.equal(login.status, 200);
-  const cookie = parseCookie(login.headers);
+  assert.equal(adminLogin.status, 200);
+  const adminCookie = parseCookie(adminLogin.headers);
 
   const approval = await request(`/admissions/${String(admission.record_id)}/status`, {
     method: 'PUT',
-    cookie,
+    cookie: adminCookie,
     body: { status: 'Approved', createStudentRecord: true },
   });
   assert.equal(approval.status, 200);
+  const credentials = objectValue(approval.body, 'account_credentials');
+  const admissionNo = String(objectValue(credentials, 'admission_no'));
+  const temporaryPassword = String(objectValue(credentials, 'temporary_password'));
+  assert.match(admissionNo, /^SSC-\\d{4}-\\d{4,5}$/);
+  assert.ok(temporaryPassword.length >= 35);
+
   const student = await StudentModel.findOne({
     full_name: 'Admission Enrollment Student',
     father_name: 'Admission Enrollment Guardian',
   }).lean();
   assert.ok(student);
+  assert.equal(student.admission_no, admissionNo);
+  assert.ok(student.user_id);
+
+  const account = await UserModel.findOne({ record_id: student.user_id }).lean();
+  assert.ok(account);
+  assert.equal(account.role, 'student');
+  assert.equal(account.linked_id, student.record_id);
+  assert.equal(account.status, 'active');
+  assert.notEqual(account.password_hash, temporaryPassword);
+  assert.equal(await bcrypt.compare(temporaryPassword, account.password_hash), true);
+
   const enrollment = await EnrollmentModel.findOne({
     student_id: student.record_id,
     academic_year: '2026-2027',
@@ -386,10 +403,25 @@ test('admission approval atomically creates a student and matching active enroll
   assert.equal(enrollment.class_name, 'Grade 7');
   assert.equal(enrollment.section, 'A');
   assert.equal(enrollment.roll_no, student.roll_no);
+
+  const studentLogin = await request('/auth/login', {
+    method: 'POST',
+    forwardedProto: 'https',
+    body: { email: admissionNo.toLowerCase(), password: temporaryPassword },
+  });
+  assert.equal(studentLogin.status, 200, 'student should be able to sign in with the issued admission number');
+  const studentCookie = parseCookie(studentLogin.headers);
+  const loginUser = objectValue(studentLogin.body, 'user');
+  assert.equal(objectValue(loginUser, 'role'), 'student');
+  assert.equal(objectValue(loginUser, 'linked_id'), student.record_id);
+
+  const currentUser = await request('/auth/me', { cookie: studentCookie });
+  assert.equal(currentUser.status, 200);
+  assert.equal(objectValue(objectValue(currentUser.body, 'user'), 'role'), 'student');
+
   const updatedAdmission = await AdmissionModel.findById(admission._id).lean();
   assert.equal(updatedAdmission?.status, 'Approved');
 });
-
 
 test('admin enrollment creation atomically updates the student class and section', async () => {
   await ClassModel.create({

@@ -1455,7 +1455,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     enroll: boolean
   ) => {
     try {
-      await api.updateAdmissionStatus(id, status, remarks, enroll);
+      const result = await api.updateAdmissionStatus(id, status, remarks, enroll);
+      if (result.account_credentials) {
+        window.alert(
+          `Student login account created. Share these credentials securely with the student/guardian and ask them to change the temporary password after signing in.\\n\\nAdmission Number: ${result.account_credentials.admission_no}\\nTemporary Password: ${result.account_credentials.temporary_password}`
+        );
+      }
       showNotification(`Application marked as ${status}${enroll ? ' and student enrolled' : ''}`);
       const updated = await api.getAdmissions();
       setAdmissions(updated);
