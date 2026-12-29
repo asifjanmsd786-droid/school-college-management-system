@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://school-college-management-system-phi.vercel.app/sitemap.xml
