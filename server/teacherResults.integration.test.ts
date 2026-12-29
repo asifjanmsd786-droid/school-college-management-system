@@ -12,6 +12,7 @@ import { TeacherAssignmentModel } from './models/TeacherAssignment.ts';
 import { ClassModel } from './models/Class.ts';
 import { ExamModel } from './models/Exam.ts';
 import { ResultModel } from './models/Result.ts';
+import { FeeModel } from './models/Fee.ts';
 import { AttendanceModel } from './models/Attendance.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
 
@@ -47,7 +48,7 @@ before(async () => {
   await mongoose.connect(parsed.toString());
   await Promise.all([
     UserModel.init(), StudentModel.init(), TeacherModel.init(), TeacherAssignmentModel.init(),
-    ClassModel.init(), ExamModel.init(), ResultModel.init(), AttendanceModel.init(), AuditLogModel.init(),
+    ClassModel.init(), ExamModel.init(), ResultModel.init(), FeeModel.init(), AttendanceModel.init(), AuditLogModel.init(),
   ]);
   const app = express();
   app.use(express.json());
@@ -168,4 +169,50 @@ test('student attendance reads the student record by user ID when the legacy lin
   const summaryBody = summaryResponse.body as { summary?: { total?: number }; records?: Array<{ student_id: string }> };
   assert.equal(summaryBody.summary?.total, 1);
   assert.equal(summaryBody.records?.[0]?.student_id, 'TR-ATT-STUDENT');
+});
+
+ 
+test('student fees and results resolve the canonical student record when linked_id is stale', async () => {
+  const studentUser = await UserModel.create({
+    record_id: 'TR-STALE-USER', email: 'student-stale-link@example.test', password_hash: 'integration-only',
+    name: 'Ali Raza', role: 'student', status: 'active', linked_id: 'TR-STALE-OLD',
+  });
+  const student = await StudentModel.create({
+    record_id: 'TR-STALE-STUDENT', user_id: studentUser.record_id, admission_no: 'TR-STALE-ADM-110',
+    roll_no: 'TR-STALE-110', full_name: 'Ali Raza', father_name: 'Kamran Khan', gender: 'Male',
+    class_name: 'Class 10th', section: 'A', academic_status: 'Active',
+  });
+  await FeeModel.create({
+    voucher_id: 'TR-STALE-FEE', student_id: student.record_id, student_name: student.full_name,
+    class_name: student.class_name, fee_month: 'December', year: 2026, tuition_fee: 2500,
+    admission_fee: 0, other_charges: 0, total_amount: 2500, paid_amount: 0, pending_amount: 2500,
+    due_date: '2026-12-31', status: 'Unpaid', payment_history: [], refund_history: [],
+  });
+  await ResultModel.create({
+    record_id: 'TR-STALE-RESULT', exam_id: 'TR-STALE-EXAM', exam_title: 'Term Test',
+    student_id: student.record_id, student_name: student.full_name, class_name: student.class_name,
+    section: 'A', subjects: [{ subject_name: 'English', total_marks: 100, obtained_marks: 75, grade: 'B' }],
+    total_marks: 100, obtained_marks: 75, percentage: 75, overall_grade: 'B', published: true,
+  });
+
+  const studentToken = token({
+    id: studentUser.record_id!, email: studentUser.email!, role: 'student',
+    name: studentUser.name, linked_id: 'TR-STALE-OLD',
+  });
+
+  const feesResponse = await request('/fees', studentToken);
+  assert.equal(feesResponse.status, 200);
+  const fees = feesResponse.body as Array<{ id: string; student_id: string; pending_amount: number }>;
+  assert.equal(fees.length, 1);
+  assert.equal(fees[0].id, 'TR-STALE-FEE');
+  assert.equal(fees[0].student_id, 'TR-STALE-STUDENT');
+  assert.equal(fees[0].pending_amount, 2500);
+
+  const resultsResponse = await request('/results', studentToken);
+  assert.equal(resultsResponse.status, 200);
+  const results = resultsResponse.body as Array<{ id: string; student_id: string; obtained_marks: number }>;
+  assert.equal(results.length, 1);
+  assert.equal(results[0].id, 'TR-STALE-RESULT');
+  assert.equal(results[0].student_id, 'TR-STALE-STUDENT');
+  assert.equal(results[0].obtained_marks, 75);
 });
