@@ -11,7 +11,7 @@ import { getJwtSecret } from './server/auth.ts';
 import { isProductionEnvironment } from './server/config/runtime.ts';
 import { isAdminBootstrapEnabled } from './server/config/adminBootstrapPolicy.ts';
 import { isAllowedProductionOrigin } from './server/config/corsOriginPolicy.ts';
-import { resolveUploadsBaseDir } from './server/uploadStoragePolicy.ts';
+import { assertUploadsPathIsSafe, resolveUploadsBaseDir } from './server/uploadStoragePolicy.ts';
 import { resolveTrustProxySetting } from './server/config/trustProxyPolicy.ts';
 import { bootstrapInitialSuperAdmin } from './server/services/bootstrapService.ts';
 import { UserModel } from './server/models/index.ts';
@@ -200,6 +200,7 @@ async function startServer() {
     console.warn('[Storage Warning] UPLOAD_STORAGE_DIR must remain inside /data/uploads in production. Using the persistent default /data/uploads instead.');
   }
   const privateUploadsDir = path.resolve(uploadsDir, 'private');
+  let uploadsStorageReady = false;
   try {
     if (!fs.existsSync(uploadsDir)) {
       fs.mkdirSync(uploadsDir, { recursive: true });
@@ -207,6 +208,9 @@ async function startServer() {
     if (!fs.existsSync(privateUploadsDir)) {
       fs.mkdirSync(privateUploadsDir, { recursive: true, mode: 0o700 });
     }
+    assertUploadsPathIsSafe(uploadsDir, isProd);
+    assertUploadsPathIsSafe(privateUploadsDir, isProd);
+    uploadsStorageReady = true;
   } catch (storageErr: any) {
     console.warn(
       `[Storage Warning] Upload directory "${uploadsDir}" could not be initialized (${sanitizeErrorMessage(storageErr?.message || 'permission error')}). Verify UPLOAD_STORAGE_DIR and attached Railway Volume permissions.`
@@ -216,6 +220,9 @@ async function startServer() {
   app.use(
     '/uploads',
     (req, res, next) => {
+      if (!uploadsStorageReady) {
+        return res.status(503).json({ error: 'Upload storage is unavailable or failed its security validation.' });
+      }
       res.setHeader('X-Content-Type-Options', 'nosniff');
       const normalizedReqPath = decodeURIComponent(req.path || '').replace(/\\/g, '/');
       if (
