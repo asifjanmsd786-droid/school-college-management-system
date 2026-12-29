@@ -52,7 +52,7 @@ before(async () => {
   const parsed = new URL(mongoUri);
   if (
     !['127.0.0.1', 'localhost'].includes(parsed.hostname) ||
-    parsed.pathname.replace(/^\\/+/, '') !== 'school_management_integration_test'
+    parsed.pathname.replace(/^\/+/, '') !== 'school_management_integration_test'
   ) {
     throw new Error('Upload storage tests may only use the isolated localhost integration database. Refusing any other MongoDB target.');
   }
@@ -118,7 +118,7 @@ test('private student upload persists bytes and metadata and can be read back wi
     { record_id: user.record_id!, email: user.email!, name: user.name },
     student.record_id!,
   );
-  const fileBytes = Buffer.from('%PDF-1.7\\nShawan isolated upload persistence test\\n', 'ascii');
+  const fileBytes = Buffer.from('%PDF-1.7\nShawan isolated upload persistence test\n', 'ascii');
 
   try {
     const upload = await request('/upload', token, {
