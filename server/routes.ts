@@ -152,7 +152,7 @@ import { transportRouter } from './transportRoutes.ts';
 import { calculateAttendanceRate, getPakistanSchoolDateKey } from './dashboardMetrics.ts';
 import { qrAttendanceRouter } from './qrAttendanceRoutes.ts';
 import { isCanonicalBase64, matchesAllowedFileSignature } from './uploadFileSignature.ts';
-import { resolveUploadsBaseDir } from './uploadStoragePolicy.ts';
+import { assertUploadsPathIsSafe, resolveUploadsBaseDir } from './uploadStoragePolicy.ts';
 
 export const router = express.Router();
 router.use('/finance', financeRouter);
@@ -11703,6 +11703,7 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
   if (!fs.existsSync(targetDir)) {
     fs.mkdirSync(targetDir, { recursive: true, ...(isPrivateDocument ? { mode: 0o700 } : {}) });
   }
+  assertUploadsPathIsSafe(targetDir, isProductionEnvironment());
 
   const rawExt = path.extname(String(filename));
   const safeBaseName =
@@ -11819,7 +11820,8 @@ router.get('/documents/:filename', sensitiveActionRateLimiter, authenticateToken
         : path.resolve(baseDir, safeFilename);
 
     const allowedRoot = docMeta.visibility === 'private' ? privateDir : baseDir;
-    if (!expectedPath.startsWith(allowedRoot + path.sep) || !fs.existsSync(expectedPath)) {
+    assertUploadsPathIsSafe(allowedRoot, isProductionEnvironment());
+    if (path.relative(allowedRoot, expectedPath).startsWith('..') || !fs.existsSync(expectedPath)) {
       return res.status(404).json({ error: 'Document file not found on storage.' });
     }
 
