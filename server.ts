@@ -11,7 +11,7 @@ import { getJwtSecret } from './server/auth.ts';
 import { isProductionEnvironment } from './server/config/runtime.ts';
 import { isAdminBootstrapEnabled } from './server/config/adminBootstrapPolicy.ts';
 import { isAllowedProductionOrigin } from './server/config/corsOriginPolicy.ts';
-import { assertUploadsPathIsSafe, resolveUploadsBaseDir } from './server/uploadStoragePolicy.ts';
+import { assertUploadsPathIsSafe, ensureUploadsDirectory, resolveUploadsBaseDir } from './server/uploadStoragePolicy.ts';
 import { resolveTrustProxySetting } from './server/config/trustProxyPolicy.ts';
 import { bootstrapInitialSuperAdmin } from './server/services/bootstrapService.ts';
 import { UserModel } from './server/models/index.ts';
@@ -202,18 +202,15 @@ async function startServer() {
   const privateUploadsDir = path.resolve(uploadsDir, 'private');
   let uploadsStorageReady = false;
   try {
-    if (!fs.existsSync(uploadsDir)) {
-      fs.mkdirSync(uploadsDir, { recursive: true });
-    }
-    if (!fs.existsSync(privateUploadsDir)) {
-      fs.mkdirSync(privateUploadsDir, { recursive: true, mode: 0o700 });
-    }
+    ensureUploadsDirectory(uploadsDir, isProd);
+    ensureUploadsDirectory(privateUploadsDir, isProd);
     assertUploadsPathIsSafe(uploadsDir, isProd);
     assertUploadsPathIsSafe(privateUploadsDir, isProd);
     uploadsStorageReady = true;
-  } catch (storageErr: any) {
+  } catch (storageErr: unknown) {
+    const storageMessage = storageErr instanceof Error ? storageErr.message : 'permission error';
     console.warn(
-      `[Storage Warning] Upload directory "${uploadsDir}" could not be initialized (${sanitizeErrorMessage(storageErr?.message || 'permission error')}). Verify UPLOAD_STORAGE_DIR and attached Railway Volume permissions.`
+      `[Storage Warning] Upload directory "${uploadsDir}" could not be initialized (${sanitizeErrorMessage(storageMessage)}). Verify UPLOAD_STORAGE_DIR and attached Railway Volume permissions.`
     );
   }
   const publicMediaExts = new Set(['.jpg', '.jpeg', '.png', '.webp']);
