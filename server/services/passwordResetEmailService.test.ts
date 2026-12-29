@@ -152,7 +152,7 @@ test('Resend sandbox sender requires and enforces a single test recipient', asyn
 
 test('Google Apps Script relay receives password reset mail and confirms acceptance', async () => {
   let requestUrl = '';
-  let requestBody: Record<string, unknown> | null = null;
+  const requestBodies: Record<string, unknown>[] = [];
   try {
     process.env.GMAIL_APPS_SCRIPT_URL = 'https://script.google.com/macros/s/test-deployment-id/exec';
     process.env.GMAIL_APPS_SCRIPT_SECRET = 'integration-test-secret-with-more-than-32-characters';
@@ -162,7 +162,7 @@ test('Google Apps Script relay receives password reset mail and confirms accepta
 
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       requestUrl = String(input);
-      requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      requestBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
       return Response.json({ ok: true }, { status: 200 });
     }) as typeof fetch;
 
@@ -175,10 +175,10 @@ test('Google Apps Script relay receives password reset mail and confirms accepta
     });
 
     assert.equal(requestUrl, 'https://script.google.com/macros/s/test-deployment-id/exec');
-    assert.equal(requestBody?.secret, 'integration-test-secret-with-more-than-32-characters');
-    assert.equal(requestBody?.to, 'parent@example.test');
-    assert.equal(requestBody?.subject, 'Password Reset Request - Shawan School & College');
-    assert.match(String(requestBody?.text), /https:\/\/school\.example\.com\/reset-password\?token=/);
+    assert.equal(requestBodies[0]?.secret, 'integration-test-secret-with-more-than-32-characters');
+    assert.equal(requestBodies[0]?.to, 'parent@example.test');
+    assert.equal(requestBodies[0]?.subject, 'Password Reset Request - Shawan School & College');
+    assert.match(String(requestBodies[0]?.text), /https:\/\/school\.example\.com\/reset-password\?token=/);
     assert.equal(transport.publicAppUrl, 'https://school.example.com');
     await transport.close();
   } finally {
