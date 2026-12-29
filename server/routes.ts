@@ -261,7 +261,7 @@ function buildFeeLookupFilter(rawId: string): Record<string, any> {
   return clauses.length === 1 ? clauses[0] : { $or: clauses };
 }
 
-function buildFeePaymentVerificationFilter(verificationStatus: 'Pending' | 'Rejected'): Record<string, any> {
+function buildFeePaymentVerificationFilter(verificationStatus: 'Pending' | 'Rejected'): Record<string, unknown> {
   if (verificationStatus === 'Pending') {
     return {
       $or: [
@@ -278,7 +278,7 @@ function buildFeePaymentVerificationFilter(verificationStatus: 'Pending' | 'Reje
   };
 }
 
-function buildPendingFeePaymentTransitionFilter(): Record<string, any> {
+function buildPendingFeePaymentTransitionFilter(): Record<string, unknown> {
   return {
     status: 'Pending Verification',
     $or: [
