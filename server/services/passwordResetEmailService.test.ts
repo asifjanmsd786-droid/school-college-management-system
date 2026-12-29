@@ -11,6 +11,8 @@ const originalApiKey = process.env.RESEND_API_KEY;
 const originalFrom = process.env.RESEND_FROM;
 const originalFrontendUrl = process.env.FRONTEND_URL;
 const originalTestRecipient = process.env.RESEND_TEST_RECIPIENT;
+const originalAppsScriptUrl = process.env.GMAIL_APPS_SCRIPT_URL;
+const originalAppsScriptSecret = process.env.GMAIL_APPS_SCRIPT_SECRET;
 
 function restoreEnvironment(): void {
   globalThis.fetch = originalFetch;
@@ -22,6 +24,10 @@ function restoreEnvironment(): void {
   else process.env.FRONTEND_URL = originalFrontendUrl;
   if (originalTestRecipient === undefined) delete process.env.RESEND_TEST_RECIPIENT;
   else process.env.RESEND_TEST_RECIPIENT = originalTestRecipient;
+  if (originalAppsScriptUrl === undefined) delete process.env.GMAIL_APPS_SCRIPT_URL;
+  else process.env.GMAIL_APPS_SCRIPT_URL = originalAppsScriptUrl;
+  if (originalAppsScriptSecret === undefined) delete process.env.GMAIL_APPS_SCRIPT_SECRET;
+  else process.env.GMAIL_APPS_SCRIPT_SECRET = originalAppsScriptSecret;
 }
 
 test('email provider requires an API key and configured sender', () => {
@@ -138,6 +144,62 @@ test('Resend sandbox sender requires and enforces a single test recipient', asyn
       expiresInMinutes: 15,
     });
     assert.equal(fetchCalled, true);
+  } finally {
+    restoreEnvironment();
+  }
+});
+
+
+test('invalid optional Apps Script relay configuration falls back to valid Resend configuration', async () => {
+  let requestUrl = '';
+  try {
+    process.env.RESEND_API_KEY = 'test_key';
+    process.env.RESEND_FROM = 'Shawan School <noreply@example.com>';
+    process.env.GMAIL_APPS_SCRIPT_URL = 'not-a-valid-relay-url';
+    process.env.GMAIL_APPS_SCRIPT_SECRET = 'incomplete-secret';
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      requestUrl = String(input);
+      return new Response(null, { status: 200 });
+    }) as typeof fetch;
+
+    assert.equal(isEmailConfigured(), true);
+    const transport = await openAuthenticatedEmailTransport();
+    await transport.sendPasswordResetMail({
+      toEmail: 'parent@example.com',
+      recipientName: 'Parent',
+      rawResetToken: 'c'.repeat(64),
+      expiresInMinutes: 15,
+    });
+    assert.equal(requestUrl, 'https://api.resend.com/emails');
+  } finally {
+    restoreEnvironment();
+  }
+});
+
+test('valid Apps Script relay configuration retains provider priority over Resend', async () => {
+  let requestUrl = '';
+  try {
+    process.env.RESEND_API_KEY = 'test_key';
+    process.env.RESEND_FROM = 'Shawan School <noreply@example.com>';
+    process.env.GMAIL_APPS_SCRIPT_URL = 'https://script.google.com/macros/s/test-deployment/exec';
+    process.env.GMAIL_APPS_SCRIPT_SECRET = 's'.repeat(40);
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      requestUrl = String(input);
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    assert.equal(isEmailConfigured(), true);
+    const transport = await openAuthenticatedEmailTransport();
+    await transport.sendPasswordResetMail({
+      toEmail: 'parent@example.com',
+      recipientName: 'Parent',
+      rawResetToken: 'd'.repeat(64),
+      expiresInMinutes: 15,
+    });
+    assert.equal(requestUrl, 'https://script.google.com/macros/s/test-deployment/exec');
   } finally {
     restoreEnvironment();
   }

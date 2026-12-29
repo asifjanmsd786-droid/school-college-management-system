@@ -77,10 +77,13 @@ function getEmailConfig(): EmailConfig | null {
         secret.includes(String.fromCharCode(13)) ||
         secret.includes(String.fromCharCode(10))
       ) {
-        return null;
+        // An incomplete or invalid optional relay must not disable a valid Resend
+        // configuration. Runtime delivery failures do not trigger fallback because
+        // retrying another provider could send duplicate messages.
+        return getResendConfig();
       }
     } catch {
-      return null;
+      return getResendConfig();
     }
     return { endpointUrl, secret, publicAppUrl: getFrontendBaseUrl() };
   }
