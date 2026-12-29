@@ -487,7 +487,7 @@ async function findStudentByAnyId(rawId: string): Promise<any | null> {
   return StudentModel.findOne({ $or: clauses });
 }
 
-async function findStudentForAuthenticatedUser(user: { id: string; linked_id?: string }): Promise<any | null> {
+async function findStudentForAuthenticatedUser(user: { id: string; linked_id?: string }) {
   const linkedStudent = user.linked_id
     ? await findStudentByAnyId(user.linked_id)
     : null;
