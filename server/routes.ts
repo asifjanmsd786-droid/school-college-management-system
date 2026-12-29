@@ -152,6 +152,7 @@ import { transportRouter } from './transportRoutes.ts';
 import { calculateAttendanceRate, getPakistanSchoolDateKey } from './dashboardMetrics.ts';
 import { qrAttendanceRouter } from './qrAttendanceRoutes.ts';
 import { isCanonicalBase64, matchesAllowedFileSignature } from './uploadFileSignature.ts';
+import { resolveUploadsBaseDir } from './uploadStoragePolicy.ts';
 
 export const router = express.Router();
 router.use('/finance', financeRouter);
@@ -164,11 +165,7 @@ const activePaymentLocks = new Set<string>();
 let cachedTransactionsSupported: boolean | null = null;
 
 function getUploadsBaseDir(): string {
-  return process.env.UPLOAD_STORAGE_DIR
-    ? path.resolve(process.env.UPLOAD_STORAGE_DIR)
-    : isProductionEnvironment()
-      ? path.resolve('/data', 'uploads')
-      : path.resolve(process.cwd(), 'data', 'uploads');
+  return resolveUploadsBaseDir(process.env.UPLOAD_STORAGE_DIR, isProductionEnvironment());
 }
 
 function getPrivateUploadsDir(): string {
