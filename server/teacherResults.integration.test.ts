@@ -222,6 +222,11 @@ test('student access rejects a valid linked_id that belongs to another student',
       name: studentUser.name, linked_id: victimStudent.record_id,
     });
 
+    const meResponse = await request('/auth/me', studentToken);
+    assert.equal(meResponse.status, 200);
+    const meBody = meResponse.body as { studentProfile?: { id: string } };
+    assert.equal(meBody.studentProfile?.id, ownStudent.record_id);
+
     const studentListResponse = await request('/students', studentToken);
     assert.equal(studentListResponse.status, 200);
     const visibleStudents = studentListResponse.body as Array<{ id: string }>;
