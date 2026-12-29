@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test, { before, after } from 'node:test';
 import type { Server } from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import express from 'express';
 import mongoose from 'mongoose';
 import { router } from './routes.ts';
@@ -15,6 +18,7 @@ import { ResultModel } from './models/Result.ts';
 import { FeeModel } from './models/Fee.ts';
 import { AttendanceModel } from './models/Attendance.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
+import { StoredDocumentModel } from './models/StoredDocument.ts';
 
 const TEST_DATABASE_NAME = `school_mgmt_teacher_results_${process.pid}`;
 const mongoUri = process.env.MONGODB_TEST_URI || '';
@@ -48,7 +52,7 @@ before(async () => {
   await mongoose.connect(parsed.toString());
   await Promise.all([
     UserModel.init(), StudentModel.init(), TeacherModel.init(), TeacherAssignmentModel.init(),
-    ClassModel.init(), ExamModel.init(), ResultModel.init(), FeeModel.init(), AttendanceModel.init(), AuditLogModel.init(),
+    ClassModel.init(), ExamModel.init(), ResultModel.init(), FeeModel.init(), AttendanceModel.init(), AuditLogModel.init(), StoredDocumentModel.init(),
   ]);
   const app = express();
   app.use(express.json());
@@ -215,4 +219,46 @@ test('student fees and results resolve the canonical student record when linked_
   assert.equal(results[0].id, 'TR-STALE-RESULT');
   assert.equal(results[0].student_id, 'TR-STALE-STUDENT');
   assert.equal(results[0].obtained_marks, 75);
+});
+
+
+test('student can read their private document when linked_id is stale but user_id link is valid', async () => {
+  const studentUser = await UserModel.create({
+    record_id: 'TR-DOC-STALE-USER', email: 'student-doc-stale@example.test', password_hash: 'integration-only',
+    name: 'Ali Raza', role: 'student', status: 'active', linked_id: 'TR-DOC-OLD-LINK',
+  });
+  const student = await StudentModel.create({
+    record_id: 'TR-DOC-STALE-STUDENT', user_id: studentUser.record_id, admission_no: 'TR-DOC-ADM-111',
+    roll_no: 'TR-DOC-111', full_name: 'Ali Raza', father_name: 'Kamran Khan', gender: 'Male',
+    class_name: 'Class 10th', section: 'A', academic_status: 'Active',
+  });
+  const filename = 'stale_link_document.pdf';
+  const documentRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'shawan-document-test-'));
+  const privateDir = path.join(documentRoot, 'private');
+  fs.mkdirSync(privateDir, { recursive: true });
+  const documentBytes = Buffer.from('%PDF-1.4 integration test document');
+  fs.writeFileSync(path.join(privateDir, filename), documentBytes);
+  const previousUploadStorageDir = process.env.UPLOAD_STORAGE_DIR;
+  process.env.UPLOAD_STORAGE_DIR = documentRoot;
+
+  try {
+    await StoredDocumentModel.create({
+      filename, original_name: 'receipt.pdf', mime_type: 'application/pdf',
+      size_bytes: documentBytes.length, visibility: 'private', category: 'student_document',
+      uploaded_by_user_id: studentUser.record_id, uploaded_by_role: 'student',
+      student_id: student.record_id, storage_backend: 'local_fs', relative_path: 'private/' + filename,
+    });
+
+    const studentToken = token({
+      id: studentUser.record_id!, email: studentUser.email!, role: 'student',
+      name: studentUser.name, linked_id: 'TR-DOC-OLD-LINK',
+    });
+    const response = await request('/documents/' + filename, studentToken);
+    assert.equal(response.status, 200);
+    assert.equal(response.body, documentBytes.toString());
+  } finally {
+    if (previousUploadStorageDir === undefined) delete process.env.UPLOAD_STORAGE_DIR;
+    else process.env.UPLOAD_STORAGE_DIR = previousUploadStorageDir;
+    fs.rmSync(documentRoot, { recursive: true, force: true });
+  }
 });
