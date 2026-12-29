@@ -3,7 +3,7 @@ import path from 'node:path';
 
 const PRODUCTION_UPLOADS_ROOT = path.resolve('/data', 'uploads');
 
-function isPathInside(root: string, candidate: string): boolean {
+export function isPathInside(root: string, candidate: string): boolean {
   const relative = path.relative(root, candidate);
   return relative === '' || (
     relative !== '..' &&
@@ -61,5 +61,53 @@ export function assertUploadsPathIsSafe(
   const realCandidate = fs.realpathSync(path.resolve(candidateDirectory));
   if (!isPathInside(realRoot, realCandidate)) {
     throw new Error('Production upload directory resolves outside the persistent uploads volume.');
+  }
+}
+
+
+/**
+ * Create upload directories one level at a time in production. Checking each
+ * existing component before descending prevents mkdir from following an
+ * already-present symlink outside the persistent volume.
+ */
+export function ensureUploadsDirectory(
+  candidateDirectory: string,
+  isProduction: boolean,
+  uploadsRoot = PRODUCTION_UPLOADS_ROOT
+): void {
+  const candidate = path.resolve(candidateDirectory);
+  if (!isProduction) {
+    fs.mkdirSync(candidate, { recursive: true });
+    return;
+  }
+
+  const root = path.resolve(uploadsRoot);
+  if (!isPathInside(root, candidate)) {
+    throw new Error('Production upload directory is outside the persistent uploads volume.');
+  }
+
+  fs.mkdirSync(path.dirname(root), { recursive: true });
+  if (fs.existsSync(root)) {
+    if (fs.lstatSync(root).isSymbolicLink()) {
+      throw new Error('Production uploads root must not be a symbolic link.');
+    }
+  } else {
+    fs.mkdirSync(root);
+  }
+  assertUploadsPathIsSafe(root, true, root);
+
+  const relative = path.relative(root, candidate);
+  let current = root;
+  for (const segment of relative.split(path.sep).filter(Boolean)) {
+    current = path.join(current, segment);
+    if (fs.existsSync(current)) {
+      const stat = fs.lstatSync(current);
+      if (stat.isSymbolicLink() || !stat.isDirectory()) {
+        throw new Error('Production upload directory contains an unsafe filesystem entry.');
+      }
+    } else {
+      fs.mkdirSync(current, { mode: 0o700 });
+    }
+    assertUploadsPathIsSafe(current, true, root);
   }
 }
