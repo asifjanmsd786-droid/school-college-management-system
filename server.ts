@@ -11,6 +11,7 @@ import { getJwtSecret } from './server/auth.ts';
 import { isProductionEnvironment } from './server/config/runtime.ts';
 import { isAdminBootstrapEnabled } from './server/config/adminBootstrapPolicy.ts';
 import { isAllowedProductionOrigin } from './server/config/corsOriginPolicy.ts';
+import { resolveUploadsBaseDir } from './server/uploadStoragePolicy.ts';
 import { resolveTrustProxySetting } from './server/config/trustProxyPolicy.ts';
 import { bootstrapInitialSuperAdmin } from './server/services/bootstrapService.ts';
 import { UserModel } from './server/models/index.ts';
@@ -194,11 +195,10 @@ async function startServer() {
 
   // Serve image assets statically with nosniff protection and strict public-media boundary on /uploads
   app.use('/src/assets', express.static(path.resolve(__dirname, 'src/assets')));
-  const uploadsDir = process.env.UPLOAD_STORAGE_DIR
-    ? path.resolve(process.env.UPLOAD_STORAGE_DIR)
-    : isProd
-      ? path.resolve('/data', 'uploads')
-      : path.resolve(process.cwd(), 'data', 'uploads');
+  const uploadsDir = resolveUploadsBaseDir(process.env.UPLOAD_STORAGE_DIR, isProd);
+  if (isProd && process.env.UPLOAD_STORAGE_DIR?.trim() && uploadsDir !== path.resolve(process.env.UPLOAD_STORAGE_DIR)) {
+    console.warn('[Storage Warning] UPLOAD_STORAGE_DIR must remain inside /data/uploads in production. Using the persistent default /data/uploads instead.');
+  }
   const privateUploadsDir = path.resolve(uploadsDir, 'private');
   try {
     if (!fs.existsSync(uploadsDir)) {
