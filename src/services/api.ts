@@ -492,7 +492,11 @@ export const api = {
     return request<AdmissionApplication[]>(`/admissions${query ? `?${query}` : ''}`);
   },
   updateAdmissionStatus: (id: string, status: string, remarks?: string, createStudentRecord?: boolean) =>
-    request<{ message: string; application: AdmissionApplication }>(`/admissions/${id}/status`, {
+    request<{
+      message: string;
+      application: AdmissionApplication;
+      account_credentials?: { admission_no: string; temporary_password: string };
+    }>(`/admissions/${id}/status`, {
       method: 'PUT',
       body: JSON.stringify({ status, remarks, createStudentRecord }),
     }),
