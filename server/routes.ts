@@ -3414,9 +3414,7 @@ router.put('/settings', authenticateToken, requireRole(['super_admin', 'admin'])
 router.put('/student/profile', authenticateToken, requireExactRole(['student']), async (req: AuthenticatedRequest, res: Response) => {
   if (!ensureMongoReady(res)) return;
   try {
-    const studentDoc =
-      (req.user?.linked_id ? await findStudentByAnyId(req.user.linked_id) : null) ||
-      (await StudentModel.findOne({ user_id: req.user!.id }));
+    const studentDoc = await findStudentForAuthenticatedUser(req.user!);
     if (!studentDoc) return res.status(404).json({ error: 'Student profile not linked to this account.' });
     const profileImage = req.body?.profile_image;
     if (typeof profileImage !== 'string' || !isSafeMediaOrWebUrl(profileImage, true)) {
@@ -3438,9 +3436,7 @@ router.get('/students', authenticateToken, requireRole(['super_admin', 'admin', 
 
     // Object-level isolation for students (own record only)
     if (req.user?.role === 'student') {
-      const ownDoc =
-        (req.user.linked_id ? await findStudentByAnyId(req.user.linked_id) : null) ||
-        (await StudentModel.findOne({ user_id: req.user.id }));
+      const ownDoc = await findStudentForAuthenticatedUser(req.user);
       return res.json(ownDoc ? [toStudentDto(ownDoc)] : []);
     }
 
@@ -3546,9 +3542,8 @@ router.get('/students/:id', authenticateToken, requireRole(['super_admin', 'admi
 
     // OBJECT-LEVEL SECURITY CHECK: STUDENT (own record only)
     if (req.user?.role === 'student') {
-      const isStudentSelf =
-        (req.user.linked_id && studentIds.has(req.user.linked_id)) ||
-        (student.user_id && student.user_id === req.user.id);
+      const ownStudent = await findStudentForAuthenticatedUser(req.user);
+      const isStudentSelf = Boolean(ownStudent && String(ownStudent._id) === String(studentDoc._id));
       if (!isStudentSelf) {
         return res.status(403).json({ error: 'Access denied: You may only view your own student record.' });
       }
@@ -12092,9 +12087,7 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
     // STUDENT PORTAL AI
     // ====================================================
     if (userRole === 'student') {
-      const studentDoc = req.user!.linked_id
-        ? await findStudentByAnyId(req.user!.linked_id)
-        : await StudentModel.findOne({ user_id: req.user!.id }).lean();
+      const studentDoc = await findStudentForAuthenticatedUser(req.user!);
       if (!studentDoc) {
         return res.status(404).json({ error: 'Student profile not linked to user account.' });
       }
