@@ -261,6 +261,33 @@ function buildFeeLookupFilter(rawId: string): Record<string, any> {
   return clauses.length === 1 ? clauses[0] : { $or: clauses };
 }
 
+function buildFeePaymentVerificationFilter(verificationStatus: 'Pending' | 'Rejected'): Record<string, any> {
+  if (verificationStatus === 'Pending') {
+    return {
+      $or: [
+        { verification_status: 'Pending' },
+        { status: 'Pending Verification', verification_status: { $in: [null, ''] } },
+      ],
+    };
+  }
+  return {
+    $or: [
+      { verification_status: 'Rejected' },
+      { status: 'Rejected', verification_status: { $in: [null, ''] } },
+    ],
+  };
+}
+
+function buildPendingFeePaymentTransitionFilter(): Record<string, any> {
+  return {
+    status: 'Pending Verification',
+    $or: [
+      { verification_status: 'Pending' },
+      { verification_status: { $in: [null, ''] } },
+    ],
+  };
+}
+
 const VALID_TIMETABLE_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
 const VALID_EXAM_STATUSES = ['Scheduled', 'Ongoing', 'Completed'] as const;
 
@@ -8177,7 +8204,11 @@ router.get('/admin/payments', authenticateToken, requireRole(['super_admin', 'ad
       filter.status = status;
     }
     if (verification_status && typeof verification_status === 'string' && verification_status !== 'all') {
-      filter.verification_status = verification_status;
+      if (verification_status === 'Pending' || verification_status === 'Rejected') {
+        filter.$and = [buildFeePaymentVerificationFilter(verification_status)];
+      } else {
+        filter.verification_status = verification_status;
+      }
     }
     if (search && typeof search === 'string' && search.trim()) {
       const cleanSearch = escapeRegexLiteral(search.trim());
@@ -8199,8 +8230,8 @@ router.get('/admin/payments', authenticateToken, requireRole(['super_admin', 'ad
         .lean(),
       FeePaymentModel.countDocuments(filter),
       FeePaymentModel.find(buildVerifiedFeeCollectionFilter()).select('_id amount refunded_amount date status verification_status').lean(),
-      FeePaymentModel.countDocuments({ verification_status: 'Pending' }),
-      FeePaymentModel.countDocuments({ verification_status: 'Rejected' }),
+      FeePaymentModel.countDocuments(buildFeePaymentVerificationFilter('Pending')),
+      FeePaymentModel.countDocuments(buildFeePaymentVerificationFilter('Rejected')),
       FeeModel.find({}).select('pending_amount paid_amount').lean(),
     ]);
 
@@ -8563,8 +8594,8 @@ router.post('/admin/payments/:id/approve', authenticateToken, requireRole(['supe
     // Payment state, voucher balance, and audit record commit or roll back together.
     await session.withTransaction(async () => {
       const paymentDoc = await FeePaymentModel.findOneAndUpdate(
-        { _id: paymentId, status: 'Pending Verification', verification_status: 'Pending' },
-        { $set: { status: 'Processing' } },
+        { _id: paymentId, ...buildPendingFeePaymentTransitionFilter() },
+        { $set: { status: 'Processing', verification_status: 'Pending' } },
         { returnDocument: 'after', session },
       );
 
@@ -8726,7 +8757,7 @@ router.post('/admin/payments/:id/reject', authenticateToken, requireRole(['super
   try {
     // Compare-and-set transition prevents duplicate rejection SMS and notifications.
     const paymentDoc = await FeePaymentModel.findOneAndUpdate(
-      { _id: paymentId, status: 'Pending Verification', verification_status: 'Pending' },
+      { _id: paymentId, ...buildPendingFeePaymentTransitionFilter() },
       {
         $set: {
           status: 'Rejected',

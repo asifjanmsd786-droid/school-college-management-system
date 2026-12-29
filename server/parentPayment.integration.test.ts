@@ -976,6 +976,111 @@ test('real MongoDB: failed approval releases its lock and can be safely retried 
 });
 
 
+
+test('real MongoDB: legacy pending payments without verification_status remain visible and reviewable', async () => {
+  const admin = await UserModel.findOne({ email: 'admin.integration@example.test' }).lean();
+  const parent = await UserModel.findOne({ email: 'parent.integration@example.test' }).lean();
+  assert.ok(admin);
+  assert.ok(parent);
+
+  const voucherId = 'LEGACY-PENDING-VOUCHER-1';
+  const studentId = 'LEGACY-PENDING-STUDENT-1';
+  await FeeModel.create({
+    voucher_id: voucherId,
+    student_id: studentId,
+    student_name: 'Legacy Pending Integration Student',
+    class_name: 'Class 8',
+    fee_month: 'December',
+    year: 2026,
+    total_amount: 1500,
+    paid_amount: 0,
+    pending_amount: 1500,
+    due_date: '2026-12-31',
+    status: 'Unpaid',
+    payment_history: [],
+  });
+
+  const legacyBase = {
+    fee_id: voucherId,
+    student_id: studentId,
+    receipt_no: '',
+    date: '2026-12-29',
+    method: 'Bank Deposit',
+    status: 'Pending Verification',
+    parent_user_id: parent.record_id,
+    parent_name: parent.name,
+    parent_phone: parent.phone,
+    student_name: 'Legacy Pending Integration Student',
+    class_name: 'Class 8',
+    created_at: new Date(),
+    updated_at: new Date(),
+  };
+  const approvalPaymentId = new mongoose.Types.ObjectId();
+  await FeePaymentModel.collection.insertOne({
+    _id: approvalPaymentId,
+    ...legacyBase,
+    payment_reference: 'PAY-LEGACY-PENDING-APPROVE',
+    amount: 500,
+  });
+  const rejectionPaymentId = new mongoose.Types.ObjectId();
+  await FeePaymentModel.collection.insertOne({
+    _id: rejectionPaymentId,
+    ...legacyBase,
+    payment_reference: 'PAY-LEGACY-PENDING-REJECT',
+    amount: 250,
+  });
+
+  const adminToken = authToken({
+    id: admin.record_id!,
+    email: admin.email,
+    role: 'super_admin',
+    name: admin.name,
+  });
+
+  const pendingQueue = await request('/admin/payments?verification_status=Pending', adminToken);
+  assert.equal(pendingQueue.status, 200, JSON.stringify(pendingQueue.body));
+  const pendingReferences = (pendingQueue.body.payments as Array<{ payment_reference: string }>)
+    .map(payment => payment.payment_reference);
+  assert.ok(pendingReferences.includes('PAY-LEGACY-PENDING-APPROVE'));
+  assert.ok(pendingReferences.includes('PAY-LEGACY-PENDING-REJECT'));
+  assert.ok(pendingQueue.body.stats.pending_approvals_count >= 2);
+
+  const approved = await request(`/admin/payments/${approvalPaymentId.toString()}/approve`, adminToken, {
+    method: 'POST',
+    body: {},
+  });
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  assert.equal(approved.body.payment.verification_status, 'Verified');
+
+  const rejected = await request(`/admin/payments/${rejectionPaymentId.toString()}/reject`, adminToken, {
+    method: 'POST',
+    body: { reason: 'Legacy record regression test' },
+  });
+  assert.equal(rejected.status, 200, JSON.stringify(rejected.body));
+  assert.equal(rejected.body.payment.verification_status, 'Rejected');
+
+  const storedApproval = await FeePaymentModel.findById(approvalPaymentId).lean();
+  const storedRejection = await FeePaymentModel.findById(rejectionPaymentId).lean();
+  const updatedFee = await FeeModel.findOne({ voucher_id: voucherId }).lean();
+  assert.equal(storedApproval?.status, 'Paid');
+  assert.equal(storedApproval?.verification_status, 'Verified');
+  assert.equal(storedRejection?.status, 'Rejected');
+  assert.equal(storedRejection?.verification_status, 'Rejected');
+  assert.equal(updatedFee?.paid_amount, 500);
+  assert.equal(updatedFee?.pending_amount, 1000);
+
+  const refreshedPendingQueue = await request('/admin/payments?verification_status=Pending', adminToken);
+  const refreshedPendingReferences = (refreshedPendingQueue.body.payments as Array<{ payment_reference: string }>)
+    .map(payment => payment.payment_reference);
+  assert.equal(refreshedPendingReferences.includes('PAY-LEGACY-PENDING-APPROVE'), false);
+  assert.equal(refreshedPendingReferences.includes('PAY-LEGACY-PENDING-REJECT'), false);
+
+  const rejectedQueue = await request('/admin/payments?verification_status=Rejected', adminToken);
+  const rejectedReferences = (rejectedQueue.body.payments as Array<{ payment_reference: string }>)
+    .map(payment => payment.payment_reference);
+  assert.ok(rejectedReferences.includes('PAY-LEGACY-PENDING-REJECT'));
+});
+
 test('real MongoDB: teacher dashboards and attendance are scoped to exact assigned class sections', async () => {
   const teacherUser = await UserModel.create({
     record_id: 'TEACHER-SCOPE-USER-1',
