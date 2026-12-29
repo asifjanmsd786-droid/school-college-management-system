@@ -64,8 +64,11 @@ export const FacilitiesSection: React.FC<FacilitiesSectionProps> = ({ settings }
                 <img
                   src={item.image}
                   alt={item.title}
+                  width={640}
+                  height={480}
+                  loading="lazy"
+                  decoding="async"
                   className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-103"
-                  referrerPolicy="no-referrer"
                 />
                 <div className="absolute top-4 left-4 bg-black/70 backdrop-blur-sm text-white text-[11px] font-semibold px-2.5 py-1 rounded">
                   {item.category}
