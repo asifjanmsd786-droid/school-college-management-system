@@ -222,6 +222,23 @@ test('student access rejects a valid linked_id that belongs to another student',
       name: studentUser.name, linked_id: victimStudent.record_id,
     });
 
+    const studentListResponse = await request('/students', studentToken);
+    assert.equal(studentListResponse.status, 200);
+    const visibleStudents = studentListResponse.body as Array<{ id: string }>;
+    assert.deepEqual(visibleStudents.map(student => student.id), [ownStudent.record_id]);
+
+    const victimProfileResponse = await request('/students/' + victimStudent.record_id, studentToken);
+    assert.equal(victimProfileResponse.status, 403);
+
+    const ownProfileResponse = await request('/students/' + ownStudent.record_id, studentToken);
+    assert.equal(ownProfileResponse.status, 200);
+
+    const updateProfileResponse = await request('/student/profile', studentToken, {
+      method: 'PUT',
+      body: { profile_image: 'https://example.test/student-profile.png' },
+    });
+    assert.equal(updateProfileResponse.status, 200);
+
     const attendanceResponse = await request('/attendance', studentToken);
     assert.equal(attendanceResponse.status, 200);
     const attendanceRows = attendanceResponse.body as Array<{ student_id: string }>;
