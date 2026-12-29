@@ -12093,7 +12093,7 @@ router.post('/portal/ai/query', aiRateLimiter, authenticateToken, requireRole(['
       }
       const student = toStudentDto(studentDoc);
       const studentAliasIds = Array.from(
-        new Set([student.id, studentDoc.record_id, studentDoc._id ? studentDoc._id.toString() : ''].filter(Boolean))
+        new Set([student.id, studentDoc.record_id, studentDoc._id ? studentDoc._id.toString() : '', studentDoc.admission_no].filter(Boolean))
       );
 
       // All subsequent student data queries are scoped to this authenticated student's aliases.
