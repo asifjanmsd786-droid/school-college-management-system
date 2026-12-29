@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test, { before, after } from 'node:test';
 import type { Server } from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import express from 'express';
 import mongoose from 'mongoose';
 import { router } from './routes.ts';
@@ -12,6 +15,9 @@ import { TeacherAssignmentModel } from './models/TeacherAssignment.ts';
 import { ClassModel } from './models/Class.ts';
 import { ExamModel } from './models/Exam.ts';
 import { ResultModel } from './models/Result.ts';
+import { FeeModel } from './models/Fee.ts';
+import { AttendanceModel } from './models/Attendance.ts';
+import { StoredDocumentModel } from './models/StoredDocument.ts';
 import { AuditLogModel } from './models/AuditLog.ts';
 
 const TEST_DATABASE_NAME = `school_mgmt_teacher_results_${process.pid}`;
@@ -46,7 +52,7 @@ before(async () => {
   await mongoose.connect(parsed.toString());
   await Promise.all([
     UserModel.init(), StudentModel.init(), TeacherModel.init(), TeacherAssignmentModel.init(),
-    ClassModel.init(), ExamModel.init(), ResultModel.init(), AuditLogModel.init(),
+    ClassModel.init(), ExamModel.init(), ResultModel.init(), FeeModel.init(), AttendanceModel.init(), AuditLogModel.init(), StoredDocumentModel.init(),
   ]);
   const app = express();
   app.use(express.json());
@@ -132,4 +138,123 @@ test('teacher update republishes an existing result so the student can see the s
   assert.equal(studentResults[0].id, 'TR-RESULT');
   assert.equal(studentResults[0].obtained_marks, 56);
   assert.equal(studentResults[0].published, true);
+});
+
+
+test('student access rejects a valid linked_id that belongs to another student', async () => {
+  const studentUser = await UserModel.create({
+    record_id: 'TR-CROSS-OWN-USER', email: 'cross-own@example.test', password_hash: 'integration-only',
+    name: 'Own Student', role: 'student', status: 'active', linked_id: 'TR-CROSS-VICTIM',
+  });
+  const victimUser = await UserModel.create({
+    record_id: 'TR-CROSS-VICTIM-USER', email: 'cross-victim@example.test', password_hash: 'integration-only',
+    name: 'Other Student', role: 'student', status: 'active', linked_id: 'TR-CROSS-VICTIM',
+  });
+  const ownStudent = await StudentModel.create({
+    record_id: 'TR-CROSS-OWN', user_id: studentUser.record_id, admission_no: 'TR-CROSS-OWN-ADM',
+    roll_no: 'TR-CROSS-OWN-ROLL', full_name: 'Own Student', father_name: 'Parent One', gender: 'Male',
+    class_name: 'Class 10th', section: 'A', academic_status: 'Active',
+  });
+  const victimStudent = await StudentModel.create({
+    record_id: 'TR-CROSS-VICTIM', user_id: victimUser.record_id, admission_no: 'TR-CROSS-VICTIM-ADM',
+    roll_no: 'TR-CROSS-VICTIM-ROLL', full_name: 'Other Student', father_name: 'Parent Two', gender: 'Male',
+    class_name: 'Class 10th', section: 'A', academic_status: 'Active',
+  });
+
+  await AttendanceModel.create([
+    {
+      record_id: 'TR-CROSS-OWN-ATT', student_id: ownStudent.record_id, student_name: ownStudent.full_name,
+      class_name: ownStudent.class_name, section: 'A', date: '2026-12-29', status: 'Present', marked_by: 'Admin',
+    },
+    {
+      record_id: 'TR-CROSS-VICTIM-ATT', student_id: victimStudent.record_id, student_name: victimStudent.full_name,
+      class_name: victimStudent.class_name, section: 'A', date: '2026-12-29', status: 'Absent', marked_by: 'Admin',
+    },
+  ]);
+  await FeeModel.create([
+    {
+      voucher_id: 'TR-CROSS-OWN-FEE', student_id: ownStudent.record_id, student_name: ownStudent.full_name,
+      class_name: ownStudent.class_name, fee_month: 'December', year: 2026, tuition_fee: 1000,
+      admission_fee: 0, other_charges: 0, total_amount: 1000, paid_amount: 0, pending_amount: 1000,
+      due_date: '2026-12-31', status: 'Unpaid', payment_history: [], refund_history: [],
+    },
+    {
+      voucher_id: 'TR-CROSS-VICTIM-FEE', student_id: victimStudent.record_id, student_name: victimStudent.full_name,
+      class_name: victimStudent.class_name, fee_month: 'December', year: 2026, tuition_fee: 2000,
+      admission_fee: 0, other_charges: 0, total_amount: 2000, paid_amount: 0, pending_amount: 2000,
+      due_date: '2026-12-31', status: 'Unpaid', payment_history: [], refund_history: [],
+    },
+  ]);
+  await ResultModel.create([
+    {
+      record_id: 'TR-CROSS-OWN-RESULT', exam_id: 'TR-CROSS-EXAM', exam_title: 'Term Test',
+      student_id: ownStudent.record_id, student_name: ownStudent.full_name, class_name: ownStudent.class_name,
+      section: 'A', subjects: [{ subject_name: 'English', total_marks: 100, obtained_marks: 70, grade: 'B' }],
+      total_marks: 100, obtained_marks: 70, percentage: 70, overall_grade: 'B', published: true,
+    },
+    {
+      record_id: 'TR-CROSS-VICTIM-RESULT', exam_id: 'TR-CROSS-EXAM', exam_title: 'Term Test',
+      student_id: victimStudent.record_id, student_name: victimStudent.full_name, class_name: victimStudent.class_name,
+      section: 'A', subjects: [{ subject_name: 'English', total_marks: 100, obtained_marks: 95, grade: 'A+' }],
+      total_marks: 100, obtained_marks: 95, percentage: 95, overall_grade: 'A+', published: true,
+    },
+  ]);
+
+  const documentRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'shawan-cross-link-test-'));
+  const privateDir = path.join(documentRoot, 'private');
+  fs.mkdirSync(privateDir, { recursive: true });
+  const filename = 'cross_link_private.pdf';
+  const documentBytes = Buffer.from('%PDF-1.4 cross-link isolation test');
+  fs.writeFileSync(path.join(privateDir, filename), documentBytes);
+  const previousUploadStorageDir = process.env.UPLOAD_STORAGE_DIR;
+  process.env.UPLOAD_STORAGE_DIR = documentRoot;
+
+  try {
+    await StoredDocumentModel.create({
+      filename, original_name: 'other-student.pdf', mime_type: 'application/pdf',
+      size_bytes: documentBytes.length, visibility: 'private', category: 'student_document',
+      uploaded_by_user_id: victimUser.record_id, uploaded_by_role: 'student',
+      student_id: victimStudent.record_id, storage_backend: 'local_fs', relative_path: 'private/' + filename,
+    });
+
+    const studentToken = token({
+      id: studentUser.record_id!, email: studentUser.email!, role: 'student',
+      name: studentUser.name, linked_id: victimStudent.record_id,
+    });
+
+    const attendanceResponse = await request('/attendance', studentToken);
+    assert.equal(attendanceResponse.status, 200);
+    const attendanceRows = attendanceResponse.body as Array<{ student_id: string }>;
+    assert.deepEqual(attendanceRows.map(row => row.student_id), [ownStudent.record_id]);
+
+    const victimAttendanceResponse = await request('/attendance/student/' + victimStudent.record_id, studentToken);
+    assert.equal(victimAttendanceResponse.status, 403);
+
+    const feesResponse = await request('/fees', studentToken);
+    assert.equal(feesResponse.status, 200);
+    const fees = feesResponse.body as Array<{ id: string }>;
+    assert.deepEqual(fees.map(fee => fee.id), ['TR-CROSS-OWN-FEE']);
+
+    const resultsResponse = await request('/results', studentToken);
+    assert.equal(resultsResponse.status, 200);
+    const results = resultsResponse.body as Array<{ id: string }>;
+    assert.deepEqual(results.map(result => result.id), ['TR-CROSS-OWN-RESULT']);
+
+    const uploadResponse = await request('/upload', studentToken, {
+      method: 'POST',
+      body: {
+        filename: 'other-student.pdf',
+        student_id: victimStudent.record_id,
+        dataUrl: 'data:application/pdf;base64,' + documentBytes.toString('base64'),
+      },
+    });
+    assert.equal(uploadResponse.status, 403);
+
+    const documentResponse = await request('/documents/' + filename, studentToken);
+    assert.equal(documentResponse.status, 403);
+  } finally {
+    if (previousUploadStorageDir === undefined) delete process.env.UPLOAD_STORAGE_DIR;
+    else process.env.UPLOAD_STORAGE_DIR = previousUploadStorageDir;
+    fs.rmSync(documentRoot, { recursive: true, force: true });
+  }
 });
