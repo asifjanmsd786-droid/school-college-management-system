@@ -152,7 +152,7 @@ import { transportRouter } from './transportRoutes.ts';
 import { calculateAttendanceRate, getPakistanSchoolDateKey } from './dashboardMetrics.ts';
 import { qrAttendanceRouter } from './qrAttendanceRoutes.ts';
 import { isCanonicalBase64, matchesAllowedFileSignature } from './uploadFileSignature.ts';
-import { assertUploadsPathIsSafe, resolveUploadsBaseDir } from './uploadStoragePolicy.ts';
+import { assertUploadsPathIsSafe, ensureUploadsDirectory, isPathInside, resolveUploadsBaseDir } from './uploadStoragePolicy.ts';
 
 export const router = express.Router();
 router.use('/finance', financeRouter);
@@ -11700,9 +11700,7 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
 
   const baseUploadsDir = getUploadsBaseDir();
   const targetDir = isPrivateDocument ? getPrivateUploadsDir() : baseUploadsDir;
-  if (!fs.existsSync(targetDir)) {
-    fs.mkdirSync(targetDir, { recursive: true, ...(isPrivateDocument ? { mode: 0o700 } : {}) });
-  }
+  ensureUploadsDirectory(targetDir, isProductionEnvironment());
   assertUploadsPathIsSafe(targetDir, isProductionEnvironment());
 
   const rawExt = path.extname(String(filename));
@@ -11821,9 +11819,10 @@ router.get('/documents/:filename', sensitiveActionRateLimiter, authenticateToken
 
     const allowedRoot = docMeta.visibility === 'private' ? privateDir : baseDir;
     assertUploadsPathIsSafe(allowedRoot, isProductionEnvironment());
-    if (path.relative(allowedRoot, expectedPath).startsWith('..') || !fs.existsSync(expectedPath)) {
+    if (!isPathInside(allowedRoot, expectedPath) || !fs.existsSync(expectedPath)) {
       return res.status(404).json({ error: 'Document file not found on storage.' });
     }
+    assertUploadsPathIsSafe(expectedPath, isProductionEnvironment(), allowedRoot);
 
     res.setHeader('Content-Type', docMeta.mime_type || 'application/octet-stream');
     res.setHeader('X-Content-Type-Options', 'nosniff');
