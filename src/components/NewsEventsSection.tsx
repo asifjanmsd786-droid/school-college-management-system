@@ -137,8 +137,11 @@ export const NewsEventsSection: React.FC<NewsEventsSectionProps> = ({
                       <img
                         src={ev.cover_image}
                         alt={ev.title}
+                        width={640}
+                        height={360}
+                        loading="lazy"
+                        decoding="async"
                         className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-103"
-                        referrerPolicy="no-referrer"
                       />
                       <div className="absolute bottom-3 left-3 bg-neutral-950/85 backdrop-blur-xs text-white text-[11px] font-mono px-2.5 py-1 rounded-md">
                         {new Date(ev.date).toLocaleDateString(undefined, {
