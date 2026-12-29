@@ -94,8 +94,9 @@ test('manual payment approval is locked and checks the exact voucher balance bef
   const end = routes.indexOf("// 7. Admin Reject Manual Payment", start);
   assert.ok(start >= 0 && end > start);
   const route = routes.slice(start, end);
-  assert.match(route, /status: 'Pending Verification', verification_status: 'Pending'/);
-  assert.match(route, /\$set: \{ status: 'Processing' \}/);
+  assert.match(route, /buildPendingFeePaymentTransitionFilter\(\)/);
+  assert.match(route, /\$set: \{ status: 'Processing', verification_status: 'Pending' \}/);
+  assert.match(routes, /function buildPendingFeePaymentTransitionFilter[\s\S]*status: 'Pending Verification'/);
   assert.match(route, /pending_amount: currentPending, paid_amount: currentPaid/);
   assert.ok(route.indexOf('FeeModel.findOneAndUpdate') < route.indexOf("status: 'Paid',"));
   assert.match(route, /status: 'Pending Verification'/);
@@ -122,8 +123,9 @@ test('payment rejection is an atomic one-time transition before notifications ar
   const end = routes.indexOf("// 8. Admin Payment & SMS Configuration", start);
   assert.ok(start >= 0 && end > start);
   const route = routes.slice(start, end);
-  assert.match(route, /status: 'Pending Verification', verification_status: 'Pending'/);
+  assert.match(route, /buildPendingFeePaymentTransitionFilter\(\)/);
   assert.match(route, /status: 'Rejected'/);
+  assert.match(routes, /function buildPendingFeePaymentTransitionFilter[\s\S]*status: 'Pending Verification'/);
   assert.match(route, /findOneAndUpdate\(/);
   assert.doesNotMatch(route, /paymentDoc\.save\(\)/);
 });
