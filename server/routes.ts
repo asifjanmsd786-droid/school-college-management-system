@@ -152,6 +152,7 @@ import { transportRouter } from './transportRoutes.ts';
 import { calculateAttendanceRate, getPakistanSchoolDateKey } from './dashboardMetrics.ts';
 import { qrAttendanceRouter } from './qrAttendanceRoutes.ts';
 import { isCanonicalBase64, matchesAllowedFileSignature } from './uploadFileSignature.ts';
+import { assertUploadsPathIsSafe, ensureUploadsDirectory, isPathInside, resolveUploadsBaseDir } from './uploadStoragePolicy.ts';
 
 export const router = express.Router();
 router.use('/finance', financeRouter);
@@ -164,11 +165,7 @@ const activePaymentLocks = new Set<string>();
 let cachedTransactionsSupported: boolean | null = null;
 
 function getUploadsBaseDir(): string {
-  return process.env.UPLOAD_STORAGE_DIR
-    ? path.resolve(process.env.UPLOAD_STORAGE_DIR)
-    : isProductionEnvironment()
-      ? path.resolve('/data', 'uploads')
-      : path.resolve(process.cwd(), 'data', 'uploads');
+  return resolveUploadsBaseDir(process.env.UPLOAD_STORAGE_DIR, isProductionEnvironment());
 }
 
 function getPrivateUploadsDir(): string {
@@ -11703,9 +11700,8 @@ router.post('/upload', sensitiveActionRateLimiter, authenticateToken, async (req
 
   const baseUploadsDir = getUploadsBaseDir();
   const targetDir = isPrivateDocument ? getPrivateUploadsDir() : baseUploadsDir;
-  if (!fs.existsSync(targetDir)) {
-    fs.mkdirSync(targetDir, { recursive: true, ...(isPrivateDocument ? { mode: 0o700 } : {}) });
-  }
+  ensureUploadsDirectory(targetDir, isProductionEnvironment());
+  assertUploadsPathIsSafe(targetDir, isProductionEnvironment());
 
   const rawExt = path.extname(String(filename));
   const safeBaseName =
@@ -11822,9 +11818,11 @@ router.get('/documents/:filename', sensitiveActionRateLimiter, authenticateToken
         : path.resolve(baseDir, safeFilename);
 
     const allowedRoot = docMeta.visibility === 'private' ? privateDir : baseDir;
-    if (!expectedPath.startsWith(allowedRoot + path.sep) || !fs.existsSync(expectedPath)) {
+    assertUploadsPathIsSafe(allowedRoot, isProductionEnvironment());
+    if (!isPathInside(allowedRoot, expectedPath) || !fs.existsSync(expectedPath)) {
       return res.status(404).json({ error: 'Document file not found on storage.' });
     }
+    assertUploadsPathIsSafe(expectedPath, isProductionEnvironment(), allowedRoot);
 
     res.setHeader('Content-Type', docMeta.mime_type || 'application/octet-stream');
     res.setHeader('X-Content-Type-Options', 'nosniff');

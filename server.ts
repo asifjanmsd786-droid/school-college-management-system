@@ -11,6 +11,7 @@ import { getJwtSecret } from './server/auth.ts';
 import { isProductionEnvironment } from './server/config/runtime.ts';
 import { isAdminBootstrapEnabled } from './server/config/adminBootstrapPolicy.ts';
 import { isAllowedProductionOrigin } from './server/config/corsOriginPolicy.ts';
+import { assertUploadsPathIsSafe, ensureUploadsDirectory, resolveUploadsBaseDir } from './server/uploadStoragePolicy.ts';
 import { resolveTrustProxySetting } from './server/config/trustProxyPolicy.ts';
 import { bootstrapInitialSuperAdmin } from './server/services/bootstrapService.ts';
 import { UserModel } from './server/models/index.ts';
@@ -194,28 +195,31 @@ async function startServer() {
 
   // Serve image assets statically with nosniff protection and strict public-media boundary on /uploads
   app.use('/src/assets', express.static(path.resolve(__dirname, 'src/assets')));
-  const uploadsDir = process.env.UPLOAD_STORAGE_DIR
-    ? path.resolve(process.env.UPLOAD_STORAGE_DIR)
-    : isProd
-      ? path.resolve('/data', 'uploads')
-      : path.resolve(process.cwd(), 'data', 'uploads');
+  const uploadsDir = resolveUploadsBaseDir(process.env.UPLOAD_STORAGE_DIR, isProd);
+  if (isProd && process.env.UPLOAD_STORAGE_DIR?.trim() && uploadsDir !== path.resolve(process.env.UPLOAD_STORAGE_DIR)) {
+    console.warn('[Storage Warning] UPLOAD_STORAGE_DIR must remain inside /data/uploads in production. Using the persistent default /data/uploads instead.');
+  }
   const privateUploadsDir = path.resolve(uploadsDir, 'private');
+  let uploadsStorageReady = false;
   try {
-    if (!fs.existsSync(uploadsDir)) {
-      fs.mkdirSync(uploadsDir, { recursive: true });
-    }
-    if (!fs.existsSync(privateUploadsDir)) {
-      fs.mkdirSync(privateUploadsDir, { recursive: true, mode: 0o700 });
-    }
-  } catch (storageErr: any) {
+    ensureUploadsDirectory(uploadsDir, isProd);
+    ensureUploadsDirectory(privateUploadsDir, isProd);
+    assertUploadsPathIsSafe(uploadsDir, isProd);
+    assertUploadsPathIsSafe(privateUploadsDir, isProd);
+    uploadsStorageReady = true;
+  } catch (storageErr: unknown) {
+    const storageMessage = storageErr instanceof Error ? storageErr.message : 'permission error';
     console.warn(
-      `[Storage Warning] Upload directory "${uploadsDir}" could not be initialized (${sanitizeErrorMessage(storageErr?.message || 'permission error')}). Verify UPLOAD_STORAGE_DIR and attached Railway Volume permissions.`
+      `[Storage Warning] Upload directory "${uploadsDir}" could not be initialized (${sanitizeErrorMessage(storageMessage)}). Verify UPLOAD_STORAGE_DIR and attached Railway Volume permissions.`
     );
   }
   const publicMediaExts = new Set(['.jpg', '.jpeg', '.png', '.webp']);
   app.use(
     '/uploads',
     (req, res, next) => {
+      if (!uploadsStorageReady) {
+        return res.status(503).json({ error: 'Upload storage is unavailable or failed its security validation.' });
+      }
       res.setHeader('X-Content-Type-Options', 'nosniff');
       const normalizedReqPath = decodeURIComponent(req.path || '').replace(/\\/g, '/');
       if (
